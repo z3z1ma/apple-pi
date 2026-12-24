@@ -43,6 +43,9 @@
   let signature;
   async function load() {
     const files = await applePi.files("browser-shots/*.json", "json");
+    // Files arrive in path order with content revisions, including on unrelated host changes.
+    const updated = JSON.stringify(files.map((f) => f.ref));
+    if (signature === updated) return;
     const options = files
       .sort((a, b) => a.value.time.localeCompare(b.value.time))
       .map(
@@ -52,8 +55,6 @@
             `browser-shots/${name}.jpg`,
           ),
       );
-    const updated = JSON.stringify(files.map((f) => f.ref));
-    if (signature === updated) return;
     signature = updated;
     const old = before.value,
       selected = after.value;

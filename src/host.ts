@@ -381,7 +381,14 @@ export async function createHost({
     tasksRoot: join(stateDir, "tasks"),
     deliver,
     attention: (agent, personId) => notify("send", agent, personId),
-    changed: () => (watchInstruments(), made?.tasksChanged(), emitState()),
+    changed: () => {
+      for (const id of retryWatches) watchInstruments(store.task(id));
+      emitState();
+    },
+    directoryChanged: (id) => {
+      watchInstruments(store.task(id));
+      made?.tasksChanged(id);
+    },
     read: reader.query,
   });
 
@@ -394,27 +401,36 @@ export async function createHost({
     instrumentWatches.get(id)?.close();
     instrumentWatches.delete(id);
   };
-  function watchInstruments() {
-    for (const { id, dir, status } of store.tasks()) {
-      if (status === "closed") unwatch(id);
-      if (status === "closed" || instrumentWatches.has(id)) continue;
-      try {
-        const watcher = watchTree(
-          dir,
-          (name) => {
-            const [first, ...deeper] = (name ?? "").split(sep);
-            if (first === "task.md" && !deeper.length) tasks.refresh(id);
-            if (first === "instruments" || (["operations", "services"].includes(first ?? "") && deeper.length <= 1)) {
-              made?.taskChanged(id);
-              emitState();
-            }
-          },
-          () => unwatch(id),
-        );
-        instrumentWatches.set(id, watcher);
-      } catch {
-        // No directory yet.
-      }
+  // Only retry failed watches on ordinary task events; never walk all tasks
+  // (including the closed archive) on every send, observation or state write.
+  const retryWatches = new Set<number>();
+  function watchInstruments({ id, dir, status }: ReturnType<Store["task"]>) {
+    if (status === "closed") {
+      unwatch(id);
+      retryWatches.delete(id);
+      return;
+    }
+    if (instrumentWatches.has(id)) return;
+    try {
+      const watcher = watchTree(
+        dir,
+        (name) => {
+          const [first, ...deeper] = (name ?? "").split(sep);
+          if (first === "task.md" && !deeper.length) tasks.refresh(id);
+          if (first === "instruments" || (["operations", "services"].includes(first ?? "") && deeper.length <= 1)) {
+            made?.taskChanged(id);
+            emitState();
+          }
+        },
+        () => {
+          unwatch(id);
+          retryWatches.add(id);
+        },
+      );
+      instrumentWatches.set(id, watcher);
+      retryWatches.delete(id);
+    } catch {
+      retryWatches.add(id);
     }
   }
   const browsers = createBrowsers(stateDir, emitState, acting);
@@ -916,7 +932,6 @@ export async function createHost({
     deliver,
     added,
     changed: emitState,
-    state,
     insert({ name, cwd: dir, model, effort, budget, deadline }) {
       const agent = insertFresh(name, workingDirectory(cwd, dir), null, { model, effort }, budget);
       setInitialDeadline(agent.name, deadline === undefined ? null : normalizeDeadline(deadline), null);
@@ -1572,7 +1587,10 @@ export async function createHost({
 
   const idleAttention = createIdleAttention(store, {
     eligible: eligibleRun,
-    busy: (t) => unrest(t) !== null,
+    busy: () => {
+      const unrest = checkRest();
+      return (t) => unrest(t) !== null;
+    },
     deliver,
     changed: emitState,
   });
@@ -2135,19 +2153,31 @@ export async function createHost({
     return { text: `Stopped ${what}.`, agents: lineage.map(({ id, name }) => ({ name, ...agentAddress(id) })) };
   }
 
-  // Why an agent is not at rest, or null when it is.
-  function unrest(t: Trajectory) {
-    if (rewinds.has(t.id)) return "rewinding";
-    if (store.trajectoryById(t.id)!.state === "running" || streams.has(t.name)) return "running";
-    const command = store.activeCommands(identity.id).find((c) => c.trajectory === t.name);
-    if (command) return `command ${command.id} ${command.state}`;
-    const terminal = terminals
-      .list()
-      .find((x) => x.opened_by === t.name || x.controller === t.name || x.returns_to?.name === t.name);
-    if (terminal) return `terminal ${terminal.id} live`;
-    if (!store.selectWait(t.id) && !store.trajectoryById(t.id)!.held && store.hasPendingWake(t.id))
-      return "a waking message pending";
-    return null;
+  // One synchronous attention or retirement pass uses fresh trajectory rows.
+  // Read live resources at most once per pass; preserve the first reason per owner.
+  function activeResources() {
+    const reasons = new Map<string, string>();
+    for (const command of store.activeCommands(identity.id)) {
+      if (!reasons.has(command.trajectory)) reasons.set(command.trajectory, `command ${command.id} ${command.state}`);
+    }
+    for (const terminal of terminals.list()) {
+      for (const name of [terminal.opened_by, terminal.controller, terminal.returns_to?.name]) {
+        if (name && !reasons.has(name)) reasons.set(name, `terminal ${terminal.id} live`);
+      }
+    }
+    return reasons;
+  }
+
+  function checkRest() {
+    let resources: Map<string, string> | undefined;
+    return (t: Trajectory) => {
+      if (rewinds.has(t.id)) return "rewinding";
+      if (t.state === "running" || streams.has(t.name)) return "running";
+      const active = (resources ??= activeResources()).get(t.name);
+      if (active) return active;
+      if (!t.held && !store.selectWait(t.id) && store.hasPendingWake(t.id)) return "a waking message pending";
+      return null;
+    };
   }
 
   // Retires the named agents with their non-detached branches, as a whole or not at all: each must be at rest. Each other
@@ -2158,6 +2188,7 @@ export async function createHost({
     // A confirmation is for these immutable identities, not later holders of their names or new descendants.
     if (expectedIds && (new Set(expectedIds).size !== ids.size || expectedIds.some((id) => !ids.has(id))))
       throw new Error("The agents to retire changed; nothing was retired. Review and confirm again.");
+    const unrest = checkRest();
     const busy = lineage.flatMap((t) => {
       const why = unrest(t);
       return why ? [`${t.name} (${why})`] : [];
@@ -2175,6 +2206,7 @@ export async function createHost({
           `Delivery failed: ${bounce.name} retired before receiving queued mail (message IDs: ${bounce.messages}).`,
         );
       tasks.retired(ended.left);
+      if (ended.left.length) made?.reconcile();
       return ended;
     });
     notifyRetired(store, actor, lineage, ids, orphaned, what);
@@ -2353,14 +2385,21 @@ export async function createHost({
   }
 
   try {
-    if (!store.trajectories().some((t) => !store.isSupervisor(t.id))) await startTrajectory(undefined, undefined, null);
-    for (const trajectory of store.trajectories()) {
+    let initial = store.trajectories();
+    if (!initial.some((t) => !store.isSupervisor(t.id))) {
+      await startTrajectory(undefined, undefined, null);
+      initial = store.trajectories();
+    }
+    for (const trajectory of initial) {
       contexts.writeMissing(trajectory);
       const error = store.bases.error(trajectory);
       if (error) directoryErrors.set(trajectory.id, error);
     }
-    for (const task of store.tasks()) if (task.status !== "closed") tasks.refresh(task.id, true);
-    watchInstruments();
+    for (const task of store.tasks()) {
+      if (task.status === "closed") continue;
+      tasks.refresh(task.id, true);
+      watchInstruments(task);
+    }
     made = createExtensions({
       store,
       hostId: identity.id,
@@ -2398,6 +2437,7 @@ export async function createHost({
   }
 
   return {
+    identity,
     state,
     review,
     dismissReview(id: number, person: string) {

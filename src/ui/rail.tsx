@@ -12,6 +12,7 @@ import { projectDestination, projectPath, useViewRoot } from "./view-root.ts";
 // the tree for the searchable archive at the foot.
 import {
   Fragment,
+  memo,
   useMemo,
   useContext,
   useEffect,
@@ -59,7 +60,19 @@ import {
 } from "./rail-layout.tsx";
 import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
-import { activity, dollars, elapsed, focusOf, indexOf, Live, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
+import {
+  activity,
+  dollars,
+  elapsed,
+  focusOf,
+  indexOf,
+  Live,
+  originOf,
+  primaryAgents,
+  topOf,
+  useMarkRoster,
+  useNow,
+} from "./facts.ts";
 
 import { startAgentIn, writeTo } from "./composer.tsx";
 import { directoryLabels } from "./remote-roster.ts";
@@ -124,7 +137,7 @@ function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) 
     (n) => n.key,
   );
   if (!needs.length) return null;
-  const twice = new Set(needs.map((need) => need.who).filter((who, i, all) => who && all.indexOf(who) !== i));
+  const requests = Map.groupBy(needs, (need) => need.who);
   return (
     <section className="needs" aria-label="Needs you">
       <h2 className="label sec-h">
@@ -147,7 +160,9 @@ function NeedsYou({ state, needs: local }: { state: HostState; needs: Need[] }) 
             >
               {need.who ? <Mark state={state} name={need.who} size="xs" needs /> : <i className="need-dot" />}
               <span className="who">{need.who ?? (need.task !== null ? `task ${need.task}` : "")}</span>
-              <span className="kind">{needSummary(need, twice.has(need.who), deferred.has(need.key))}</span>
+              <span className="kind">
+                {needSummary(need, Boolean(need.who && requests.get(need.who)!.length > 1), deferred.has(need.key))}
+              </span>
               <When at={need.at} />
               {i === 0 && <Kbd of={KEYS.anywhere.needs} />}
             </button>
@@ -188,10 +203,12 @@ function matchDetail(state: HostState, t: TrajectoryInfo, filter: string) {
   return null;
 }
 
-type AgentActivity = ReturnType<typeof activity>;
-function agentSubject(state: HostState, t: TrajectoryInfo, ago: string) {
+type AgentActivity = Pick<ReturnType<typeof activity>, "word" | "detail" | "words" | "ring" | "needs" | "failed"> & {
+  background: boolean;
+};
+function agentSubject(focus: string | undefined, t: TrajectoryInfo, ago: string) {
   return (
-    focusOf(state, t.name)?.title ||
+    focus ||
     t.purpose ||
     t.last_text?.trim().slice(0, 180) ||
     `${t.last_entry_at ? "Last activity" : "Created"} ${ago} ago`
@@ -254,8 +271,88 @@ function AgentSide({
   );
 }
 
+// The host updates frequently, but an unchanged agent's face depends only on
+// these displayed facts. Keep menus and fold controls on the live snapshot.
+const AgentButton = memo(function AgentButton({
+  t,
+  roster,
+  depth,
+  fresh,
+  current,
+  pinned,
+  under,
+  match,
+  teamSize,
+  focus,
+  ago,
+  snoozed,
+  onLeave,
+  ...doing
+}: AgentActivity & {
+  t: TrajectoryInfo;
+  roster: HostState;
+  depth: number;
+  fresh: number;
+  current: boolean;
+  pinned: boolean;
+  under: string | undefined;
+  match: ReactNode;
+  teamSize: number;
+  focus: string | undefined;
+  ago: string;
+  snoozed: number | undefined;
+  onLeave: boolean;
+}) {
+  const live = useContext(Live);
+  const subject = agentSubject(focus, t, ago);
+  return (
+    <button
+      title={`${agentTitle(t, subject, fresh, doing)}\nDouble-click to open in Nucleus`}
+      className="row trajectory"
+      draggable
+      data-id={t.id}
+      data-walk={t.name}
+      data-name={t.name}
+      data-agent={t.name}
+      data-state={t.state}
+      data-quiet={quietRow(t, doing, snoozed, onLeave)}
+      data-rest={resting(t, doing, snoozed, onLeave)}
+      data-depth={depth}
+      data-fresh={fresh > 0}
+      data-snoozed={snoozed !== undefined}
+      {...agentFileDrop(t.name, live)}
+      data-waiting={doing.ring === "waiting" && t.state === "running"}
+      data-interrupted={t.interrupted}
+      data-pending={t.pending}
+      data-fork={t.parent_seq !== null}
+      aria-current={current}
+      onClick={visitAgent(paths.trajectory(t.name), t.id)}
+    >
+      <Mark state={roster} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
+      <span className="who">
+        <AgentIdentity t={t} pinned={pinned} under={under} />
+        {teamSize > 0 && (
+          <span className="member-count" title={`${teamSize} descendants`}>
+            {teamSize}
+          </span>
+        )}
+        <span className="roster-age">{ago}</span>
+        {subject && (
+          <span className="purpose" title={subject}>
+            {subject}
+          </span>
+        )}
+        <span className={`doing${rowStatus(doing, t)}`}>{agentStatus(t, doing, snoozed, onLeave)}</span>
+      </span>
+      <AgentSide t={t} pinned={pinned} doing={doing} fresh={fresh} />
+      {match && <span className="match-detail">{match}</span>}
+    </button>
+  );
+});
+
 function AgentRow({
   state,
+  roster,
   t,
   depth,
   fresh,
@@ -270,6 +367,7 @@ function AgentRow({
   archiveReason,
 }: {
   state: HostState;
+  roster: HostState;
   t: TrajectoryInfo;
   depth: number;
   fresh: number;
@@ -284,8 +382,6 @@ function AgentRow({
   archiveReason: string | undefined;
 }) {
   const { doing, ago } = useRowFacts(state, t, true)!;
-  const live = useContext(Live);
-  const subject = agentSubject(state, t, ago);
   const snoozed = tiers.snoozed.get(t.name);
   const onLeave = archived(tiers, t);
   return (
@@ -298,47 +394,28 @@ function AgentRow({
       onContextMenu={agentContextMenu}
       onKeyDown={agentMenuKey}
     >
-      <button
-        title={`${agentTitle(t, subject, fresh, doing)}\nDouble-click to open in Nucleus`}
-        className="row trajectory"
-        draggable
-        data-id={t.id}
-        data-walk={t.name}
-        data-name={t.name}
-        data-agent={t.name}
-        data-state={t.state}
-        data-quiet={quietRow(t, doing, snoozed, onLeave)}
-        data-rest={resting(t, doing, snoozed, onLeave)}
-        data-depth={depth}
-        data-fresh={fresh > 0}
-        data-snoozed={snoozed !== undefined}
-        {...agentFileDrop(t.name, live)}
-        data-waiting={doing.ring === "waiting" && t.state === "running"}
-        data-interrupted={t.interrupted}
-        data-pending={t.pending}
-        data-fork={t.parent_seq !== null}
-        aria-current={current}
-        onClick={visitAgent(paths.trajectory(t.name), t.id)}
-      >
-        <Mark state={state} name={t.name} size={depth ? "sm" : "md"} ring={doing.ring} needs={doing.needs} />
-        <span className="who">
-          <AgentIdentity t={t} pinned={pinned} under={under} />
-          {teamSize > 0 && (
-            <span className="member-count" title={`${teamSize} descendants`}>
-              {teamSize}
-            </span>
-          )}
-          <span className="roster-age">{ago}</span>
-          {subject && (
-            <span className="purpose" title={subject}>
-              {subject}
-            </span>
-          )}
-          <span className={`doing${rowStatus(doing, t)}`}>{agentStatus(t, doing, snoozed, onLeave)}</span>
-        </span>
-        <AgentSide t={t} pinned={pinned} doing={doing} fresh={fresh} />
-        {match && <span className="match-detail">{match}</span>}
-      </button>
+      <AgentButton
+        t={t}
+        roster={roster}
+        depth={depth}
+        fresh={fresh}
+        current={current}
+        pinned={pinned}
+        under={under}
+        match={match}
+        teamSize={teamSize}
+        focus={focusOf(state, t.name)?.title}
+        ago={ago}
+        snoozed={snoozed}
+        onLeave={onLeave}
+        word={doing.word}
+        detail={doing.detail}
+        words={doing.words}
+        ring={doing.ring}
+        needs={doing.needs}
+        failed={doing.failed}
+        background={Boolean(doing.background)}
+      />
       <AgentMenuTrigger name={t.name} id={t.id}>
         {(close) => (
           <>
@@ -361,15 +438,27 @@ function AgentRow({
   );
 }
 
-function rollupCounts(below: TrajectoryInfo[], tiers: Tiers, needs: Need[]) {
-  const working = below.filter((x) => x.state === "running").length;
-  const quiet = below.filter((x) => tiers.quiet.has(x.name)).length;
-  const idle = below.length - working - quiet;
-  const names = new Set(below.map((x) => x.name));
-  const asks = needs.filter((need) => names.has(need.who ?? "")).length;
-  const unread = below.reduce((sum, x) => sum + (tiers.unseen.get(x.name) ?? 0), 0);
-  const spend = below.reduce((sum, x) => sum + x.cost, 0);
-  const summary = `${below.length} agents, ${working} working, ${idle} active idle, ${quiet} quiet, ${unread} new, ${asks} asks`;
+function emptyCounts() {
+  return { count: 0, working: 0, quiet: 0, asks: 0, unread: 0, spend: 0 };
+}
+type Counts = ReturnType<typeof emptyCounts>;
+function addMember(to: Counts, t: TrajectoryInfo, tiers: Tiers, asks: number, sub?: Counts) {
+  to.count += 1 + (sub?.count ?? 0);
+  to.working += Number(t.state === "running");
+  to.quiet += Number(tiers.quiet.has(t.name));
+  to.asks += asks;
+  to.unread += tiers.unseen.get(t.name) ?? 0;
+  to.spend += t.cost;
+  if (!sub) return;
+  to.working += sub.working;
+  to.quiet += sub.quiet;
+  to.asks += sub.asks;
+  to.unread += sub.unread;
+  to.spend += sub.spend;
+}
+function rollupCounts({ count, working, quiet, asks, unread, spend }: Counts) {
+  const idle = count - working - quiet;
+  const summary = `${count} agents, ${working} working, ${idle} active idle, ${quiet} quiet, ${unread} new, ${asks} asks`;
   return { working, quiet, idle, asks, unread, spend, summary };
 }
 
@@ -377,23 +466,19 @@ function rollupCounts(below: TrajectoryInfo[], tiers: Tiers, needs: Need[]) {
 function RollUp({
   t,
   below,
-  tiers,
-  needs,
   open,
   here,
   depth,
   onToggle,
 }: {
   t: TrajectoryInfo;
-  below: TrajectoryInfo[];
-  tiers: Tiers;
-  needs: Need[];
+  below: Counts;
   open: boolean;
   here: boolean;
   depth: number;
   onToggle: () => void;
 }) {
-  const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below, tiers, needs);
+  const { working, quiet, idle, asks, unread, spend, summary } = rollupCounts(below);
   return (
     <div className="rollup" data-here={here && !open} style={indent(depth)} data-name={t.name}>
       <button
@@ -406,7 +491,7 @@ function RollUp({
         <span className="chev" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
-        <BranchFacts count={below.length} working={working} idle={idle} quiet={quiet} asks={asks} unread={unread} />
+        <BranchFacts count={below.count} working={working} idle={idle} quiet={quiet} asks={asks} unread={unread} />
       </button>
     </div>
   );
@@ -446,14 +531,20 @@ const statusOptions = [
 ] as const;
 type StatusFilter = (typeof statusOptions)[number][0];
 
+// Resolve the finite set of status prefixes once, not once per agent per keystroke.
+const statusPrefixes = new Map<string, (typeof STATES)[string] | undefined>();
+for (const [name, test] of Object.entries(STATES)) {
+  for (let size = 1; size <= name.length; size++) {
+    const prefix = name.slice(0, size);
+    statusPrefixes.set(prefix, statusPrefixes.has(prefix) ? undefined : test);
+  }
+}
 function matchesTextOrPrefix(state: HostState, tiers: Tiers, t: TrajectoryInfo, word: string) {
-  const states = Object.entries(STATES).filter(([name]) => name.startsWith(word));
   const task = focusOf(state, t.name);
   const named = [t.name, t.purpose, task?.title, task && `#${task.id}`, t.cwd.split("/").pop()].some((part) =>
     part?.toLowerCase().includes(word),
   );
-  const [match] = states;
-  return named || (states.length === 1 && match !== undefined && match[1](state, tiers, t));
+  return named || Boolean(statusPrefixes.get(word)?.(state, tiers, t));
 }
 
 // Rank exact agent names ahead of substring matches. A status prefix must be unambiguous.
@@ -474,7 +565,7 @@ type RosterItem = {
   t: TrajectoryInfo;
   depth: number;
   under?: string | undefined;
-  branch?: { sub: TrajectoryInfo[]; open: boolean; here: boolean };
+  branch?: { sub: Counts; open: boolean; here: boolean };
 };
 
 function visibleAncestors(current: TrajectoryInfo | undefined, byName: Map<string, TrajectoryInfo>) {
@@ -489,8 +580,52 @@ function visibleAncestors(current: TrajectoryInfo | undefined, byName: Map<strin
   return above;
 }
 
+// Keep only direct edges, not a copy of every descendant under every ancestor.
+// primaryKids already bridges side threads. A hidden parent or a directory
+// boundary cuts an edge in this projection only, leaving the child a root.
+function localBranches(state: HostState, shown: TrajectoryInfo[], compare: ReturnType<typeof useRailOrder>["compare"]) {
+  const { primaryKids } = indexOf(state);
+  const visible = new Set(shown);
+  const children = new Set<TrajectoryInfo>();
+  const branches = new Map<string, TrajectoryInfo[]>();
+  for (const t of shown) {
+    const kids = primaryKids.get(t.name)?.filter((child) => visible.has(child) && child.cwd === t.cwd);
+    if (!kids?.length) continue;
+    branches.set(t.name, kids.sort(compare));
+    for (const child of kids) children.add(child);
+  }
+  return { branches, roots: shown.filter((t) => !children.has(t)) };
+}
+
+// Visit children in display order, summing each finished branch into its parent.
+// A collapsed branch contributes counts but doesn't create any descendant rows.
+function branchRows(
+  { branches, roots }: ReturnType<typeof localBranches>,
+  tiers: Tiers,
+  requests: Map<string | null, Need[]>,
+  isOpen: (t: TrajectoryInfo) => boolean,
+  above: Set<string>,
+) {
+  const rows: RosterItem[] = [];
+  function visit(t: TrajectoryInfo, depth: number, visible: boolean): Counts | undefined {
+    const kids = branches.get(t.name);
+    const row: RosterItem = { kind: "row", t, depth };
+    if (visible) rows.push(row);
+    if (!kids) return;
+    const sub = emptyCounts();
+    const open = visible && isOpen(t);
+    if (visible) row.branch = { sub, open, here: above.has(t.name) };
+    for (const child of kids)
+      addMember(sub, child, tiers, requests.get(child.name)?.length ?? 0, visit(child, depth + 1, open));
+    return sub;
+  }
+  for (const t of roots) visit(t, 0, true);
+  return rows;
+}
+
 function agentTree(
   state: HostState,
+  needs: Need[],
   place: Place,
   tiers: Tiers,
   { open, setMany }: ReturnType<typeof useRailFolds>,
@@ -498,33 +633,16 @@ function agentTree(
   order: ReturnType<typeof useRailOrder>,
   status: [StatusFilter, (value: StatusFilter) => void],
 ) {
-  const { byName, primaryKids: tree } = indexOf(state);
+  const { byName } = indexOf(state);
   const current = place.view === "trajectory" ? byName.get(place.name) : undefined;
   const shown = primaryAgents(state)
     .filter((t) => t === current || !tiers.done.has(t.name))
     .sort(order.compare);
-  const kids = (name: string) =>
-    (tree.get(name) ?? [])
-      .filter((t) => (t === current || !tiers.done.has(t.name)) && t.cwd === byName.get(name)?.cwd)
-      .sort(order.compare);
-  const subtrees = new Map<string, TrajectoryInfo[]>();
-  const below = (name: string): TrajectoryInfo[] =>
-    subtrees.get(name) ??
-    (subtrees.set(
-      name,
-      kids(name).flatMap((k) => [k, ...below(k.name)]),
-    ),
-    subtrees.get(name)!);
+  const requests = Map.groupBy(needs, (need) => need.who);
+  const family = localBranches(state, shown, order.compare);
+  const hasKids = (name: string) => family.branches.has(name);
   const above = visibleAncestors(current, byName);
   const isOpen = (t: TrajectoryInfo) => open(t.id, above.has(t.name));
-  function node(t: TrajectoryInfo, depth: number): RosterItem[] {
-    const sub = below(t.name);
-    const row: RosterItem = { kind: "row", t, depth };
-    if (!sub.length) return [row];
-    row.branch = { sub, open: isOpen(t), here: above.has(t.name) };
-    return row.branch.open ? [row, ...kids(t.name).flatMap((k) => node(k, depth + 1))] : [row];
-  }
-
   const words = agentFilterWords(filter);
   const rank = (name: string) =>
     name.toLowerCase() === words[0] ? 0 : words.some((word) => name.toLowerCase().startsWith(word)) ? 1 : 2;
@@ -533,10 +651,9 @@ function agentTree(
         .filter(({ t }) => matches(state, tiers, t, words))
         .sort((a, b) => rank(a.t.name) - rank(b.t.name))
     : [];
-  const children = new Set(shown.flatMap((t) => kids(t.name).map((child) => child.name)));
   const rows: RosterItem[] = words.length
     ? found.map(({ t }) => ({ kind: "row", t, depth: 0, under: topOf(state, t)?.name }))
-    : shown.filter((t) => !children.has(t.name)).flatMap((t) => node(t, 0));
+    : branchRows(family, tiers, requests, isOpen, above);
   return {
     order,
     status,
@@ -545,7 +662,7 @@ function agentTree(
     setTeamsExpanded(expanded: boolean) {
       // Collapse neighbours, not the path to the record currently being read.
       setMany(
-        shown.filter((t) => below(t.name).length && (expanded || !above.has(t.name))).map((t) => t.id),
+        shown.filter((t) => hasKids(t.name) && (expanded || !above.has(t.name))).map((t) => t.id),
         expanded,
       );
     },
@@ -560,7 +677,8 @@ function agentTree(
       (t) => t.cwd,
     ),
     current,
-    below,
+    hasKids,
+    requests,
     isOpen,
     found,
     rows,
@@ -626,7 +744,7 @@ function useAgentKeys(
   place: Place,
   tiers: Tiers,
   current: TrajectoryInfo | undefined,
-  below: (name: string) => TrajectoryInfo[],
+  hasKids: (name: string) => boolean,
   isOpen: (t: TrajectoryInfo) => boolean,
   setOpen: (id: string, open: boolean) => void,
   askFilter: () => void,
@@ -664,7 +782,7 @@ function useAgentKeys(
     function modifiedKey(event: KeyboardEvent) {
       if (event.altKey && (event.code === "ArrowUp" || event.code === "ArrowDown")) walkAgent(event, place);
       else if (event.altKey && (event.code === "ArrowLeft" || event.code === "ArrowRight")) {
-        if (current) foldAgent(event, current, below(current.name).length > 0, isOpen, setOpen);
+        if (current) foldAgent(event, current, hasKids(current.name), isOpen, setOpen);
         if (place.view === "network") {
           event.preventDefault();
           foldRemote(place.address, event.code === "ArrowRight");
@@ -821,18 +939,20 @@ function groupRows(
 function DirectoryHeading({
   item,
   tiers,
-  needs,
+  requests,
   toggle,
   drag,
 }: {
   item: DirectoryRow;
   drag: DragProps;
   tiers: Tiers;
-  needs: Need[];
+  requests: AgentTree["requests"];
   toggle: () => void;
 }) {
   const { cwd, label, agents, open, here } = item;
-  const { working, asks, unread, summary } = rollupCounts(agents, tiers, needs);
+  const counts = emptyCounts();
+  for (const t of agents) addMember(counts, t, tiers, requests.get(t.name)?.length ?? 0);
+  const { working, asks, unread, summary } = rollupCounts(counts);
   const blocked = agents.filter((t) => t.directoryError).length;
   return (
     <div className="directory-heading" data-here={here && !open} data-current-folder={here}>
@@ -1129,7 +1249,7 @@ function RosterOptions({
         }}
         aria-label="Filter by status"
       >
-        {tree.shown.some((t) => tree.below(t.name).length > 0) && (
+        {tree.shown.some((t) => tree.hasKids(t.name)) && (
           <>
             {[true, false].map((open) => (
               <button
@@ -1376,7 +1496,7 @@ function Agents({
 }) {
   const section = useSection("agents");
   const { expanded } = section;
-  const { current, below, isOpen, filtering } = tree;
+  const { current, hasKids, isOpen, filtering } = tree;
   const [local, setLocal] = useState(true);
   useEffect(() => setLocal(true), [current?.id, tree.filter]);
   const remote = useRemoteRail(state, tree.filter, place, tree.count);
@@ -1394,6 +1514,7 @@ function Agents({
   }
   const owners = useOwners();
   const drag = useRailDrag(state, filtering, tree.order, owners);
+  const markRoster = useMarkRoster(state);
   const archiveReasons = manualArchiveBlockReasons(state, new Set());
   const next = nextUnread(state, tiers, place, owners);
   function renderItem(item: GroupRow) {
@@ -1424,7 +1545,7 @@ function Agents({
           key={`directory:${item.cwd}`}
           item={item}
           drag={bases.drag(item.cwd)}
-          needs={needs}
+          requests={tree.requests}
           tiers={tiers}
           toggle={() => toggleDirectory(item)}
         />
@@ -1434,8 +1555,6 @@ function Agents({
       <RollUp
         t={t}
         below={item.branch.sub}
-        tiers={tiers}
-        needs={needs}
         open={item.branch.open}
         here={item.branch.here}
         depth={depth}
@@ -1445,7 +1564,8 @@ function Agents({
     return (
       <AgentRow
         key={t.name}
-        teamSize={item.branch?.sub.length ?? 0}
+        roster={markRoster}
+        teamSize={item.branch?.sub.count ?? 0}
         branch={branch}
         state={state}
         t={t}
@@ -1468,7 +1588,7 @@ function Agents({
   const position = useRosterPosition(current, expanded, filtering, selectedIndex);
   const controls = useRosterSearch(tree, section, position, remote, drawn, compact, filter, setFilter);
   const { askFilter, finishSearch, matchesInOrder, resetSearch, first } = controls;
-  useAgentKeys(state, place, tiers, current, below, isOpen, setOpen, askFilter, next, remote.foldAgent);
+  useAgentKeys(state, place, tiers, current, hasKids, isOpen, setOpen, askFilter, next, remote.foldAgent);
 
   function expandTeams(open: boolean) {
     finishSearch();
@@ -2444,7 +2564,7 @@ function WorkspaceRail({ state, place, needs }: RailInputs) {
   const compact = useCompactRail();
   const order = useRailOrder();
   const model =
-    state && tiers ? { state, tiers, tree: agentTree(state, place, tiers, folds, terms, order, status) } : null;
+    state && tiers ? { state, tiers, tree: agentTree(state, needs, place, tiers, folds, terms, order, status) } : null;
   return (
     <FoldUnpinnedInstruments.Provider value={place.view !== "place" && !state?.views.some((view) => view.pinned)}>
       <RailDrawer

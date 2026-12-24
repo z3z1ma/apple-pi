@@ -1,6 +1,6 @@
 // What somebody wrote, set as words: Markdown without raw HTML or remote images, with each exact reference
 // shown as a chip that names its target and previews it.
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -244,6 +244,21 @@ function ViewBlock({
   );
 }
 
+// Only text and caret placement affect the Markdown tree. Line selections,
+// attribution and view state still reach its descendants through context.
+const ParsedWords = memo(function ParsedWords({ words, caret }: { words: string; caret: boolean }) {
+  return (
+    <Markdown
+      remarkPlugins={[remarkGfm, remarkMath, remarkBreaks, remarkRefs]}
+      rehypePlugins={caret ? [rehypeTypingCaret] : []}
+      components={components}
+      urlTransform={(url) => url}
+    >
+      {words}
+    </Markdown>
+  );
+});
+
 export function Words({
   text,
   className = "",
@@ -265,14 +280,7 @@ export function Words({
       <Written.Provider value={source}>
         <Saying.Provider value={said}>
           <Raw.Provider value={words}>
-            <Markdown
-              remarkPlugins={[remarkGfm, remarkMath, remarkBreaks, remarkRefs]}
-              rehypePlugins={typing && refs.length === 0 ? [rehypeTypingCaret] : []}
-              components={components}
-              urlTransform={(url) => url}
-            >
-              {words}
-            </Markdown>
+            <ParsedWords words={words} caret={typing && refs.length === 0} />
           </Raw.Provider>
         </Saying.Provider>
       </Written.Provider>

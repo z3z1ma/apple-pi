@@ -3,7 +3,7 @@ import { session } from "./identity.ts";
 import { humanAuthor, recipientLabel, personAddress } from "./identity.ts";
 // A cited reference opened beside the work: a file with its cited lines marked, an image in a fixed frame, or an
 // entry or message drawn as the record draws it. Each can be attached to the human's next message.
-import { useContext, useEffect, useRef, useState, type MouseEvent } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { parseReference } from "../references.ts";
 import * as api from "./api.ts";
 import { type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
@@ -107,15 +107,51 @@ function filePick(range: Range, line: number) {
   return line >= range.from && line <= range.to ? range : { from: line, to: line };
 }
 
+// Keep all wrapped lines selectable and available to browser find. Reconcile
+// only the chunks whose local highlight changed; actions on the container
+// always see the latest selection, workspace and menu state.
+const chunkSize = 128;
+const LineChunk = memo(function LineChunk({ lines, start, from, to }: Range & { lines: string[]; start: number }) {
+  return lines.slice(start, start + chunkSize).map((text, index) => {
+    const n = start + index + 1;
+    return (
+      <div key={n} data-line={n} className={n >= from && n <= to ? "line marked" : "line"}>
+        <button className="n" tabIndex={-1} aria-label={`Line ${n}`}>
+          {n}
+        </button>
+        <pre>{text}</pre>
+      </div>
+    );
+  });
+});
+const FileLines = memo(function FileLines({ lines, from, to }: Range & { lines: string[] }) {
+  return Array.from({ length: Math.ceil(lines.length / chunkSize) }, (_, i) => {
+    const start = i * chunkSize;
+    const first = Math.max(start + 1, from);
+    const last = Math.min(start + chunkSize, to);
+    return (
+      <LineChunk
+        key={start}
+        lines={lines}
+        start={start}
+        from={first <= last ? first : 0}
+        to={first <= last ? last : 0}
+      />
+    );
+  });
+});
+
 function FileContents({
   path,
   file,
+  lines,
   range,
   choose,
   setRange,
 }: {
   path: string;
   file: TaskFile | undefined;
+  lines: string[];
   range: Range;
   choose: (n: number, extend: boolean) => void;
   setRange: (range: Range) => void;
@@ -129,12 +165,7 @@ function FileContents({
     if (!file?.ok) return;
     const reference = `file:${path}@${file.revision}#L${chosen.from}-L${chosen.to}`;
     const label = `${path.split("/").pop()} · lines ${chosen.from}–${chosen.to}`;
-    const quote =
-      words ??
-      file.text
-        .split("\n")
-        .slice(chosen.from - 1, chosen.to)
-        .join("\n");
+    const quote = words ?? lines.slice(chosen.from - 1, chosen.to).join("\n");
     const actions = [
       { label: "Attach", run: () => pick(reference) },
       { label: "Copy text", run: () => copyEvidence(quote) },
@@ -154,7 +185,10 @@ function FileContents({
     setRange(chosen);
     menu.open(source, point, label, actions, words !== undefined);
   };
-  const contextLine = (event: MouseEvent<HTMLDivElement>, line: number) => {
+  const contextLine = (event: MouseEvent<HTMLDivElement>) => {
+    const row = elementOf(event.target as Node)?.closest<HTMLElement>(".line[data-line]");
+    if (!row || !event.currentTarget.contains(row)) return;
+    const line = Number(row.dataset.line);
     const point = { x: event.clientX, y: event.clientY };
     let target = filePick(range, line);
     let words: string | undefined;
@@ -169,38 +203,29 @@ function FileContents({
     }
     event.preventDefault();
     event.stopPropagation();
-    open(event.currentTarget, point, target, words);
+    open(row, point, target, words);
   };
   return (
-    <div className="file-view" ref={view}>
-      {file?.ok &&
-        !isImage(path) &&
-        file.text.split("\n").map((line, i) => (
-          <div
-            key={i}
-            data-line={i + 1}
-            className={i + 1 >= range.from && i + 1 <= range.to ? "line marked" : "line"}
-            onPointerDown={(event) => {
-              if (event.button === 2) event.preventDefault();
-            }}
-            onContextMenu={(event) => contextLine(event, i + 1)}
-          >
-            <button
-              className="n"
-              tabIndex={-1}
-              aria-label={`Line ${i + 1}`}
-              onClick={(event) => choose(i + 1, event.shiftKey)}
-              onKeyDown={(event) => {
-                if (!isMenuKey(event)) return;
-                event.preventDefault();
-                open(event.currentTarget, menuPoint(event.currentTarget), filePick(range, i + 1));
-              }}
-            >
-              {i + 1}
-            </button>
-            <pre>{line}</pre>
-          </div>
-        ))}
+    <div
+      className="file-view"
+      ref={view}
+      onPointerDown={(event) => {
+        if (event.button === 2 && event.target instanceof Element && event.target.closest(".line[data-line]"))
+          event.preventDefault();
+      }}
+      onContextMenu={contextLine}
+      onClick={(event) => {
+        if (event.target instanceof HTMLButtonElement && event.target.matches(".line > .n"))
+          choose(Number(event.target.parentElement!.dataset.line), event.shiftKey);
+      }}
+      onKeyDown={(event) => {
+        const source = event.target;
+        if (!isMenuKey(event) || !(source instanceof HTMLButtonElement) || !source.matches(".line > .n")) return;
+        event.preventDefault();
+        open(source, menuPoint(source), filePick(range, Number(source.parentElement!.dataset.line)));
+      }}
+    >
+      <FileLines lines={lines} from={range.from} to={range.to} />
       {menu.menu}
     </div>
   );
@@ -209,13 +234,13 @@ function FileContents({
 function FileAttachment({
   path,
   revision,
-  text,
+  lines,
   shown,
   setRange,
 }: {
   path: string;
   revision: string;
-  text: string;
+  lines: string[];
   shown: Range;
   setRange: (range: Range) => void;
 }) {
@@ -226,7 +251,7 @@ function FileAttachment({
     Number.isInteger(shown.to) &&
     shown.from >= 1 &&
     shown.to >= shown.from &&
-    shown.to <= text.split("\n").length;
+    shown.to <= lines.length;
   return (
     <form
       className="lines"
@@ -262,10 +287,7 @@ function FileAttachment({
         <AnnotationButton
           reference={reference}
           label={`${path.split("/").pop()} · lines ${shown.from}–${shown.to}`}
-          quote={text
-            .split("\n")
-            .slice(shown.from - 1, shown.to)
-            .join("\n")}
+          quote={lines.slice(shown.from - 1, shown.to).join("\n")}
         />
       )}
     </form>
@@ -356,9 +378,9 @@ function useFileEvidence(path: string) {
   const { state } = useContext(Workspace);
   const view = useViewRoot();
   const root =
-    [view, session()?.cwd, ...(state?.trajectories.map((agent) => agent.cwd) ?? [])].find((base) =>
-      candidateCodebasePath(base, path),
-    ) ?? view;
+    [view, session()?.cwd].find((base) => candidateCodebasePath(base, path)) ??
+    state?.trajectories.find((agent) => candidateCodebasePath(agent.cwd, path))?.cwd ??
+    view;
   const candidate = candidateCodebasePath(root, path);
   const [loaded, setLoaded] = useState<Awaited<ReturnType<typeof readFileEvidence>>>();
   useEffect(() => {
@@ -378,6 +400,7 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
   const pinned = revision ?? undefined;
   const selection = fragment ?? undefined;
   const { file, livePath } = useFileEvidence(path);
+  const lines = useMemo(() => (file?.ok ? file.text.split("\n") : []), [file]);
   const { marked, range, shown, setRange, choose } = useFileSelection(selection);
   return (
     <section className="evidence file-place">
@@ -392,9 +415,9 @@ function FileEvidence({ value, onClose }: { value: string; onClose: () => void }
       ) : (
         <>
           <FileHeading path={path} pinned={pinned} file={file} marked={marked} livePath={livePath} />
-          <FileContents path={path} file={file} range={range} choose={choose} setRange={setRange} />
+          <FileContents path={path} file={file} lines={lines} range={range} choose={choose} setRange={setRange} />
           {file?.ok && (
-            <FileAttachment path={path} revision={file.revision} text={file.text} shown={shown} setRange={setRange} />
+            <FileAttachment path={path} revision={file.revision} lines={lines} shown={shown} setRange={setRange} />
           )}
         </>
       )}

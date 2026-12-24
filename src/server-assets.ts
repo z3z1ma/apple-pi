@@ -3,23 +3,38 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename } from "node:path";
-import { resourceFile } from "./layout.ts";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
+import { packedUI, resourceFile } from "./layout.ts";
 import { readBody, send } from "./server-http.ts";
 
+type Asset = [path: string, type: string, packed?: boolean];
+const unpack = promisify(gunzip);
+function ui(name: string, type: string): Asset {
+  const packed = packedUI(name);
+  return packed ? [packed, type, true] : [resourceFile(`dist/ui/${name}`), type];
+}
+
+// Offline authoring fulfills requests locally, without HTTP content negotiation.
+export async function decodedAsset(file: Asset) {
+  const body = await readFile(file[0]);
+  return file[2] ? unpack(body) : body;
+}
+
 // The page and its bundle hold no workspace data, so any request on the server's own host gets them.
-const page: [string, string] = [resourceFile("ui/index.html"), "text/html"];
-const files: Record<string, [string, string]> = {
+const page: Asset = [resourceFile("ui/index.html"), "text/html"];
+const files: Record<string, Asset> = {
   "/": page,
-  "/app.js": [resourceFile("dist/ui/app.js"), "text/javascript"],
-  "/app.css": [resourceFile("dist/ui/app.css"), "text/css"],
-  "/app.js.map": [resourceFile("dist/ui/app.js.map"), "application/json"],
-  "/app.css.map": [resourceFile("dist/ui/app.css.map"), "application/json"],
+  "/app.js": ui("app.js", "text/javascript"),
+  "/app.css": ui("app.css", "text/css"),
+  "/app.js.map": ui("app.js.map", "application/json"),
+  "/app.css.map": ui("app.css.map", "application/json"),
   // The host's components for an agent's HTML page, which the page's own frame cannot fetch; the page sends them to it.
-  "/frame.js": [resourceFile("dist/ui/frame.js"), "text/javascript"],
-  "/frame.css": [resourceFile("dist/ui/frame.css"), "text/css"],
+  "/frame.js": ui("frame.js", "text/javascript"),
+  "/frame.css": ui("frame.css", "text/css"),
 };
 // Each view of the workspace has its own address, and every one of them is the same page.
-export const staticFile = (path: string): [string, string] | undefined =>
+export const staticFile = (path: string): Asset | undefined =>
   files[path] ??
   (/^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|changes|files)$/.test(
     path,
@@ -28,7 +43,7 @@ export const staticFile = (path: string): [string, string] | undefined =>
     : /^\/fonts\/[\w.-]+\.woff2?$/.test(path)
       ? [resourceFile(`dist/ui/fonts/${basename(path)}`), `font/${path.split(".").pop()}`]
       : /^\/(chunks|frame-drawing)\/[\w.-]+\.js(\.map)?$/.test(path)
-        ? [resourceFile(`dist/ui${path}`), path.endsWith(".map") ? "application/json" : "text/javascript"]
+        ? ui(path.slice(1), path.endsWith(".map") ? "application/json" : "text/javascript")
         : undefined);
 
 export const frameHeaders = {
@@ -52,7 +67,7 @@ function acceptsGzip(header: string | undefined) {
   });
 }
 
-async function sendAsset(request: IncomingMessage, response: ServerResponse, path: string, type: string, body: Buffer) {
+function validateAsset(request: IncomingMessage, response: ServerResponse, path: string, body: Buffer) {
   // Hash the file we actually read: a host can span multiple in-place builds.
   // Identity and gzip are equivalent but not byte-identical (weak validator).
   const digest = createHash("sha256").update(body).digest("hex");
@@ -67,9 +82,19 @@ async function sendAsset(request: IncomingMessage, response: ServerResponse, pat
   if (validators === "*" || validators?.split(",").some((item) => item.trim().replace(/^W\//, "") === tag)) {
     response.writeHead(304);
     response.end();
-    return;
+    return undefined;
   }
-  if (
+  return digest;
+}
+
+async function sendAsset(request: IncomingMessage, response: ServerResponse, path: string, file: Asset, body: Buffer) {
+  const digest = validateAsset(request, response, path, body);
+  if (!digest) return;
+  const [, type, packed] = file;
+  if (packed) {
+    if (acceptsGzip(request.headers["accept-encoding"])) response.setHeader("content-encoding", "gzip");
+    else body = await unpack(body);
+  } else if (
     body.length >= 1024 &&
     (type === "text/javascript" || type === "text/css") &&
     acceptsGzip(request.headers["accept-encoding"])
@@ -107,6 +132,6 @@ export async function serveStatic(request: IncomingMessage, response: ServerResp
   if (request.method !== "GET" || !file) return false;
   const body = await readFile(file[0]);
   if (file === page) send(response, 200, file[1], body);
-  else await sendAsset(request, response, path, file[1], body);
+  else await sendAsset(request, response, path, file, body);
   return true;
 }

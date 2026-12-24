@@ -176,11 +176,29 @@ function stateData(group: Group): StateFile {
   if (!Array.isArray(data.events)) throw Error(`Invalid task state history: ${stateFile(group)}`);
   return data;
 }
+// State and history share a single group-wide file. Project only known tasks,
+// in task order, without parsing the same file once per task.
+export function groupTaskState(group: Group) {
+  const tasks = listTasks(group);
+  const data = tasks.length ? stateData(group) : undefined;
+  function ordered<T extends TaskState>(rows: T[]) {
+    const byTask = Map.groupBy(rows, (row) => row.task_id);
+    return tasks.flatMap(({ id }) => byTask.get(id) ?? []);
+  }
+  return {
+    get states() {
+      return ordered(data?.states ?? []);
+    },
+    get events() {
+      return ordered(data?.events ?? []);
+    },
+  };
+}
 export function listTaskStateEvents(group: Group, id: number): TaskStateEvent[] {
   record(group, id);
   return stateData(group).events.filter((event) => event.task_id === id);
 }
-export function listTaskStates(group: Group, id: number): TaskState[] {
+function listTaskStates(group: Group, id: number): TaskState[] {
   record(group, id);
   return stateData(group).states.filter((state) => state.task_id === id);
 }

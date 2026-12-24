@@ -71,6 +71,16 @@ export function migrateNetworkMail(db: DatabaseSync) {
   }
 }
 
+// Owners see every agent with its default sharing setting. For other readers,
+// start with grants in this installation, not every private trajectory. This
+// is only a shortlist: effectiveRule must still honor more specific denials.
+function directorySource(owned: boolean) {
+  if (owned) return `trajectories t LEFT JOIN network_access a ON a.scope=?1 AND a.agent=t.id AND a.audience=''`;
+  return `network_access a JOIN trajectories t ON t.id=a.agent
+    AND a.scope=?1 AND a.audience IN (?3,?4,'') AND a.visibility!='private'
+    AND a.rowid=(${effectiveRule("t.id")})`;
+}
+
 export function networkMailStore(db: DatabaseSync) {
   let activeScope: string | undefined;
   return {
@@ -145,9 +155,9 @@ export function networkMailStore(db: DatabaseSync) {
             WHERE f.trajectory_id=t.id AND f.ended_at IS NULL AND tasks.status!='closed') END AS focus,
           c.text AS claim, c.at AS claimedAt, coalesce(a.visibility,'private') AS visibility,
           CASE WHEN ?5 THEN (SELECT count(*) FROM entries e WHERE e.trajectory_id=t.id AND e.source!='human' AND e.type NOT IN ('model_change','thinking_level_change') AND coalesce(e.role,'')!='system') END AS written
-          FROM trajectories t LEFT JOIN network_access a ON a.rowid=(${effectiveRule("t.id")})
+          FROM ${directorySource(owned)}
           LEFT JOIN network_claims c ON c.agent=t.id AND c.scope=?1
-          WHERE t.retired_at IS NULL AND t.id!='workspace' AND (?2 OR a.visibility != 'private')
+          WHERE t.retired_at IS NULL AND t.id!='workspace'
             AND t.id NOT IN (SELECT trajectory_id FROM supervisors)
           ${ids ? "AND t.id IN (SELECT value FROM json_each(?6))" : ""} ORDER BY t.created_at,t.rowid`)
           .all(

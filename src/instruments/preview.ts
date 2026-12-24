@@ -7,7 +7,7 @@ import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, type Browser, type Page, type Request } from "playwright-core";
 import { isNative, resourceFile, runtimeCommand } from "../layout.ts";
-import { frameHeaders, staticFile } from "../server-assets.ts";
+import { decodedAsset, frameHeaders, staticFile } from "../server-assets.ts";
 
 type Diagnostic = (message: string) => void;
 const { positionals, values } = parseArgs({
@@ -112,12 +112,12 @@ function response(request: Request, error: Diagnostic) {
   return asset(pathname);
 }
 
-function asset(pathname: string) {
+async function asset(pathname: string) {
   if (pathname === "/") return { contentType: "text/html", body: shell };
   if (pathname === "/input") return { json: view };
   if (pathname === "/preview.js") return { contentType: "text/javascript", path: bundle };
   const file = staticFile(pathname);
-  return file && { contentType: file[1], path: file[0] };
+  return file && { contentType: file[1], body: await decodedAsset(file) };
 }
 
 async function prepare(page: Page, error: Diagnostic) {
@@ -127,7 +127,7 @@ async function prepare(page: Page, error: Diagnostic) {
   });
   await page.context().route("**/*", async (route) => {
     try {
-      const reply = response(route.request(), error);
+      const reply = await response(route.request(), error);
       if (reply) await route.fulfill(reply);
       else await route.abort();
     } catch (reason) {

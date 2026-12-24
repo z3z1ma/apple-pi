@@ -4,7 +4,7 @@ import { personalKey } from "./identity.ts";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { soundId } from "../core/desktop-preferences.ts";
-import { decodePreference, savePreference } from "./preferences.ts";
+import { decodePreference, preferenceChanged, savePreference } from "./preferences.ts";
 
 export type SoundId = z.infer<typeof soundId>;
 export const SOUND_OPTIONS: readonly { id: SoundId; label: string }[] = [
@@ -45,12 +45,15 @@ export function useSoundPreferences() {
   const [value, setValue] = useState(getSoundPreferences);
   useEffect(() => {
     const update = () => setValue(getSoundPreferences());
+    const changed = (event: StorageEvent) => {
+      if (preferenceChanged(event, KEY)) update();
+    };
     window.addEventListener(KEY, update);
-    window.addEventListener("storage", update);
+    window.addEventListener("storage", changed);
     update();
     return () => {
       window.removeEventListener(KEY, update);
-      window.removeEventListener("storage", update);
+      window.removeEventListener("storage", changed);
     };
   }, []);
   return value;

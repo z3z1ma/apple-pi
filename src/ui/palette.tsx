@@ -523,7 +523,7 @@ function sessionLines(state: HostState | undefined, navigate: (path: string) => 
       group: "Go" as const,
       label: `Terminal ${term.opened_by} · ${term.foreground}`,
       hint: term.id.slice(0, 8),
-      mark: state.trajectories.some((t) => t.name === term.opened_by) ? term.opened_by : undefined,
+      mark: indexOf(state).byName.has(term.opened_by) ? term.opened_by : undefined,
       ...destination(navigate, paths.terminal(term.id)),
     })),
     ...(state.browsers?.map((b) => ({
@@ -531,25 +531,29 @@ function sessionLines(state: HostState | undefined, navigate: (path: string) => 
       group: "Go" as const,
       label: `Browser ${b.opened_by} · ${b.title || b.url}`,
       hint: b.id.slice(0, b.id.startsWith("native-") ? 15 : 8),
-      mark: state.trajectories.some((t) => t.name === b.opened_by) ? b.opened_by : undefined,
+      mark: indexOf(state).byName.has(b.opened_by) ? b.opened_by : undefined,
       ...destination(navigate, paths.browser(b.id)),
     })) ?? []),
   ];
 }
-function placeLines(state: HostState | undefined, views: TaskView[], split: boolean): Line[] {
-  const navigate = split ? openSplit : go;
-  return [
-    ...(state?.tasks.map((task) => ({
+function taskLines(state: HostState | undefined, navigate: (path: string) => void): Line[] {
+  return (
+    state?.tasks.map((task) => ({
       id: `task:${task.id}`,
-      group: "Go" as const,
+      group: "Go",
       label: `Task ${task.id}: ${task.title}`,
       task,
       hint: task.status,
       ended: task.status === "closed",
       ...destination(navigate, paths.task(task.id)),
-    })) ?? []),
+    })) ?? []
+  );
+}
+function instrumentLines(state: HostState | undefined, views: TaskView[], split: boolean): Line[] {
+  const tasks = views.length ? new Map(state?.tasks.map((task) => [task.id, task])) : undefined;
+  return [
     ...views.map((v) => {
-      const task = state?.tasks.find((t) => t.id === v.task);
+      const task = tasks?.get(v.task);
       return {
         id: `view:${v.path}`,
         group: "Go" as const,
@@ -566,6 +570,13 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
       hint: v.agent,
       run: () => (split ? openSplit(paths.place(v.agent, v.path)) : openPlace(v.agent, v.path)),
     })) ?? []),
+  ];
+}
+function placeLines(state: HostState | undefined, views: TaskView[], split: boolean): Line[] {
+  const navigate = split ? openSplit : go;
+  return [
+    ...taskLines(state, navigate),
+    ...instrumentLines(state, views, split),
     ...sessionLines(state, navigate),
     ...(state?.commands.map((c) => ({
       id: `cmd:${c.id}`,
@@ -590,6 +601,27 @@ function recordLines(navigate: (path: string) => void): Line[] {
   ];
 }
 
+function agentLines(state: HostState | undefined, order: Order, tiers: Tiers | null, split: boolean): Line[] {
+  if (!state) return [];
+  const navigate = split ? openSplit : go;
+  const now = Date.now();
+  return order.map((t) => {
+    const { word: words, ring, needs } = activity(state, t, now);
+    const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
+    return {
+      id: `go:${t.name}`,
+      group: "Go" as const,
+      label: t.name,
+      sub: focusOf(state, t.name)?.title ?? purpose,
+      alias: `${t.cwd} ${purpose ?? ""}`,
+      hint: tiers && isArchived(tiers, t) ? `on leave · ${words}` : words,
+      mark: t.name,
+      ring,
+      needs,
+      ...destination(navigate, paths.trajectory(t.name)),
+    };
+  });
+}
 function goLines(
   state: HostState | undefined,
   order: Order,
@@ -603,8 +635,6 @@ function goLines(
   root: string,
 ): Line[] {
   const navigate = split ? openSplit : go;
-  const now = Date.now();
-  const doing = (name: string) => activity(state!, indexOf(state!).byName.get(name)!, now);
   return [
     ...(!split && /^[~/.]/.test(path)
       ? [
@@ -662,22 +692,7 @@ function goLines(
           },
         ]
       : []),
-    ...order.map((t) => {
-      const { word: words, ring, needs } = doing(t.name);
-      const purpose = (t as { purpose?: string | null }).purpose ?? undefined;
-      return {
-        id: `go:${t.name}`,
-        group: "Go" as const,
-        label: t.name,
-        sub: focusOf(state!, t.name)?.title ?? purpose,
-        alias: `${t.cwd} ${purpose ?? ""}`,
-        hint: tiers && isArchived(tiers, t) ? `on leave · ${words}` : words,
-        mark: t.name,
-        ring,
-        needs,
-        ...destination(navigate, paths.trajectory(t.name)),
-      };
-    }),
+    ...agentLines(state, order, tiers, split),
     ...(split ? [] : contextLines(picked, stack)),
     ...placeLines(state, views, split),
   ];
@@ -1388,8 +1403,7 @@ function usePromptLines(open: boolean, mode: Mode, place: Place): Line[] {
   }));
 }
 
-const palettePlaceQuery = (places: boolean, filter: Filter, path: string) =>
-  places && (filter === "All" || filter === "Agents") ? path : "";
+const agentScope = (places: boolean, filter: Filter) => places && (filter === "All" || filter === "Agents");
 
 function useRemoteLines(state: HostState | undefined, enabled: boolean, split: boolean): Line[] {
   const owners = useOwners();
@@ -1432,7 +1446,7 @@ function paletteOrder(state: HostState | undefined) {
   return state ? roster(state).map(({ t }) => t) : [];
 }
 function usePastDestinations(places: boolean, filter: Filter, path: string, split: boolean) {
-  const placeQuery = palettePlaceQuery(places, filter, path);
+  const placeQuery = agentScope(places, filter) ? path : "";
   const navigate = split ? openSplit : go;
   const retired = useRetired(placeQuery, navigate);
   const ended = useEndedTerminals(filter === "All" ? placeQuery : "", navigate);
@@ -1463,21 +1477,30 @@ function usePaletteLines(
 
   const root = useViewRoot();
   const destinations = useDesktopDestinations(state);
-  const remote = useRemoteLines(state, places, split);
+  const remote = useRemoteLines(state, agentScope(places, filter), split);
   const history = usePastDestinations(places, filter, path, split);
   if (!places) return [];
-  const order = paletteOrder(state);
-  const lines = goLines(destinations, order, path, waiting, picked, stack, views, tiers, split, root);
-  lines.push(...remote);
-  if (!split)
-    lines.push(
-      ...replyLines(replies, state),
-      ...draftLines(open),
-      ...prompts,
-      ...doLines(root, state, order, current, picked, stack, path, open, workspace, search),
-    );
-  lines.push(...launchLines(state, live, split), ...history);
-  return lines;
+  // Don't build thousands of agent actions for every keystroke in an unrelated scope.
+  const drafts = () => [...replyLines(replies, state), ...draftLines(open)];
+  const commands = (order: Order) => [
+    ...prompts,
+    ...doLines(root, state, order, current, picked, stack, path, open, workspace, search),
+  ];
+  const launch = () => launchLines(state, live, split);
+  function build(): Line[] {
+    if (filter === "Tasks") return taskLines(state, split ? openSplit : go);
+    if (filter === "Instruments") return instrumentLines(state, views, split);
+    if (filter === "Drafts") return drafts();
+    const order = paletteOrder(state);
+    if (filter === "Agents") return [...agentLines(state, order, tiers, split), ...remote, ...history];
+    if (filter === "Commands") return split ? launch() : [...commands(order), ...launch()];
+    const lines = goLines(destinations, order, path, waiting, picked, stack, views, tiers, split, root);
+    lines.push(...remote);
+    if (!split) lines.push(...drafts(), ...commands(order));
+    lines.push(...launch(), ...history);
+    return lines;
+  }
+  return build();
 }
 
 // An abbreviated match can help find a launcher, but may not create a session

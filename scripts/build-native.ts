@@ -1,6 +1,7 @@
 // Run with Bun >= 1.4.5. Generate file imports so every resource is embedded in
 // the executable and named independently of Bun's virtual filesystem layout.
-import { copyFileSync, mkdtempSync, readdirSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
+import { copyFileSync, readFileSync, mkdtempSync, readdirSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { buildRelay, relayAsset } from "../src/hub-binary.ts";
@@ -28,6 +29,7 @@ try {
   function tree(name: string, path: string) {
     for (const entry of readdirSync(path, { withFileTypes: true })) {
       const key = `${name}/${entry.name}`;
+      if (key === "dist/ui/gzip") continue; // Only unpacked installs need sidecars.
       if (entry.isDirectory()) tree(key, join(path, entry.name));
       else if (entry.isFile()) file(key, join(path, entry.name));
     }
@@ -42,13 +44,20 @@ try {
   file("pi/package.json", join(piRoot, "package.json"));
   for (const name of ["dark.json", "light.json"])
     file(`pi/theme/${name}`, join(piRoot, "dist/modes/interactive/theme", name));
-  const entries = [...resources];
+  // Store one compressed representation of each browser text asset, including
+  // lazy chunks and their source maps. Preview's standalone entry is read directly.
+  const entries = [...resources].map(([name, path]) => {
+    if (name.startsWith("dist/ui/") && name !== "dist/ui/preview.js" && /\.(?:js|css|map)$/.test(name))
+      return [`gzip:${name}`, path] as const;
+    return [name, path] as const;
+  });
   // Treat copied resources as opaque files, not modules (a .js theme or UI
   // filename can otherwise interfere with the compiler’s module resolution).
   const imports = entries
-    .map(([, path], i) => {
+    .map(([name, path], i) => {
       const copy = join(temporary, `asset-${i}.bin`);
-      copyFileSync(path, copy);
+      if (name.startsWith("gzip:")) writeFileSync(copy, gzipSync(readFileSync(path)));
+      else copyFileSync(path, copy);
       return `import asset${i} from ${JSON.stringify(`./asset-${i}.bin`)} with { type: "file" };`;
     })
     .join("\n");

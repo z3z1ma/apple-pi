@@ -340,9 +340,22 @@ export function readScore(
   }
   function collectHolds() {
     // A human's hold of a terminal is private: drawn as an unrecorded run on the human's lane.
+    // Walk each terminal backwards once instead of rescanning all later events
+    // for each hold. Keep the earliest subsequent release *time*, even under
+    // clock reversal and even if the release falls beyond the visible window.
     const holds = all<HoldRow>(
-      `SELECT e.created_at, (SELECT min(n.created_at) FROM terminal_events n WHERE n.terminal_id = e.terminal_id AND n.id > e.id AND n.event IN ('released control', 'ended')) AS next_at
-   FROM terminal_events e WHERE e.actor IS NULL AND e.event IN ('opened', 'took control') AND e.created_at <= ? ORDER BY e.id`,
+      `WITH starts AS MATERIALIZED (
+         SELECT id,terminal_id,created_at FROM terminal_events
+         WHERE actor IS NULL AND event IN ('opened','took control') AND created_at<=?
+       ), events AS (
+         SELECT *,0 AS closing FROM starts UNION ALL
+         SELECT id,terminal_id,created_at,1 FROM terminal_events
+          WHERE event IN ('released control','ended') AND terminal_id IN (SELECT terminal_id FROM starts)
+       ), spans AS (
+         SELECT id,created_at,closing,min(created_at) FILTER (WHERE closing) OVER (
+           PARTITION BY terminal_id ORDER BY id DESC ROWS UNBOUNDED PRECEDING
+         ) AS next_at FROM events
+       ) SELECT created_at,next_at FROM spans WHERE NOT closing ORDER BY id`,
       hi,
     ).filter((s) => ms(s.next_at) >= from);
     for (const s of holds)

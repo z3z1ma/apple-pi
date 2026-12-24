@@ -66,7 +66,9 @@ export class Inbox {
           PRAGMA user_version=1;`);
         // Keep v1 tables/columns for compatibility with existing installations. The
         // legacy eligibility and decisions fields are retained, never populated anew.
-        this.db.exec(`CREATE TABLE IF NOT EXISTS review_dispositions (
+        // Serve the newest page in display order without sorting stored messages.
+        this.db.exec(`CREATE INDEX IF NOT EXISTS activity_feed ON items(occurred_at DESC,source_key,event_id,revision);
+          CREATE TABLE IF NOT EXISTS review_dispositions (
           source_key TEXT NOT NULL, event_id TEXT NOT NULL, revision TEXT NOT NULL,
           disposition TEXT NOT NULL CHECK(disposition IN ('pass','consider','ask')),
           note TEXT NOT NULL, reviewed_at TEXT NOT NULL,

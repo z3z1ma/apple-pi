@@ -51,7 +51,7 @@ export function agentFilterWords(filter: string) {
 function Archive({ state, tiers, open }: { state: api.HostState; tiers: Tiers; open: boolean }) {
   const [filter, setFilter] = useState("");
   const field = useRef<HTMLInputElement>(null);
-  const archive = state.trajectories.filter((t) => isArchived(tiers, t));
+  const archive = open ? state.trajectories.filter((t) => isArchived(tiers, t)) : [];
   const words = agentFilterWords(filter);
   const found = archive
     .filter((t) =>
@@ -66,6 +66,7 @@ function Archive({ state, tiers, open }: { state: api.HostState; tiers: Tiers; o
   useEffect(() => {
     if (open) field.current?.focus();
   }, [open]);
+  if (!open) return null;
   return (
     <>
       <label className="archive-filter">
@@ -81,23 +82,22 @@ function Archive({ state, tiers, open }: { state: api.HostState; tiers: Tiers; o
       <p className="archive-count" role="status">
         {found.length} of {archive.length} on leave
       </p>
-      {open &&
-        found.slice(0, drawn).map((t) => (
-          <div key={t.id} className="archive-item">
-            <RecordLink state={state} name={t.name} purpose={t.purpose} />
-            <When at={t.last_entry_at ?? t.created_at} />
-            <button
-              className="link"
-              aria-label={`Restore ${t.name}`}
-              onClick={() => (field.current?.focus(), notDone(t.id))}
-            >
-              Restore
-            </button>
-            <RetireAction state={state} info={t} className="link" onRetired={closeLibrary} />
-            {t.purpose && <span className="library-purpose">{t.purpose}</span>}
-          </div>
-        ))}
-      {open && drawn < found.length && <p ref={marker} />}
+      {found.slice(0, drawn).map((t) => (
+        <div key={t.id} className="archive-item">
+          <RecordLink state={state} name={t.name} purpose={t.purpose} />
+          <When at={t.last_entry_at ?? t.created_at} />
+          <button
+            className="link"
+            aria-label={`Restore ${t.name}`}
+            onClick={() => (field.current?.focus(), notDone(t.id))}
+          >
+            Restore
+          </button>
+          <RetireAction state={state} info={t} className="link" onRetired={closeLibrary} />
+          {t.purpose && <span className="library-purpose">{t.purpose}</span>}
+        </div>
+      ))}
+      {drawn < found.length && <p ref={marker} />}
       {found.length === 0 && <p className="empty">{archive.length ? "No match" : "No agents on leave"}</p>}
     </>
   );

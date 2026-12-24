@@ -1,11 +1,11 @@
 import { createPortal } from "react-dom";
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type UsageGroup, type UsageHistory, type UsageMeasure, type UsagePeriod } from "../core/usage-history.ts";
 import { type HostState, usageHistory } from "./api.ts";
 import { HostPerformance } from "./host-performance.tsx";
 import { Mark } from "./marks.tsx";
 import { session } from "./identity.ts";
-import { dollars } from "./facts.ts";
+import { dollars, useMarkRoster } from "./facts.ts";
 import { Kbd, KEYS } from "./keys.tsx";
 import { cost, full, type InspectGroup, share, totalTokens, UsageVisuals, type UsageMetric } from "./usage-visuals.tsx";
 import "./usage-inspector.css";
@@ -91,12 +91,13 @@ function Measures({ row, visible, total }: { row: UsageMeasure; visible: typeof 
   );
 }
 
+const byLabel = new Intl.Collator(undefined, { numeric: true });
 type Sort = { column: string; direction: "ascending" | "descending" };
 function sortedRows(rows: GroupRow[], { column, direction }: Sort) {
   const measure = columns.find(({ name }) => name === column);
   const sign = direction === "ascending" ? 1 : -1;
   return [...rows].sort((a, b) => {
-    if (!measure) return sign * a.label.localeCompare(b.label, undefined, { numeric: true });
+    if (!measure) return sign * byLabel.compare(a.label, b.label);
     const left = measure.value(a);
     const right = measure.value(b);
     // Missing measurements stay below real zeroes in either direction.
@@ -363,17 +364,17 @@ function Breakdown({
   );
 }
 
-function History({
-  data,
-  state,
-  metric,
-  setMetric,
-}: {
+// The historical table and charts read live state only for agent marks.
+function OpenHistory({ state, ...props }: HistoryProps) {
+  return <History {...props} state={useMarkRoster(state)} />;
+}
+type HistoryProps = {
   data: UsageHistory;
   state: HostState;
   metric: UsageMetric;
   setMetric: (metric: UsageMetric) => void;
-}) {
+};
+const History = memo(function History({ data, state, metric, setMetric }: HistoryProps) {
   const inspect = useRef<InspectGroup>(null);
   return (
     <>
@@ -422,7 +423,7 @@ function History({
       </details>
     </>
   );
-}
+});
 
 function useUsageSnapshot(open: boolean, lost: boolean, period: UsagePeriod, group: UsageGroup) {
   const [revision, setRevision] = useState(0);
@@ -562,7 +563,7 @@ export function UsageInspector({ spend, lost, state }: { spend: number; lost: bo
             </div>
           </header>
           <div className="usage-body" aria-busy={!lost && loading}>
-            {open && data && <History data={data} state={state} metric={metric} setMetric={setMetric} />}
+            {open && data && <OpenHistory data={data} state={state} metric={metric} setMetric={setMetric} />}
             {lost && !data && <p className="usage-state">No history loaded.</p>}
             {open && session()?.person.role === "owner" && <HostPerformance lost={lost} />}
           </div>

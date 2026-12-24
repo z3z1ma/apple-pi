@@ -25,6 +25,7 @@ type Shown = {
   path: string;
   home: Home & { real: string };
   spec: View;
+  keys: Map<string, string>;
   state: (pointer: string) => unknown;
 };
 
@@ -39,15 +40,22 @@ function sourceOf(view: Shown, name: string): Source {
   return source;
 }
 
+// Fingerprint the bound DAG once per showing. Embedding each input's entire JSON key in
+// its parent repeatedly escapes the same quotes (exponential even for a simple chain).
 const keyOf = (view: Shown, name: string): string => {
+  const cached = view.keys.get(name);
+  if (cached) return cached;
   const source = sourceOf(view, name);
-  return JSON.stringify([
+  const identity = JSON.stringify([
     view.home.real,
     view.home.task?.id,
     name,
     bind(source, view.state),
     ("from" in source ? (source.from ?? []) : []).map((input) => keyOf(view, input)),
   ]);
+  const key = revisionOf(Buffer.from(identity));
+  view.keys.set(name, key);
+  return key;
 };
 
 function hold(view: Shown, name: string, told: (outcome: Outcome) => void) {
@@ -231,9 +239,10 @@ export async function showViews(
       };
       const home = await viewHome(host, path, task);
       const bytes = await readFile(home.real);
+      if (revisionOf(bytes) !== revision) continue;
       const result = validateInstrument(bytes.toString("utf8"));
-      if (revisionOf(bytes) === revision && result.ok)
-        shown.push({ view, host, path, home, spec: result.spec, state: (pointer) => state[pointer] });
+      if (result.ok)
+        shown.push({ view, host, path, home, spec: result.spec, keys: new Map(), state: (pointer) => state[pointer] });
     } catch {
       // Not a view the page can show.
     }

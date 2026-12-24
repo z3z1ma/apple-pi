@@ -23,15 +23,32 @@ export function publicSequence(db: DatabaseSync) {
 // Only publish activity a reader could see. Never use an inherited entry,
 // hidden host event or reasoning-only turn as evidence about a shared agent.
 export function publicActivity(db: DatabaseSync) {
+  // Directory subscriptions can refresh several times per second. Entries are
+  // append-only; keep just a committed cursor and the last public timestamp,
+  // never a payload or a grant. The caller rechecks visibility on every read.
+  const seen = new Map<string, { seq: number; at: string | undefined }>();
+  const latest = db.prepare("SELECT max(seq) AS seq FROM entries WHERE trajectory_id=?");
   const recent = db.prepare(
-    `SELECT entry FROM entries WHERE trajectory_id = ? AND ${publicCandidate} ORDER BY seq DESC`,
+    `SELECT entry FROM entries WHERE trajectory_id=? AND seq>? AND seq<=? AND ${publicCandidate} ORDER BY seq DESC`,
   );
-  return (id: string) => {
-    for (const row of recent.iterate(id)) {
+  function scan(id: string, after: number, through: number, fallback: string | undefined) {
+    for (const row of recent.iterate(id, after, through)) {
       const entry = publicEntry(JSON.parse(String(row.entry)));
       if (entry) return entry.timestamp;
     }
-    return;
+    return fallback;
+  }
+  return (id: string) => {
+    const seq = latest.get(id)!.seq as number | null;
+    if (seq === null) return;
+    const prior = seen.get(id);
+    if (prior?.seq === seq) return prior.at;
+    const at = scan(id, prior?.seq ?? -1, seq, prior?.at);
+    if (!db.isTransaction) {
+      if (!prior && seen.size >= 8192) seen.delete(seen.keys().next().value!);
+      seen.set(id, { seq, at });
+    }
+    return at;
   };
 }
 

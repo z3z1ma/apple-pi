@@ -7,10 +7,17 @@ import { networkPeer } from "./network-scope.ts";
 import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
 import { frameOpacity, paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
 import { palettes, type PaletteId } from "./palettes.ts";
-import { decodePreference, savePreference, setSpellLanguage, useSpellLanguage } from "./preferences.ts";
+import {
+  decodePreference,
+  preferenceChanged,
+  savePreference,
+  setSpellLanguage,
+  useSpellLanguage,
+} from "./preferences.ts";
 import { Kbd, quickBinding, openKeySheet } from "./keys.tsx";
 import { panelCommand, quickKey } from "./quick-key.ts";
 import {
+  memo,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
@@ -41,7 +48,8 @@ const theme = (): Theme => {
   const chosen = localStorage.getItem(personalKey(THEME));
   return chosen === "light" || chosen === "dark" ? chosen : "system";
 };
-export const applyTheme = () => {
+export const applyTheme = (event?: StorageEvent) => {
+  if (event && !preferenceChanged(event, THEME, PALETTE, OPACITY)) return;
   const root = document.documentElement;
   tintFrame(opacity());
   const id = palette();
@@ -445,7 +453,8 @@ function AlertPreferences() {
   );
 }
 
-export function Settings() {
+// Host snapshots and streamed previews do not affect these controls.
+export const Settings = memo(function Settings() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const guard: SignInGuard = useRef(null);
@@ -463,7 +472,8 @@ export function Settings() {
   const [appearance, setAppearance] = useState(theme);
   const [selected, setSelected] = useState(palette);
   useEffect(() => {
-    const update = () => {
+    const update = (event: StorageEvent) => {
+      if (!preferenceChanged(event, THEME, PALETTE)) return;
       setAppearance(theme());
       setSelected(palette());
     };
@@ -585,4 +595,4 @@ export function Settings() {
       </div>
     </dialog>
   );
-}
+});

@@ -90,22 +90,21 @@ export type TaskBudgetReading = {
   max_active_commands: number | null;
 };
 
-export function prospectiveTaskOwner(db: DatabaseSync, trajectoryId: string): number | null {
-  // Explicit focus (including leaving or closing it) supersedes the spawn default permanently.
-  const row = db.prepare(`SELECT task_id FROM focus WHERE trajectory_id=? ORDER BY id DESC LIMIT 1`).get(trajectoryId);
-  if (row) {
-    const current = db
-      .prepare(`SELECT f.task_id FROM focus f JOIN tasks t ON t.id=f.task_id
-      WHERE f.trajectory_id=? AND f.ended_at IS NULL AND t.status!='closed'`)
-      .get(trajectoryId);
-    return current ? Number(current.task_id) : null;
-  }
-  const inherited = db
-    .prepare(`SELECT s.task_id FROM spawn_task_owners s JOIN tasks t ON t.id=s.task_id
-    WHERE s.trajectory_id=? AND t.status!='closed'
-      AND NOT EXISTS (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=s.trajectory_id)`)
-    .get(trajectoryId);
-  return inherited ? Number(inherited.task_id) : null;
+// Explicit focus (even after leaving or closing it) permanently supersedes the
+// spawn default. Prepare once for repeated admission checks, never cache the owner.
+function ownerLookup(db: DatabaseSync) {
+  const lookup = db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM focus WHERE trajectory_id=:id)
+    THEN (SELECT f.task_id FROM focus f JOIN tasks t ON t.id=f.task_id
+      WHERE f.trajectory_id=:id AND f.ended_at IS NULL AND t.status!='closed')
+    ELSE (SELECT s.task_id FROM spawn_task_owners s JOIN tasks t ON t.id=s.task_id
+      WHERE s.trajectory_id=:id AND t.status!='closed'
+        AND NOT EXISTS (SELECT 1 FROM released_spawn_task_owners x WHERE x.trajectory_id=s.trajectory_id))
+    END AS task_id`);
+  return (id: string) => lookup.get({ id })!.task_id as number | null;
+}
+
+export function prospectiveTaskOwner(db: DatabaseSync, trajectoryId: string) {
+  return ownerLookup(db)(trajectoryId);
 }
 
 // Extension scripts run with their registered owner's identity, not necessarily the invoking run.
@@ -122,7 +121,7 @@ export function createTaskAccounting(db: DatabaseSync) {
     const row = currentRun.get(trajectoryId);
     return row ? String(row.id) : null;
   };
-  const prospectiveOwner = (trajectoryId: string) => prospectiveTaskOwner(db, trajectoryId);
+  const prospectiveOwner = ownerLookup(db);
   const owner = (runId: string): number | null => {
     const row = db.prepare("SELECT task_id FROM run_task_owners WHERE run_id=?").get(runId);
     return row?.task_id == null ? null : Number(row.task_id);

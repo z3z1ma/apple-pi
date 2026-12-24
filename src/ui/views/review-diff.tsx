@@ -86,19 +86,33 @@ type FilePatch = {
 const unquote = (path: string) => path.split("\t")[0]!.replace(/^"|"$/g, "");
 const tokens = (text: string) => text.match(/\w+|\s+|[^\w\s]/g) ?? [];
 
+// Suffix LCS scores need only one row. To replay the same edit path later,
+// remember one bit per unequal pair: add only when strictly better than
+// removing (ties remove first). Equal pairs always advance diagonally.
 function common(x: string[], y: string[]) {
-  const table = Array.from({ length: x.length + 1 }, () => Array.from({ length: y.length + 1 }, () => 0));
-  for (let i = x.length - 1; i >= 0; i--)
-    for (let j = y.length - 1; j >= 0; j--)
-      table[i]![j] = x[i] === y[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
-  return table;
+  const add = new Uint8Array(Math.ceil((x.length * y.length) / 8));
+  const scores = new Uint32Array(y.length + 1);
+  for (let i = x.length - 1; i >= 0; i--) {
+    let diagonal = 0;
+    for (let j = y.length - 1; j >= 0; j--) {
+      const below = scores[j]!;
+      if (x[i] === y[j]) scores[j] = diagonal + 1;
+      else if (below < scores[j + 1]!) {
+        scores[j] = scores[j + 1]!;
+        const bit = i * y.length + j;
+        add[Math.floor(bit / 8)]! |= 1 << (bit % 8);
+      }
+      diagonal = below;
+    }
+  }
+  return { length: scores[0]!, add };
 }
 
 // How alike two lines are: the share of their words in one common run, 0 when they share no word.
 function similarity(a: string, b: string) {
   const x = a.match(/\w+/g) ?? [];
   const y = b.match(/\w+/g) ?? [];
-  return x.length + y.length ? (2 * common(x, y)[0]![0]!) / (x.length + y.length) : 0;
+  return x.length + y.length ? (2 * common(x, y).length) / (x.length + y.length) : 0;
 }
 
 // Trim the equal ends before constructing the edit table.
@@ -110,10 +124,12 @@ function matchingEnds(x: string[], y: string[]) {
   return { head, tail };
 }
 
-function editStep(x: string[], y: string[], table: number[][], i: number, j: number) {
-  if (i < x.length && j < y.length && x[i] === y[j]) return "same";
-  if (j >= y.length || (i < x.length && table[i + 1]![j]! >= table[i]![j + 1]!)) return "remove";
-  return "add";
+function editStep(x: string[], y: string[], table: ReturnType<typeof common>, i: number, j: number) {
+  if (j >= y.length) return "remove";
+  if (i >= x.length) return "add";
+  if (x[i] === y[j]) return "same";
+  const bit = i * y.length + j;
+  return table.add[Math.floor(bit / 8)]! & (1 << (bit % 8)) ? "add" : "remove";
 }
 
 // The words that differ between a removed line and the added line paired with it, by their longest common run of
@@ -485,30 +501,33 @@ function entryText({ entry }: StoredEntry) {
 }
 
 // A file in the task directory or an entry of an agent's record, as lines.
-function useText(spec: string): Text | { error: string } | undefined {
+function useText(spec: string | undefined): Text | { error: string } | undefined {
   const { dir, live } = useView();
-  const entry = /^entry:(.+)\/([^/#]+)$/.exec(spec);
-  const abs = within(dir, spec);
-  const file = useLive(entry ? null : () => api.taskFile(abs), abs);
+  const entry = /^entry:(.+)\/([^/#]+)$/.exec(spec ?? "");
+  const abs = within(dir, spec ?? "");
+  const file = useLive(entry || spec === undefined ? null : () => api.taskFile(abs), abs);
   const entries = useLive(
     entry ? () => live.read.entries(entry[1]!).catch((error: Error) => ({ error: error.message })) : null,
     `entries:${entry?.[1]}`,
   );
-  if (entry) {
-    if (!entries) return;
-    if ("error" in entries) return entries;
-    const found = entries.find((e) => e.entry.id === entry[2]);
-    if (!found) return { error: `${entry[1]} has no entry ${entry[2]}.` };
-    return {
-      name: `${entry[1]} #${found.seq}`,
-      hint: entryLine(found),
-      prefix: `${spec}#`,
-      lines: entryText(found).replace(/\n$/, "").split("\n"),
-      revision: entry[2]!,
-      prose: true,
-    };
-  }
-  return fileText(file, spec, abs);
+  return useMemo(() => {
+    if (spec === undefined) return;
+    if (entry) {
+      if (!entries) return;
+      if ("error" in entries) return entries;
+      const found = entries.find((e) => e.entry.id === entry[2]);
+      if (!found) return { error: `${entry[1]} has no entry ${entry[2]}.` };
+      return {
+        name: `${entry[1]} #${found.seq}`,
+        hint: entryLine(found),
+        prefix: `${spec}#`,
+        lines: entryText(found).replace(/\n$/, "").split("\n"),
+        revision: entry[2]!,
+        prose: true,
+      };
+    }
+    return fileText(file, spec, abs);
+  }, [spec, abs, file, entries]);
 }
 
 function fileText(file: TaskFile | undefined, spec: string, abs: string): Text | { error: string } | undefined {
@@ -625,14 +644,14 @@ export function Diff(props: {
   const { dir } = useView();
   const abs = props.path ? within(dir, props.path) : "";
   const patch = useLive(props.path ? () => api.taskFile(abs) : null, abs);
-  const a = useText(props.before ?? "");
-  const b = useText(props.after ?? "");
+  const a = useText(props.path ? undefined : props.before);
+  const b = useText(props.path ? undefined : props.after);
   const model = useMemo(
     () =>
       props.path
         ? patch && (patch.ok ? patchModel(abs, patch) : { error: patch.text })
         : a && b && ("error" in a ? a : "error" in b ? b : compareModel(a, b)),
-    [patch?.text, patch?.revision, a, b],
+    [abs, patch, a, b],
   );
   if (!model) return null;
   if ("error" in model) return <p className="view-error">{model.error}</p>;
@@ -938,7 +957,7 @@ function Surface({
   const menu = useEvidenceMenu();
   const [viewed, toggleViewed] = useViewed(model.viewed);
   const [closed, setClosed] = useState<Set<string>>(() => new Set(viewed));
-  const { drafts, sent, save, remove } = useReview(dir);
+  const { review, drafts, sent, save, remove } = useReview(dir);
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const sides = useLive(
     model.sides ? () => Promise.all(files.map((f) => api.taskFile(within(dir, f.path)))) : null,
@@ -955,7 +974,7 @@ function Surface({
     setPicked(null);
     setClosed(new Set(viewed));
   }, [model.revision]);
-  useFocus(dir, source, (c) => {
+  useFocus(review, source, (c) => {
     if (captured && !c.ref.startsWith(`file:${source}@${model.revision}#`)) return;
     const [target, side] = c.scope.split("\n");
     if (target === undefined) return;
@@ -1201,8 +1220,7 @@ function Surface({
     !!r && picked?.file === f.path && picked.side === side && r[side] !== null && r[side]! >= from && r[side]! <= to;
   const isHead = (f: FilePatch, r: Row | null, side: Side) =>
     !!r && picked?.file === f.path && picked.side === side && r[side] === picked.head;
-  const lang = (f: FilePatch, r: Row) =>
-    (r.marks ?? []).reduce((all, [from, to]) => overlay(all, from, to, "chg"), paint(r.text, f.path)[0] ?? []);
+  const lang = (f: FilePatch, r: Row) => overlay(paint(r.text, f.path)[0] ?? [], r.marks, "chg");
   const ln = (f: FilePatch, r: Row | null, side: Side) =>
     r && r[side] !== null ? (
       <button
@@ -1599,11 +1617,7 @@ export function Files({
   selected: string | null;
   onSelect: (path: string | null) => void;
 }) {
-  const folders = new Map<string, Listed[]>();
-  for (const item of items) {
-    const folder = item.path.slice(0, item.path.lastIndexOf("/") + 1);
-    folders.set(folder, [...(folders.get(folder) ?? []), item]);
-  }
+  const folders = Map.groupBy(items, (item) => item.path.slice(0, item.path.lastIndexOf("/") + 1));
   const order = [null, ...[...folders.values()].flat().map((i) => i.path)];
   const step = (event: ReactKeyboardEvent) => {
     const delta = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;

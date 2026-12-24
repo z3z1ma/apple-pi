@@ -14,7 +14,7 @@ import {
 } from "../api.ts";
 import { namedViewer, humanAuthor } from "../identity.ts";
 import { needsOf, type Need } from "../attention.ts";
-import { activity, contextOf, dollars, elapsed, focusOf, origin, tokens, topOf, useNow } from "../facts.ts";
+import { activity, contextOf, dollars, elapsed, focusOf, indexOf, origin, tokens, topOf, useNow } from "../facts.ts";
 import { Tail } from "../agent-tail.tsx";
 import { streamingText } from "../record-facts.ts";
 import { agentStyle, HumanMark, Mark, viewTitle } from "../marks.tsx";
@@ -49,10 +49,13 @@ const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`;
 const taskOf = (state: HostState, dir: string) => state.tasks.find((task) => task.dir === dir);
 const team = (state: HostState, dir: string) => taskOf(state, dir)?.participants.map((p) => p.name) ?? [];
 const missing = (state: HostState, names: string[] | "all" = []) =>
-  names === "all" ? [] : names.filter((name) => !state.trajectories.some((t) => t.name === name));
+  names === "all" ? [] : names.filter((name) => !indexOf(state).byName.has(name));
 // The agents a component names: every one, the names given, or else the agents on the view's task.
-const among = (state: HostState, dir: string, names?: string[] | "all") =>
-  names === "all" ? () => true : (name: string) => (names ?? team(state, dir)).includes(name);
+function among(state: HostState, dir: string, names?: string[] | "all") {
+  if (names === "all") return () => true;
+  const members = new Set(names ?? team(state, dir));
+  return (name: string) => members.has(name);
+}
 
 // Where an agent stands for the human, from the same host facts as its state word; the order is the order of attention.
 const STANDINGS = {
@@ -258,9 +261,8 @@ function Rollup({
 
 // An inherited entry belongs to the agent it was recorded in: up the fork chain while its seq is at or before the cut.
 function ownerAt(state: HostState, name: string, seq: number) {
-  let t = state.trajectories.find((x) => x.name === name);
-  while (t?.parent && t.parent_seq !== null && seq <= t.parent_seq)
-    t = state.trajectories.find((x) => x.name === t!.parent);
+  let t = indexOf(state).byName.get(name);
+  while (t?.parent && t.parent_seq !== null && seq <= t.parent_seq) t = indexOf(state).byName.get(t.parent);
   return t?.name ?? name;
 }
 
@@ -287,7 +289,7 @@ function recordVersion(
 function Excerpt({ name, choose }: { name: string; choose: (items: Item[]) => Item[] | string }) {
   const { live } = useView();
   const state = live.state;
-  const t = state?.trajectories.find((x) => x.name === name);
+  const t = state && indexOf(state).byName.get(name);
   const known = Boolean(t);
   // The record changes only with this agent's own entries, commands and stream.
   const version = recordVersion(state, t, name, live.partials[name]);
@@ -531,12 +533,13 @@ function Over({
   const start = rows[0]!.at;
   const span = Math.max(1, rows.at(-1)!.at - start);
   const totals = new Map<string, number>();
-  const lines = new Map<string, string[]>();
+  const lines = new Map<string, [number, number][]>();
   for (const row of rows) {
     const before = totals.get(row.name) ?? 0;
     totals.set(row.name, before + row.value);
     const x = ((row.at - start) / span) * 100;
-    lines.set(row.name, [...(lines.get(row.name) ?? [`0,${x}`]), `${x},${before}`, `${x},${before + row.value}`]);
+    const points = lines.get(row.name) ?? lines.set(row.name, []).get(row.name)!;
+    points.push([x, before], [x, before + row.value]);
   }
   const top = Math.max(...totals.values()) || 1;
   return (
@@ -551,10 +554,7 @@ function Over({
           <polyline
             key={name}
             style={agentStyle(state, name)}
-            points={[...points.slice(1), `100,${totals.get(name)}`]
-              .map((p) => p.split(",").map(Number))
-              .map(([x, y]) => `${x},${40 - (y! / top) * 38}`)
-              .join(" ")}
+            points={[...points, [100, totals.get(name)!]].map(([x, y]) => `${x},${40 - (y! / top) * 38}`).join(" ")}
           />
         ))}
       </svg>
@@ -697,7 +697,7 @@ function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
       </button>
       <ul className="live-task-team">
         {task.participants.map((p) => {
-          const t = state.trajectories.find((x) => x.name === p.name)!;
+          const t = indexOf(state).byName.get(p.name)!;
           const doing = activity(state, t, now);
           return (
             <li key={p.name} style={agentStyle(state, p.name)}>
@@ -885,7 +885,7 @@ function agentGroups(
 export const live: Renderers<typeof schemas> = {
   Agent: ({ props }) => {
     const { live, open } = useView();
-    const t = live.state?.trajectories.find((x) => x.name === props.name);
+    const t = live.state && indexOf(live.state).byName.get(props.name);
     if (!live.state) return reading;
     return t ? (
       <Desk state={live.state} t={t} tail={props.tail} press={(name) => open(`agent:${name}`)} />
@@ -1125,7 +1125,7 @@ export const live: Renderers<typeof schemas> = {
     // Where an agent came from never changes, so the read waits for a new agent.
     const found = useReadAt(() => live.read.sql(CAME_FROM), "lineage", state?.trajectories.length);
     if (!state) return reading;
-    const root = state.trajectories.find((t) => t.name === props.root);
+    const root = indexOf(state).byName.get(props.root);
     if (!root) return <None>No agent named {props.root}.</None>;
     const came: CameFrom = new Map(
       found && "rows" in found

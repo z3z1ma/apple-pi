@@ -40,6 +40,7 @@ import {
   type KeyboardEvent as KeyEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { parse } from "../instruments/parse.ts";
 import {
   instruments,
@@ -865,7 +866,7 @@ function Description({ dir, title }: { dir: string; title: string }) {
     );
   return <Brief file={file} path={path} title={title} />;
 }
-function Brief({ file, path, title }: { file: TaskFile; path: string; title: string }) {
+const Brief = memo(function Brief({ file, path, title }: { file: TaskFile; path: string; title: string }) {
   let invalid = "";
   try {
     parse(file.text, "markdown");
@@ -893,7 +894,7 @@ function Brief({ file, path, title }: { file: TaskFile; path: string; title: str
       </div>
     </article>
   );
-}
+});
 
 const loose = (text: string) => text.replace(/\s+/g, "").toLowerCase();
 
@@ -1189,8 +1190,15 @@ function useTaskViews(state: HostState, tasks: TaskInfo[]) {
   useEffect(() => {
     const reads = taskViewQueue(instruments, (updates) =>
       setViews((prior) => {
-        const next = new Map(prior);
-        for (const [id, list] of updates) next.set(id, list);
+        // Missing and empty are the same in the register. Most directories
+        // have no instruments; don't commit a new map for each empty batch.
+        let next = prior;
+        for (const [id, list] of updates) {
+          if (!list.length && !prior.has(id)) continue;
+          if (next === prior) next = new Map(prior);
+          if (list.length) next.set(id, list);
+          else next.delete(id);
+        }
         return next;
       }),
     );
@@ -1233,6 +1241,7 @@ function TaskContextMenu({
   begin: BeginEdit;
 }) {
   const live = useContext(Live);
+  const [open, setOpen] = useState(false);
   const action = task.status === "closed" ? "Reopen as" : "Set";
   // The register can move a task to another group, or fold it out of sight.
   useLayoutEffect(() => {
@@ -1266,41 +1275,57 @@ function TaskContextMenu({
         className="row-menu task-context-menu"
         role="menu"
         aria-label={`Actions for task ${task.id}`}
-        onToggle={(event) => event.newState === "closed" && clearMenuPoint(event.currentTarget)}
+        onBeforeToggle={(event) => {
+          // Pointer menus measure the contents immediately after showPopover.
+          if (event.newState === "open") flushSync(() => setOpen(true));
+        }}
+        onToggle={(event) => {
+          if (!event.currentTarget.matches(":popover-open")) {
+            clearMenuPoint(event.currentTarget);
+            setOpen(false);
+          }
+        }}
       >
-        <button role="menuitem" onClick={() => (close(), openTask())}>
-          <span>Open task</span>
-        </button>
-        {hostOwner() && (
-          <button role="menuitem" onClick={() => (close(), openTask(true))}>
-            <span>Open files</span>
-          </button>
-        )}
-        <button role="menuitem" onClick={() => copy(`task:${task.id}`)}>
-          <span>Copy reference</span>
-        </button>
-        <button role="menuitem" onClick={() => copy(new URL(workspaceHref(paths.task(task.id)), location.href).href)}>
-          <span>Copy link</span>
-        </button>
-        {hostOwner() && (
+        {open && (
           <>
-            {task.status !== "ready" && (
-              <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
-                <span>{action} ready</span>
-              </button>
-            )}
-            {task.status !== "draft" && (
-              <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
-                <span>{action} draft</span>
-              </button>
-            )}
-            <button role="menuitem" disabled={!live} onClick={() => (close(), begin({ task, action: "block" }))}>
-              <span>{task.status === "blocked" ? "Edit blocker…" : `${action} blocked…`}</span>
+            <button role="menuitem" onClick={() => (close(), openTask())}>
+              <span>Open task</span>
             </button>
-            {task.status !== "closed" && (
-              <button role="menuitem" disabled={!live} onClick={() => (close(), begin({ task, action: "close" }))}>
-                <span>Close task…</span>
+            {hostOwner() && (
+              <button role="menuitem" onClick={() => (close(), openTask(true))}>
+                <span>Open files</span>
               </button>
+            )}
+            <button role="menuitem" onClick={() => copy(`task:${task.id}`)}>
+              <span>Copy reference</span>
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => copy(new URL(workspaceHref(paths.task(task.id)), location.href).href)}
+            >
+              <span>Copy link</span>
+            </button>
+            {hostOwner() && (
+              <>
+                {task.status !== "ready" && (
+                  <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
+                    <span>{action} ready</span>
+                  </button>
+                )}
+                {task.status !== "draft" && (
+                  <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
+                    <span>{action} draft</span>
+                  </button>
+                )}
+                <button role="menuitem" disabled={!live} onClick={() => (close(), begin({ task, action: "block" }))}>
+                  <span>{task.status === "blocked" ? "Edit blocker…" : `${action} blocked…`}</span>
+                </button>
+                {task.status !== "closed" && (
+                  <button role="menuitem" disabled={!live} onClick={() => (close(), begin({ task, action: "close" }))}>
+                    <span>Close task…</span>
+                  </button>
+                )}
+              </>
             )}
           </>
         )}
@@ -1309,7 +1334,12 @@ function TaskContextMenu({
   );
 }
 
-function TaskLineViews({ views, task, onSelect }: { views: Instrument[]; task: number; onSelect: () => void }) {
+type LineViews = { views: Instrument[]; task: number; onSelect: () => void };
+function TaskLineViews(props: LineViews) {
+  // Preserve the ledger's grid cell without subscribing every empty row to Workspace.
+  return props.views.length ? <TaskViewLinks {...props} /> : <div className="task-views" hidden />;
+}
+function TaskViewLinks({ views, task, onSelect }: LineViews) {
   const menu = useFileMenu();
   const id = useId();
   const [first, ...remaining] = views;

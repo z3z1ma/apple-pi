@@ -156,12 +156,20 @@ export function useCarried(view: ViewProps<unknown>, event: string) {
 export const proposes = (view: ViewProps<unknown>, event: string) =>
   [view.element.on?.[event] ?? []].flat().some((b) => b.action === "propose");
 
-export function useSelection(view: ViewProps<{ selected?: unknown }>, items: unknown[]) {
+// Only id matches can have different contents to push back into a binding. A
+// virtualized collection may supply a lookup instead of materializing all items.
+type SelectionItems = unknown[] | ((id: unknown) => unknown);
+function latestSelection(items: SelectionItems, selected: unknown) {
+  if (!selected || typeof selected !== "object" || !("id" in selected)) return undefined;
+  return typeof items === "function" ? items(selected.id) : items.find((item) => same(item, selected));
+}
+
+export function useSelection(view: ViewProps<{ selected?: unknown }>, items: SelectionItems) {
   const path = view.bindings?.selected;
   const [bound, setBound] = useBoundProp<unknown>(view.props.selected, path);
   const [local, setLocal] = useState<unknown>(null);
   const selected = path ? bound : local;
-  const latest = items.find((item) => same(item, selected));
+  const latest = path ? latestSelection(items, selected) : undefined;
   useEffect(() => {
     if (path && latest !== undefined && JSON.stringify(latest) !== JSON.stringify(selected)) setBound(latest);
   }, [latest, selected]);

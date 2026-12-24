@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { PAGE, replies, taskMessages, type HostState } from "./api.ts";
 import { session } from "./identity.ts";
@@ -143,10 +143,10 @@ function useCollection(source: Source | undefined) {
       setRequest({ source: active.source, page: active.page });
       setResult(undefined);
     },
-    reset: () => {
+    reset: useCallback(() => {
       setRequest(null);
       setResult(undefined);
-    },
+    }, []),
   };
 }
 
@@ -367,7 +367,10 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
   const [preview, setPreview] = useState<Choice>();
   const [selected, setSelected] = useState(new Map<string, Choice>());
   const query = text.trim();
-  const source = options.agents.find((x) => x.key === scope) ?? options.tasks.find((x) => x.key === scope);
+  const source = useMemo(
+    () => options.agents.find((x) => x.key === scope) ?? options.tasks.find((x) => x.key === scope),
+    [options, scope],
+  );
   const search = useResults(scope, source, query, limit, recent);
   const reviewing = review !== null;
   const items = reviewing ? [...selected.values()] : search.results;
@@ -414,47 +417,56 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
     attach(additions);
     dialog.current?.close();
   }
-  function reset() {
+  const reset = useCallback(() => {
     setIndex(0);
     setReview(null);
     setLimit(PAGE);
-  }
+  }, []);
   function more() {
     if (search.older) search.collection.next();
     setLimit(limit + PAGE);
     setIndex(items.length);
     field.current?.focus({ preventScroll: true });
   }
+  // The list is frozen on open. Avoid reconciling all options (and walking
+  // them to reapply the controlled selection) on every filter or arrow key.
+  const resetCollection = search.collection.reset;
+  const sourcePicker = useMemo(
+    () => (
+      <select
+        aria-label="Context source"
+        value={scope}
+        title={source?.label ?? "Search scope"}
+        onChange={(e) => {
+          setScope(e.target.value);
+          resetCollection();
+          reset();
+        }}
+      >
+        {owner && <option value="workspace">Workspace</option>}
+        <option value="latest">Latest replies</option>
+        <optgroup label="Agent replies">
+          {options.agents.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="Task messages">
+          {options.tasks.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+    ),
+    [options, owner, scope, source, reset, resetCollection],
+  );
   function renderQuery() {
     return (
       <div className="finder-query">
-        <select
-          aria-label="Context source"
-          value={scope}
-          title={source?.label ?? "Search scope"}
-          onChange={(e) => {
-            setScope(e.target.value);
-            search.collection.reset();
-            reset();
-          }}
-        >
-          {owner && <option value="workspace">Workspace</option>}
-          <option value="latest">Latest replies</option>
-          <optgroup label="Agent replies">
-            {options.agents.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.label}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Task messages">
-            {options.tasks.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.label}
-              </option>
-            ))}
-          </optgroup>
-        </select>
+        {sourcePicker}
         <input
           ref={field}
           role="combobox"

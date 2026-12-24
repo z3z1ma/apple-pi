@@ -1,4 +1,4 @@
-import { useContext, useRef, useId, useState, useEffect, type ReactNode, type Ref } from "react";
+import { useMemo, useContext, useRef, useId, useState, useEffect, type ReactNode, type Ref } from "react";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
 import { z } from "zod";
 import { personalKey } from "./identity.ts";
@@ -368,8 +368,12 @@ function ActivityFold(props: FoldProps) {
   const content = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const { filter, restore, changeFilter } = useActivityFilter(items, seeking);
-  if (!items.length) return null;
-  const summary = activitySummary(props);
+  // Preview chunks change the renderer, but not the facts or ledger rows.
+  const summary = useMemo(
+    () => (items.length ? activitySummary(props) : null),
+    [items, records, now, open, !!renderItem],
+  );
+  if (!summary) return null;
   const { first, last, ledger, issues } = summary;
   function toggle() {
     changeFilter("All");

@@ -134,44 +134,47 @@ function flags(el) {
 function quote(text) {
   return JSON.stringify(text.length > 512 ? text.slice(0, 512) + "…" : text);
 }
-function* describe(interactive) {
-  if (!interactive) yield [null, `RootWebArea ${quote(document.title)}`];
+function* describe(interactive, start) {
+  // Count skipped rows, but don't resolve their labels or serialize their state.
+  let index = 0;
+  if (!interactive && index++ >= start) yield [null, `RootWebArea ${quote(document.title)}`];
   if (!document.body || !visible(document.body)) return;
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+  const mask = interactive ? NodeFilter.SHOW_ELEMENT : NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT;
+  const walker = document.createTreeWalker(document.body, mask, {
     acceptNode(node) {
       if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-      return visible(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      // Editable descendants never contribute rows, even when nested deeply.
+      return !node.parentElement.closest(edits) && visible(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     },
   });
   while (walker.nextNode()) {
     const el = walker.currentNode;
     if (el.nodeType === Node.TEXT_NODE) {
       if (
-        !interactive &&
         el.data.trim() &&
         !el.parentElement.closest(`${named},${edits}`) &&
-        getComputedStyle(el.parentElement).visibility === "visible"
+        getComputedStyle(el.parentElement).visibility === "visible" &&
+        index++ >= start
       )
         yield [null, `StaticText ${quote(el.data.trim())}`];
       continue;
     }
-    if (el.parentElement.closest(edits) || getComputedStyle(el).visibility !== "visible") continue;
+    if (getComputedStyle(el).visibility !== "visible") continue;
     const role = roleOf(el);
     if (!controls.has(role) && el.tabIndex < 0 && (interactive || role === "generic")) continue;
+    if (index++ < start) continue;
     yield [el, `${role} ${quote(nameOf(el))} ${flags(el)}`.trimEnd()];
   }
 }
 function snapshot(refs, interactive, start) {
   const lines = [],
     encoder = new TextEncoder();
-  let index = 0,
-    bytes = 0;
-  for (const [node, description] of describe(interactive)) {
-    if (index++ < start) continue;
+  let bytes = 0;
+  for (const [node, description] of describe(interactive, start)) {
     const line = node ? `${refs.remember(node)} ${description}` : description;
     bytes += encoder.encode(line).length + 1;
     if (lines.length >= 500 || bytes > 32000) {
-      const nextOffset = index - 1;
+      const nextOffset = start + lines.length;
       return { text: lines.join("\n") + `\n… more: snapshot ${interactive ? "-i " : ""}${nextOffset}`, nextOffset };
     }
     lines.push(line);

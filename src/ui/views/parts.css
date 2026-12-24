@@ -6,7 +6,9 @@
 
 .pivot {
   min-width: 0;
-  overflow-x: auto;
+  max-height: clamp(10rem, 60cqh, 46rem);
+  overflow: auto;
+  scroll-padding-top: var(--s6);
   container-type: inline-size;
   border-top: 1px solid var(--line-2);
   border-bottom: 1px solid var(--line);

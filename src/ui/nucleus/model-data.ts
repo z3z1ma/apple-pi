@@ -119,16 +119,19 @@ function urgency(a: Agent) {
   if (a.t.pending || a.status === "error") return 2;
   return 0;
 }
-function priority(a: Agent, b: Agent) {
-  return urgency(b) - urgency(a) || lastActive(b) - lastActive(a);
+function highestPriority(all: Agent[]) {
+  let best: Agent | undefined;
+  for (const a of all) {
+    if (!best || (urgency(a) - urgency(best) || lastActive(a) - lastActive(best)) > 0) best = a;
+  }
+  return best;
 }
 
 // Prefer a working agent's root so opening Nucleus starts with its crew in view.
 export function defaultFocus(roster: Agent[]) {
   const all = roster.filter((a) => !a.onLeave);
   const working = all.filter((a) => a.t.state === "running");
-  const candidate =
-    working.find((a) => !a.parent) ?? working[0] ?? all.find((a) => a.needs) ?? [...all].sort(priority)[0];
+  const candidate = working.find((a) => !a.parent) ?? working[0] ?? all.find((a) => a.needs) ?? highestPriority(all);
   const byName = new Map(all.map((a) => [a.name, a]));
   let root = candidate;
   while (root?.parent) root = byName.get(root.parent);
@@ -155,14 +158,19 @@ function ranked(all: Agent[], focus: Agent, lens: Lens) {
   const dependencies = new Set(lens === "gravity" ? focus.t.select_wait?.agents : []);
   if (lens === "gravity")
     for (const a of candidates) if (a.t.select_wait?.agents?.includes(focus.name)) dependencies.add(a.name);
-  const proximity = (a: Agent) => distance.get(a.name) ?? Infinity;
-  candidates.sort(
-    (a, b) =>
-      Number(dependencies.has(b.name)) - Number(dependencies.has(a.name)) ||
-      priority(a, b) ||
-      proximity(a) - proximity(b),
+  // Compare numbers, not timestamps: a busy map can compare the same
+  // trajectory dozens of times on each scene refresh.
+  const ranks = candidates.map((agent) => ({
+    agent,
+    dependency: Number(dependencies.has(agent.name)),
+    urgency: urgency(agent),
+    active: lastActive(agent),
+    distance: distance.get(agent.name) ?? Infinity,
+  }));
+  ranks.sort(
+    (a, b) => b.dependency - a.dependency || b.urgency - a.urgency || b.active - a.active || a.distance - b.distance,
   );
-  return { candidates, dependencies, ties: undefined };
+  return { candidates: ranks.map((r) => r.agent), dependencies, ties: undefined };
 }
 
 function lineage(a: Agent, edges: Edge[], events: SceneEvent[]) {

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
 import { AgentPicker } from "./agent-picker.tsx";
 import { showRefusal, stream, type TrajectoryInfo } from "./api.ts";
 import { Workspace } from "./views/host.tsx";
@@ -79,7 +79,10 @@ function Sharing({ browser, agent, done }: { browser: Bridge; agent: TrajectoryI
 
 function useNativeControls(agents: TrajectoryInfo[], choose: (id: string) => void, hide: () => void) {
   // Keep an open native menu intact as unrelated host events arrive.
-  const roster = JSON.stringify(agents.map(({ id, name }) => ({ id, name })));
+  const roster = useMemo(
+    () => (controls ? JSON.stringify(agents.map(({ id, name }) => ({ id, name }))) : ""),
+    [agents],
+  );
   useLayoutEffect(() => {
     if (controls)
       void controls.postMessage(JSON.parse(roster)).catch(() => showRefusal("Could not update browser controls."));
@@ -98,11 +101,11 @@ function useNativeControls(agents: TrajectoryInfo[], choose: (id: string) => voi
 
 export function LocalAccess({ hide }: { hide: () => void }) {
   const { state } = useContext(Workspace);
-  const agents = state?.trajectories.filter((a) => !a.held) ?? [];
+  const agents = useMemo(() => state?.trajectories.filter((a) => !a.held) ?? [], [state?.trajectories]);
   const [chosen, choose] = useState("");
   const done = useCallback(() => choose(""), []);
   useNativeControls(agents, choose, hide);
-  const agent = agents.find((a) => a.id === chosen);
+  const agent = chosen && agents.find((a) => a.id === chosen);
   if (bridge && agent) return <Sharing browser={bridge} agent={agent} done={done} />;
   if (nativeControls) return null;
   return (

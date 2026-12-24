@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { memo, useContext } from "react";
 import { JSONUIProvider, Renderer } from "@json-render/react";
 import type { Spec, UIElement } from "@json-render/core";
 import type { TaskSummary } from "./api.ts";
@@ -141,7 +141,7 @@ function readings({ usage, activity }: TaskSummary): Spec {
   };
 }
 
-export function TaskUsage({ summary }: { summary: TaskSummary }) {
+export const TaskUsage = memo(function TaskUsage({ summary }: { summary: TaskSummary }) {
   const registry = useContext(ViewRegistry);
   const total = summary.usage.subtree;
   if (!total.runs && !total.responses && !total.commands && !total.terminals) return null;
@@ -152,4 +152,4 @@ export function TaskUsage({ summary }: { summary: TaskSummary }) {
       </JSONUIProvider>
     </section>
   );
-}
+});

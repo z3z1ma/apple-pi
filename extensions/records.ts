@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Group } from "./peers.ts";
-import { listClaims, listTaskCompletions, listTasks, listTaskStates, listTaskStateEvents } from "./tasks.ts";
-import { taskRuns } from "./completions.ts";
+import { listClaims, listTaskCompletions, listTasks, groupTaskState } from "./tasks.ts";
+import { runsByTask } from "./completions.ts";
 import { taskExecution } from "./task-execution.ts";
 import { profileProblem } from "./profile.ts";
 
@@ -407,36 +407,52 @@ function trajectoryRows(group: Group): Row[] {
   }));
 }
 
-function entryRows(group: Group): NativeEntryRow[] {
-  const rows: NativeEntryRow[] = [];
+// Read each session once. Messages should not require serializing and parsing
+// every tool payload, image and context revision in the peer group.
+function* nativeSessions(group: Group) {
   const seen = new Set<string>();
   for (const member of group.members.values()) {
     if (seen.has(member.sessionFile)) continue;
     seen.add(member.sessionFile);
-    const { sessionId, entries } = nativeFile(member);
-    entries.forEach((entry, seq) => {
-      const message = entry.type === "message" ? entry.message : undefined;
-      const toolResult = message?.role === "toolResult" ? message : undefined;
-      rows.push({
-        trajectory: member.name,
-        session_id: sessionId,
-        seq,
-        id: entry.id,
-        parent_id: entry.parentId,
-        type: entry.type,
-        role: message?.role ?? null,
-        timestamp: entry.timestamp,
-        tool_name: toolResult?.toolName ?? null,
-        tool_call_id: toolResult?.toolCallId ?? null,
-        text: entryText(entry),
-        entry: JSON.stringify(entry),
-      });
-    });
+    yield { trajectory: member.name, ...nativeFile(member) };
+  }
+}
+
+function entryRow(trajectory: string, sessionId: string, entry: SessionEntry, seq: number): NativeEntryRow {
+  const message = entry.type === "message" ? entry.message : undefined;
+  const toolResult = message?.role === "toolResult" ? message : undefined;
+  // Queries can filter, sort or project on either field. Only compute it on
+  // first access (normally after filtering, ordering and slicing the page).
+  let text: string | undefined;
+  let json: string | undefined;
+  return {
+    trajectory,
+    session_id: sessionId,
+    seq,
+    id: entry.id,
+    parent_id: entry.parentId,
+    type: entry.type,
+    role: message?.role ?? null,
+    timestamp: entry.timestamp,
+    tool_name: toolResult?.toolName ?? null,
+    tool_call_id: toolResult?.toolCallId ?? null,
+    get text() {
+      return (text ??= entryText(entry));
+    },
+    get entry() {
+      return (json ??= JSON.stringify(entry));
+    },
+  };
+}
+function entryRows(group: Group): NativeEntryRow[] {
+  const rows: NativeEntryRow[] = [];
+  for (const { trajectory, sessionId, entries } of nativeSessions(group)) {
+    entries.forEach((entry, seq) => rows.push(entryRow(trajectory, sessionId, entry, seq)));
   }
   return rows;
 }
 
-function selectedMessageRows(row: NativeEntryRow, entry: Extract<SessionEntry, { type: "message" }>): Row[] {
+function selectedMessageRows(trajectory: string, entry: Extract<SessionEntry, { type: "message" }>): Row[] {
   if (entry.message.role !== "toolResult" || entry.message.toolName !== "select") return [];
   const details = entry.message.details as
     | { messages?: { id: string; from: string; text: string; refs?: string[] }[] }
@@ -444,30 +460,36 @@ function selectedMessageRows(row: NativeEntryRow, entry: Extract<SessionEntry, {
   return (details?.messages ?? []).map((message) => ({
     id: message.id,
     sender: message.from,
-    recipient: row.trajectory,
+    recipient: trajectory,
     body: `From: ${message.from}\n${message.text}${message.refs?.length ? `\nReferences: ${message.refs.join(", ")}` : ""}`,
     entry_id: entry.id,
     created_at: entry.timestamp,
   }));
 }
+function deliveredMessages(trajectory: string, entry: SessionEntry): Row[] {
+  if (entry.type === "message") return selectedMessageRows(trajectory, entry);
+  if (entry.type !== "custom_message" || entry.customType !== "apple-pi.message") return [];
+  const details =
+    entry.details && typeof entry.details === "object" ? (entry.details as { id?: unknown; from?: unknown }) : {};
+  return [
+    {
+      id: typeof details.id === "string" ? details.id : entry.id,
+      sender: typeof details.from === "string" ? details.from : "unknown",
+      recipient: trajectory,
+      body: contentText(entry.content),
+      entry_id: entry.id,
+      created_at: entry.timestamp,
+    },
+  ];
+}
 function messageRows(group: Group): Row[] {
-  return entryRows(group).flatMap((row) => {
-    const entry = JSON.parse(row.entry) as SessionEntry;
-    if (entry.type === "message") return selectedMessageRows(row, entry);
-    if (entry.type !== "custom_message" || entry.customType !== "apple-pi.message") return [];
-    const details =
-      entry.details && typeof entry.details === "object" ? (entry.details as { id?: unknown; from?: unknown }) : {};
-    return [
-      {
-        id: typeof details.id === "string" ? details.id : entry.id,
-        sender: typeof details.from === "string" ? details.from : "unknown",
-        recipient: row.trajectory,
-        body: contentText(entry.content),
-        entry_id: entry.id,
-        created_at: entry.timestamp,
-      },
-    ];
-  });
+  const rows: Row[] = [];
+  for (const { trajectory, entries } of nativeSessions(group)) {
+    for (const entry of entries) {
+      for (const row of deliveredMessages(trajectory, entry)) rows.push(row);
+    }
+  }
+  return rows;
 }
 
 function taskRows(group: Group): Row[] {
@@ -519,16 +541,12 @@ const ROWS: Record<Exclude<Source, "peers">, (group: Group) => Row[]> = {
       result: JSON.stringify(completion.result),
     })),
   task_state: (group) =>
-    listTasks(group).flatMap((task) =>
-      listTaskStates(group, task.id).map((state) => ({ ...state, value: JSON.stringify(state.value) })),
-    ),
+    groupTaskState(group).states.map((state) => ({ ...state, value: JSON.stringify(state.value) })),
   task_state_events: (group) =>
-    listTasks(group).flatMap((task) =>
-      listTaskStateEvents(group, task.id).map((event) => ({
-        ...event,
-        value: event.removed ? null : JSON.stringify(event.value),
-      })),
-    ),
+    groupTaskState(group).events.map((event) => ({
+      ...event,
+      value: event.removed ? null : JSON.stringify(event.value),
+    })),
   task_runs: (group) => executionRows(group, "task_runs"),
   task_execution: (group) => executionRows(group, "task_execution"),
   claims: (group) => listClaims(group) as unknown as Row[],
@@ -540,9 +558,12 @@ function rowsForSource(group: Group, source: Exclude<Source, "peers">): Row[] {
 }
 
 function executionRows(group: Group, source: "task_runs" | "task_execution"): Row[] {
+  const tasks = listTasks(group);
+  if (!tasks.length) return [];
+  const journal = runsByTask(group);
   if (source === "task_runs")
-    return listTasks(group).flatMap((task) =>
-      taskRuns(group, task.id).map(({ run, completion, usage }) => ({
+    return tasks.flatMap((task) =>
+      (journal.get(task.id) ?? []).map(({ run, completion, usage }) => ({
         task: task.id,
         runId: run.runId,
         agent: run.agent,
@@ -553,8 +574,11 @@ function executionRows(group: Group, source: "task_runs" | "task_execution"): Ro
         usage: usage ? JSON.stringify(usage) : null,
       })),
     );
-  return listTasks(group).map(({ id }) => {
-    const { budget, active, usage, directUsage, remaining, ...execution } = taskExecution(group, id);
+  return tasks.map(({ id }) => {
+    const { budget, active, usage, directUsage, remaining, ...execution } = taskExecution(group, id, {
+      tasks,
+      journal,
+    });
     return {
       ...execution,
       budget: JSON.stringify(budget),

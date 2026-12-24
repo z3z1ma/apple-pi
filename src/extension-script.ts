@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { truncateTail } from "@earendil-works/pi-coding-agent";
+import { closeSync, fstatSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { DEFAULT_MAX_BYTES, truncateTail } from "@earendil-works/pi-coding-agent";
 import { dirname, extname, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionFile, Store } from "./store.ts";
@@ -11,7 +11,25 @@ import type { RunEnd } from "./shell.ts";
 import { quoteShellArgument } from "./core/shell-quote.ts";
 
 export const what = (file: ExtensionFile) => `The ${file.kind} ${file.path} at revision ${file.revision}`;
-export const stderrTail = (path: string) => truncateTail(readFileSync(path, "utf8")).content.trim();
+// A long-running service can leave gigabytes of diagnostics. Read past the
+// display limit by a UTF-8 character and a final newline so truncateTail still
+// sees an over-budget first line even when the read starts inside a character.
+export function stderrTail(path: string) {
+  const fd = openSync(path, "r");
+  try {
+    const size = fstatSync(fd).size;
+    const bytes = Buffer.alloc(Math.min(size, DEFAULT_MAX_BYTES + 5));
+    let read = 0;
+    while (read < bytes.length) {
+      const n = readSync(fd, bytes, read, bytes.length - read, size - bytes.length + read);
+      if (!n) break;
+      read += n;
+    }
+    return truncateTail(bytes.toString("utf8", 0, read)).content.trim();
+  } finally {
+    closeSync(fd);
+  }
+}
 
 // The author's own words for an operation: the first comment line after the shebang.
 export function descriptionOf(path: string, revision?: string) {

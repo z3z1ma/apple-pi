@@ -83,7 +83,15 @@ function refFilter(ref: string | undefined) {
 }
 
 export function recordSelectStore(db: DatabaseSync) {
+  // Pending waits are rechecked on unrelated host activity. Don't read or
+  // decode presentation source and answer fields until the decision settles.
+  const decision = db.prepare("SELECT status,revision,dismissed FROM elicitations WHERE id=?");
   return {
+    selectDecision(id: number) {
+      const row = decision.get(id);
+      if (!row) throw new Error(`No elicitation ${id}.`);
+      return row as { status: string; revision: number; dismissed: number };
+    },
     selectTaskValue: (task: number, key: string) =>
       db.prepare("SELECT value,revision FROM task_state WHERE task_id=? AND key=?").get(task, key),
     selectTaskStateEvent(filter: Static<typeof taskState>) {
@@ -134,7 +142,7 @@ function validateStateLeaf(store: Store, filter: Static<typeof taskState>) {
 export function validateRecordLeaf(store: Store, event: RecordLeaf) {
   if ("state" in event) validateStateLeaf(store, event.state);
   if ("observation" in event && event.observation.task !== undefined) store.task(event.observation.task);
-  if ("elicitation" in event) store.elicitations.get(event.elicitation.id);
+  if ("elicitation" in event) store.selectDecision(event.elicitation.id);
   if ("consultation" in event) store.consultations.get(event.consultation.id);
   if ("artifact_revision" in event && !isAbsolute(event.artifact_revision.path))
     throw new Error("Artifact revision path must be absolute.");
@@ -160,19 +168,21 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>) {
 }
 function matchDecision(store: Store, event: Extract<RecordLeaf, { elicitation: unknown } | { consultation: unknown }>) {
   if ("elicitation" in event) {
-    const record = store.elicitations.get(event.elicitation.id);
-    if (record.dismissed) return undefined;
-    if (record.status !== "pending")
-      return { elicitation: { ...record, spec: JSON.parse(JSON.stringify(record.spec, omitDecisionSource)) } };
     const { id, after } = event.elicitation;
+    const { status, revision, dismissed } = store.selectDecision(id);
+    if (dismissed) return undefined;
+    if (status !== "pending") {
+      const record = store.elicitations.get(id);
+      return { elicitation: { ...record, spec: JSON.parse(JSON.stringify(record.spec, omitDecisionSource)) } };
+    }
     if (after === undefined) return undefined;
     const entry = store.rooms.after(id, after);
     return entry
       ? {
           elicitation: {
             id,
-            status: record.status,
-            revision: record.revision,
+            status,
+            revision,
             contributionId: entry.id,
             contributionRevision: entry.revision,
           },

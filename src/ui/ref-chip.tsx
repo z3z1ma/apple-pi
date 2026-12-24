@@ -243,7 +243,9 @@ async function entryPreview(parsed: Extract<Parsed, { kind: "entry" }>): Promise
   const owner = await ownerOf(parsed.trajectory, parsed.id);
   if (!owner || owner.error) return { error: owner?.error ?? "No such entry." };
   // Keep owner metadata, not a whole transcript window for each reviewed reference.
-  const entries = await api.entriesWindow(owner.trajectory, { around: parsed.id });
+  // A centered window reserves half its rows for predecessors. Two is
+  // the smallest count guaranteed to include the target, even mid-record.
+  const entries = await api.entriesWindow(owner.trajectory, { around: parsed.id }, 2);
   const message = entryMessage(entries, parsed.id);
   if (!message) return { error: "This entry has no message." };
   if (parsed.stream) return cut(message.details?.[parsed.stream] ?? "", parsed.lines);

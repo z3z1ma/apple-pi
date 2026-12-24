@@ -106,15 +106,26 @@ function linkRows(host: QueryHost, capture: Capture, filePath: string) {
   );
 }
 function commandRows(host: QueryHost, capture: Capture, filePath: string) {
+  // Pin the command window before touching transcript JSON. Visit each matching
+  // agent's assistant entries once, even for paths named by many commands.
+  // CROSS JOIN fixes loop order; SQLite takes entry_id from the min(seq)
+  // row if a call ID repeats. Unmatched commands still count toward truncation.
   return query(
     host,
-    `WITH recent AS (SELECT id,trajectory_id,call_id,command,exit_code,state,queued_at,ended_at FROM commands ORDER BY id DESC LIMIT ${MAX_COMMANDS})
-    SELECT c.id,c.trajectory_id,t.name,t.retired_at,t.cwd,c.command,c.exit_code,c.state,
-      (SELECT e.id FROM entries e,json_each(e.entry,'$.message.content') b WHERE e.trajectory_id=c.trajectory_id AND e.role='assistant'
-        AND json_extract(b.value,'$.type')='toolCall' AND json_extract(b.value,'$.id')=c.call_id LIMIT 1),coalesce(c.ended_at,c.queued_at)
-    FROM recent c JOIN trajectories t ON t.id=c.trajectory_id
-    WHERE t.id!='workspace' AND length(c.command)<=32768 AND (instr(c.command,?)>0 OR (t.cwd=? AND instr(c.command,?)>0))
-    ORDER BY c.id DESC LIMIT ${MAX_RECORDS + 1}`,
+    `WITH recent AS (SELECT id FROM commands ORDER BY id DESC LIMIT ${MAX_COMMANDS}),
+    matched AS MATERIALIZED (
+      SELECT c.id,c.trajectory_id,c.call_id,c.command,c.exit_code,c.state,c.queued_at,c.ended_at,t.name,t.retired_at,t.cwd
+      FROM recent r JOIN commands c ON c.id=r.id JOIN trajectories t ON t.id=c.trajectory_id
+      WHERE t.id!='workspace' AND length(c.command)<=32768 AND (instr(c.command,?)>0 OR (t.cwd=? AND instr(c.command,?)>0))
+      ORDER BY c.id DESC LIMIT ${MAX_RECORDS + 1}
+    ), origins AS (
+      SELECT c.id,e.id AS entry_id,min(e.seq) AS first_seq FROM (SELECT DISTINCT trajectory_id FROM matched) a
+      CROSS JOIN entries e CROSS JOIN json_each(e.entry,'$.message.content') b CROSS JOIN matched c
+      WHERE e.trajectory_id=a.trajectory_id AND e.role='assistant' AND json_extract(b.value,'$.type')='toolCall'
+        AND c.trajectory_id=e.trajectory_id AND c.call_id=json_extract(b.value,'$.id') GROUP BY c.id
+    )
+    SELECT c.id,c.trajectory_id,c.name,c.retired_at,c.cwd,c.command,c.exit_code,c.state,o.entry_id,coalesce(c.ended_at,c.queued_at)
+    FROM matched c LEFT JOIN origins o ON o.id=c.id ORDER BY c.id DESC`,
     [filePath, capture.root, capture.file],
   );
 }
@@ -217,13 +228,9 @@ function commandEvidence(rows: unknown[][], add: AddEvidence, capture: Capture) 
     });
   }
 }
-function nameMatch(name: string, created: string, retired: string | null, author: GitAuthorEvidence) {
+function existedAtCommit(created: string, retired: string | null, author: GitAuthorEvidence) {
   const at = Date.parse(author.date);
-  return (
-    name.toLowerCase() === author.name.toLowerCase() &&
-    Date.parse(created) < at + 1000 &&
-    (!retired || Date.parse(retired) >= at)
-  );
+  return Date.parse(created) < at + 1000 && (!retired || Date.parse(retired) >= at);
 }
 function nameEvidence(
   rows: unknown[][],
@@ -232,10 +239,12 @@ function nameEvidence(
   capture: Capture,
   revision: string,
 ) {
+  if (!authors.length) return;
+  const byName = Map.groupBy(authors, (author) => author.name.toLowerCase());
   for (const row of rows.slice(0, 1000)) {
     const [id, name, retired, created] = row as [string, string, string | null, string];
-    for (const author of authors) {
-      if (!nameMatch(name, created, retired, author)) continue;
+    for (const author of byName.get(name.toLowerCase()) ?? []) {
+      if (!existedAtCommit(created, retired, author)) continue;
       add(id, name, retired, {
         kind: "git-name",
         ref: `file:${capture.path}@${revision}`,

@@ -173,7 +173,7 @@ class StagePainter {
   constructor(core: NucleusCore) {
     this.core = core;
   }
-  private labels = new Labels();
+  readonly labels = new Labels();
   private signals = new Signals();
   private drift = { x: 0, y: 0 };
   private clock = 0;
@@ -625,6 +625,11 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerleave", leave);
 
+  const fontsLoaded = () => {
+    painter.labels.metrics.clear();
+    schedule();
+  };
+  document.fonts.addEventListener("loadingdone", fontsLoaded);
   document.addEventListener("visibilitychange", schedule);
   motion.addEventListener("change", schedule);
   return {
@@ -644,6 +649,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
       field?.removeEventListener("focusout", clear);
       field?.removeEventListener("pointerleave", clear);
       clicks();
+      document.fonts.removeEventListener("loadingdone", fontsLoaded);
       document.removeEventListener("visibilitychange", schedule);
       motion.removeEventListener("change", schedule);
     },
@@ -696,8 +702,27 @@ export function Stage(input: StageInput) {
   const loop = useRef<ReturnType<typeof stage> | null>(null);
   useLayoutEffect(() => {
     current.current = props;
-    loop.current?.schedule();
   });
+  // Keep callbacks current without repainting a paused or reduced-motion
+  // canvas on every streamed preview. Presence and input schedule separately.
+  useLayoutEffect(() => {
+    loop.current?.schedule();
+  }, [
+    input.scene,
+    input.lens,
+    input.live,
+    input.listening,
+    input.labels,
+    input.ambient,
+    input.selected,
+    !!input.onAim,
+    props.paused,
+    props.ink,
+    props.picked,
+    pinned,
+    layer,
+    rows,
+  ]);
   useLayoutEffect(() => {
     const node = canvas.current!;
     const ctx = node.getContext("2d");

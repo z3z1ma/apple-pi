@@ -1260,7 +1260,7 @@ export function InstrumentView({
   );
   const loaded = { path, file, home, state, tabs, control, owner, maker, direct, positions, asked };
   if (isHtml(path)) return htmlInstrument(loaded);
-  return jsonInstrument({ ...loaded, mentions, finished, refused, chose, setRefused, setChose, writeTo });
+  return <JsonInstrument {...loaded} {...{ mentions, finished, refused, chose, setRefused, setChose, writeTo }} />;
 }
 
 type LoadedInstrument = {
@@ -1327,17 +1327,15 @@ function viewRecords(positions: Position[], file: TaskFile) {
   const recorded = choices.filter((p) => p.revision === file.revision).at(-1);
   const sent = positions.filter((p) => p.author === null && !p.choice && p.revision === file.revision).at(-1);
   const earlier = !recorded ? choices.at(-1) : undefined;
-  const validated = file.ok ? validateInstrument(file.text) : null;
-  const options = validated?.ok ? choiceOptions(validated.spec) : [];
   const seal = recorded && {
     option: recorded.option!,
     seal: `✓ ${recorded.person} chose ${recorded.option} · revision ${short(recorded.revision)} · ${clock(recorded.at)} · ${recorded.key}`,
     title: `Host record: ${recorded.what}`,
   };
-  return { sent, earlier, options, seal };
+  return { sent, earlier, seal };
 }
 
-function jsonInstrument({
+function JsonInstrument({
   path,
   file,
   home,
@@ -1364,7 +1362,12 @@ function jsonInstrument({
   setChose: (chosen: boolean) => void;
   writeTo: (task: number) => void;
 }) {
-  const { sent, earlier, options, seal } = viewRecords(positions, file);
+  const { sent, earlier, seal } = viewRecords(positions, file);
+  // The attachment menu depends on the authored source, not the host stream.
+  const options = useMemo(() => {
+    const validated = file.ok ? validateInstrument(file.text) : null;
+    return validated?.ok ? choiceOptions(validated.spec) : [];
+  }, [file]);
   const messages = mentions.messages
     .filter(
       (m) =>

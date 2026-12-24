@@ -1,4 +1,5 @@
 import {
+  memo,
   useId,
   useEffect,
   useMemo,
@@ -43,7 +44,7 @@ function edgePath({ from, to, kind }: GitGraphEdge, lanes: number) {
   return `${prefix} C${start} ${half + 8} ${end} ${half + 5} ${end} ${rowHeight}`;
 }
 
-function GitGraphRow({
+const GitGraphRow = memo(function GitGraphRow({
   row,
   lanes,
   path,
@@ -84,7 +85,7 @@ function GitGraphRow({
       {row.merge && !head && <circle cx={x(row.lane, lanes)} cy={half} r="1.6" fill={laneColor(row.color)} />}
     </svg>
   );
-}
+});
 
 type GraphProps<T extends GitGraphNode> = {
   nodes: readonly T[];
@@ -177,6 +178,12 @@ function selectionProps(
   };
 }
 
+function graphFocus(nodes: readonly GitGraphNode[], focused: string | null, selected: string | null | undefined) {
+  return (
+    nodes.find((node) => node.id === focused)?.id ?? nodes.find((node) => node.id === selected)?.id ?? nodes[0]?.id
+  );
+}
+
 // A reusable graph-and-row renderer for ordered parent-linked histories.
 export function CommitGraph<T extends GitGraphNode>({
   nodes,
@@ -195,10 +202,10 @@ export function CommitGraph<T extends GitGraphNode>({
 }: GraphProps<T>) {
   const pending = useRef<string | null>(null);
   const layout = useMemo(() => buildGitGraph(nodes), [nodes]);
-  const path = useMemo(() => firstParentPath(layout, layout.lanes > 1 ? selected : null), [layout, selected]);
+  const start = layout.lanes > 1 ? selected : null;
+  const path = useMemo(() => firstParentPath(layout, start), [layout, start]);
   const [focused, setFocused] = useState<string | null>(null);
-  const focusId =
-    nodes.find((node) => node.id === focused)?.id ?? nodes.find((node) => node.id === selected)?.id ?? nodes[0]?.id;
+  const focusId = graphFocus(nodes, focused, selected);
   const style = { "--git-lanes": `${graphWidth(layout.lanes)}px` } as CSSProperties;
   return (
     <div className="git-graph-scroll" style={style}>
@@ -369,7 +376,7 @@ function commitTitle(commit: GitHistoryCommit, refs: GitHistoryRef[], outside: b
   return lines.join("\n");
 }
 
-function CommitContent({
+const CommitContent = memo(function CommitContent({
   commit,
   outside,
   endpoint,
@@ -441,7 +448,7 @@ function CommitContent({
       </span>
     </>
   );
-}
+});
 
 function withWorkingCopy(
   commits: HistoryProps["commits"],
@@ -805,6 +812,9 @@ function endpointFor(pair: RevisionPair | undefined, id: string) {
   return pair?.target === id ? "To" : "";
 }
 
+const noRefs: readonly GitHistoryRef[] = [];
+const noTerms: readonly string[] = [];
+
 export function GitHistory({
   onOpen,
   browseTip,
@@ -818,7 +828,7 @@ export function GitHistory({
   setOverview,
   commits,
   truncated,
-  refs = [],
+  refs = noRefs,
   head,
   currentBranch,
   workingCopy = true,
@@ -1012,8 +1022,8 @@ export function GitHistory({
               commit={commit}
               outside={commit.parents.some((id) => !loaded.has(id))}
               endpoint={endpointFor(comparison, commit.id)}
-              terms={matches.has(commit.id) ? terms : []}
-              refs={byCommit.get(commit.id) ?? []}
+              terms={matches.has(commit.id) ? terms : noTerms}
+              refs={byCommit.get(commit.id) ?? noRefs}
               currentBranch={currentBranch}
               head={head}
               color={color}

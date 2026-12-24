@@ -188,7 +188,7 @@ function PictureRevision({
     hold(next ? revision : null);
     edit(next);
   };
-  const { drafts, sent, save, remove } = useReview(dir);
+  const { review, drafts, sent, save, remove } = useReview(dir);
   const root = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -200,7 +200,7 @@ function PictureRevision({
     return () => observer.disconnect();
   }, []);
   const prefix = `file:${abs}@${revision}#`;
-  useFocus(dir, abs, (c) => {
+  useFocus(review, abs, (c) => {
     if (!c.ref.startsWith(prefix) || writing) return;
     setPicked(rectOf(c.ref.slice(prefix.length)));
     root.current?.scrollIntoView({ block: "nearest" });

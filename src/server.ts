@@ -193,6 +193,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   }
   const local = host.browsers.local;
   const encoder = eventEncoder();
+  const compact = eventEncoder(true);
   let metrics: ReturnType<typeof hostPerformance>;
   // Abort queued work or kill an active reader if a tab goes away during an expensive scan.
   async function report<K extends keyof typeof inspectionReports | "usage">(
@@ -425,6 +426,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       /^\/api\/events$/,
       ({ request, response, url }) => {
         const rosterOnly = url.searchParams.get("roster") === "1";
+        const streamEncoder = request.headers["apple-pi-roster"] === "1" ? compact : encoder;
         openEvents(response);
         // A page that reads slower than the host changes holds no queue here: while its socket is full, only the latest
         // state and each agent's latest partial wait, and an entry is dropped, since the state's last_seq tells the page
@@ -446,7 +448,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         const write = (event: HostEvent) => writeLine(encoder.line(event));
         const send = (state: HostState) => {
           state = encoder.visible(state, member);
-          writeLine(encoder.delta(sent, state));
+          writeLine(streamEncoder.delta(sent, state));
           sent = state;
         };
         function drain() {

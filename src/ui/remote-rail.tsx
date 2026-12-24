@@ -122,6 +122,7 @@ function matchingAgents(host: Machine, words: string[]) {
     (s) => s.toLowerCase(),
   );
   const terms = words.filter((w) => !fields.some((s) => s.startsWith(w)));
+  if (!terms.length) return host.agents;
   return host.agents.filter((a) =>
     matchesAgent(a, host.id, host.live, terms, a.record && host.state ? activity(host.state, a.record, 0) : undefined),
   );
@@ -626,11 +627,45 @@ function projection(host: Machine, words: string[], current: string | undefined,
   return { host, agents, rows, fold, current, filtering };
 }
 
-function project(hosts: Machine[], scope: string, words: string[], current: string | undefined, choices: Choices) {
-  const visible = hosts
-    .filter((host) => !scope || scope === `remote:${host.id}`)
-    .map((host) => projection(host, words, current, choices))
-    .filter((model) => !words.length || model.agents.length);
+// Every owner update invalidates the owners map, and every directory poll
+// supplies fresh JSON, even for untouched machines. Reuse a projection only
+// when *all* its inputs match, including order, permissions and live state.
+// Native records and state require identity. A claim is itself polled JSON.
+function sameFields<T extends object>(a: T, b: T) {
+  if (a === b) return true;
+  const keys = Object.keys(a) as (keyof T)[];
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
+}
+
+function sameAgent(a: RosterAgent, b: RosterAgent) {
+  if (a.claim === b.claim) return sameFields(a, b);
+  return !!a.claim && !!b.claim && sameFields(a.claim, b.claim) && sameFields(a, { ...b, claim: a.claim });
+}
+
+function sameHost({ agents, ...facts }: Machine, { agents: next, ...other }: Machine) {
+  return (
+    sameFields(facts, other) &&
+    (agents === next || (agents.length === next.length && agents.every((a, i) => sameAgent(a, next[i]!))))
+  );
+}
+
+function projector(words: string[], current: string | undefined, choices: Choices) {
+  let previous = new Map<string, Projection>();
+  return (hosts: Machine[], scope: string) => {
+    const visible = hosts
+      .filter((host) => !scope || scope === `remote:${host.id}`)
+      .map((host) => {
+        const prior = previous.get(host.id);
+        // A folded machine has no tree or mounted rows to save.
+        return prior?.fold.open && sameHost(prior.host, host) ? prior : projection(host, words, current, choices);
+      })
+      .filter((model) => !words.length || model.agents.length);
+    previous = new Map(visible.map((model) => [model.host.id, model]));
+    return groupMachines(visible, choices);
+  };
+}
+
+function groupMachines(visible: Projection[], choices: Choices) {
   const groups = Map.groupBy(visible, (model) => model.host.owner);
   const mine = groups.get(null) ?? [];
   groups.delete(null);
@@ -712,10 +747,8 @@ export function useRemoteRail(state: HostState, filter: string, place: Place, lo
   const words = useMemo(() => agentFilterWords(filter), [filter]);
   const choices = useMachineFolds(filter);
   const local = choices.fold("local", wantsLocal(words, place));
-  const { mine, groups, count, first, foldAgent } = useMemo(
-    () => project(hosts, scope, words, current, choices),
-    [hosts, scope, words, current, choices],
-  );
+  const project = useMemo(() => projector(words, current, choices), [words, current, choices]);
+  const { mine, groups, count, first, foldAgent } = useMemo(() => project(hosts, scope), [project, hosts, scope]);
   const { toggle } = choices;
   const localVisible = !scope.startsWith("remote:");
   const showLocal = localVisible && (!words.length || localCount > 0);

@@ -8,42 +8,56 @@ const LIMIT = 40;
 const PAGE = 25;
 
 export async function mentionEntries(store: Store, id: string, query: string, cancelled: () => boolean) {
-  const needle = query.toLowerCase();
-  const exact = exactMention(store, id, needle);
-  const found: EntryMention[] = exact ? [exact] : [];
-  let before = Number.MAX_SAFE_INTEGER;
-  while (found.length < LIMIT && !cancelled()) {
-    const page = store.transcriptWindow(id, { before }, PAGE);
-    if (!page.length) break;
-    before = page[0]!.seq;
-    for (const e of page.reverse()) {
-      const match = entryMatch(e, needle, exact?.seq);
-      if (!match) continue;
-      found.push(match);
-      if (found.length === LIMIT) break;
+  const numeric = /^#?\d+$/.test(query);
+  const needle = numeric ? "" : query.toLowerCase();
+  const pages = numeric ? numericPages(store, id, query.replace("#", "")) : rangePages(store, id);
+  const found: EntryMention[] = [];
+  while (!cancelled()) {
+    const page = pages.next();
+    if (page.done) break;
+    for (const e of page.value.reverse()) {
+      const match = entryMatch(e, needle);
+      if (match) found.push(match);
+      if (found.length === LIMIT) return found;
     }
-    if (page.length < PAGE) break;
-    // Yield between batches: a rare word in a long history shouldn't monopolize the host.
+    // A rare word or many nonprinting entries shouldn't monopolize the host.
     await setImmediate();
   }
   return found;
 }
 
-// A full sequence number always remains reachable even when its prefix matches many newer entries.
-function exactMention(store: Store, id: string, needle: string) {
-  if (!/^#?\d+$/.test(needle)) return null;
-  const seq = Number(needle.replace("#", ""));
-  if (!Number.isSafeInteger(seq)) return null;
-  const exact = store.entries(id, seq - 1, seq)[0];
-  return exact ? entryMatch(exact, needle) : null;
+// Use the actual sequence cursor so gaps in imported history cost no extra pages.
+function* rangePages(store: Store, id: string, low = 0, before = Number.MAX_SAFE_INTEGER) {
+  while (before > low) {
+    const count = Math.min(PAGE, before - low);
+    const page = store.transcriptWindow(id, { before }, count);
+    if (!page.length) return;
+    before = page[0]!.seq;
+    yield before < low ? page.filter((e) => e.seq >= low) : page;
+    if (page.length < count) return;
+  }
 }
 
-function entryMatch(e: StoredEntry, needle: string, exclude?: number): EntryMention | null {
-  if (e.seq === exclude) return null;
-  const numeric = /^#?\d+$/.test(needle);
-  if (numeric && !String(e.seq).startsWith(needle.replace("#", ""))) return null;
+// A prefix like 17 is exactly #17, then ranges 170–179, 1700–1799, etc.
+// Seek only those ranges, newest first after the pinned exact result. Bound the
+// number of payloads per host turn even if the range contains no printable text.
+function* numericPages(store: Store, id: string, digits: string) {
+  const seq = Number(digits);
+  if (!Number.isSafeInteger(seq) || String(seq) !== digits) return;
+  const last = store.lastSeq(id);
+  if (seq > last) return;
+  yield store.entries(id, seq - 1, seq);
+  if (!seq) return;
+  const ranges: number[] = [];
+  for (let scale = 10; seq * scale <= last; scale *= 10) ranges.push(scale);
+  for (const scale of ranges.reverse()) {
+    yield* rangePages(store, id, seq * scale, Math.min(last + 1, (seq + 1) * scale));
+  }
+}
+
+function entryMatch(e: StoredEntry, needle: string): EntryMention | null {
   const label = entryText(e);
-  const match = numeric ? 0 : label.toLowerCase().indexOf(needle);
+  const match = needle ? label.toLowerCase().indexOf(needle) : 0;
   if (!label || match < 0) return null;
   return { seq: e.seq, id: e.entry.id, label: excerpt(label, match) };
 }

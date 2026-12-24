@@ -1,5 +1,5 @@
 // Pivot: rows summed into a matrix with totals. Json: any value as a tree drawn one visible line at a time.
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { data as schemas } from "../../instruments/components/data.ts";
 import { field, formatted, useSelection, type Format } from "./common.tsx";
 import type { Renderers } from "./registry.tsx";
@@ -78,7 +78,7 @@ function pivotData(props: PivotProps) {
     nameOf(props.column),
     props.value ? nameOf(props.value) : "count",
   ];
-  const sums = new Map<string, number>();
+  const sums = new Map<string, Map<string, number>>();
   const [rowKeys, columnKeys] = [new Map<string, unknown>(), new Map<string, unknown>()];
   for (const r of props.rows) {
     const [a, b] = [field(r, props.row) ?? null, field(r, props.column) ?? null];
@@ -86,37 +86,76 @@ function pivotData(props: PivotProps) {
     if (typeof v !== "number") continue;
     rowKeys.set(String(a), a);
     columnKeys.set(String(b), b);
-    sums.set(`${a}\u0000${b}`, (sums.get(`${a}\u0000${b}`) ?? 0) + v);
+    const row = sums.get(String(a)) ?? sums.set(String(a), new Map()).get(String(a))!;
+    row.set(String(b), (row.get(String(b)) ?? 0) + v);
   }
   const columns = [...columnKeys.keys()];
-  const at = (a: string, b: string) => sums.get(`${a}\u0000${b}`);
-  const rowTotal = new Map([...rowKeys.keys()].map((a) => [a, columns.reduce((s, b) => s + (at(a, b) ?? 0), 0)]));
-  const columnTotal = columns.map((b) => [...rowKeys.keys()].reduce((s, a) => s + (at(a, b) ?? 0), 0));
-  const most = Math.max(0, ...[...sums.values()].map(Math.abs)) || 1;
+  const at = (a: string, b: string) => sums.get(a)?.get(b);
+  const { rowTotal, columnTotal, most } = totals(sums, columns);
   return { rowName, columnName, valueName, rowKeys, columnKeys, columns, at, rowTotal, columnTotal, most };
+}
+
+// A sparse source need not visit every blank cell. Sum in display order as
+// before, even if input rows arrive out of order (floating point cancellation).
+function totals(sums: Map<string, Map<string, number>>, columns: string[]) {
+  const index = new Map(columns.map((b, i) => [b, i]));
+  const columnTotal = columns.map(() => 0);
+  const rowTotal = new Map<string, number>();
+  let most = 0;
+  for (const [a, row] of sums) {
+    let total = 0;
+    for (const b of [...row.keys()].sort((x, y) => index.get(x)! - index.get(y)!)) {
+      const value = row.get(b)!;
+      total += value;
+      columnTotal[index.get(b)!]! += value;
+      most = Math.max(most, Math.abs(value));
+    }
+    rowTotal.set(a, total);
+  }
+  return { rowTotal, columnTotal, most: most || 1 };
 }
 
 export const matrix: MatrixRenderers = {
   Pivot: (view) => {
     const { props } = view;
     const f = (props.format ?? "number") as Format;
-    const { rowName, columnName, valueName, rowKeys, columnKeys, columns, at, rowTotal, columnTotal, most } =
-      pivotData(props);
+    const { rowName, columnName, valueName, rowKeys, columnKeys, columns, at, rowTotal, columnTotal, most } = useMemo(
+      () => pivotData(props),
+      [props.rows, props.row, props.column, props.value],
+    );
     const [down, setDown] = useState<boolean | null>(null);
-    const rows = [...rowKeys.keys()];
-    if (down !== null) rows.sort((a, b) => (rowTotal.get(a)! - rowTotal.get(b)!) * (down ? -1 : 1));
+    const rows = useMemo(() => {
+      const keys = [...rowKeys.keys()];
+      if (down !== null) keys.sort((a, b) => (rowTotal.get(a)! - rowTotal.get(b)!) * (down ? -1 : 1));
+      return keys;
+    }, [rowKeys, rowTotal, down]);
     const cellOf = (a: string, b: string) => ({
       [rowName]: rowKeys.get(a),
       [columnName]: columnKeys.get(b),
       [valueName]: at(a, b) ?? null,
     });
-    const all = rows.flatMap((a) => columns.map((b) => cellOf(a, b)));
-    const selection = useSelection(view, all);
+    // Preserve the first match in sorted row order, even for empty cells.
+    // Later fields win if two paths end in the same key.
+    const selection = useSelection(view, (id) => {
+      if (valueName === "id") {
+        for (const a of rows) {
+          const b = columns.find((key) => (at(a, key) ?? null) === id);
+          if (b !== undefined) return cellOf(a, b);
+        }
+      } else if (columnName === "id") {
+        const b = columns.find((key) => columnKeys.get(key) === id);
+        if (b !== undefined) return cellOf(rows[0]!, b);
+      } else if (rowName === "id") {
+        const a = rows.find((key) => rowKeys.get(key) === id);
+        if (a !== undefined) return cellOf(a, columns[0]!);
+      }
+      return undefined;
+    });
     const drawn = useWindow<HTMLTableSectionElement>(rows.length);
     if (!rows.length) return <p className="empty">No rows.</p>;
     return (
       <div className="pivot">
-        <table>
+        <table aria-rowcount={rows.length + 2}>
           <thead>
             <tr>
               <th scope="col">{rowName}</th>
@@ -138,8 +177,8 @@ export const matrix: MatrixRenderers = {
           </thead>
           <tbody ref={drawn.ref}>
             {drawn.before > 0 && <tr aria-hidden="true" style={{ height: drawn.before }} />}
-            {rows.slice(drawn.start, drawn.end).map((a) => (
-              <tr key={a} data-row="">
+            {rows.slice(drawn.start, drawn.end).map((a, i) => (
+              <tr key={a} data-row="" aria-rowindex={drawn.start + i + 2}>
                 <th scope="row" title={label(rowKeys.get(a))}>
                   {label(rowKeys.get(a))}
                 </th>
@@ -169,7 +208,7 @@ export const matrix: MatrixRenderers = {
             {drawn.after > 0 && <tr aria-hidden="true" style={{ height: drawn.after }} />}
           </tbody>
           <tfoot>
-            <tr>
+            <tr aria-rowindex={rows.length + 2}>
               <th scope="row">total</th>
               {columnTotal.map((t, i) => (
                 <td key={i}>{formatted(t, f)}</td>
@@ -190,7 +229,7 @@ export const matrix: MatrixRenderers = {
   Json: ({ props }) => {
     const [open, setOpen] = useState(() => opened(props.value, props.open ?? 1));
     const [focus, setFocus] = useState(0);
-    const all = lines(props.value, open);
+    const all = useMemo(() => lines(props.value, open), [props.value, open]);
     // Wrapped values and branch rows are taller. Only estimate the lines outside the window.
     const drawn = useBoundedRows<HTMLUListElement>(all.length, 20);
     const list = drawn.ref;

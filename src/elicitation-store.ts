@@ -9,6 +9,7 @@ import {
   type ElicitationSpec,
 } from "./core/elicitation.ts";
 import { checkDecisionRevision, outstandingInvitations } from "./decision-room.ts";
+import { consultationLink } from "./decision-history.ts";
 import { attribution } from "./decision-people.ts";
 
 export const elicitationSchema = `
@@ -41,10 +42,16 @@ export function elicitationStore(
   transaction: <T>(work: () => T) => T,
   deliver: (id: string, text: string) => void,
 ) {
+  const from = "FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id";
+  const pending = `WHERE e.status='pending' AND NOT EXISTS (
+    SELECT 1 FROM consultations c WHERE ${consultationLink("e.id")}
+      AND json_extract(c.record,'$.phase') NOT IN ('awaiting_decision','followup')
+  ) ORDER BY e.id`;
+  const owners = db.prepare(`SELECT t.name AS requester,e.task_id AS task ${from} ${pending}`);
   const projection = `SELECT e.id,e.revision,
   (SELECT count(*) FROM decision_contributions WHERE decision_id=e.id) AS contributionCount,
   CASE WHEN e.status='pending' THEN ${outstandingInvitations} END AS invited,
-  e.target_person,e.resolved_by,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,e.dismissed,(SELECT c.id FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id LIMIT 1) AS consultationId FROM elicitations e LEFT JOIN trajectories t ON t.id=e.requester_id`;
+  e.target_person,e.resolved_by,e.requester_id,t.name AS requester,e.task_id AS task,e.spec,e.status,e.answer,e.created_at AS createdAt,e.resolved_at AS resolvedAt,e.feedback,e.dismissed,(SELECT c.id FROM consultations c WHERE ${consultationLink("e.id")} LIMIT 1) AS consultationId ${from}`;
   const decode = (r: Record<string, unknown>): Elicitation => {
     const { requester_id, target_person, resolved_by, feedback, dismissed, consultationId, invited, ...row } = r;
     return {
@@ -158,14 +165,9 @@ export function elicitationStore(
     get,
     owner: (id: number) => row(id).requester_id as string | null,
     list: () => db.prepare(`${projection} ORDER BY e.id`).all().map(decode),
-    pending: () =>
-      db
-        .prepare(`${projection} WHERE e.status='pending' AND NOT EXISTS (
-        SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id
-          AND json_extract(c.record,'$.phase') NOT IN ('awaiting_decision','followup')
-      ) ORDER BY e.id`)
-        .all()
-        .map(decode),
+    pending: () => db.prepare(`${projection} ${pending}`).all().map(decode),
+    // The idle-attention sweep needs only the two owners, not specs, answers or room metadata.
+    pendingOwners: () => owners.all() as Pick<Elicitation, "requester" | "task">[],
     answer: (id: number, answer: unknown, feedback?: DecisionFeedback, actor?: DecisionPerson, revision?: number) =>
       settle(id, "answered", answer, feedback, actor, revision),
     cancel: (id: number, actor?: DecisionPerson, revision?: number) =>

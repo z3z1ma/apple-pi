@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AgentPicker } from "./agent-picker.tsx";
 import { showRefusal } from "./api.ts";
 import { ask } from "./controls.tsx";
@@ -315,7 +315,7 @@ function controlMode(grant?: Grant) {
 
 function Access({ tab }: { tab: Tab }) {
   const { state } = useContext(Workspace);
-  const agents = state?.trajectories.filter((agent) => !agent.held) ?? [];
+  const agents = useMemo(() => state?.trajectories.filter((agent) => !agent.held) ?? [], [state?.trajectories]);
   const grant = tab.grant;
   const row = useRef<HTMLDivElement>(null);
   const previous = useRef(grant);

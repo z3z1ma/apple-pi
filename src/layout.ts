@@ -5,6 +5,7 @@ import { quoteShellArgument } from "./core/shell-quote.ts";
 // supplies an explicit map of embedded resources; it never resolves those against cwd.
 const native = (globalThis as typeof globalThis & { applePiNativeAssets?: Record<string, string> }).applePiNativeAssets;
 export const isNative = !!native;
+export const packedUI = (name: string) => native?.[`gzip:dist/ui/${name}`];
 // Native asset paths are opaque; directory enumeration uses their logical names.
 export function nativeResourceFiles(directory: string): string[] | undefined {
   const prefix = `${directory}/`;

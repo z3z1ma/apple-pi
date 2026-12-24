@@ -389,7 +389,12 @@ export type ListChange = { set: Item[]; removed: Id[]; order?: Id[] };
 export type StateChanges = { fields: Partial<HostState>; lists: Record<string, ListChange> };
 
 // The first state is whole, subsequent states are changes; other events are sent unchanged.
-export type HostStreamEvent = HostEvent | { type: "state"; changes: StateChanges };
+// Opt-in direct browser streams only. Positions refer to the last delivered
+// snapshot; insertions, removals and reorders always use the normal list delta.
+export type BrowserChanges = StateChanges & {
+  roster?: { rows: [number, Partial<TrajectoryInfo>, (keyof TrajectoryInfo)[]][]; scopes: BudgetReading[] };
+};
+export type HostStreamEvent = HostEvent | { type: "state"; changes: BrowserChanges };
 
 // Explicit, editable prompt library entries (never part of ambient agent context).
 export interface PromptTemplate {

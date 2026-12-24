@@ -50,6 +50,7 @@ export class CodeSession {
   readonly documents = new Map<string, Document>();
   readonly members = new Map<string, Member>();
   readonly tracked: ReadonlySet<string> | undefined;
+  private catalog?: { needle: string; matches: string[] };
   readonly nextRevision = new Map<string, number>();
   private readonly chat = new Map<string, RoomMessage>();
   private lastMessage = 0;
@@ -86,14 +87,15 @@ export class CodeSession {
   browse({ query, offset }: NonNullable<RoomSync["browse"]>) {
     if (!this.tracked) return refuse(409, "Only selected files are shared.");
     const needle = query.toLowerCase();
-    let total = 0;
-    const paths: string[] = [];
-    for (const path of this.tracked) {
-      if (needle && !path.toLowerCase().includes(needle)) continue;
-      if (total >= offset && paths.length < roomPageSize) paths.push(path);
-      total++;
+    // The tree loads successive 100-path pages. Reuse one ordered result
+    // across pages; tracked scope is immutable for the session lifetime.
+    if (this.catalog?.needle !== needle) {
+      const matches: string[] = [];
+      for (const path of this.tracked) if (!needle || path.toLowerCase().includes(needle)) matches.push(path);
+      this.catalog = { needle, matches };
     }
-    return { paths, total };
+    const { matches } = this.catalog;
+    return { paths: matches.slice(offset, offset + roomPageSize), total: matches.length };
   }
   // Browsing shouldn't exhaust the room. Never evict a dirty or active draft,
   // and never reuse revision numbers: a sleeping client may retry an old edit.
@@ -240,8 +242,7 @@ export class CodeSession {
   roster() {
     return Array.from(this.members.values(), ({ key, name, color, path, agent, from, viewport }) => {
       const editor = this.documents.get(path)?.editor;
-      const cursor = editor?.snapshot(editor.revision).selections[key];
-      const line = cursor && editor ? editor.text.slice(0, cursor.head).split("\n").length : 0;
+      const line = editor?.selectionLine(key) ?? 0;
       return { key, name, peer: from.id, agent, color, path, line, viewport };
     });
   }

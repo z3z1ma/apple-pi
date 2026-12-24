@@ -155,7 +155,7 @@ function Lines({
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState(-1);
   const [atEnd, setAtEnd] = useState(true);
-  const { drafts, sent, save, remove } = useReview(dir);
+  const { review, drafts, sent, save, remove } = useReview(dir);
   const root = useRef<HTMLElement>(null);
   const bar = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -166,7 +166,7 @@ function Lines({
   useLayoutEffect(() => {
     if (follow && atEnd && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [follow, lines.length]);
-  useFocus(dir, source, (c) => {
+  useFocus(review, source, (c) => {
     setPicked({ anchor: c.from, head: c.to });
     requestAnimationFrame(() =>
       root.current?.querySelector(`[data-comment="${c.id}"]`)?.scrollIntoView({ block: "center" }),

@@ -74,7 +74,10 @@ function indexQuestions(root: string, rows: unknown[][]) {
 }
 
 function useQuestions(state: HostState, root: string) {
-  const threads = JSON.stringify(state.trajectories.filter((t) => t.lastSent).map((t) => t.id));
+  const threads = useMemo(
+    () => JSON.stringify(state.trajectories.filter((t) => t.lastSent).map((t) => t.id)),
+    [state.trajectories],
+  );
   const [index, setIndex] = useState<Index>(() => new Map());
   const [failed, setFailed] = useState(false);
   useEffect(() => {

@@ -81,21 +81,28 @@ export function paint(text: string, path: string): Seg[][] {
   return lines;
 }
 
-export function overlay(segs: Seg[], from: number, to: number, cls: string): Seg[] {
-  if (from >= to) return segs;
+// Hits and intra-line edits are sorted and disjoint. Walk them alongside
+// the token boundaries once; an edit can cross several tokens and vice versa.
+export function overlay(segs: Seg[], ranges: [number, number][] | undefined, cls: string): Seg[] {
+  if (!ranges?.length) return segs;
   const out: Seg[] = [];
-  let at = 0;
+  let start = 0;
+  let i = 0;
   for (const s of segs) {
-    const end = at + s.text.length;
-    const a = Math.max(from, at);
-    const b = Math.min(to, end);
-    if (a >= b) out.push(s);
-    else {
-      if (a > at) out.push({ text: s.text.slice(0, a - at), cls: s.cls });
-      out.push({ text: s.text.slice(a - at, b - at), cls: `${s.cls} ${cls}` });
-      if (b < end) out.push({ text: s.text.slice(b - at), cls: s.cls });
+    const end = start + s.text.length;
+    let at = start;
+    while (i < ranges.length && ranges[i]![0] < end) {
+      const [from, to] = ranges[i]!;
+      if (from > at) out.push({ text: s.text.slice(at - start, from - start), cls: s.cls });
+      const until = Math.min(to, end);
+      out.push({ text: s.text.slice(Math.max(from, at) - start, until - start), cls: `${s.cls} ${cls}` });
+      at = until;
+      if (to > end) break;
+      i++;
     }
-    at = end;
+    if (at === start) out.push(s);
+    else if (at < end) out.push({ text: s.text.slice(at - start), cls: s.cls });
+    start = end;
   }
   return out;
 }
@@ -103,9 +110,10 @@ export function overlay(segs: Seg[], from: number, to: number, cls: string): Seg
 export function found(segs: Seg[], text: string, query: string) {
   if (!query) return segs;
   const lower = text.toLowerCase();
+  const ranges: [number, number][] = [];
   for (let at = lower.indexOf(query); at >= 0; at = lower.indexOf(query, at + query.length))
-    segs = overlay(segs, at, at + query.length, "hit");
-  return segs;
+    ranges.push([at, at + query.length]);
+  return overlay(segs, ranges, "hit");
 }
 
 export const Segs = ({ segs }: { segs: Seg[] }) =>
@@ -284,8 +292,7 @@ export function useReview(dir: string) {
 }
 
 // The comment the strip asked to show, once per ask.
-export function useFocus(dir: string, source: string, show: (comment: Comment) => void) {
-  const { review } = useReview(dir);
+export function useFocus(review: Review, source: string, show: (comment: Comment) => void) {
   useEffect(() => {
     const comment = review.comments.find((c) => c.id === review.focus?.id);
     if (comment?.source === source) show(comment);

@@ -25,30 +25,44 @@ type OutputProps = {
   label?: string | undefined;
 };
 
+function fittingRows(element: HTMLElement, head: boolean, height: number) {
+  const rows = [...element.children] as HTMLElement[];
+  let used = 0;
+  let count = 0;
+  for (const row of head ? rows : rows.reverse()) {
+    used += row.offsetHeight;
+    if (used > height) break;
+    count++;
+  }
+  return count;
+}
+
 function useOutputLayout(value: string, head: boolean) {
   const [open, setOpen] = useState(false);
   const [wrap, setWrap] = useState(true);
   const [long, setLong] = useState(false);
+  // Measure only the edge we will show. Grow the sample for tall panes instead
+  // of mounting and immediately discarding thousands of numbered lines.
+  const [probe, setProbe] = useState(64);
   const [fits, setFits] = useState<number | null>(null);
+  const measuring = fits === null && !open;
   const frame = useRef<HTMLPreElement>(null);
   const lines = useMemo(() => value.replace(/\n$/, "").split("\n"), [value]);
-  useLayoutEffect(() => setFits(null), [value, open, wrap]);
+  useLayoutEffect(() => setFits(null), [value, open, wrap, head]);
   useLayoutEffect(() => {
-    if (fits !== null || open) return;
+    if (!measuring) return;
     const element = frame.current!;
-    if (element.scrollHeight <= element.clientHeight + 1) return setFits(lines.length);
-    const rows = [...element.children] as HTMLElement[];
-    let used = 0;
-    let count = 0;
-    for (const row of head ? rows : rows.reverse()) {
-      if (used + row.offsetHeight > element.clientHeight) break;
-      used += row.offsetHeight;
-      count++;
+    const height = element.clientHeight;
+    if (element.scrollHeight <= height + 1) {
+      // A closed <details> has no layout; keep its full searchable contents.
+      if (height && probe < lines.length) return setProbe(probe * 2);
+      return setFits(lines.length);
     }
+    const count = fittingRows(element, head, height);
+    if (count === probe && probe < lines.length) return setProbe(probe * 2);
     setFits(Math.max(1, count - 1));
-  }, [fits, open]);
-  const measuring = fits === null && !open;
-  const hidden = open || fits === null ? 0 : lines.length - fits;
+  }, [measuring, probe]);
+  const hidden = open ? 0 : Math.max(0, lines.length - (fits ?? probe));
   const first = head ? 0 : hidden;
   const shown = lines.slice(first, first + lines.length - hidden);
   useLayoutEffect(() => {
@@ -61,7 +75,7 @@ function useOutputLayout(value: string, head: boolean) {
     );
   }, [measuring, wrap, shown.length, value]);
 
-  return { open, setOpen, wrap, setWrap, long, frame, lines, shown, first, hidden, measuring };
+  return { open, setOpen, wrap, setWrap, long, frame, lines, shown, first, hidden: measuring ? 0 : hidden, measuring };
 }
 
 function cursorFor(picked: LineSelection | null, step: number, first: number, count: number) {

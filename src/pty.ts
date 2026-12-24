@@ -1,5 +1,6 @@
 import { directoryIdentity } from "./base-directory.ts";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
@@ -30,7 +31,8 @@ interface Terminal {
   foreground: string;
   commandLine: string;
   openedAt: string;
-  process: string;
+  process: string | undefined;
+  probe: { timer: NodeJS.Timeout; again: boolean } | undefined;
   pty: HostPty;
   screen: headless.Terminal;
   serializer: SerializeAddon;
@@ -44,6 +46,17 @@ interface Terminal {
   viewers: Set<Viewer>;
   exited: Promise<number>;
   prompted: Promise<void>;
+}
+
+const exec = promisify(execFile);
+async function ps(field: string, pid: string) {
+  const { stdout } = await exec("ps", ["-o", `${field}=`, "-p", pid], { timeout: 2000 });
+  return stdout.trim();
+}
+
+function cancelProbe(t: Terminal) {
+  clearTimeout(t.probe?.timer);
+  t.probe = undefined;
 }
 
 const label = (controller: Controller) =>
@@ -90,7 +103,10 @@ export function createTerminals({
     rows: t.pty.rows,
   });
 
+  // Control changes take their snapshot synchronously. Invalidate any public
+  // output probe, including one still awaiting ps, before crossing the boundary.
   function refreshForeground(t: Terminal) {
+    cancelProbe(t);
     t.process = t.pty.process;
     try {
       const pgid = execFileSync("ps", ["-o", "tpgid=", "-p", String(t.pty.pid)], { encoding: "utf8" }).trim();
@@ -99,6 +115,46 @@ export function createTerminals({
     } catch {
       // The shell or the group's leader has exited.
     }
+  }
+
+  // A burst of PTY fragments should never launch a pair of blocking ps processes
+  // per fragment. Sample only after public output, at most one probe at a time.
+  function scheduleProbe(t: Terminal) {
+    if (t.probe) {
+      t.probe.again = true;
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const probe = t.probe!;
+      probe.again = false;
+      try {
+        await sampleForeground(t, probe);
+      } finally {
+        if (t.probe === probe) {
+          t.probe = undefined;
+          if (probe.again) scheduleProbe(t);
+        }
+      }
+    }, 200);
+    t.probe = { timer, again: false };
+  }
+
+  async function sampleForeground(t: Terminal, probe: NonNullable<Terminal["probe"]>) {
+    try {
+      const hint = t.pty.process;
+      if (hint !== undefined && hint === t.process) return;
+      const group = await ps("tpgid", String(t.pty.pid));
+      if (t.probe !== probe) return;
+      const foreground = await ps("comm", group);
+      if (t.probe !== probe || (hint === undefined && foreground === t.foreground)) return;
+      const commandLine = await ps("args", group);
+      if (t.probe !== probe) return;
+      Object.assign(t, { process: hint, foreground, commandLine });
+    } catch {
+      // The shell or its foreground process may already have exited.
+      return;
+    }
+    publish(t);
   }
 
   const isView = (t: Terminal, view: string) => held(t) && (t.controller as { human: string }).human === view;
@@ -192,14 +248,12 @@ export function createTerminals({
         if (viewer.ready && (!held(t) || isView(t, viewer.view))) viewer.send({ type: "data", data });
       if (held(t)) return;
       t.output?.file.write(data);
-      if (pty.process !== t.process) {
-        refreshForeground(t);
-        publish(t);
-      }
+      scheduleProbe(t);
     });
     t.exited = new Promise((resolve) =>
       pty.onExit(({ exitCode, signal }) => {
         const code = signal ? 128 + signal : exitCode;
+        cancelProbe(t);
         live.delete(id);
         release();
         t.output?.file.end();

@@ -19,7 +19,7 @@ import {
 } from "react";
 import { operation, peerOperation, showRefusal } from "./api.ts";
 import type { HostState, StoredEntry, TrajectoryInfo } from "./api.ts";
-import { below, Live, needOf, primaryAgents, quiet } from "./facts.ts";
+import { below, Live, needOf, quiet } from "./facts.ts";
 import {
   preferenceId,
   decodePreference,
@@ -390,7 +390,9 @@ export function useTiers(state: HostState | undefined, requests?: Need[], peer?:
   // Upgrade name-keyed preferences only when they still describe this exact record.
   // A reused name must not inherit an old archive mark. New marks always use the immutable agent id.
   useEffect(() => {
-    if (!state) return;
+    // Most snapshots have only immutable IDs. Only re-read and validate the
+    // entire storage record when we might actually need to merge a write.
+    if (!state?.trajectories.some((t) => t.id !== t.name && Object.hasOwn(marked, t.name))) return;
     const existing = local(DONE, nullableNumberMap, {}, peer);
     const legacy = state.trajectories.filter((t) => t.id !== t.name && Object.hasOwn(existing, t.name));
     if (!legacy.length) return;
@@ -423,7 +425,7 @@ export function useTiers(state: HostState | undefined, requests?: Need[], peer?:
     held.current = { at, clock, quietAt, quiet: kept, auto };
 
     // Viewing an archived record exposes it in the rail without permanently undoing its archive status.
-    const current = state.trajectories.find((t) => isCurrent(at, t, peer))?.name;
+    const current = currentAgent(state, at, peer);
     const manual = markedDone(state, pins, marked);
     const autoArchived = new Set([...auto.keys()].filter((name) => !manual.has(name)));
     return {
@@ -434,6 +436,21 @@ export function useTiers(state: HostState | undefined, requests?: Need[], peer?:
       autoArchived,
     };
   }, [at, quietAt, state, read, marked, clock, snoozed, needs, peer]);
+}
+
+// Decode one candidate instead of building several encoded URLs per agent.
+// Keep roster order for ID/name collisions and verify the exact canonical URL.
+function currentAgent(state: HostState, at: string, peer?: string) {
+  const part = (peer ? /^\/network\/([^/]+)$/ : /^\/(?:agent|t|view)\/([^/]+)/).exec(at)?.[1];
+  if (!part) return;
+  let key: string;
+  try {
+    key = decodeURIComponent(part);
+  } catch {
+    return;
+  }
+  if (peer) key = key.slice(peer.length + 1);
+  return state.trajectories.find((t) => (key === t.name || key === t.id) && isCurrent(at, t, peer))?.name;
 }
 
 function isCurrent(at: string, t: TrajectoryInfo, peer?: string) {
@@ -455,10 +472,11 @@ function attentionCounts(
 ) {
   const unseen = new Map<string, number>();
   const now = new Set<string>();
-  for (const t of primaryAgents(state)) {
+  for (const t of state.trajectories) {
+    if (t.sideThread) continue;
     const count = Math.max(0, t.written - (read[t.id] ?? 0));
     unseen.set(t.name, count);
-    if (quiet(state, t, count)) now.add(t.name);
+    if (!count && quiet(state, t, count)) now.add(t.name);
   }
   // Activity includes direct questions, but not invitations to weigh in.
   // Don't bury an invited agent in Quiet or let automatic aging hide it.

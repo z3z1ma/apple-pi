@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { showRefusal, type HostState, type Score } from "./api.ts";
 import { actionTitle } from "./action-title.ts";
@@ -89,8 +89,13 @@ export function activityType(e: TimeEvent) {
   if (e.kind === "fail") return e.fact.startsWith("command ") ? "Command" : "Failure";
   return activityNames.get(e.kind) ?? "Host";
 }
-const localStamp = (at: number) =>
-  new Date(at).toLocaleTimeString([], { hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const clockFormat = new Intl.DateTimeFormat([], {
+  hourCycle: "h23",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+const localStamp = (at: number) => clockFormat.format(at);
 const precision = (at: number) => `${localStamp(at)}.${new Date(at).toISOString().slice(20, 23)}`;
 const stamp = (at: number) => new Date(at).toISOString();
 // The timestamp from Git is a point on the clock, not attribution to a lane.
@@ -184,8 +189,11 @@ function EventRow({
   );
 }
 function activeEvent(events: TimeEvent[], moment?: number) {
+  if (moment === undefined) return -1;
   const params = new URLSearchParams(location.search);
-  return events.findIndex((e) => matchesActivity(e, moment, params.get("at"), params.get("timeKind")));
+  const at = params.get("at"),
+    kind = params.get("timeKind");
+  return events.findIndex((e) => matchesActivity(e, moment, at, kind));
 }
 function EventList({ events, state, moment, preview, pick, opened }: EventProps) {
   const { ref, start, end, style } = useWindow<HTMLDivElement>(events.length);
@@ -212,17 +220,28 @@ function EventList({ events, state, moment, preview, pick, opened }: EventProps)
     </div>
   );
 }
+// Each sample produces immutable events. Index only those actually searched;
+// typing another character shouldn't reformat every clock and shell command.
+const searchable = new WeakMap<TimeEvent, string>();
 function activityText(e: TimeEvent) {
+  const cached = searchable.get(e);
+  if (cached !== undefined) return cached;
   const seq = e.ref ? `#${e.ref.entry.seq}` : "";
   const mail = e.message ? `message #${e.message} ${e.snippet ?? ""}` : "";
-  return `${eventLane(e) ?? "Host"} ${activityType(e)} ${eventLabel(e)} ${localStamp(e.at)} ${seq} ${mail}`.toLowerCase();
+  const text =
+    `${eventLane(e) ?? "Host"} ${activityType(e)} ${eventLabel(e)} ${localStamp(e.at)} ${seq} ${mail}`.toLowerCase();
+  searchable.set(e, text);
+  return text;
 }
-function historyResults(events: TimeEvent[], pair: boolean) {
+function useHistoryResults(events: TimeEvent[], pair: boolean) {
   const params = new URLSearchParams(location.search);
   const query = params.get("findActivity") ?? "";
+  const selected = params.get("activityFeed");
+  return useMemo(() => historyResults(events, pair, query, selected), [events, pair, query, selected]);
+}
+function historyResults(events: TimeEvent[], pair: boolean, query: string, selected: string | null) {
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const defaultFeed = pair ? "exchange" : terms.length || !events.some(signal) ? "all" : "signals";
-  const selected = params.get("activityFeed");
   const filter =
     selected === "all" || selected === "issues" || selected === (pair ? "exchange" : "signals")
       ? selected
@@ -322,7 +341,7 @@ export function HistoryRail({
 }: EventProps & { ready: boolean; unavailable?: boolean; pair: boolean; mailStatus: string | undefined }) {
   const target = useHistoryTarget();
   const sheet = useHistoryDialog();
-  const { query, filter, filtered } = historyResults(props.events, pair);
+  const { query, filter, filtered } = useHistoryResults(props.events, pair);
   const status = feedStatus(ready, unavailable, filter, mailStatus);
   const feeds: Record<string, string> = pair
     ? { exchange: "Exchange", all: "Activity", issues: "Issues" }

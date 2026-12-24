@@ -1,10 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { constants } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 import type { IPty, IPtyForkOptions } from "node-pty";
 
-export type HostPty = Pick<IPty, "pid" | "rows" | "cols" | "process" | "onData" | "onExit" | "resize" | "write">;
+export type HostPty = Pick<IPty, "pid" | "rows" | "cols" | "onData" | "onExit" | "resize" | "write"> & {
+  // Fast native hint on node-pty. Bun needs a sampled ps lookup instead.
+  readonly process?: string;
+};
 type Terminal = { close(): void; resize(cols: number, rows: number): void; write(data: string | Buffer): number };
 type Child = {
   pid: number;
@@ -72,7 +74,6 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
     const signal = child.signalCode ? constants.signals[child.signalCode] : undefined;
     exit.emit(signal === undefined ? { exitCode } : { exitCode, signal });
   });
-  let foreground = file;
   return {
     pid: child.pid,
     get cols() {
@@ -80,15 +81,6 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
     },
     get rows() {
       return rows;
-    },
-    get process() {
-      try {
-        const group = execFileSync("ps", ["-o", "tpgid=", "-p", String(child.pid)], { encoding: "utf8" }).trim();
-        foreground = execFileSync("ps", ["-o", "comm=", "-p", group], { encoding: "utf8" }).trim() || foreground;
-      } catch {
-        /* The foreground may already have exited. */
-      }
-      return foreground;
     },
     onData: data.listen,
     onExit: exit.listen,

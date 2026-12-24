@@ -11,7 +11,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import type { Attachment } from "../core/attachments.ts";
 import type { WorkspaceAttribution } from "../core/workspace-attribution.ts";
 import type { BashDetails } from "../bash.ts";
-import { applyChanges } from "../changes.ts";
+import { applyBrowserChanges, applyChanges } from "../changes.ts";
 import type { readReplies } from "../transcript-read.ts";
 import type { panelReads } from "../panel-read.ts";
 import type { Host } from "../host.ts";
@@ -233,16 +233,29 @@ export async function readEvents<T>(response: Response, onEvent: (event: T) => v
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   const cancel = () => void reader.cancel().catch(() => {});
   signal.addEventListener("abort", cancel, { once: true });
-  let buffer = "";
+  // A large initial state can arrive in hundreds of pieces. Scan only the new
+  // chunk and join a fragmented line once, when its delimiter arrives.
+  const fragments: string[] = [];
+  function consume(value: string) {
+    let start = 0;
+    for (let end = value.indexOf("\n"); end !== -1; end = value.indexOf("\n", start)) {
+      if (signal.aborted) return;
+      let line = value.slice(start, end);
+      if (fragments.length) {
+        fragments.push(line);
+        line = fragments.join("");
+        fragments.length = 0;
+      }
+      onEvent(JSON.parse(line));
+      start = end + 1;
+    }
+    if (start < value.length) fragments.push(value.slice(start));
+  }
   try {
     while (!signal.aborted) {
       const { value, done } = await reader.read();
       if (done) return;
-      const lines = (buffer + value).split("\n");
-      buffer = lines.pop()!;
-      lines.forEach((line) => {
-        if (!signal.aborted) onEvent(JSON.parse(line));
-      });
+      consume(value);
     }
   } finally {
     signal.removeEventListener("abort", cancel);
@@ -294,7 +307,9 @@ export async function watchHost(
     let state: HostState;
     const receive = (received: HostStreamEvent) => {
       const event: HostEvent =
-        "changes" in received ? { type: "state", state: (state = applyChanges(state, received.changes)) } : received;
+        "changes" in received
+          ? { type: "state", state: (state = applyBrowserChanges(state, received.changes)) }
+          : received;
       if (event.type === "state") state = event.state;
       onLive(true);
       onEvent(event);
@@ -302,7 +317,7 @@ export async function watchHost(
     };
     let issue = "The host closed the update stream.";
     try {
-      const response = await request("/api/events", { signal });
+      const response = await request("/api/events", { signal, headers: { "apple-pi-roster": "1" } });
       if (!response.ok) issue = `The host answered HTTP ${response.status}.`;
       else await readEvents(response, receive, signal);
     } catch (error) {
@@ -944,8 +959,15 @@ export function bytes(size: number) {
       : `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
+const clockFormat = new Intl.DateTimeFormat([], {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
 export function clock(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? date.toString() : clockFormat.format(date);
 }
 
 export const saveSupervisorSettings = (expected: SupervisorSettings, settings: SupervisorSettings) =>

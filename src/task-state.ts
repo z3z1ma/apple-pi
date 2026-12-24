@@ -51,15 +51,31 @@ export function taskStateScope(key?: string, prefix?: string) {
 }
 
 export function taskStateStore(db: DatabaseSync, transaction: <T>(work: () => T) => T) {
+  const exists = db.prepare("SELECT 1 FROM tasks WHERE id=?");
   const checkTask = (task: number) => {
-    if (!db.prepare("SELECT 1 FROM tasks WHERE id=?").get(task)) throw new Error(`No task ${task}.`);
+    if (!exists.get(task)) throw new Error(`No task ${task}.`);
   };
-  const readTaskState = (task: number, key?: string, prefix?: string) => {
-    checkTask(task);
+  const latestKey = db.prepare("SELECT * FROM task_state WHERE task_id=? AND key=?");
+  const current = (task: number, key: string) =>
+    (latestKey.get(task, key) as unknown as StateRevision | undefined) ?? null;
+  // Walk the covering key index once, then fetch only the winning revisions. A
+  // tombstone must win its group before filtering, including in past snapshots.
+  function states(task: number, key?: string, prefix?: string, at?: number) {
+    if (key !== undefined && at === undefined) {
+      const row = current(task, key);
+      return row ? [row] : [];
+    }
     const { clause, params } = taskStateScope(key, prefix);
     return db
-      .prepare(`SELECT * FROM task_state WHERE task_id=? AND ${clause} ORDER BY key`)
-      .all(task, ...params) as unknown as StateRevision[];
+      .prepare(`SELECT task_id,key,value,id AS revision,changed_by,created_at FROM (
+        SELECT max(id) AS latest FROM task_state_events WHERE task_id=? AND ${clause}
+        ${at === undefined ? "" : "AND id<=?"} ${key === undefined ? "GROUP BY key" : ""}
+      ) x CROSS JOIN task_state_events e ON e.id=x.latest WHERE value IS NOT NULL ORDER BY key`)
+      .all(task, ...params, ...(at === undefined ? [] : [at])) as unknown as StateRevision[];
+  }
+  const readTaskState = (task: number, key?: string, prefix?: string) => {
+    checkTask(task);
+    return states(task, key, prefix);
   };
   const snapshotTaskState = (task: number, key?: string, prefix?: string, at?: number) =>
     transaction(() => {
@@ -68,13 +84,7 @@ export function taskStateStore(db: DatabaseSync, transaction: <T>(work: () => T)
       const cursor = at ?? latest;
       if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > latest)
         throw new Error("Invalid state snapshot cursor.");
-      if (cursor === latest) return { cursor, states: readTaskState(task, key, prefix) };
-      const { clause, params } = taskStateScope(key, prefix);
-      const states = db
-        .prepare(`SELECT task_id,key,value,id AS revision,changed_by,created_at FROM task_state_events e
-      WHERE task_id=? AND ${clause} AND value IS NOT NULL AND id=(SELECT max(r.id) FROM task_state_events r WHERE r.task_id=e.task_id AND r.key=e.key AND r.id<=?) ORDER BY key`)
-        .all(task, ...params, cursor) as unknown as StateRevision[];
-      return { cursor, states };
+      return { cursor, states: states(task, key, prefix, cursor === latest ? undefined : cursor) };
     });
   function validateWriter(mutations: Mutation[], by: Attribution) {
     if (by.actor !== null && !db.prepare("SELECT 1 FROM trajectories WHERE id=? AND retired_at IS NULL").get(by.actor))
@@ -86,7 +96,7 @@ export function taskStateStore(db: DatabaseSync, transaction: <T>(work: () => T)
     return transaction(() => {
       checkTask(task);
       validateWriter(mutations, by);
-      const before = mutations.map((m) => ({ key: m.key, current: readTaskState(task, m.key)[0] ?? null }));
+      const before = mutations.map((m) => ({ key: m.key, current: current(task, m.key) }));
       const conflicts = mutations
         .filter((m, i) => m.expected !== undefined && m.expected !== (before[i]!.current?.revision ?? null))
         .map((m) => m.key);
@@ -102,7 +112,7 @@ export function taskStateStore(db: DatabaseSync, transaction: <T>(work: () => T)
       return {
         applied: true,
         conflicts,
-        records: mutations.map((m) => ({ key: m.key, current: readTaskState(task, m.key)[0] ?? null })),
+        records: mutations.map((m) => ({ key: m.key, current: current(task, m.key) })),
       };
     });
   }

@@ -55,31 +55,62 @@ export const HOST_MARKER = "APPLE_PI_HOST";
 export const TRAJECTORY_MARKER = "APPLE_PI_TRAJECTORY";
 export const TERMINAL_MARKER = "APPLE_PI_TERMINAL";
 
-// Kills every process of this user whose environment holds name=value, and the process group of each such
-// group leader, until none is left. Each process keeps the environment it inherited, so this finds work
-// that left its process group, for example with setsid or a double fork.
+// Share each process listing among stops ready in the same turn. A large branch
+// otherwise launches a concurrent `ps eww -A` (and buffers every environment) per agent.
+// Close the batch before starting ps: later arrivals must see a fresh snapshot.
+const sweeps = new Map<string, { values: Set<string>; result: Promise<Set<string>> }>();
+function sweep(name: string, value: string) {
+  let batch = sweeps.get(name);
+  if (!batch) {
+    const values = new Set<string>();
+    const result = new Promise<void>((ready) => setImmediate(ready)).then(() => {
+      sweeps.delete(name);
+      return endMatching(name, values);
+    });
+    batch = { values, result };
+    sweeps.set(name, batch);
+  }
+  batch.values.add(value);
+  return batch.result;
+}
+
+function signalMarked(pid: number, pgid: number) {
+  if (pid === pgid) killGroup(pgid);
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // Already exited.
+  }
+}
+
+async function endMatching(name: string, values: Set<string>) {
+  const { stdout } = await execFileAsync("ps", ["eww", "-A", "-o", "pid=,pgid=,command="], { maxBuffer: Infinity });
+  const entry = new RegExp(`\\s${name}=(\\S+)`, "g");
+  const found = new Set<string>();
+  for (const line of stdout.split("\n")) {
+    if (!line.includes(name)) continue;
+    const [pid, pgid] = line.trim().split(/\s+/, 2).map(Number);
+    if (pid === undefined || pgid === undefined || pid === process.pid) continue;
+    let matched = false;
+    for (const match of line.matchAll(entry)) {
+      const value = match[1]!;
+      if (!values.has(value)) continue;
+      found.add(value);
+      matched = true;
+    }
+    if (matched) signalMarked(pid, pgid);
+  }
+  return found;
+}
+
+// Kill matching processes and their groups until none remain, including
+// detached descendants. Each marker retries only while it was still present.
 export async function endMarked(name: string, value: string) {
   // Windows lacks ps environment enumeration. Active commands are cancelled
   // separately; detached descendants cannot be safely rediscovered by PID.
   if (process.platform === "win32") return;
-  const entry = new RegExp(`\\s${name}=${value}(\\s|$)`);
-  for (;;) {
-    const { stdout } = await execFileAsync("ps", ["eww", "-A", "-o", "pid=,pgid=,command="], { maxBuffer: Infinity });
-    const found = stdout
-      .split("\n")
-      .filter((line) => entry.test(line))
-      .map((line) => line.trim().split(/\s+/, 2).map(Number))
-      .filter(([pid]) => pid !== process.pid);
-    if (!found.length) return;
-    for (const [pid, pgid] of found) {
-      if (pid === undefined || pgid === undefined) continue;
-      if (pid === pgid) killGroup(pgid);
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // Already exited.
-      }
-    }
+  while ((await sweep(name, value)).has(value)) {
+    // Check again after signalling.
   }
 }
 

@@ -19,7 +19,7 @@ import { useWindow } from "./windowing.ts";
 import { namedViewer } from "./identity.ts";
 import * as api from "./api.ts";
 import { clock, type HostState, type Inference, type Score as Read, type StackEdit, type StoredEntry } from "./api.ts";
-import { age, contextOf, Live, tokens } from "./facts.ts";
+import { age, contextOf, Live, tokens, useMarkRoster } from "./facts.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";
@@ -106,13 +106,9 @@ function firstFrom(list: Entry[], t: number) {
   }
   return lo;
 }
-const hm = (t: number, seconds = false) =>
-  new Date(t).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: seconds ? "2-digit" : undefined,
-    hour12: false,
-  });
+const minutes = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const seconds = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const hm = (t: number, precise = false) => (precise ? seconds : minutes).format(t);
 // A span or wait still open reaches the host as null and is drawn to the present edge.
 const open = (t: number | null | undefined) => t ?? Infinity;
 
@@ -391,7 +387,7 @@ function useScoreRead(state: HostState, full: boolean, range: Range | null, dura
   const [read, setRead] = useState<{ data: Read; key: string } | null>(null);
   const [failed, fail] = useState<{ key: string; retrying: boolean }>();
   const key = range ? rangeOf(range.from, range.to) : String(duration);
-  const moved = moves(state);
+  const moved = useMemo(() => moves(state), [state.trajectories, state.commands, state.elicitations]);
   const live = useContext(Live);
   const [now, setNow] = useState(Date.now());
   const from = range?.from,
@@ -496,7 +492,7 @@ function useScoreData(state: HostState, full: boolean, range: Range | null, dura
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0, s1: 4, s2: 8, s3: 12, s4: 16, s6: 32 });
   const { key, live, data, error, now, setNow, retrying, retry } = useScoreRead(state, full, range, duration, size);
-  const replyKey = state.trajectories.map((t) => t.last_text_id).join(",");
+  const replyKey = useMemo(() => state.trajectories.map((t) => t.last_text_id).join(","), [state.trajectories]);
   const handoffs = useHandoffs(state, full ? (range ? range.to - range.from : duration) : 0, range?.to, data?.agents);
   const ranked = useMemo(() => data && model(data, state, handoffs), [data, replyKey, handoffs]);
   const m = useStableLanes(ranked, key);
@@ -2240,10 +2236,13 @@ function ScoreContents({
   const { plot, gutter, height } = g;
   const at = controls.hit?.keys ? controls.hit.at : crossTime(g, cross);
   const selected = selectedEntry(g, m, focus, entry, moment);
-  const props = { g: drawn, m, state, controls, focus, selected, range, here, live, moment, selection };
+  // The plot reads live roster data only for marks. Keep dense SVG layers
+  // memoized through unrelated state updates between score refreshes.
+  const marks = useMarkRoster(state);
+  const props = { g: drawn, m, state: marks, controls, focus, selected, range, here, live, moment, selection };
   return (
     <>
-      {g.full && <LaneNames g={drawn} state={state} list={ref} m={m} hover={hover} />}
+      {g.full && <LaneNames g={drawn} state={marks} list={ref} m={m} hover={hover} />}
       <ScorePlot {...props} hoverLane={hoverLane} />
       {at !== null && inPlot(cross, plot) && (
         <span className="time-cross" style={{ left: `clamp(7ch, ${gutter + cross}px, 100% - 7ch)`, top: height }}>
@@ -2705,7 +2704,9 @@ function useDashboard(props: Props, g: Geometry | null, m: Model | null, ready: 
   const activity = useMemo(() => (ready ? activityEvents(g, m) : []), [ready, g, m]);
   const inspector = useInspector(props);
   const params = new URLSearchParams(location.search);
-  const chosen = activity.find((e) => matchesActivity(e, moment, params.get("at"), params.get("timeKind")));
+  const at = params.get("at"),
+    kind = params.get("timeKind");
+  const chosen = moment === undefined ? undefined : activity.find((e) => matchesActivity(e, moment, at, kind));
   const preview = !moment && !props.entry && !selection;
   const pair = props.names?.length === 2;
   const highlights = overviewHighlights(events, preview);

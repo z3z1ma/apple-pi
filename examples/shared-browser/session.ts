@@ -147,8 +147,9 @@ function controls(page: Page, dir: string, log: (line: string) => void) {
       if (!line.startsWith(epoch + " ")) throw new Error("Missing or stale command prefix.");
       return run(false, line.slice(epoch.length + 1));
     },
-    async window(command: string) {
+    async window(command: string, deferFrame: boolean) {
       const saved = command === "frame" ? undefined : await run(true, command);
+      if (deferFrame) return undefined;
       const image = (frozen ?? (await frame().catch(() => null)))?.toString("base64");
       return { image, human, frozen: Boolean(frozen), saved };
     },
@@ -171,9 +172,9 @@ export async function session(
   await panel.context().route(/.*/, (route) => route.abort());
   panel.on("framenavigated", () => panel.close().catch(() => {}));
   const control = controls(app, dir, log);
-  await panel.exposeBinding("drive", ({ frame }, command: string) => {
+  await panel.exposeBinding("drive", ({ frame }, command: string, deferFrame = false) => {
     if (frame !== panel.mainFrame() || frame.url() !== "about:blank") throw new Error("Wrong window.");
-    return control.window(command);
+    return control.window(command, deferFrame);
   });
   await panel.setContent(await readFile(new URL("./panel.html", import.meta.url), "utf8"));
   await panel.locator("#origin").evaluate((node, origin) => {

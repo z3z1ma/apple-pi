@@ -135,8 +135,8 @@ export function matchCompletion(
 }
 
 /** Passive durable run ownership and cumulative observed usage snapshots. */
-export function taskRuns(group: Group, task: number) {
-  return [...readJournal(group).entries.values()].filter(({ run }) => run.taskId === task);
+export function runsByTask(group: Group) {
+  return Map.groupBy(readJournal(group).entries.values(), ({ run }) => run.taskId);
 }
 export function activeRun(group: Group, sessionId: string): Run | undefined {
   return [...readJournal(group).entries.values()].find(

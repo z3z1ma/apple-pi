@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useReducer, useRef } from "react";
+import type { CodebaseFile } from "../core/codebase.ts";
 import type { RoomAction, RoomEntry, RoomView } from "../core/code-room.ts";
 import { codeLimit } from "../core/shared-edit.ts";
 import { dirty, type Buffers } from "./codebase-buffers.ts";
@@ -257,16 +258,21 @@ function Recovery({ recovery }: { recovery: ReturnType<typeof useRoomSeat>["room
     </>
   );
 }
+// The saved revision is immutable across edits to this or other tabs. Only
+// borderline files need a scan: each CRLF can shrink by at most one unit.
+const fitsRoom = new WeakMap<CodebaseFile, boolean>();
+function withinRoomLimit(file: CodebaseFile) {
+  if (file.text.length <= codeLimit) return true;
+  if (file.text.length > 2 * codeLimit) return false;
+  const cached = fitsRoom.get(file);
+  if (cached !== undefined) return cached;
+  const fits = file.text.replace(/\r\n/g, "\n").length <= codeLimit;
+  fitsRoom.set(file, fits);
+  return fits;
+}
 function savedFiles(root: string, snapshot: Buffers) {
   return snapshot.tabs.flatMap((tab) => {
-    if (
-      !tab.file?.identity ||
-      dirty(tab) ||
-      tab.error ||
-      tab.saving ||
-      tab.text.replace(/\r\n/g, "\n").length > codeLimit
-    )
-      return [];
+    if (!tab.file?.identity || dirty(tab) || tab.error || tab.saving || !withinRoomLimit(tab.file)) return [];
     return [{ path: tab.path, identity: tab.file.identity, revision: tab.file.revision, root }];
   });
 }

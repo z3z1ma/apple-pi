@@ -79,7 +79,14 @@ export function installDecisionHistory(db: DatabaseSync) {
 
 const types = ["elicitation", "consultation"] as const;
 type DecisionType = (typeof types)[number];
-const unlinked = `NOT EXISTS (SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=elicitations.id)`;
+// INTEGER column affinity on the RHS makes SQLite scan the JSON expression index for each form.
+// Unary + strips that affinity for an exact seek. Keep the old numeric comparison for any legacy
+// strings via a second range seek (text sorts after all numeric values, and links normally are numbers).
+export function consultationLink(id: "e.id" | "elicitations.id") {
+  const link = "json_extract(c.record,'$.elicitationId')";
+  return `(${link}=+${id} OR (${link}>='' AND ${link}=${id}))`;
+}
+const unlinked = `NOT EXISTS (SELECT 1 FROM consultations c WHERE ${consultationLink("elicitations.id")})`;
 const linked = (column: string) =>
   `(SELECT ${column} FROM elicitations e WHERE e.id=json_extract(consultations.record,'$.elicitationId'))`;
 const phase = "json_extract(record,'$.phase')";
@@ -190,6 +197,15 @@ function union(filter: DecisionHistoryFilter, columns: Columns) {
   return { sql, args };
 }
 
+function pageHeaders(type: DecisionType) {
+  const s = sources[type];
+  return `SELECT '${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt,${s.target} AS target,${s.actor} AS actor,
+    requester_id AS requesterId,(SELECT name FROM trajectories t WHERE t.id=${s.table}.requester_id) AS requester,
+    ${type === "elicitation" ? "revision,(SELECT count(*) FROM decision_contributions WHERE decision_id=elicitations.id)" : "1 AS revision,0"} AS contributionCount,
+    (SELECT count(*) FROM decision_updates u WHERE u.decision='${type}:' || ${s.table}.id) AS updateCount
+    FROM ${s.table} WHERE id IN (SELECT id FROM visible WHERE type='${type}')`;
+}
+
 export function decisionHeader({ phase, target, actor, ...row }: Record<string, unknown>) {
   return {
     ...row,
@@ -249,22 +265,22 @@ export function decisionHistoryStore(db: DatabaseSync) {
     page(filter: DecisionHistoryFilter): DecisionHistoryPage {
       const limit = Math.min(filter.limit ?? 25, 100);
       const offset = filter.offset ?? 0;
-      const listing = union(
+      // Search historical bodies once, not once for the page and again for its total. Sort narrow keys;
+      // only read titles, people and related counts for visible decisions. Keep the count on empty pages.
+      const matches = union(
         filter,
-        (s, type) =>
-          `'${type}' AS type,id,${s.title} AS title,${s.status} AS status,${s.phase} AS phase,${s.task} AS task,${s.created} AS createdAt,${s.resolved} AS resolvedAt,${s.target} AS target,${s.actor} AS actor,
-          requester_id AS requesterId,(SELECT name FROM trajectories t WHERE t.id=${s.table}.requester_id) AS requester,
-          ${type === "elicitation" ? "revision,(SELECT count(*) FROM decision_contributions WHERE decision_id=elicitations.id)" : "1 AS revision,0"} AS contributionCount,
-          (SELECT count(*) FROM decision_updates u WHERE u.decision='${type}:' || ${s.table}.id) AS updateCount`,
+        (s, type) => `'${type}' AS type,id,${s.status} AS status,${s.created} AS createdAt`,
       );
+      const order = "(status='pending') DESC,createdAt DESC,id DESC,type";
+      const headers = (filter.type ? [filter.type] : types).map(pageHeaders).join(" UNION ALL ");
       const page = db
-        .prepare(
-          `SELECT * FROM (${listing.sql}) ORDER BY (status='pending') DESC,createdAt DESC,id DESC,type LIMIT ? OFFSET ?`,
-        )
-        .all(...listing.args, limit, offset);
-      const rows = page.map(decisionHeader);
-      const counted = union(filter, () => "count(*) AS n");
-      const total = Number(db.prepare(`SELECT sum(n) AS total FROM (${counted.sql})`).get(...counted.args)!.total);
+        .prepare(`WITH matches AS MATERIALIZED (${matches.sql}),
+        visible AS MATERIALIZED (SELECT type,id FROM matches ORDER BY ${order} LIMIT ? OFFSET ?)
+        SELECT * FROM (SELECT count(*) AS total FROM matches) LEFT JOIN (${headers}) ON true
+        ORDER BY ${order}`)
+        .all(...matches.args, limit, offset);
+      const total = Number(page[0]!.total);
+      const rows = page.flatMap(({ total: _total, ...row }) => (row.id === null ? [] : [decisionHeader(row)]));
       // Task is a filter in both registers. Keep other task choices available after selecting one.
       const scope = filter.requesterId !== undefined ? { requesterId: filter.requesterId } : {};
       const facets = union(scope, (s) => `${s.task} AS task`);

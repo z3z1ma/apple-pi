@@ -16,7 +16,7 @@ import {
   type Stats,
 } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { dirname, extname, isAbsolute, join, relative } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { setImmediate } from "node:timers/promises";
 // @ts-expect-error fzf@0.5.2 re-exports extendedMatch at runtime but its declaration uses an extensionless re-export.
 import { extendedMatch, Fzf } from "fzf";
@@ -76,17 +76,24 @@ class ProjectPaths {
   readonly root: string;
   readonly state: string;
   private readonly stateInfo: Stats;
+  private readonly disjoint: boolean;
   constructor(cwd: string, stateDir: string) {
     this.root = realpathSync(cwd);
     this.state = realpathSync(stateDir);
     this.stateInfo = lstatSync(this.state);
+    // On POSIX validPath can only append components. When the folded trees are
+    // disjoint, no descendant needs its own lexical containment test. resolve
+    // still checks every inode, link and real path before accessing a file.
+    const root = folded(this.root);
+    const state = folded(this.state);
+    this.disjoint = sep === "/" && !inside(root, state) && !inside(state, root);
   }
-  allowed(path: string) {
-    return validPath(path) && !inside(folded(this.state), folded(join(this.root, path)));
+  allowed(path: unknown): path is string {
+    return validPath(path) && (this.disjoint || !inside(folded(this.state), folded(join(this.root, path))));
   }
   // Do not traverse links, including links back into the project: each editor tab has one unambiguous path.
   resolve(path: unknown) {
-    if (!validPath(path) || !this.allowed(path)) return refuse(400, "Not an allowed project-relative path.");
+    if (!this.allowed(path)) return refuse(400, "Not an allowed project-relative path.");
     let at = this.root;
     for (const part of pathParts(path)) {
       at = join(at, part);
@@ -222,6 +229,15 @@ function comparePaths(a: string, b: string) {
 }
 
 async function rankPaths(paths: ProjectPaths, files: string[], query: string, cancelled: () => boolean) {
+  // Empty queries give every path the same score and no highlights. Avoid
+  // building FZF rune arrays and per-path result objects for the project list.
+  if (!query) {
+    const names: string[] = [];
+    for await (const batch of searchBatches(new Set(files), query, cancelled)) {
+      names.push(...batch.filter((path) => paths.allowed(path)));
+    }
+    return cancelled() ? [] : names.sort(comparePaths);
+  }
   // Retain only scores across batches. Selecting the top 100 before checking the
   // filesystem would let stale Git entries or symlinks crowd out visible results.
   const ranked: { item: string; score: number }[] = [];
@@ -235,7 +251,7 @@ async function rankPaths(paths: ProjectPaths, files: string[], query: string, ca
   }
   if (cancelled()) return [];
   ranked.sort((a, b) => b.score - a.score || comparePaths(a.item, b.item));
-  return ranked;
+  return ranked.map(({ item }) => item);
 }
 
 function decompositionOrigins(path: string) {
@@ -317,12 +333,7 @@ export async function codebaseSearch(
   if (cancelled()) return emptySearch();
   const files = names ?? (await walkFiles(paths, cancelled));
   const ranked = await rankPaths(paths, files, query, cancelled);
-  return visibleResults(
-    paths,
-    ranked.map(({ item }) => item),
-    query,
-    cancelled,
-  );
+  return visibleResults(paths, ranked, query, cancelled);
 }
 
 function emptySearch(): CodebaseSearch {

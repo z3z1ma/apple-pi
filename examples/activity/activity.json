@@ -11,7 +11,8 @@
         { "$state": "/source" },
         { "$state": "/page" },
         { "$state": "/selected" },
-        { "$state": "/search" }
+        { "$state": "/search" },
+        { "$state": "/tab" }
       ],
       "every": 30,
       "as": "json"
@@ -22,7 +23,11 @@
     }
   },
   "elements": {
-    "root": { "type": "Stack", "props": { "fill": true }, "children": ["bar", "inbox", "charts", "health", "related"] },
+    "root": {
+      "type": "Stack",
+      "props": { "fill": true },
+      "children": ["bar", "inbox", "charts", "chartLoading", "health", "related"]
+    },
     "bar": { "type": "Inline", "props": {}, "children": ["nav", "source", "search", "prev", "pageText", "next"] },
     "nav": {
       "type": "Segmented",
@@ -184,8 +189,18 @@
     "charts": {
       "type": "Grid",
       "props": { "columns": [2, 1], "fill": true },
-      "visible": { "$state": "/tab", "eq": "charts" },
+      "visible": { "$and": [{ "$state": "/tab", "eq": "charts" }, { "$state": "/data/feed/counts" }] },
       "children": ["byDay", "outcomes"]
+    },
+    "chartLoading": {
+      "type": "Empty",
+      "props": { "title": "Loading charts", "text": "Counting stored revisions across all sources." },
+      "visible": {
+        "$and": [
+          { "$state": "/tab", "eq": "charts" },
+          { "$state": "/data/feed/counts", "not": true }
+        ]
+      }
     },
     "byDay": {
       "type": "Chart",

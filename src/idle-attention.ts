@@ -44,7 +44,7 @@ function nextQuiescenceRecipient<T extends { id: string }>(candidates: T[], last
 
 interface Hooks {
   eligible: (t: Trajectory) => boolean;
-  busy: (t: Trajectory) => boolean;
+  busy: () => (t: Trajectory) => boolean;
   deliver: (t: Trajectory) => Promise<void>;
   changed: () => void;
 }
@@ -86,14 +86,27 @@ export function createIdleAttention(store: Store, hooks: Hooks) {
     return [...relevant.values()];
   }
 
-  function busyTaskIds(tasks: Task[], trajectories: Trajectory[]) {
-    if (!tasks.length) return new Set<number>();
+  // The summary reader publishes immutable snapshots. Reuse the dependency
+  // graph, not eligibility or activity, while unrelated host events arrive.
+  function plan(snapshot: Task[]) {
+    const tasks = relevantTasks(snapshot);
+    const members = new Set(tasks.flatMap((t) => t.participants.map((p) => p.id)));
     const taskById = new Map(tasks.map((t) => [t.id, t]));
-    const decisions = store.elicitations.pending();
+    const checked = snapshot.filter(
+      (t) => t.quiescent_since !== null || (t.status === "ready" && t.participants.length > 0),
+    );
+    return { snapshot, tasks, taskById, members, checked };
+  }
+  let last: ReturnType<typeof plan> | undefined;
+
+  function busyTaskIds({ tasks, taskById, members }: ReturnType<typeof plan>, trajectories: Trajectory[]) {
+    if (!tasks.length) return new Set<number>();
+    const decisions = store.elicitations.pendingOwners();
     const waitingNames = new Set(decisions.map((e) => e.requester));
     const waitingTasks = new Set([...decisions.map((e) => e.task), ...store.consultations.active().map((c) => c.task)]);
-    const members = new Set(tasks.flatMap((t) => t.participants.map((p) => p.id)));
-    const busyAgents = new Set(trajectories.filter((t) => members.has(t.id) && hooks.busy(t)).map((t) => t.id));
+    const busy = hooks.busy();
+    const active = store.taskExecution.busyOwners(tasks.map((task) => task.id));
+    const busyAgents = new Set(trajectories.filter((t) => members.has(t.id) && busy(t)).map((t) => t.id));
     const busyTasks = new Set<number>();
     // Actual activity and human dependencies propagate to ancestors, regardless of a child's
     // status or whether the run owner is still a participant.
@@ -101,7 +114,7 @@ export function createIdleAttention(store: Store, hooks: Hooks) {
       if (
         waitingTasks.has(task.id) ||
         task.participants.some((p) => busyAgents.has(p.id) || waitingNames.has(p.name)) ||
-        !store.taskExecution.status(task.id).idle
+        active.has(task.id)
       ) {
         let current: number | null = task.id;
         while (current !== null && !busyTasks.has(current)) {
@@ -168,12 +181,12 @@ export function createIdleAttention(store: Store, hooks: Hooks) {
     clearTimeout(timer);
     if (stopped) return;
     const tasks = store.taskSummaries();
-    const relevant = relevantTasks(tasks);
-    const trajectories = store.attentionCandidates(relevant.flatMap((t) => t.participants.map((p) => p.id)));
+    if (last?.snapshot !== tasks) last = plan(tasks);
+    const trajectories = store.attentionCandidates([...last.members]);
     const byId = new Map(trajectories.map((t) => [t.id, t]));
-    const busy = busyTaskIds(relevant, trajectories);
+    const busy = busyTaskIds(last, trajectories);
     const results = [
-      ...tasks.map((task) => checkTask(task, busy, byId, now)),
+      ...last.checked.map((task) => checkTask(task, busy, byId, now)),
       ...trajectories.map((t) => checkTrajectory(t, now)),
     ];
     if (results.some((r) => r.changed)) hooks.changed();

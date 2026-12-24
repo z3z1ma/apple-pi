@@ -142,6 +142,7 @@ import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidence
 import { flushSync } from "react-dom";
 import { clearMenuPoint, menuItems, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
 import { Copy, When } from "./shell.tsx";
+import { useClock } from "./time.tsx";
 import { CommandBar, TurnScore, TimeJump } from "./record-score.tsx";
 import { LocalAfterglow } from "./nucleus/afterglow.tsx";
 import { changeDepth } from "./nucleus/depth.ts";
@@ -511,7 +512,7 @@ function BashCallLine({
 
 function BashCall(props: BashCallProps) {
   const { tool, record, outcome, live, scripts, selecting, args } = props;
-  const now = useNow();
+  const now = useClock((time) => (record?.state === "running" ? time : 0));
   const details = bashDetails(tool, outcome);
   const [open, toggle] = useOpen(outcome?.entry.entry.id, selecting);
   const ended = endOf(record);
@@ -4517,13 +4518,14 @@ export function TrajectoryView({
     const first = item.entries[0];
     const last = item.entries.at(-1)!;
     const { highlighted, match } = itemHighlight(item);
+    const owner = ownerAt(first.seq);
     return (
       <ItemView
         key={first.seq}
         item={item}
         name={name}
-        owner={ownerAt(first.seq)}
-        replyAgent={replyAgent(item, ownerAt(first.seq))}
+        owner={owner}
+        replyAgent={replyAgent(item, owner)}
         lastAnswer={lastAnswer(item)}
         people={people}
         decisionState={item.decisions?.length ? state : undefined}

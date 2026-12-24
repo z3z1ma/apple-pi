@@ -53,7 +53,7 @@ export function AgentIdentity({
   );
 }
 
-export function rowStatus(doing: ReturnType<typeof activity>, t: TrajectoryInfo) {
+export function rowStatus(doing: Pick<ReturnType<typeof activity>, "needs" | "failed">, t: TrajectoryInfo) {
   return doing.needs && t.state !== "running" ? " attn-fact" : doing.failed ? " fail-fact" : "";
 }
 

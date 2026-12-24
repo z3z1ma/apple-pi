@@ -1,6 +1,6 @@
 import { pane, networkSplit } from "./pane.ts";
 import { networkPeer } from "./network-scope.ts";
-import { useMarkRoster } from "./facts.ts";
+import { indexOf, useMarkRoster } from "./facts.ts";
 import { commandActivity, commandIndex, inferenceScope, recordTail } from "./record-tail.ts";
 import { personalKey, myMessage } from "./identity.ts";
 // Record data and its indexed reading model, independent of presentation and scrolling.
@@ -408,8 +408,11 @@ export function useRecordFolds(
   const [folds, setFolds] = highlight ? ([linked, setLinked] as const) : ([manual, setManual] as const);
   useEffect(() => store(FOLDS, folded, name, manual), [manual]);
 
-  const newFrom = firstUnread(items, since);
-  const newCount = newFrom ? entries.filter((e) => e.seq > since! && !myMessage(e)).length : 0;
+  const newFrom = useMemo(() => firstUnread(items, since), [items, since]);
+  const newCount = useMemo(
+    () => (newFrom ? entries.filter((e) => e.seq > since! && !myMessage(e)).length : 0),
+    [entries, newFrom, since],
+  );
   const highlightItem = highlight ? itemOf.get(highlight) : undefined;
   const working = atEnd && (info?.state === "running" || Boolean(partial));
   const lastTurn = turns.at(-1);
@@ -445,16 +448,20 @@ export function useRecordContext(
   // An inherited entry belongs to the agent it was recorded in: up the fork chain while its seq is at or before the fork point.
   const ownerAt = (seq: number) => {
     let t = info;
-    while (t?.parent && t.parent_seq !== null && seq <= t.parent_seq)
-      t = state!.trajectories.find((x) => x.name === t!.parent);
+    while (t?.parent && t.parent_seq !== null && seq <= t.parent_seq) t = indexOf(state!).byName.get(t.parent);
     return t?.name ?? name;
   };
   // Each stack edit of this agent, at the first entry recorded under the edited stack, with the inferences around it.
   const edits = useMemo(() => {
     const map = new Map<number, Edit>();
+    if (!stackEdits.length) return map;
     const byId = new Map(inferences.map((i) => [i.id, i]));
+    const firstByVersion = new Map<number, StoredEntry>();
+    for (const entry of entries) {
+      if (!firstByVersion.has(entry.stack_version_id)) firstByVersion.set(entry.stack_version_id, entry);
+    }
     for (const version of stackEdits) {
-      const first = entries.find((e) => e.stack_version_id === version.id);
+      const first = firstByVersion.get(version.id);
       if (first)
         map.set(first.seq, { version, before: byId.get(version.before ?? -1), after: byId.get(version.after ?? -1) });
     }

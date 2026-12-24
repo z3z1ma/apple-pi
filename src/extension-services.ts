@@ -44,8 +44,8 @@ export function createServices({
 
   // Ends each service whose file changed or went away or whose owner is held or retired; starts each whose
   // owner can act and whose revision has not run to its end here. Nothing starts before the host serves HTTP.
-  function sync() {
-    const files = store.extensionFiles().filter((file) => file.kind === "service" && file.state !== "refused");
+  function sync(catalog: ExtensionFile[]) {
+    const files = catalog.filter((file) => file.kind === "service" && file.state !== "refused");
     const wanted = new Map(files.map((file) => [file.path, file]));
     for (const [path, run] of running) {
       const file = wanted.get(path);
@@ -109,12 +109,13 @@ export function createServices({
     ended.set(file.path, file.revision);
     const failure = serviceFailure(end);
     if (now) store.updateExtensionFile(now.id, { state: failure ? "failed" : "exited", note: failure });
-    const tail = stderrTail(stderr);
-    if (now && failure && now.fact_id === null && existsSync(file.path))
+    if (now && failure && now.fact_id === null && existsSync(file.path)) {
+      const tail = stderrTail(stderr);
       tell(
         now,
         `${what(now)} failed: ${failure}${tail ? `: ${tail}` : ""}. It starts again when the file changes or the host starts.`,
       );
+    }
   }
 
   // Ends the workspace's services; they wait for the human.

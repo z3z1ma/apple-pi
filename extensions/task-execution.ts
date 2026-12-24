@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Group } from "./peers.ts";
-import { activeRun, taskRuns, type RunUsage } from "./completions.ts";
+import { activeRun, runsByTask, type RunUsage } from "./completions.ts";
 import { focusedTask, listTasks, readTask, type TaskCurrent } from "./tasks.ts";
 import { profileProblem } from "./profile.ts";
 
@@ -39,8 +39,7 @@ function save(group: Group, task: number, execution: Execution) {
   renameSync(temporary, path);
   group.changed();
 }
-function subtreeTasks(group: Group, task: number) {
-  const tasks = listTasks(group);
+function subtreeTasks(tasks: ReturnType<typeof listTasks>, task: number) {
   const ids = new Set([task]);
   let changed = true;
   while (changed) {
@@ -54,7 +53,7 @@ function subtreeTasks(group: Group, task: number) {
   }
   return ids;
 }
-function totalUsage(runs: ReturnType<typeof taskRuns>): RunUsage {
+function totalUsage(runs: { usage?: RunUsage }[]): RunUsage {
   return runs.reduce(
     (sum, { usage }) => ({
       usd: sum.usd + (usage?.usd ?? 0),
@@ -64,12 +63,20 @@ function totalUsage(runs: ReturnType<typeof taskRuns>): RunUsage {
     { usd: 0, responses: 0, missingCost: 0 },
   );
 }
-export function taskExecution(group: Group, task: number) {
+// One passive query may ask for every task. Share the filesystem and journal scans
+// for its duration, preserving task order (including floating-point summation).
+export function taskExecution(
+  group: Group,
+  task: number,
+  snapshot?: { tasks: ReturnType<typeof listTasks>; journal: ReturnType<typeof runsByTask> },
+) {
   const execution = readExecution(group, task);
-  const runs = taskRuns(group, task);
+  const tasks = snapshot?.tasks ?? listTasks(group);
+  const journal = snapshot?.journal ?? runsByTask(group);
+  const runs = journal.get(task) ?? [];
   const active = runs.filter((run) => !run.completion).map(({ run }) => run);
   const directUsage = totalUsage(runs);
-  const usage = totalUsage([...subtreeTasks(group, task)].flatMap((id) => taskRuns(group, id)));
+  const usage = totalUsage([...subtreeTasks(tasks, task)].flatMap((id) => journal.get(id) ?? []));
   return {
     task,
     ...execution,

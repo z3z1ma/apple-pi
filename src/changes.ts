@@ -1,6 +1,6 @@
 // A state event carries the host state whole once, when a stream opens, and after that only what changed: in each
 // list whose items have ids, the items that are new or changed and the ids removed; any other field whole.
-import type { HostState, Item, ListChange, StateChanges } from "./browser-contract.ts";
+import type { BrowserChanges, TrajectoryInfo, HostState, Item, ListChange, StateChanges } from "./browser-contract.ts";
 export type { StateChanges } from "./browser-contract.ts";
 
 const isList = (value: unknown): value is Item[] =>
@@ -49,9 +49,10 @@ function listChanges(old: Item[], value: Item[]): ListChange {
 // The roster projection already knows which positions it replaced. Only trust
 // that knowledge for the exact immutable pair. Slow subscribers can skip many
 // snapshots; neither side of this hint should keep the other alive.
-const replacements = new WeakMap<Item[], WeakMap<Item[], number[]>>();
-export function rosterReplacements(before: Item[], after: Item[], dirty: number[]) {
-  replacements.getOrInsertComputed(before, () => new WeakMap()).set(after, dirty);
+type Hint = { dirty: number[]; budgetOnly: number[] };
+const replacements = new WeakMap<Item[], WeakMap<Item[], Hint>>();
+export function rosterReplacements(before: Item[], after: Item[], dirty: number[], budgetOnly: number[]) {
+  replacements.getOrInsertComputed(before, () => new WeakMap()).set(after, { dirty, budgetOnly });
 }
 
 function changedRows(before: Item[], after: Item[], dirty: number[]): ListChange {
@@ -63,7 +64,7 @@ function changedRows(before: Item[], after: Item[], dirty: number[]): ListChange
 function fieldChanges(old: unknown, value: unknown) {
   if (!Array.isArray(old) || !Array.isArray(value)) return;
   const dirty = replacements.get(old)?.get(value);
-  if (dirty) return changedRows(old, value, dirty);
+  if (dirty) return changedRows(old, value, dirty.dirty);
   return isList(old) && isList(value) ? listChanges(old, value) : undefined;
 }
 
@@ -118,4 +119,75 @@ export function applyChanges(state: HostState, { fields, lists }: StateChanges, 
   for (const [key, change] of Object.entries(lists))
     Object.assign(next, { [key]: updateList(next[key as keyof HostState] as Item[], change, replaced) });
   return next;
+}
+
+// A scope has exactly one reading shared by all of its members in a
+// hostRoster snapshot. Send it once, not one complete agent per descendant.
+// Changes to scope membership travel as replacement budget arrays instead.
+type RosterPatch = NonNullable<BrowserChanges["roster"]>;
+function appendRow(rows: RosterPatch["rows"], i: number, a: TrajectoryInfo, b: TrajectoryInfo) {
+  const set: Partial<TrajectoryInfo> = {};
+  const remove: (keyof TrajectoryInfo)[] = [];
+  for (const key of Object.keys(b) as (keyof TrajectoryInfo)[]) {
+    if (a[key] !== b[key] && JSON.stringify(a[key]) !== JSON.stringify(b[key])) Object.assign(set, { [key]: b[key] });
+  }
+  for (const key of Object.keys(a) as (keyof TrajectoryInfo)[]) if (b[key] === undefined) remove.push(key);
+  if (remove.length || Object.keys(set).length) rows.push([i, set, remove]);
+}
+function sharedScopes(a: TrajectoryInfo, b: TrajectoryInfo, seen: Set<string>, scopes: RosterPatch["scopes"]) {
+  if (
+    a.budgets.length !== b.budgets.length ||
+    a.budgets.some((v, j) => v.trajectory_id !== b.budgets[j]!.trajectory_id)
+  )
+    return false;
+  b.budgets.forEach((v, j) => {
+    if (seen.has(v.trajectory_id)) return;
+    seen.add(v.trajectory_id);
+    if (JSON.stringify(a.budgets[j]) !== JSON.stringify(v)) scopes.push(v);
+  });
+  return true;
+}
+function rosterPatch(before: TrajectoryInfo[], after: TrajectoryInfo[], { dirty, budgetOnly }: Hint): RosterPatch {
+  const rows: RosterPatch["rows"] = [];
+  const scopes: RosterPatch["scopes"] = [];
+  const seen = new Set<string>();
+  let cursor = 0;
+  for (const i of dirty) {
+    const a = before[i]!;
+    const b = after[i]!;
+    if (budgetOnly[cursor] === i) {
+      cursor++;
+      if (sharedScopes(a, b, seen, scopes)) continue;
+    }
+    appendRow(rows, i, a, b);
+  }
+  return { rows, scopes };
+}
+
+export function browserChanges(before: HostState, after: HostState): BrowserChanges {
+  const hint = replacements.get(before.trajectories)?.get(after.trajectories);
+  if (!hint) return stateChanges(before, after);
+  const rest = stateChanges({ ...before, trajectories: after.trajectories }, after);
+  const roster = rosterPatch(before.trajectories, after.trajectories, hint);
+  return roster.rows.length || roster.scopes.length ? { ...rest, roster } : rest;
+}
+
+export function applyBrowserChanges(state: HostState, changes: BrowserChanges) {
+  const next = applyChanges(state, changes);
+  if (!changes.roster) return next;
+  const { rows, scopes } = changes.roster;
+  const trajectories = state.trajectories.slice();
+  if (scopes.length) {
+    const updates = new Map(scopes.map((scope) => [scope.trajectory_id, scope]));
+    trajectories.forEach((row, i) => {
+      if (row.budgets.some((scope) => updates.has(scope.trajectory_id)))
+        trajectories[i] = { ...row, budgets: row.budgets.map((scope) => updates.get(scope.trajectory_id) ?? scope) };
+    });
+  }
+  for (const [i, set, remove] of rows) {
+    const row = { ...trajectories[i]!, ...set };
+    for (const key of remove) delete row[key];
+    trajectories[i] = row;
+  }
+  return { ...next, trajectories };
 }

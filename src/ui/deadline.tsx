@@ -1,7 +1,8 @@
 import { useContext, useId, useRef, useState, type FormEvent } from "react";
 import { deadlineText } from "../time.ts";
 import { operation } from "./api.ts";
-import { busy, Live, useNow } from "./facts.ts";
+import { busy, Live } from "./facts.ts";
+import { useClock } from "./time.tsx";
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -109,7 +110,8 @@ function DeadlinePicker({ target, deadline, closed }: DeadlineProps) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
-  const now = useNow();
+  const [open, setOpen] = useState(false);
+  const now = useClock((time) => (open || (deadline && !closed) ? time : 0));
   const initial = () => new Date(deadline ?? Math.ceil((Date.now() + hour) / minute) * minute);
   const [selected, setSelected] = useState(initial);
   const [month, setMonth] = useState(() => monthStart(selected));
@@ -156,55 +158,61 @@ function DeadlinePicker({ target, deadline, closed }: DeadlineProps) {
         id={id}
         className="deadline-picker"
         ref={ref}
-        onToggle={(event) => {
-          if (event.newState === "open") choose(initial());
+        onBeforeToggle={(event) => {
+          if (event.newState === "open") {
+            choose(initial());
+            setOpen(true);
+          }
         }}
+        onToggle={(event) => setOpen(event.newState === "open")}
       >
-        <form className="form" onSubmit={submit}>
-          <h2>
-            Deadline <span className="label">Advisory only</span>
-          </h2>
-          <div className="deadline-presets">
-            <button type="button" className="btn small" onClick={() => preset(15 * minute)}>
-              +15m
-            </button>
-            <button type="button" className="btn small" onClick={() => preset(hour)}>
-              +1h
-            </button>
-            <button type="button" className="btn small" onClick={() => preset(4 * hour)}>
-              +4h
-            </button>
-            <button type="button" className="btn small" onClick={() => preset(24 * hour)}>
-              Tomorrow
-            </button>
-          </div>
-          <Calendar month={month} selected={selected} today={new Date(now)} browse={setMonth} choose={chooseDay} />
-          <div className="deadline-time">
-            <TimeSelect
-              label="Hour (UTC)"
-              count={24}
-              value={selected.getUTCHours()}
-              change={(value) => chooseTime("hour", value)}
-            />
-            <TimeSelect
-              label="Minute (UTC)"
-              count={60}
-              value={selected.getUTCMinutes()}
-              change={(value) => chooseTime("minute", value)}
-            />
-          </div>
-          <p className="deadline-preview">{deadlineText(selected.toISOString(), now)}</p>
-          <div className="row">
-            {deadline && (
-              <button type="button" className="btn" disabled={saving || !live} onClick={() => void save(null)}>
-                Clear deadline
+        {open && (
+          <form className="form" onSubmit={submit}>
+            <h2>
+              Deadline <span className="label">Advisory only</span>
+            </h2>
+            <div className="deadline-presets">
+              <button type="button" className="btn small" onClick={() => preset(15 * minute)}>
+                +15m
               </button>
-            )}
-            <button className="btn primary" disabled={saving || !live}>
-              Set deadline
-            </button>
-          </div>
-        </form>
+              <button type="button" className="btn small" onClick={() => preset(hour)}>
+                +1h
+              </button>
+              <button type="button" className="btn small" onClick={() => preset(4 * hour)}>
+                +4h
+              </button>
+              <button type="button" className="btn small" onClick={() => preset(24 * hour)}>
+                Tomorrow
+              </button>
+            </div>
+            <Calendar month={month} selected={selected} today={new Date(now)} browse={setMonth} choose={chooseDay} />
+            <div className="deadline-time">
+              <TimeSelect
+                label="Hour (UTC)"
+                count={24}
+                value={selected.getUTCHours()}
+                change={(value) => chooseTime("hour", value)}
+              />
+              <TimeSelect
+                label="Minute (UTC)"
+                count={60}
+                value={selected.getUTCMinutes()}
+                change={(value) => chooseTime("minute", value)}
+              />
+            </div>
+            <p className="deadline-preview">{deadlineText(selected.toISOString(), now)}</p>
+            <div className="row">
+              {deadline && (
+                <button type="button" className="btn" disabled={saving || !live} onClick={() => void save(null)}>
+                  Clear deadline
+                </button>
+              )}
+              <button className="btn primary" disabled={saving || !live}>
+                Set deadline
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </>
   );

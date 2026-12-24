@@ -138,7 +138,7 @@ async function shutdown() {
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
-const { hostname, pid } = host.state().host;
+const { hostname, pid } = host.identity;
 console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}`);
 if (privateOrigin) console.log(`Private HTTPS: ${privateOrigin} (run apple-pi pair to connect a phone)`);
 if (view) {

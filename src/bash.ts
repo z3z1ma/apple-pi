@@ -90,10 +90,13 @@ export interface BashDetails {
 // The end of a stream, enough for the truncated view the model sees, and the stream's line count.
 // The whole stream is only in its file.
 function streamTail() {
+  let shown: ReturnType<typeof truncateTail> | undefined;
   const tail = { text: "", lines: 1, dropped: false };
   return Object.assign(tail, {
+    shown: () => (shown ??= truncateTail(tail.text)),
     add(chunk: string) {
-      tail.lines += chunk.split("\n").length - 1;
+      shown = undefined;
+      for (let i = chunk.indexOf("\n"); i !== -1; i = chunk.indexOf("\n", i + 1)) tail.lines++;
       tail.text += chunk;
       if (tail.text.length > 2 * DEFAULT_MAX_BYTES) {
         tail.text = tail.text.slice(-DEFAULT_MAX_BYTES);
@@ -106,7 +109,8 @@ function streamTail() {
 type StreamTail = ReturnType<typeof streamTail>;
 
 function structuredEvent(line: string) {
-  if (Buffer.byteLength(line) > DEFAULT_MAX_BYTES) return undefined;
+  // Ordinary logs are not events. Avoid throwing a parser exception per line.
+  if (!/^[ \t\r]*\{/.test(line) || Buffer.byteLength(line) > DEFAULT_MAX_BYTES) return undefined;
   try {
     const parsed: unknown = JSON.parse(line);
     if (
@@ -147,7 +151,7 @@ function eventReader(emit: (lines: string[]) => void) {
 
 function streamSection(name: string, tail: StreamTail, path: string) {
   if (!tail.text) return [];
-  const shown = truncateTail(tail.text);
+  const shown = tail.shown();
   const note =
     shown.truncated || tail.dropped
       ? `\n[showing the last ${shown.outputLines} of ${tail.lines} lines; the full ${name} is in ${path}]`
@@ -168,6 +172,31 @@ function commandOutput(
         ...(params.steer_lines ? [] : streamSection("stdout", stdout, paths.stdout)),
         ...streamSection("stderr", stderr, paths.stderr),
       ];
+}
+
+function shownOutput(stdout: StreamTail, stderr: StreamTail) {
+  return { stdout: stdout.shown().content, stderr: stderr.shown().content };
+}
+
+// Coalesce before truncating and sending SDK updates. Show the first chunk immediately;
+// a pending preview reads the latest tails even when a burst ends in silence.
+function outputPreview(show: (stdout: StreamTail, stderr: StreamTail) => void) {
+  let next = 0;
+  let timer: NodeJS.Timeout | undefined;
+  function publish(stdout: StreamTail, stderr: StreamTail) {
+    timer = undefined;
+    next = performance.now() + 33;
+    show(stdout, stderr);
+  }
+  return {
+    onOutput(stdout: StreamTail, stderr: StreamTail) {
+      if (timer) return;
+      const wait = next - performance.now();
+      if (wait <= 0) publish(stdout, stderr);
+      else timer = setTimeout(publish, wait, stdout, stderr);
+    },
+    cancel: () => clearTimeout(timer),
+  };
 }
 
 async function withAdmission(
@@ -330,7 +359,7 @@ export function createCommands({
           hooks.onStart?.(pgid);
         },
         onStdout: (text) => {
-          stdout.add(text);
+          if (!params.background && !params.steer_lines) stdout.add(text);
           if (params.steer_lines) {
             const lines = (partialLine + text).split("\n");
             partialLine = lines.pop()!;
@@ -342,7 +371,7 @@ export function createCommands({
           hooks.onOutput?.(stdout, stderr);
         },
         onStderr: (text) => {
-          stderr.add(text);
+          if (!params.background || params.steer_lines) stderr.add(text);
           hooks.onOutput?.(stdout, stderr);
         },
       });
@@ -370,7 +399,7 @@ export function createCommands({
     });
     if (report || notified) deliver(trajectory).catch(() => {});
     changed();
-    return { end, text };
+    return { end, text, shown: shownOutput(stdout, stderr) };
   }
 
   function launch(
@@ -414,22 +443,16 @@ export function createCommands({
       prepareArguments: (args) => coerce(bashParameters, args),
       execute: async (callId, params, signal, onUpdate) => {
         const { id, ...paths } = add(trajectory, callId, params);
-        let shown = { stdout: "", stderr: "" };
-        const { controller, ran } = launch(trajectory, id, paths, params, {
-          onOutput: (stdout, stderr) => {
-            shown = { stdout: truncateTail(stdout.text).content, stderr: truncateTail(stderr.text).content };
-            const live = [
-              ...streamSection("stdout", stdout, paths.stdout),
-              ...streamSection("stderr", stderr, paths.stderr),
-            ].join("\n\n");
-            onUpdate?.({
-              content: [{ type: "text", text: live }],
-              details: { command: id, state: "running", exitCode: null, ...shown },
-            });
-          },
+        const preview = outputPreview((stdout, stderr) => {
+          const live = commandOutput(params, undefined, paths, stdout, stderr).join("\n\n");
+          onUpdate?.({
+            content: [{ type: "text", text: live }],
+            details: { command: id, state: "running", exitCode: null, ...shownOutput(stdout, stderr) },
+          });
         });
+        const { controller, ran } = launch(trajectory, id, paths, params, onUpdate ? preview : {});
         signal?.addEventListener("abort", () => controller.abort("because its call was aborted"), { once: true });
-        const { end, text } = await ran;
+        const { end, text, shown } = await ran.finally(preview.cancel);
         return result(
           text,
           { command: id, state: end.state, exitCode: end.exitCode, ...shown },

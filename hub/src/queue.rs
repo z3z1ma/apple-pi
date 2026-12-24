@@ -77,6 +77,8 @@ struct Epoch {
 
 #[derive(Default)]
 struct Scheduler {
+    // No contenders: skip allocating and tearing down per-flow/source FIFOs.
+    single: Option<(Flow, Packet)>,
     flows: HashMap<Flow, VecDeque<Packet>>,
     lanes: [Lane; WEIGHTS.len()],
     sent: [u8; WEIGHTS.len()],
@@ -84,6 +86,17 @@ struct Scheduler {
 
 impl Scheduler {
     fn push(&mut self, flow: Flow, packet: Packet) {
+        if let Some((first, pending)) = self.single.take() {
+            // Promote in arrival order so even a priority change respects FIFO.
+            self.schedule(first, pending);
+        } else if self.flows.is_empty() {
+            self.single = Some((flow, packet));
+            return;
+        }
+        self.schedule(flow, packet);
+    }
+
+    fn schedule(&mut self, flow: Flow, packet: Packet) {
         let fifo = self.flows.entry(flow).or_default();
         if fifo.is_empty() {
             self.lanes[packet.priority as usize].activate(flow);
@@ -93,7 +106,7 @@ impl Scheduler {
 
     fn pop(&mut self) -> Option<Packet> {
         if self.flows.is_empty() {
-            return None;
+            return self.single.take().map(|(_, packet)| packet);
         }
         // Highest eligible class first; reset the round only when every
         // backlogged class has had its share. Quotas are frames, not bytes.

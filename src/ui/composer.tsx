@@ -42,7 +42,7 @@ import { searchAgents } from "./agent-search.ts";
 import { AgentName } from "./agent-picker.tsx";
 import { DirectoryPicker } from "./directory-picker.tsx";
 import { useViewRoot } from "./view-root.ts";
-import { isArchived, useTiers } from "./attention.ts";
+import { isArchived, useTiers, type Tiers } from "./attention.ts";
 import {
   EMPTY,
   LAUNCH,
@@ -697,10 +697,8 @@ function draftPage(
   message: Message,
 ) {
   const pageName = context.startsWith("agent:") ? context.slice(6) : null;
-  const pageId =
-    pageName && to?.kind === "trajectory" && to.name === pageName
-      ? state?.trajectories.find((agent) => agent.name === pageName && (!anchor || anchor.id === agent.id))?.id
-      : undefined;
+  const id = pageName && state ? indexOf(state).byName.get(pageName)?.id : undefined;
+  const pageId = to?.kind === "trajectory" && to.name === pageName && (!anchor || anchor.id === id) ? id : undefined;
   const pageStale = stalePage(message, pageName, pageId);
   return { pageName, pageId, pageStale };
 }
@@ -1241,23 +1239,11 @@ export function Composer({
   const told = JSON.stringify(viewActs);
   useEffect(() => onActs(viewActs), [told]);
 
-  // Resolve the next unread destination before the host changes the working set.
-  function nextName() {
-    if (!state || !tiers) return undefined;
-    const candidates = codebase
-      ? searchAgents(state.trajectories, "", viewRoot).map(({ agent }) => agent)
-      : indexOf(state).roster.map(({ t }) => t);
-    // Stable sort keeps the picker's order for equally urgent unread conversations.
-    return candidates
-      .filter(
-        (t) =>
-          t.name !== (to?.kind === "trajectory" ? to.name : undefined) &&
-          !tiers.done.has(t.name) &&
-          !tiers.snoozed.has(t.name) &&
-          (tiers.unseen.get(t.name) ?? 0) > 0,
-      )
-      .sort((a, b) => needOf(state, a) - needOf(state, b))[0]?.name;
+  const saying = hasPayload(message) && addressed;
+  function needsLocalPicker() {
+    return !anchor && !prepareAdvance && !message.fresh && (!codebase || saying);
   }
+  const unread = useUnreadAdvance(state, tiers, to, codebase, viewRoot, needsLocalPicker());
 
   // Async steps retain their original store, even across navigation. A
   // detached sender cannot complete or clear a subsequent attempt.
@@ -1273,7 +1259,7 @@ export function Composer({
     if (message.fresh) return;
     if (anchor || !advance) return followSend(soleRecipient(state, reached));
     if (prepareAdvance) return prepareAdvance();
-    const target = nextName();
+    const target = unread.nextName();
     return target ? () => (onAdvance ?? writeTo)(target) : undefined;
   }
   const catalog = useLaunchCatalog(spawnPage);
@@ -1577,10 +1563,11 @@ export function Composer({
     caretNext.current = shown.text.length;
   }
   function recallKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    const sent = recallHistory(shownFor, anchor);
     // Identity, not just equal text: attaching a file or changing a recipient commits the edit.
     const wasRecalled = recall?.shown === message;
-    if (event.key === "ArrowUp" && !event.shiftKey && (emptyForRecall(message) || wasRecalled) && sent.length) {
+    if (event.key === "ArrowUp" && !event.shiftKey && (emptyForRecall(message) || wasRecalled)) {
+      const sent = recallHistory(shownFor, anchor);
+      if (!sent.length) return false;
       event.preventDefault();
       showRecall(sent, wasRecalled ? recall : null);
       return true;
@@ -1747,7 +1734,6 @@ export function Composer({
   }
   const sendLabel = sendLabelOf();
   const acts = message.acts.length;
-  const saying = hasPayload(message) && addressed;
   const label = makeSendLabel(acts, saying, sendLabel);
   const folded = isFolded(placed, editing);
   const why = inactiveReason(live);
@@ -2447,7 +2433,11 @@ export function Composer({
     );
   }
   function shouldOfferAdvance() {
-    return !anchor && (!codebase || saying) && Boolean(message.fresh || afterSend(true));
+    return (
+      !anchor &&
+      (!codebase || saying) &&
+      Boolean(message.fresh || (prepareAdvance ? prepareAdvance() : unread.available))
+    );
   }
   function renderAdvanceButton() {
     if (idleLaunch || !shouldOfferAdvance()) return null;
@@ -2885,6 +2875,48 @@ export function Composer({
   );
 }
 
+// Showing the button only needs one eligible conversation. Rank the unread
+// set once, at send time, before the host can change the working set.
+function useUnreadAdvance(
+  state: HostState | undefined,
+  tiers: Tiers | null,
+  to: Addressee | null,
+  codebase: boolean | undefined,
+  root: string,
+  enabled: boolean,
+) {
+  const current = to?.kind === "trajectory" ? to.name : undefined;
+  function* candidates() {
+    if (!state || !tiers) return;
+    const eligible = (name: string) =>
+      name !== current && !tiers.done.has(name) && !tiers.snoozed.has(name) && (tiers.unseen.get(name) ?? 0) > 0;
+    if (codebase) {
+      for (const { agent } of searchAgents(state.trajectories, "", root)) if (eligible(agent.name)) yield agent;
+    } else {
+      for (const { t } of indexOf(state).roster) if (eligible(t.name)) yield t;
+    }
+  }
+  const available = useMemo(
+    () => enabled && !candidates().next().done,
+    [enabled, state, tiers, current, codebase, root],
+  );
+  function nextName() {
+    let best: string | undefined;
+    let priority = Infinity;
+    for (const agent of candidates()) {
+      const need = needOf(state!, agent);
+      // Keep the picker's first match on ties.
+      if (need < priority) {
+        best = agent.name;
+        priority = need;
+        if (need === 0) break;
+      }
+    }
+    return best;
+  }
+  return { available, nextName };
+}
+
 function composerSurface(codebase: boolean | undefined, context: string, placed: Placement | null) {
   return {
     "data-addressed-draft": placed?.to ? context : undefined,
@@ -3244,7 +3276,7 @@ function isAddressing(acts: number, saying: boolean, reached: string[], task: nu
   return (!acts || saying) && Boolean(reached.length || task !== null || fresh);
 }
 function soleRecipient(state: HostState | undefined, reached: string[]) {
-  return reached.length === 1 ? state?.trajectories.find((x) => x.name === reached[0]) : undefined;
+  return reached.length === 1 && state ? indexOf(state).byName.get(reached[0]!) : undefined;
 }
 function composerDestination(
   state: HostState | undefined,
@@ -3304,9 +3336,8 @@ function canSend(live: boolean, acts: number, addressed: boolean, saying: boolea
 }
 
 function addressedTask(state: HostState | undefined, base: Addressee | null, task: number | null) {
-  return state?.tasks.find(
-    (t) => t.id === (task ?? (base?.kind === "trajectory" && state ? focusOf(state, base.name)?.id : undefined)),
-  );
+  if (task !== null) return state?.tasks.find((t) => t.id === task);
+  return state && base?.kind === "trajectory" ? focusOf(state, base.name) : undefined;
 }
 function recipientsOf(message: Message, base: Addressee | null, taskInfo: ReturnType<typeof addressedTask>) {
   // A task with no participants is a quiet record, never an implicit DM to the
@@ -3370,7 +3401,7 @@ function resolveDelivery(
   const ids = new Map<string, string>();
   const stale: string[] = [];
   function destinationFor(name: string) {
-    const current = state?.trajectories.find((agent) => agent.name === name)?.id;
+    const current = state && indexOf(state).byName.get(name)?.id;
     const destination =
       pageName === name && needsPagePin(message) ? message.pageId : anchor?.name === name ? anchor.id : current;
     return { current, destination };

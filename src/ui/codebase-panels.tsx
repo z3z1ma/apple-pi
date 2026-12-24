@@ -24,6 +24,35 @@ const absolute = (root: string, path: string) => (path ? `${root.replace(/\/$/, 
 export const filename = (path: string) => path.split("/").at(-1) ?? path;
 export const parent = (path: string) => path.split("/").slice(0, -1).join("/");
 
+// Keep the directory subscription and its debounce alive as sibling tabs open
+// and close. Replacing even one watch can reconnect the whole page's stream.
+function watchBuffers(store: BufferStore, root: string, dir: string, project: boolean, files: string[]) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = () => {
+    for (const path of watch.files) void store.refresh(path);
+  };
+  const stop = api.watchPath(
+    absolute(root, dir),
+    false,
+    () => {
+      clearTimeout(timer);
+      timer = setTimeout(read, 100);
+    },
+    project ? root : undefined,
+  );
+  const watch = {
+    files,
+    dispose() {
+      stop();
+      clearTimeout(timer);
+    },
+  };
+  // Project buffers outlive their pane. Close any gap before this listener
+  // joined (even if the explorer is already watching this directory).
+  if (project) read();
+  return watch;
+}
+
 // Watching parent directories also catches atomic replacement and deletion. Closed buffers own no watch.
 export function useBufferWatches(
   root: string,
@@ -31,34 +60,30 @@ export function useBufferWatches(
   tabs: readonly Buffer[],
   scope: "project" | "task" = "project",
 ) {
+  const watches = useRef(new Map<string, ReturnType<typeof watchBuffers>>());
+  useEffect(() => {
+    const active = watches.current;
+    return () => {
+      for (const watch of active.values()) watch.dispose();
+      active.clear();
+    };
+  }, [root, store, scope]);
   const paths = JSON.stringify(tabs.map((tab) => tab.path));
   useEffect(() => {
-    const files = JSON.parse(paths) as string[];
-    const directories = [...new Set(files.map(parent))];
-    const timers = new Map<string, ReturnType<typeof setTimeout>>();
-    const read = (dir: string) => {
-      for (const path of files) if (parent(path) === dir) void store.refresh(path);
-    };
-    const stops = directories.map((dir) =>
-      api.watchPath(
-        absolute(root, dir),
-        false,
-        () => {
-          clearTimeout(timers.get(dir));
-          timers.set(
-            dir,
-            setTimeout(() => read(dir), 100),
-          );
-        },
-        scope === "project" ? root : undefined,
-      ),
-    );
-    // Project stores survive route changes. A task store is local and open() already reads each new tab.
-    if (scope === "project") files.forEach((path) => void store.refresh(path));
-    return () => {
-      stops.forEach((stop) => stop());
-      timers.forEach(clearTimeout);
-    };
+    const directories = Map.groupBy(JSON.parse(paths) as string[], parent);
+    const active = watches.current;
+    for (const [dir, watch] of active) {
+      if (directories.has(dir)) continue;
+      watch.dispose();
+      active.delete(dir);
+    }
+    for (const [dir, files] of directories) {
+      const watch = active.get(dir);
+      // open() already reads new siblings, while the existing watch covers
+      // changes during that read. Pending timers must use the new membership.
+      if (watch) watch.files = files;
+      else active.set(dir, watchBuffers(store, root, dir, scope === "project", files));
+    }
   }, [paths, root, store, scope]);
 }
 

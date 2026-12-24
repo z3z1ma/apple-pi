@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import { performanceSnapshot, type PerformanceSnapshot } from "./api.ts";
 import "./host-performance.css";
 
@@ -391,7 +391,7 @@ function Snapshot({ lost }: { lost: boolean }) {
   );
 }
 
-export function HostPerformance({ lost }: { lost: boolean }) {
+export const HostPerformance = memo(function HostPerformance({ lost }: { lost: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="usage-notes" onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -399,4 +399,4 @@ export function HostPerformance({ lost }: { lost: boolean }) {
       {open && <Snapshot lost={lost} />}
     </details>
   );
-}
+});

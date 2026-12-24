@@ -101,6 +101,7 @@ export function createTasks({
   tasksRoot,
   deliver,
   changed,
+  directoryChanged,
   attention,
   read,
 }: {
@@ -108,6 +109,7 @@ export function createTasks({
   tasksRoot: string;
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
+  directoryChanged: (id: number) => void;
   attention: (agent: string, personId?: string) => void;
   // A read-only query in a reader process, ended when signal aborts.
   read: (sql: string, params: SQLInputValue[], signal?: AbortSignal) => Promise<{ rows: unknown[] }>;
@@ -287,6 +289,7 @@ export function createTasks({
     mkdirSync(task.dir, { recursive: true });
     if (body !== undefined || !existsSync(file)) writeFileSync(file, body ?? "");
     refresh(task.id);
+    directoryChanged(task.id);
     changed();
     return { ...task, file, text: readFileSync(file, "utf8") };
   }
@@ -363,6 +366,7 @@ export function createTasks({
       blocker,
     );
     refresh(taskId);
+    directoryChanged(taskId);
     if (transition.notice !== undefined) {
       changed();
       return { notice: transition.notice };

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { decisionHeader } from "./decision-history.ts";
+import { consultationLink, decisionHeader } from "./decision-history.ts";
 import type { DecisionAnchor } from "./browser-contract.ts";
 
 // A decision belongs where it was created, not where its eventual answer arrived. Model operations and
@@ -57,7 +57,7 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
       e.revision, (SELECT count(*) FROM decision_contributions WHERE decision_id=e.id) AS contributionCount,
       (SELECT count(*) FROM decision_updates u WHERE u.decision='elicitation:' || e.id) AS updateCount
     FROM positions p JOIN elicitations e ON p.type='elicitation' AND e.id=p.id
-    WHERE NOT EXISTS (SELECT 1 FROM consultations c WHERE json_extract(c.record,'$.elicitationId')=e.id)
+    WHERE NOT EXISTS (SELECT 1 FROM consultations c WHERE ${consultationLink("e.id")})
     UNION ALL
     SELECT p.type,p.id,p.seq,json_extract(c.record,'$.title'),
       CASE WHEN json_extract(c.record,'$.phase') IN ('complete','cancelled') THEN json_extract(c.record,'$.phase') ELSE 'pending' END,

@@ -62,6 +62,7 @@ export function hostRoster(
     const checkExternal = hasExternalChanges(budgets);
     if (rows === previous && !checkExternal) return { names: priorNames, trajectories: projected };
     const dirty: number[] = [];
+    const budgetOnly: number[] = [];
     const pending: Wait[] = [];
     let membership = rows.length !== previous.length;
     function collect(row: Summary, i: number) {
@@ -80,9 +81,19 @@ export function hostRoster(
     );
     // Published arrays and rows remain immutable, even across a shrink or reorder.
     const trajectories = dirty.length || membership ? projected.slice(0, rows.length) : projected;
-    for (const i of dirty) {
+    for (const i of dirty) refreshRow(i);
+    function refreshRow(i: number) {
       const trajectory = rows[i]!;
-      trajectories[i] = project(trajectory);
+      const prior = projected[i];
+      if (
+        prior &&
+        trajectory === previous[i] &&
+        !dynamic.has(trajectory.id) &&
+        directoryErrors.get(trajectory.id) === prior.directoryError
+      ) {
+        trajectories[i] = { ...prior, budgets: budgets.get(trajectory.id) ?? [] };
+        budgetOnly.push(i);
+      } else trajectories[i] = project(trajectory);
     }
     function project(trajectory: Summary): TrajectoryInfo {
       return {
@@ -131,7 +142,7 @@ export function hostRoster(
         last_completion: trajectory.last_completion,
       };
     }
-    if (!membership && dirty.length) rosterReplacements(projected, trajectories, dirty);
+    if (!membership && dirty.length) rosterReplacements(projected, trajectories, dirty, budgetOnly);
     previous = rows;
     priorNames = names;
     hadErrors = directoryErrors.size > 0;

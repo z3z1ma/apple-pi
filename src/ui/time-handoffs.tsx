@@ -15,7 +15,13 @@ export type Handoff = TimeEvent & {
   message: number;
   record: { lane: string; id: string };
 };
-const stamp = (t: number) => new Date(t).toLocaleTimeString([], { hourCycle: "h23" });
+const clockFormat = new Intl.DateTimeFormat([], {
+  hourCycle: "h23",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+});
+const stamp = (at: number) => clockFormat.format(at);
 type Roster = readonly { id: string; name: string }[];
 function deliveries(rows: unknown[][], agents: Roster): Handoff[] {
   const names = new Map(agents.map((t) => [t.id, t.name]));
@@ -103,7 +109,7 @@ export function useHandoffs(state: HostState, duration: number, until?: number, 
     };
   }, [key, duration, until, live]);
   const sources = agents ?? state.trajectories;
-  const roster = duration && sources.map((t) => `${t.id}:${t.name}`).join(",");
+  const roster = useMemo(() => duration && sources.map((t) => `${t.id}:${t.name}`).join(","), [sources, duration]);
   return useMemo(() => {
     const data = !live ? null : snapshot?.key === key ? snapshot.rows : undefined;
     const rows = data ?? [];

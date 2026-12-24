@@ -51,7 +51,8 @@ function MessageAuthor({ message, state }: { message: TaskMessage; state?: HostS
   );
 }
 
-const messageDay = (at: string) => new Date(at).toLocaleDateString([], { dateStyle: "full" });
+const day = new Intl.DateTimeFormat([], { dateStyle: "full" });
+const messageDay = (at: string) => day.format(new Date(at));
 
 export function Messages({
   messages,

@@ -86,12 +86,21 @@ function readSpellLanguage(): SpellLanguage {
   return decodePreference(localStorage.getItem(personalKey(SPELL_LANGUAGE)), spellLanguageId, "verbs");
 }
 
+// Other workspace panes share storage, including a draft write on each edit.
+// A clear (null key) invalidates all preferences.
+export function preferenceChanged(event: StorageEvent, ...keys: string[]) {
+  return event.key === null || keys.some((key) => event.key === personalKey(key));
+}
+
 function subscribeSpellLanguage(update: () => void) {
+  const changed = (event: StorageEvent) => {
+    if (preferenceChanged(event, SPELL_LANGUAGE)) update();
+  };
   window.addEventListener(SPELL_LANGUAGE, update);
-  window.addEventListener("storage", update);
+  window.addEventListener("storage", changed);
   return () => {
     window.removeEventListener(SPELL_LANGUAGE, update);
-    window.removeEventListener("storage", update);
+    window.removeEventListener("storage", changed);
   };
 }
 

@@ -55,7 +55,7 @@ import { OrbitScope } from "./orbit-room.tsx";
 import { OwnerLiveChat } from "./live-chat.tsx";
 import { releaseComposer, useComposerAnchor, type ComposerAnchor } from "./composer-anchor.tsx";
 import { Composer, type Addressee, type ComposerHandle } from "./composer.tsx";
-import { Live, primaryAgents } from "./facts.ts";
+import { Live, primaryAgents, indexOf } from "./facts.ts";
 import { CatchUpSummary, useCatchUpSummary } from "./catch-up-mark.ts";
 import { CatchUp, OpenReply, resultId, useResult, NotificationBell } from "./catch-up.tsx";
 import { useDesktopDriver } from "./desktop-driver.ts";
@@ -427,7 +427,8 @@ function renderPlace({
 function placeOwner(place: Place, state: HostState | undefined, current: string) {
   if (place.view === "place") return state?.trajectories.some((t) => t.name === place.agent) ? place.agent : null;
   if (place.view === "codebase") {
-    return primaryAgents(state).find((t) => t.id === codebaseAgent())?.name ?? null;
+    const selected = state && indexOf(state).byId.get(codebaseAgent());
+    return selected && !selected.sideThread ? selected.name : null;
   }
   return current;
 }
@@ -454,7 +455,7 @@ function defaultAddressee(
 ) {
   // An agent's own view writes to the owner; Codebase can select a collaborating agent.
   const owner = placeOwner(place, state, current);
-  const agents = primaryAgents(state);
+  const agents = !task && !retired && !owner ? primaryAgents(state) : [];
   const to: Addressee | null = task
     ? { kind: "task", id: task.id, title: task.title }
     : retired
@@ -895,7 +896,7 @@ function renderApp(props: AppRenderProps) {
 
 function resolvePlace(address: Place, state: HostState | undefined): Place {
   if (address.view !== "trajectory" && address.view !== "nucleus") return address;
-  const byId = state?.trajectories.find((t) => t.id === address.name);
+  const byId = state && address.name && indexOf(state).byId.get(address.name);
   return byId ? { ...address, name: byId.name } : address;
 }
 function App({ host }: { host: HostSnapshot }) {
@@ -938,7 +939,7 @@ function useNucleusRecipient(stateRef: RefObject<HostState | undefined>) {
   return { id, onRecipient };
 }
 function agentAddressee(state: HostState | undefined, id: string | null) {
-  const owner = state?.trajectories.find((t) => t.id === id)?.name ?? null;
+  const owner = state && id ? (indexOf(state).byId.get(id)?.name ?? null) : null;
   const to: Addressee | null = owner ? { kind: "trajectory", name: owner } : null;
   return { owner, to };
 }

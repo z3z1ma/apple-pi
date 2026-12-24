@@ -23,10 +23,22 @@ type OwnedRun = { runId: string; trajectoryId: string };
 type OwnedCommand = { id: number; trajectoryId: string };
 
 export function taskExecutionStore(db: DatabaseSync) {
-  const mode = (task: number): ExecutionMode =>
-    (db.prepare("SELECT mode FROM task_execution_events WHERE task_id=? ORDER BY id DESC LIMIT 1").get(task)?.mode as
-      | ExecutionMode
-      | undefined) ?? "enabled";
+  const latestMode = db.prepare("SELECT mode FROM task_execution_events WHERE task_id=? ORDER BY id DESC LIMIT 1");
+  const mode = (task: number): ExecutionMode => (latestMode.get(task)?.mode as ExecutionMode | undefined) ?? "enabled";
+  // Quiescence needs just a membership test, not every run and command for
+  // each descendant. Start with outstanding work, not all historical owners.
+  function busyOwners(tasks: number[]) {
+    const rows = db
+      .prepare(`SELECT o.task_id FROM coordination_runs r CROSS JOIN run_task_owners o ON o.run_id=r.id
+      WHERE r.ended_at IS NULL AND o.task_id IS NOT NULL
+      UNION SELECT o.task_id FROM commands c CROSS JOIN command_run_owners a ON a.command_id=c.id
+        CROSS JOIN run_task_owners o ON o.run_id=a.run_id
+        WHERE c.state IN ('queued','running') AND o.task_id IS NOT NULL
+      UNION SELECT task_id FROM consultation_attempts
+        WHERE task_id IN (SELECT value FROM json_each(?)) AND ended_at IS NULL`)
+      .all(JSON.stringify(tasks));
+    return new Set(rows.map((row) => Number(row.task_id)));
+  }
   const activeRuns = (task: number): OwnedRun[] =>
     db
       .prepare(`SELECT cast(r.id AS TEXT) AS runId, r.trajectory_id AS trajectoryId
@@ -48,6 +60,7 @@ export function taskExecutionStore(db: DatabaseSync) {
         .all()
         .map((r) => String(r.trajectory_id)),
     mode,
+    busyOwners,
     activeRuns,
     // A single range over runs_by_return, then primary-key owner lookups. Do not
     // join participation: a task can own work after every participant leaves.

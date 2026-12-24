@@ -1082,6 +1082,8 @@ function openDatabase(path: string) {
       CREATE INDEX IF NOT EXISTS commands_view ON commands(trajectory_id) WHERE args IS NOT NULL;
       CREATE INDEX IF NOT EXISTS scripts_by_agent ON script_calls(trajectory_id);
       CREATE INDEX IF NOT EXISTS task_children ON tasks(parent_id);
+      CREATE INDEX IF NOT EXISTS active_task_focus ON focus(task_id) WHERE ended_at IS NULL;
+      CREATE INDEX IF NOT EXISTS task_spawns ON spawn_task_owners(task_id, trajectory_id);
       CREATE INDEX IF NOT EXISTS unknown_entry_cost ON entry_usage(trajectory_id) WHERE cost IS NULL;`);
     db.exec(workReturnsSchema);
     // The score runs on every view. Cover edits and failed calls: even their timestamps
@@ -2613,6 +2615,11 @@ export function openStore(path: string, writer?: DatabaseSync) {
       return { revision: Number(row.revision), services: String(row.services) };
     },
 
+    // One narrow read for the whole catalog, including retired owners. Never reuse across host changes.
+    extensionOwners: (ids: string[]) =>
+      db
+        .prepare("SELECT id,name,held,retired_at FROM trajectories WHERE id IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(ids)) as unknown as Pick<Trajectory, "id" | "name" | "held" | "retired_at">[],
     extensionFiles: () => db.prepare("SELECT * FROM extension_files ORDER BY id").all() as unknown as ExtensionFile[],
 
     addExtensionFile: (file: Pick<ExtensionFile, "kind" | "name" | "path" | "owner_id" | "task_id" | "revision">) =>

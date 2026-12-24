@@ -65,8 +65,8 @@ export type Ring = "inferring" | "waiting" | "settled" | null;
 // whether it waits for the human. Every place that names a trajectory's state takes its word from here.
 export function activity(state: HostState, t: TrajectoryInfo, now: number) {
   const { commandsOf, elicitations, decisions } = indexOf(state);
-  const elicitation = elicitations.find((e) => e.requesterId === t.id);
-  const decision = decisions.find((c) => c.requesterId === t.id);
+  const elicitation = elicitations.get(t.id);
+  const decision = decisions.get(t.id);
   const commands = commandsOf.get(t.name) ?? [];
   const foreground = commands.find((c) => !c.background);
   const watcher = commands.find((c) => c.background && c.steer_lines && c.state === "running");
@@ -187,33 +187,57 @@ function primaryTree(state: HostState, byName: Map<string, TrajectoryInfo>) {
   return kids;
 }
 
-function buildIndex(state: HostState) {
-  const byName = new Map(state.trajectories.map((t) => [t.name, t]));
+// Host deltas preserve an unchanged trajectories list. Never reuse this
+// projection for a replacement list, even if its IDs and order are identical.
+const rosters = new WeakMap<HostState["trajectories"], ReturnType<typeof rosterIndex>>();
+function rosterIndex(state: HostState) {
+  const byName = new Map<string, TrajectoryInfo>();
+  const byId = new Map<string, TrajectoryInfo>();
+  const creationByName = new Map<string, number>();
+  const creationById = new Map<string, number>();
+  state.trajectories.forEach((t, i) => {
+    byName.set(t.name, t);
+    byId.set(t.id, t);
+    creationByName.set(t.name, i);
+    creationById.set(t.id, i);
+  });
   const kids = new Map<string | null, TrajectoryInfo[]>();
   for (const t of state.trajectories) {
     const up = originOf(t);
     const key = up !== null && byName.has(up) ? up : null;
     appendTo(kids, key, t);
   }
-  const primaryKids = primaryTree(state, byName);
+  const primaryKids = state.trajectories.some((t) => t.sideThread) ? primaryTree(state, byName) : kids;
   const roster: { t: TrajectoryInfo; depth: number }[] = [];
   const walk = (parent: string | null, depth: number) =>
     primaryKids.get(parent)?.forEach((t) => (roster.push({ t, depth }), walk(t.name, depth + 1)));
   walk(null, 0);
+  const order = new Map<string, number>();
+  roster.forEach(({ t }, i) => order.set(t.name, i));
+  const result = { byName, byId, creationByName, creationById, kids, primaryKids, roster, order };
+  rosters.set(state.trajectories, result);
+  return result;
+}
+
+// Preserve the first match in host order, including when the same agent
+// has several pending questions. Filter for this viewer before indexing.
+function byRequester<T extends { requesterId: string | null }>(items: T[]) {
+  const first = new Map<string | null, T>();
+  for (const item of items) if (!first.has(item.requesterId)) first.set(item.requesterId, item);
+  return first;
+}
+function buildIndex(state: HostState) {
   const commandsOf = new Map<string, HostState["commands"]>();
   for (const c of state.commands) appendTo(commandsOf, c.trajectory, c);
   return {
-    byName,
-    byId: new Map(state.trajectories.map((t) => [t.id, t])),
-    creationByName: new Map(state.trajectories.map((t, i) => [t.name, i])),
-    creationById: new Map(state.trajectories.map((t, i) => [t.id, i])),
-    kids,
-    primaryKids,
-    roster,
-    order: new Map(roster.map(({ t }, i) => [t.name, i])),
-    elicitations: (state.elicitations ?? []).filter((e) => forMe(e.targetPerson?.id) && e.status === "pending"),
-    decisions: (state.consultations ?? []).filter(
-      (c) => forMe(c.targetPerson?.id) && c.phase === "awaiting_decision" && c.elicitationId === null,
+    ...(rosters.get(state.trajectories) ?? rosterIndex(state)),
+    elicitations: byRequester(
+      (state.elicitations ?? []).filter((e) => forMe(e.targetPerson?.id) && e.status === "pending"),
+    ),
+    decisions: byRequester(
+      (state.consultations ?? []).filter(
+        (c) => forMe(c.targetPerson?.id) && c.phase === "awaiting_decision" && c.elicitationId === null,
+      ),
     ),
     commandsOf,
   };

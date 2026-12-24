@@ -1,5 +1,5 @@
 // Feed, Calendar and Tags: things that happened or are planned, by day, and short labels.
-import { useRef, type CSSProperties, type KeyboardEvent } from "react";
+import { useMemo, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import type { display as schemas } from "../../instruments/components/display.ts";
 import { RefButton, rowKeys, StatusMark, tone, useSelection, when } from "./common.tsx";
 import { useAgents } from "./host.tsx";
@@ -66,8 +66,17 @@ function weeks(month: string, items: Item[]) {
 }
 
 type FeedItem = (typeof schemas)["Feed"]["props"]["_zod"]["output"]["items"][number];
-function isNewFeedDay(item: FeedItem, previous: FeedItem | undefined) {
-  return !previous || dayOf(moment(item.at)) !== dayOf(moment(previous.at));
+function feedLines(items: FeedItem[]) {
+  const ordered = items.map((item) => ({ item, at: moment(item.at) })).sort((a, b) => b.at - a.at);
+  const lines: (FeedItem | number)[] = [];
+  let previous: number | undefined;
+  for (const { item, at } of ordered) {
+    const day = dayOf(at);
+    if (day !== previous) lines.push(day);
+    lines.push(item);
+    previous = day;
+  }
+  return lines;
 }
 
 function CalendarBarLabel({ item, starts, day, to }: { item: Item; starts: boolean; day: number; to: number }) {
@@ -131,11 +140,9 @@ function CalendarBar({
 export const dated: Renderers<Pick<typeof schemas, "Feed" | "Calendar" | "Tags">> = {
   Feed: (view) => {
     const agentOf = useAgents();
-    const items = [...view.props.items].sort((a, b) => moment(b.at) - moment(a.at));
-    const selection = useSelection(view, view.props.items);
-    const lines = items.flatMap((item, i) =>
-      isNewFeedDay(item, items[i - 1]) ? [dayOf(moment(item.at)), item] : [item],
-    );
+    const { items } = view.props;
+    const selection = useSelection(view, items);
+    const lines = useMemo(() => feedLines(items), [items]);
     const drawn = useWindow<HTMLOListElement>(lines.length);
     if (!items.length) return <p className="empty">Nothing yet.</p>;
     return (

@@ -83,6 +83,7 @@
   // Serialize refresh and pointer/key events; stop collecting inputs as soon as a handoff starts.
   let chain = Promise.resolve(),
     waiting = 0,
+    lastFrame = 0,
     switching = false;
   function draw(state) {
     ({ human, frozen } = state);
@@ -116,7 +117,14 @@
     if (change) switching = control.disabled = true;
     chain = chain.then(async () => {
       try {
-        draw(await window.drive(command));
+        // Deliver every input in order, but avoid a screenshot round trip per queued key or wheel event.
+        // Always refresh at the tail, at control changes and periodically during sustained input.
+        const defer = !change && waiting > 1 && performance.now() - lastFrame < 100;
+        const state = await window.drive(command, defer);
+        if (state) {
+          draw(state);
+          lastFrame = performance.now();
+        }
         if (command === "take" || command === "resume") screenImage.focus();
       } catch {
         find("notice").textContent = "Action or refresh failed. Check the current controller and app before retrying.";

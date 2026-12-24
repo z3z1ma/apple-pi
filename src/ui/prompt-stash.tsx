@@ -1,4 +1,4 @@
-import { useRef, useState, useLayoutEffect } from "react";
+import { useMemo, useRef, useState, useLayoutEffect } from "react";
 import type { Parked } from "./drafts.ts";
 import { recipientLabel } from "./identity.ts";
 
@@ -62,7 +62,8 @@ function ParkedSummary({
   open: boolean;
   toggle: () => void;
 }) {
-  const info = parkedInfo(record);
+  // The launch editor keeps the stash mounted even when collapsed.
+  const info = useMemo(() => parkedInfo(record), [record]);
   return (
     <button
       className="parked-summary"

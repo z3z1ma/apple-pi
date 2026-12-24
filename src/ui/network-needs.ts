@@ -1,21 +1,21 @@
 import { showRefusal } from "./api.ts";
 import { preferenceId } from "./preferences.ts";
 import { useRailSort } from "./rail-layout.tsx";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { openNeeds, useDeferredNeeds, type Need } from "./attention.ts";
+import { indexOf } from "./facts.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { networkFrame } from "./pane.ts";
 import { go, paths } from "./route.ts";
 
 // Remote needs can navigate to the owning sheet, never enter the local sheet's
 // mutation handlers. Even two pending forms numbered 1 must remain distinct.
-export function useAllNeeds(local: Need[]) {
-  const owners = useOwners();
+function mergedNeeds(local: Need[], owners: ReturnType<typeof useOwners>) {
   const all = [...local];
   for (const [peer, { state, needs, live, deferred }] of owners) {
     if (!live) continue;
     for (const need of needs) {
-      const agent = state.trajectories.find((t) => t.name === need.who);
+      const agent = need.who === null ? undefined : indexOf(state).byName.get(need.who);
       const address = agent ? `${peer}/${agent.id}` : peer;
       const route = agent ? paths.trajectory(agent.id) : paths.home;
       const act = () =>
@@ -34,20 +34,28 @@ export function useAllNeeds(local: Need[]) {
       });
     }
   }
+  return all.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+export function useAllNeeds(local: Need[]) {
+  const owners = useOwners();
+  const all = useMemo(() => mergedNeeds(local, owners), [local, owners]);
   const deferred = useDeferredNeeds(all);
-  all.sort((a, b) => a.at.localeCompare(b.at));
   const active = useRailSort("needs");
   const later = useRailSort("deferred");
-  return [
-    ...active(
-      all.filter((n) => !deferred.has(n.key)),
-      (n) => n.key,
-    ),
-    ...later(
-      all.filter((n) => deferred.has(n.key)),
-      (n) => n.key,
-    ),
-  ];
+  return useMemo(
+    () => [
+      ...active(
+        all.filter((n) => !deferred.has(n.key)),
+        (n) => n.key,
+      ),
+      ...later(
+        all.filter((n) => deferred.has(n.key)),
+        (n) => n.key,
+      ),
+    ],
+    [all, deferred, active, later],
+  );
 }
 export function useNeedRouting(all: Need[], local: Need[]) {
   const opened = useRef("");

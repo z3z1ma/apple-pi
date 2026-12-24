@@ -52,6 +52,9 @@ impl Hub {
             MAX_PAYLOAD
         };
         let mut response = ws
+            // Tungstenite zeroes the read window on each poll. Keep room for a
+            // full mux frame plus its payload reservation, below the 128 KiB default.
+            .read_buffer_size(80 * 1024)
             .max_message_size(limit)
             .max_frame_size(limit)
             .on_upgrade(move |socket| session.run(socket));

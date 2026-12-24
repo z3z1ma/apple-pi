@@ -1,5 +1,5 @@
 // Compact committed entries for inline Git Ask answers. Split chats use the full record.
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "./api.ts";
 import { splitRefs } from "../references.ts";
 import type { HostState, Message, StoredEntry, TrajectoryInfo } from "./api.ts";
@@ -60,7 +60,15 @@ function SideEntry({ row, name }: { row: StoredEntry; name: string }) {
   );
 }
 
-function SideRecordRows({ error, entries, name }: { error: string; entries: StoredEntry[] | null; name: string }) {
+const SideRecordRows = memo(function SideRecordRows({
+  error,
+  entries,
+  name,
+}: {
+  error: string;
+  entries: StoredEntry[] | null;
+  name: string;
+}) {
   if (error)
     return (
       <p className="fact-line fail-fact" role="alert">
@@ -70,7 +78,7 @@ function SideRecordRows({ error, entries, name }: { error: string; entries: Stor
   if (!entries) return <p className="fact-line">Reading…</p>;
   if (!entries.length) return <p className="fact-line">No entries yet.</p>;
   return entries.map((row) => <SideEntry key={row.entry.id} row={row} name={name} />);
-}
+});
 
 function AnswerActions({ agent, entries, refs }: { agent: TrajectoryInfo; entries: StoredEntry[]; refs: string[] }) {
   const { pick, draft } = useContext(Workspace);
@@ -163,28 +171,44 @@ function SideRecordToolbar({
   );
 }
 
-function useSideEntries(name: string, before: number | undefined, latest: HostState | undefined) {
+function useSideEntries(
+  name: string,
+  before: number | undefined,
+  latest: HostState | undefined,
+  agent: TrajectoryInfo | undefined,
+) {
   const [result, setResult] = useState<{ before?: number; entries: StoredEntry[] | null; error: string }>();
+  // Entries are immutable. Other agents' updates must not restart an in-flight
+  // page or reread a settled one. Keep snapshot refreshes for unknown records
+  // and retry a failed read when the next host snapshot arrives.
+  const seq = before === undefined ? agent?.last_seq : undefined;
+  const fallback = seq === undefined ? latest : undefined;
+  const [retry, setRetry] = useState(0);
+  const failed = useRef(false);
   useEffect(() => {
-    let current = true;
-    api.entriesWindow(name, before === undefined ? {} : { before }).then(
+    if (seq !== undefined && failed.current) setRetry((n) => n + 1);
+  }, [latest]);
+  useEffect(() => {
+    failed.current = false;
+    const controller = new AbortController();
+    api.entriesWindow(name, before === undefined ? {} : { before }, api.PAGE, controller.signal).then(
       (entries) => {
-        if (current) setResult({ ...(before !== undefined && { before }), entries, error: "" });
+        if (!controller.signal.aborted) setResult({ ...(before !== undefined && { before }), entries, error: "" });
       },
       (e: Error) => {
-        if (current) setResult({ ...(before !== undefined && { before }), entries: null, error: e.message });
+        if (controller.signal.aborted) return;
+        failed.current = true;
+        setResult({ ...(before !== undefined && { before }), entries: null, error: e.message });
       },
     );
-    return () => {
-      current = false;
-    };
-  }, [name, latest, before]);
+    return () => controller.abort();
+  }, [name, before, agent?.id, seq, fallback, retry]);
   return result?.before === before ? result : undefined;
 }
 
 // Keep the return-to-source actions in the outer workspace, not the fork's draft.
 export function ThreadActions({ agent, state }: { agent: TrajectoryInfo; state: HostState }) {
-  const entries = useSideEntries(agent.id, undefined, state)?.entries;
+  const entries = useSideEntries(agent.id, undefined, state, agent)?.entries;
   if (!entries) return null;
   return (
     <div className="side-answer-actions">
@@ -217,7 +241,7 @@ export function SideRecord({
   const following = useRef(true);
   const agent = state?.trajectories.find((t) => t.name === name || t.id === name);
   const latest = before === undefined ? state : undefined;
-  const result = useSideEntries(name, before, latest);
+  const result = useSideEntries(name, before, latest, agent);
   const { entries, error } = result ?? { entries: null, error: "" };
   useLayoutEffect(() => {
     const body = scroll.current;

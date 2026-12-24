@@ -135,7 +135,10 @@ export function NetworkSurface({ place, children, splitPath }: Surface) {
   const [visited, remember] = useState<Peer[]>([]);
   const { id, agent, peer, owned, active } = useDestination(place);
   useLayoutEffect(() => {
-    if (active && !visited.some((p) => p.id === active.id)) remember([...visited, active]);
+    if (!active || visited.some((p) => p.id === active.id)) return;
+    // Retain the frame identity, not its entire first directory listing.
+    const { id, owner, host, user } = active;
+    remember([...visited, { id, owner, host, user }]);
   }, [active, visited]);
   const params = splitPath ? new URL(splitPath, location.origin).searchParams : new URLSearchParams(location.search);
   const target = place.view === "network" ? networkTarget(place.address, params) : null;

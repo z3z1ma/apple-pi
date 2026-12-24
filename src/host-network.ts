@@ -2,7 +2,6 @@
 // The hub cannot create agents, store messages, manage tasks or serve a workspace.
 import { codeRooms } from "./code-rooms.ts";
 import { z } from "zod";
-import type { HostState } from "./browser-contract.ts";
 import type { NetworkDecision, Peer } from "./core/network.ts";
 import type { ElicitationSpec } from "./core/elicitation.ts";
 import type { createExtensions } from "./extensions.ts";
@@ -28,7 +27,6 @@ interface Hooks {
   deliver: (target: Trajectory) => Promise<void>;
   added: (name: string) => void;
   changed: () => void;
-  state: () => HostState;
   insert: Parameters<typeof networkSpawn>[4]["insert"];
 }
 
@@ -61,13 +59,14 @@ function questions(spec?: ElicitationSpec) {
     "options" in field ? `${field.label}: ${field.options.map((option) => option.label).join(" / ")}` : field.label,
   );
 }
-function pending(state: HostState, agent: string): NetworkDecision[] {
-  const forms = (state.elicitations ?? []).filter(
-    (e) => e.requesterId === agent && !e.dismissed && e.status === "pending",
-  );
-  const consultations = (state.consultations ?? []).filter(
-    (c) => c.requesterId === agent && !c.dismissed && !c.resolvedAt && !forms.some((e) => e.consultationId === c.id),
-  );
+function pending(store: Store, agent: string): NetworkDecision[] {
+  const forms = store.elicitations
+    .pending()
+    .filter((e) => e.requesterId === agent && !e.dismissed && e.status === "pending");
+  const paired = new Set(forms.map((e) => e.consultationId));
+  const consultations = store.consultations
+    .active()
+    .filter((c) => c.requesterId === agent && !c.dismissed && !c.resolvedAt && !paired.has(c.id));
   return [
     ...forms.map(({ id, spec }) => ({
       type: "elicitation" as const,
@@ -122,7 +121,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   });
   function decisions(from: Peer, id: unknown) {
     if (typeof id !== "string" || !mail.canRead(from, id)) throw new Error("This conversation is not available.");
-    return pending(hooks.state(), id);
+    return pending(store, id);
   }
   async function* receive(from: Peer, request: unknown, signal: AbortSignal, binary?: boolean) {
     const { kind, body } = parseEnvelope(request);

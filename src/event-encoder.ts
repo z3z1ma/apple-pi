@@ -1,9 +1,10 @@
 import type { HostEvent, HostState } from "./browser-contract.ts";
-import { stateChanges } from "./changes.ts";
+import { browserChanges, stateChanges } from "./changes.ts";
 
 // The host broadcasts one event object to all subscribers. Share encoding, not socket queues:
 // stalled clients can have different baselines, and member snapshots must never alias owner ones.
-export function eventEncoder() {
+export function eventEncoder(compact = false) {
+  const changes = compact ? browserChanges : stateChanges;
   const members = new WeakMap<HostState, HostState>();
   const deltas = new WeakMap<HostState, WeakMap<HostState, string>>();
   const lines = new WeakMap<HostEvent, string>();
@@ -26,7 +27,7 @@ export function eventEncoder() {
       const byBaseline = deltas.getOrInsertComputed(after, () => new WeakMap<HostState, string>());
       return byBaseline.getOrInsertComputed(
         before,
-        () => `${JSON.stringify({ type: "state", changes: stateChanges(before, after) })}\n`,
+        () => `${JSON.stringify({ type: "state", changes: changes(before, after) })}\n`,
       );
     },
     line(event: HostEvent): string {

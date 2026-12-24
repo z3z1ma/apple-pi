@@ -16,11 +16,14 @@ function valid(text: string, limit: number) {
   return text;
 }
 
+const lineStride = 256;
+
 export class SharedEdit {
   #text: string;
   #revision = 0;
   #history: EditSnapshot["history"] = [];
   #selections = new Map<string, Selection>();
+  #lines = [1];
   #limit: number;
   constructor(text = "", limit = draftLimit, initialRevision = 0) {
     if (limit !== draftLimit && limit !== codeLimit) throw new Error("Invalid editor limit");
@@ -36,6 +39,19 @@ export class SharedEdit {
   }
   remove(client: string) {
     this.#selections.delete(client);
+  }
+  // Sparse line numbers shared by all cursors. Scan full blocks only once
+  // per revision, without splitting the whole prefix for every room member.
+  selectionLine(client: string) {
+    const head = this.#selections.get(client)?.head;
+    if (head === undefined) return 0;
+    const block = Math.min(Math.floor(head / lineStride), this.#lines.length - 1);
+    let line = this.#lines[block]!;
+    for (let i = block * lineStride; i < head; i++) {
+      if (this.#text.charCodeAt(i) === 10) line++;
+      if ((i + 1) % lineStride === 0) this.#lines.push(line);
+    }
+    return line;
   }
   snapshot(since = 0): EditSnapshot {
     return {
@@ -67,6 +83,7 @@ export class SharedEdit {
   #commit(client: string, id: string, parts: (string | number)[], text: string) {
     if (parts.length > 512) throw new Error("Shared edit too complex");
     this.#text = text;
+    this.#lines.length = 1;
     this.#revision++;
     this.#history.push({ client, id, parts });
     for (const [key, value] of this.#selections) this.#selections.set(key, moveSelection(parts, value));

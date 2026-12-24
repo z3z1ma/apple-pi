@@ -1,5 +1,6 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { showRefusal, type HostState, type TrajectoryInfo } from "./api.ts";
+import { indexOf } from "./facts.ts";
 import { readDraft } from "./drafts.ts";
 import { revealReadingComposer } from "./reading-composer.ts";
 import { revealCodebaseComposer } from "./codebase-compose-events.ts";
@@ -125,7 +126,7 @@ export function AnchorRecipient({
   showDetail: boolean;
   away: boolean;
 }) {
-  const agent = state.trajectories.find((t) => t.name === name);
+  const agent = indexOf(state).byName.get(name);
   const label = anchored ? `Unanchor composer from ${name}` : `Anchor composer to ${name}`;
   const hint = anchorHint(anchored, name);
   return (

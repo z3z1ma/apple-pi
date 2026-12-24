@@ -40,6 +40,13 @@ async function viewOwner(host: Host, path: string, taskId?: number) {
   return { ...owner, real };
 }
 
+// Match trajectories() eligibility without decoding and sorting the whole roster.
+function activeAgent(host: Host, id: string) {
+  if (id === WORKSPACE) return undefined;
+  const agent = host.store.trajectoryById(id);
+  return agent?.retired_at === null ? agent : undefined;
+}
+
 // Where a view lives: the own directory of the agent whose instruments/ folder holds it, the shared home, whose agent is
 // the workspace, or else its task.
 export async function viewHome(host: Host, path: string, taskId?: number) {
@@ -51,7 +58,7 @@ export async function viewHome(host: Host, path: string, taskId?: number) {
     : dir === (await realpath(host.sharedRoot))
       ? host.store.trajectoryById(WORKSPACE)
       : dirname(dir) === (await realpath(host.agentsRoot))
-        ? host.store.trajectories().find((t) => t.id === basename(dir))
+        ? activeAgent(host, basename(dir))
         : undefined;
   if (agent) return { task: null, agent, dir, real };
   const owner = await viewOwner(host, path, taskId);
@@ -269,20 +276,35 @@ function removedWith(host: Host, path: string) {
 
 // The real path of a file or directory in the working directory, a task directory, an agent's own directory or the
 // shared home; anything else is refused.
-const configuredRoots = (host: Host) => [
-  currentSession()?.cwd ?? host.cwd,
-  ...new Set(host.store.trajectories().map((t) => t.cwd)),
-  host.agentsRoot,
-  host.sharedRoot,
-  ...host.store.tasks().map((task) => task.dir),
-];
-const rootsOf = (host: Host) => Promise.all(configuredRoots(host).map((dir) => realpath(dir).catch(() => null)));
-async function served(host: Host, path: string, roots?: (string | null)[]) {
+const commonRoots = (host: Host) => [currentSession()?.cwd ?? host.cwd, host.agentsRoot, host.sharedRoot];
+const taskRoots = (host: Host) => host.store.tasks().map((task) => task.dir);
+const agentRoots = (host: Host) => host.store.trajectories().map((t) => t.cwd);
+const configuredRoots = (host: Host) => [...commonRoots(host), ...taskRoots(host), ...agentRoots(host)];
+const realRoots = (dirs: string[]) => Promise.all([...new Set(dirs)].map((dir) => realpath(dir).catch(() => null)));
+const contains = (root: string, real: string) => real === root || real.startsWith(root + sep);
+
+// Resolve the project and fixed roots first. Most reads don't need to load any tasks or trajectories.
+// Share resolved roots across a glob or watch request, never across requests or sessions.
+async function rootsOf(host: Host, project?: string) {
+  const common = await realRoots(commonRoots(host));
+  if (project) common.push(await realpath(project));
+  let tasks: (string | null)[] | undefined;
+  let agents: (string | null)[] | undefined;
+  return async (real: string) => {
+    const allows = (root: string | null) => root !== null && contains(root, real);
+    if (common.some(allows)) return true;
+    tasks ??= await realRoots(taskRoots(host));
+    if (tasks.some(allows)) return true;
+    agents ??= await realRoots(agentRoots(host));
+    return agents.some(allows);
+  };
+}
+async function served(host: Host, path: string, allowed?: (real: string) => boolean | Promise<boolean>) {
   const real = await realpath(path).catch((error: Error) => {
     throw removedWith(host, path) ?? error;
   });
-  roots ??= await rootsOf(host);
-  if (!roots.some((root) => root && (real === root || real.startsWith(root + sep))))
+  allowed ??= await rootsOf(host);
+  if (!(await allowed(real)))
     throw new Error(
       `${path} is in no task directory, no agent's directory, not in the shared home and not in the working directory.`,
     );
@@ -301,8 +323,7 @@ export async function readTaskFile(host: Host, path: string) {
 
 // What is at a path in a task directory or the working directory: a directory's entries, or a file's revision.
 export async function pathFacts(host: Host, path: string, project?: string) {
-  const roots = await rootsOf(host);
-  if (project) roots.push(await realpath(project));
+  const roots = await rootsOf(host, project);
   // Absolute-path completion can navigate toward an allowed root without listing unrelated directories.
   const real = await served(host, path, roots).catch((error: Error) => {
     if (!isAbsolute(path)) throw error;
@@ -411,20 +432,23 @@ export function viewNamed(host: Host, ref: string, from?: string | null) {
   );
   if (atPath) return atPath;
   const inPlace = (place: string) => viewsIn(place).map((name) => join(place, "instruments", name));
+  const exact = viewName.test(written);
+  const loose = looseName(written);
+  const match = (views: string[]) => {
+    const named = views.filter((path) => looseName(path) === loose);
+    const suffixed = named.filter((path) => basename(path).toLowerCase() === basename(written).toLowerCase());
+    return one((exact && suffixed.length ? suffixed : named).flatMap((path) => viewFileAt(host, path) ?? []));
+  };
+  const local = dir ? inPlace(dir) : [];
+  const nearby = match(local) ?? match(inPlace(host.sharedRoot));
+  if (nearby) return nearby;
   const everywhere = [
     ...host.views().map((view) => view.path),
     ...host.store.tasks().flatMap((task) => (task.status === "closed" ? [] : inPlace(task.dir))),
   ];
-  const exact = viewName.test(written);
-  for (const views of [dir ? inPlace(dir) : [], inPlace(host.sharedRoot), everywhere]) {
-    const named = views.filter((path) => looseName(path) === looseName(written));
-    const suffixed = named.filter((path) => basename(path).toLowerCase() === basename(written).toLowerCase());
-    const found = one((exact && suffixed.length ? suffixed : named).flatMap((path) => viewFileAt(host, path) ?? []));
-    if (found) return found;
-  }
-  const names = [
-    ...new Set(everywhere.concat(dir ? inPlace(dir) : []).map((path) => basename(path).replace(viewName, ""))),
-  ];
+  const found = match(everywhere);
+  if (found) return found;
+  const names = [...new Set(everywhere.concat(local).map((path) => basename(path).replace(viewName, "")))];
   throw new Error(`No view named ${written}; ${nearestOf(basename(written).replace(viewName, ""), names)}.`);
 }
 
@@ -444,7 +468,8 @@ export const taskSummary = (host: Host, taskId: number) => ({
 // One level of a task's directory, folders first, the first count of them with size and modified time; nothing outside
 // the task's directory is read.
 export async function taskFiles(host: Host, taskId: number, path: string, count: number) {
-  const real = await served(host, path, [await realpath(host.store.task(taskId).dir)]);
+  const root = await realpath(host.store.task(taskId).dir);
+  const real = await served(host, path, (file) => contains(root, file));
   const all = (await readdir(real, { withFileTypes: true })).sort(
     (a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name),
   );
@@ -547,8 +572,7 @@ export async function watchPaths(
   changed: (path: string) => void,
   project?: string,
 ) {
-  const roots = await rootsOf(host);
-  if (project) roots.push(await realpath(project));
+  const roots = await rootsOf(host, project);
   const watchers: Pick<FSWatcher, "close">[] = [];
   const close = () => watchers.forEach((watcher) => watcher.close());
   try {
@@ -621,12 +645,26 @@ async function readCommandSource(
 
 // A source of a view read once, the sources it reads first, with the view's initial state: how the host reads a Choice's
 // items. A run is read only for a page that shows the view.
-async function readOnce(host: Host, home: Home, spec: View, name: string): Promise<unknown> {
+function readOnce(host: Host, home: Home, spec: View, name: string) {
+  // A shared input is one snapshot within this choice, even if several queries depend on it.
+  const pending = new Map<string, Promise<unknown>>();
+  const read = (key: string): Promise<unknown> => {
+    if (!pending.has(key)) pending.set(key, readSource(host, home, spec, key, read));
+    return pending.get(key)!;
+  };
+  return read(name);
+}
+
+async function readSource(
+  host: Host,
+  home: Home,
+  spec: View,
+  name: string,
+  read: (key: string) => Promise<unknown>,
+): Promise<unknown> {
   const source = bind(spec.data![name], (pointer) => getByPath(spec.state ?? {}, pointer)) as Source;
   if ("sql" in source) {
-    const inputs = await Promise.all(
-      (source.from ?? []).map(async (input) => [input, await readOnce(host, home, spec, input)]),
-    );
+    const inputs = await Promise.all((source.from ?? []).map(async (input) => [input, await read(input)]));
     return query(host, source.sql, source.params ?? [], Object.fromEntries(inputs));
   }
   if ("file" in source) return readFileValue(host, pathIn(home.dir, source.file), source.as);

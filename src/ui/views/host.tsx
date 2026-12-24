@@ -16,7 +16,7 @@ import { statePointers, type View } from "../../instruments/validate.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "../api.ts";
 import type { HostState, TaskFile } from "../api.ts";
-import { activity } from "../facts.ts";
+import { activity, indexOf } from "../facts.ts";
 import { agentStyle, Mark } from "../marks.tsx";
 
 // A view's reference: a file at a revision, or the entry or message a view is written in (path), which has no revision.
@@ -142,7 +142,7 @@ export const absolute = (ref: string, dir: string) => ref.replace(/^file:(?!\/)/
 export function useAgents() {
   const state = useContext(ViewContext).live.state;
   return (label: unknown) => {
-    const t = typeof label === "string" ? state?.trajectories.find((t) => t.name === label) : undefined;
+    const t = state && typeof label === "string" ? indexOf(state).byName.get(label) : undefined;
     if (!t || !state) return null;
     const doing = activity(state, t, Date.now());
     return {

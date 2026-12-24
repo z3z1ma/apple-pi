@@ -29,15 +29,38 @@ function caption(body: Subject, expanded: boolean) {
   return { title: `${g.members.length} · ${g.label}`, status: expanded ? `Expand · ${detail}` : "" };
 }
 
-function nameplate(ctx: CanvasRenderingContext2D, f: Field, body: Subject, main: boolean, active: boolean): Tag {
+// Widths and ellipses belong to the text, not its moving screen position.
+// Bound retained captions even as names, groups, and pages change.
+class Measurements {
+  private cache = new Map<string, { font: string; max: number; name: string; width: number }>();
+  clear() {
+    this.cache.clear();
+  }
+  fit(ctx: CanvasRenderingContext2D, font: string, title: string, max: number) {
+    const cached = this.cache.get(title);
+    if (cached?.font === font && cached.max === max) return cached;
+    ctx.font = font;
+    const name = fit(ctx, title, max);
+    const result = { font, max, name, width: ctx.measureText(name).width };
+    if (this.cache.size >= 128) this.clear();
+    this.cache.set(title, result);
+    return result;
+  }
+}
+
+function nameplate(
+  ctx: CanvasRenderingContext2D,
+  metrics: Measurements,
+  f: Field,
+  body: Subject,
+  main: boolean,
+  active: boolean,
+): Tag {
   const { title, status: detail } = caption(body, main || active);
-  ctx.font = statusFont;
-  const status = detail.length > 20 ? fit(ctx, detail, Math.min(200, f.x * 1.4)) : detail;
+  const status = detail.length > 20 ? metrics.fit(ctx, statusFont, detail, Math.min(200, f.x * 1.4)).name : detail;
   const h = status ? 19 : 10;
   const max = Math.max(32, Math.min(f.x * 1.5, main ? 240 : active ? 190 : 118));
-  ctx.font = font(main);
-  const name = fit(ctx, title, max);
-  const width = ctx.measureText(name).width;
+  const { name, width } = metrics.fit(ctx, font(main), title, max);
   const w = Math.max(status.length * 3.6, width * 0.5 + 6);
   const x = Math.max(f.gutter + w + 6, Math.min(f.x * 2 - w - 6, body.x));
   // Reserve both lines even when only the name is visible. Otherwise the
@@ -128,6 +151,7 @@ function labelProbe(active: string | null, poses: ReadonlyMap<string, Body>, wid
   return (active && poses.get(active)) || wide?.cursor;
 }
 export class Labels {
+  readonly metrics = new Measurements();
   private tags: Tag[] = [];
   private opacity = new Map<string, number>();
   private at(p: Point) {
@@ -164,7 +188,7 @@ export class Labels {
       if (!enabled && !lit) continue;
       const strength = !lit && body !== all[0] ? wideStrength(body, wide, probe, f) : 1;
       if (strength <= 0.03) continue;
-      const tag = nameplate(ctx, f, body, body === all[0], lit);
+      const tag = nameplate(ctx, this.metrics, f, body, body === all[0], lit);
       tag.strength = strength;
       if (lit && keepAbove) tag.y = body.y - body.radius - 8 - tag.h;
       tags.push(tag);

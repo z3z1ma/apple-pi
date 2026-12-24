@@ -1,9 +1,9 @@
 // Read-only data for the workspace Activity view: one page of observations, the selected stored excerpt,
-// and summary charts. Args: <absolute config> <source|all> <page> <selected id> <search>.
+// and summary charts. Args: <absolute config> <source|all> <page> <selected id> <search> [tab].
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-const [configPath, source = "all", pageArg = "1", selected = "", search = ""] = process.argv.slice(2);
+const [configPath, source = "all", pageArg = "1", selected = "", search = "", tab] = process.argv.slice(2);
 if (!configPath || !isAbsolute(configPath)) throw new Error("invalid_config_path");
 const { inbox, sources } = JSON.parse(readFileSync(configPath, "utf8"));
 if (typeof inbox !== "string" || !isAbsolute(inbox)) throw new Error("invalid_inbox_path");
@@ -33,22 +33,25 @@ for (const [name, label] of [
   if (typeof key === "string") labels.set(key, label);
 }
 const label = (key: string) => labels.get(key) ?? key;
-try {
-  db.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 3000; BEGIN;");
-  const sourceOptions = [
-    { id: "all", label: "All sources" },
-    ...all("SELECT source_key FROM sources ORDER BY source_key").map((x) => ({
-      id: `source:${x.source_key}`,
-      label: label(x.source_key),
-    })),
-  ];
-  const total = all(`SELECT count(*) n FROM items i ${w}`, ...args)[0].n;
+function readPage() {
+  // A review is unique and foreign-keyed to one item of the same source. Without a text
+  // filter, count each index directly rather than probing reviews for every item.
+  const { total, unreviewed } = term
+    ? all(`SELECT count(*) total, count(*)-count(r.revision) unreviewed FROM items i ${review} ${w}`, ...args)[0]
+    : all(
+        `SELECT total, total-(SELECT count(*) FROM review_dispositions i ${w}) unreviewed
+           FROM (SELECT count(*) total FROM items i ${w})`,
+        ...args,
+        ...args,
+      )[0];
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const requested = Number(pageArg);
   const page = Math.min(pages, Math.max(1, Number.isFinite(requested) ? Math.trunc(requested) : 1));
+  // Limit to the page before loading titles and joining reviews, including at deep offsets.
   const rows = all(
-    `SELECT i.source_key, i.event_id, i.revision, i.occurred_at, i.title, i.actor, coalesce(r.disposition,'unreviewed') d
-    FROM items i ${review} ${w} ORDER BY i.occurred_at DESC, i.source_key, i.event_id, i.revision LIMIT ? OFFSET ?`,
+    `SELECT i.source_key, i.event_id, i.revision, i.occurred_at, i.title, coalesce(r.disposition,'unreviewed') d
+    FROM (SELECT seq FROM items i ${w} ORDER BY occurred_at DESC, source_key, event_id, revision LIMIT ? OFFSET ?) page
+    JOIN items i USING(seq) ${review} ORDER BY i.occurred_at DESC, i.source_key, i.event_id, i.revision`,
     ...args,
     pageSize,
     (page - 1) * pageSize,
@@ -75,12 +78,40 @@ try {
       )[0] ?? null;
     if (detail) detail.source = label(detail.source_key);
   }
+  return {
+    request: { source, page: Number(pageArg), selected, search },
+    items,
+    detail,
+    page,
+    pages,
+    total,
+    unreviewed,
+    prev: Math.max(1, page - 1),
+    next: Math.min(pages, page + 1),
+    hasPrev: page > 1,
+    hasNext: page < pages,
+  };
+}
+
+function readCharts() {
   const counts = all(
     `SELECT coalesce(r.disposition,'unreviewed') disposition, count(*) n FROM items i ${review} GROUP BY 1 ORDER BY 1`,
   );
   const byDay = all(
     `SELECT date(occurred_at) day, source_key source, count(*) n FROM items GROUP BY 1, 2 ORDER BY 1, 2`,
   ).map((x) => ({ ...x, source: label(x.source) }));
+  return { counts, byDay };
+}
+
+try {
+  db.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 3000; BEGIN;");
+  const sourceOptions = [
+    { id: "all", label: "All sources" },
+    ...all("SELECT source_key FROM sources ORDER BY source_key").map((x) => ({
+      id: `source:${x.source_key}`,
+      label: label(x.source_key),
+    })),
+  ];
   const health = all(
     `SELECT source_key source, mode, last_attempt_at, last_success_at, consecutive_errors, retry_at, coalesce(error_code,'') error FROM sources ORDER BY 1`,
   ).map((x) => ({
@@ -95,30 +126,11 @@ try {
             ? "Last poll succeeded"
             : "No success recorded",
   }));
-  const unreviewed = all(
-    `SELECT count(*) n FROM items i ${review} ${w}${where.length ? " AND" : " WHERE"} r.disposition IS NULL`,
-    ...args,
-  )[0].n;
+  // Existing installations omit the tab argument and still receive the entire snapshot.
+  const page = tab === undefined || tab === "inbox" ? readPage() : {};
+  const charts = tab === undefined || tab === "charts" ? readCharts() : {};
   db.exec("COMMIT");
-  console.log(
-    JSON.stringify({
-      request: { source, page: Number(pageArg), selected, search },
-      sourceOptions,
-      items,
-      detail,
-      page,
-      pages,
-      total,
-      prev: Math.max(1, page - 1),
-      next: Math.min(pages, page + 1),
-      hasPrev: page > 1,
-      hasNext: page < pages,
-      counts,
-      byDay,
-      health,
-      unreviewed,
-    }),
-  );
+  console.log(JSON.stringify({ sourceOptions, health, ...page, ...charts }));
 } finally {
   db.close();
 }

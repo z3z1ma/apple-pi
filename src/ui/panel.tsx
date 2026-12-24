@@ -1,10 +1,10 @@
 import { sideState } from "./side-slots.ts";
 import { isLocalId } from "./local-browser.tsx";
 // The side panel beside the main area: an inference's exact stack, a referenced file, or the messages between agents.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import * as api from "./api.ts";
 import { type HostState, type Inference, type Message } from "./api.ts";
-import { contextOf, tokens } from "./facts.ts";
+import { contextOf, indexOf, Live, tokens } from "./facts.ts";
 import { WorkPanel } from "./message-work.tsx";
 import { Evidence, PanelHead } from "./evidence.tsx";
 import { AgentPlace, ViewBeside } from "./instruments.tsx";
@@ -652,23 +652,14 @@ function stateProps(state: HostState | undefined) {
 function stackTitle(known: boolean, name: string | undefined, id: number) {
   return known ? { whose: name ? `${name} · inference ${id}` : `inference ${id}` } : {};
 }
-function renderStack(panel: string, name: string | undefined, inferences: Inference[], close: () => void) {
+function renderStack(panel: string, name: string | undefined, inference: Inference | undefined, close: () => void) {
   const id = Number(panel.slice("stack:".length));
   const known = Number.isInteger(id) && id > 0;
   return (
     <>
-      <PanelHead
-        what="What the model saw"
-        {...stackTitle(known, inferences.some((i) => i.id === id) ? name : undefined, id)}
-        onClose={close}
-      />
+      <PanelHead what="What the model saw" {...stackTitle(known, inference ? name : undefined, id)} onClose={close} />
       {known ? (
-        <StackPanel
-          key={id}
-          id={id}
-          inference={inferences.find((i) => i.id === id)}
-          name={inferences.some((i) => i.id === id) ? name : undefined}
-        />
+        <StackPanel key={id} id={id} inference={inference} name={inference ? name : undefined} />
       ) : (
         <p className="panel-b fact-line">No such inference</p>
       )}
@@ -689,7 +680,7 @@ function renderPanelContent(
   panel: string,
   state: HostState | undefined,
   name: string | undefined,
-  inferences: Inference[],
+  inference: Inference | undefined,
   close: () => void,
 ) {
   if (/^work:\d+$/.test(panel))
@@ -720,7 +711,7 @@ function renderPanelContent(
       </>
     );
   }
-  return renderStack(panel, name, inferences, close);
+  return renderStack(panel, name, inference, close);
 }
 const SPECIAL_TAB_LABELS: Record<string, string> = {
   browse: "Nucleus",
@@ -1008,6 +999,39 @@ function sessionPanel(
   );
 }
 
+// The live roster already carries the latest attempt. Historical stack headers
+// need one exact ID, not a replay of this agent's readings on each host delta.
+function stackTarget(panel: string, state: HostState | undefined, name: string | undefined) {
+  const id = panel.startsWith("stack:") ? Number(panel.slice(6)) : NaN;
+  const agent = state && name && Number.isSafeInteger(id) ? indexOf(state).byName.get(name) : undefined;
+  const owner = agent?.id ?? name;
+  const current = agent?.inference?.id === id ? agent.inference : undefined;
+  return { owner, id, current };
+}
+function useStackInference(panel: string, state: HostState | undefined, name: string | undefined) {
+  const live = useContext(Live);
+  const { owner, id, current } = stackTarget(panel, state, name);
+  const [header, setHeader] = useState<{ owner: string; row: Inference }>();
+  useEffect(() => {
+    if (!live || !owner || current || !Number.isSafeInteger(id) || id <= 0) return;
+    let active = true;
+    // An empty sequence window plus an explicit include. Older hosts return
+    // the complete list, so check the ID before associating it with the panel.
+    const edge = Number.MAX_SAFE_INTEGER;
+    api.inferences(owner, 0, `&from=${edge}&through=${edge}&include=${id}`).then(
+      (rows) => {
+        const row = rows.find((attempt) => attempt.id === id);
+        if (active && row) setHeader({ owner, row });
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [live, owner, id, current]);
+  return current ?? (header && header.owner === owner && header.row.id === id ? header.row : undefined);
+}
+
 export function Panel({
   panel,
   place,
@@ -1019,12 +1043,9 @@ export function Panel({
   state?: HostState | undefined;
   onQuoteTerminal: (to: string | null, text: string) => void;
 }) {
-  const [inferences, setInferences] = useState<Inference[]>([]);
   const aside = useRef<HTMLElement>(null);
   const name = place.view === "trajectory" ? place.name : undefined;
-  useEffect(() => {
-    if (name && panel.startsWith("stack:")) api.inferences(name).then(setInferences, () => setInferences([]));
-  }, [name, state, panel]);
+  const inference = useStackInference(panel, state, name);
   const covered = mainCovered();
   useEffect(() => {
     if (!covered || document.querySelector("dialog:modal, :popover-open")) return;
@@ -1054,7 +1075,7 @@ export function Panel({
   if (path) content = renderWorkspace(panel, path, title, state);
   else if (panel.startsWith("terminal:") || panel.startsWith("browser:")) {
     content = sessionPanel(panel, place, close, onQuoteTerminal);
-  } else content = renderPanelContent(panel, state, name, inferences, close);
+  } else content = renderPanelContent(panel, state, name, inference, close);
   return (
     <aside ref={aside} className="panel" aria-label="Side panel" tabIndex={-1} onKeyDown={onKeyDown}>
       {place.view === "codebase" && (

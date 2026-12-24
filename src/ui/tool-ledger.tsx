@@ -1,5 +1,5 @@
 import { actionTitle } from "./action-title.ts";
-import { createContext, useContext, Fragment, useState, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, memo, useMemo, useState, useEffect, useRef, type ReactNode } from "react";
 import { clock, type DeliveryDetails, type CommandRecord } from "./api.ts";
 import { processExitTitle } from "./chat-focus.ts";
 import { assistantOf, blocksText, duration, itemTiming, type Item, type endOf } from "./record-facts.ts";
@@ -169,18 +169,24 @@ function navigateRow(event: import("react").KeyboardEvent<HTMLButtonElement>) {
   next?.focus({ preventScroll: true });
   (next ?? row).scrollIntoView({ block: "nearest" });
 }
+// Only expanded rows (and authored prose) need the current transcript renderer.
+// They still receive fresh callbacks, picks and deep-link state when the rest
+// of the ledger skips a streaming update.
+const ItemRenderer = createContext<(item: Item) => ReactNode>(() => null);
+function LedgerItem({ item }: { item: Item }) {
+  const render = useContext(ItemRenderer);
+  return render(item);
+}
 function LedgerRow({
   detailed,
   rows,
   start,
   span,
   ticks,
-  renderItem,
 }: Pick<Ledger, "start" | "span"> & {
   detailed: boolean;
   rows: Ledger["rows"];
   ticks: number[];
-  renderItem: (item: Item) => ReactNode;
 }) {
   const { expanded, toggle } = useLedgerRow(rows);
   const row = rows[0]!;
@@ -188,7 +194,7 @@ function LedgerRow({
   const last = rows.at(-1)!;
   const end = last.end;
   const title = rows.length > 1 ? `${row.title} · ${rows.length} lines` : row.title;
-  if (!call && assistantOf(item)) return renderItem(item);
+  if (!call && assistantOf(item)) return <LedgerItem item={item} />;
   const compact = !detailed && !expanded;
   const x = ((row.start - start) / span) * 100;
   const width = ((end - row.start) / span) * 100;
@@ -226,7 +232,7 @@ function LedgerRow({
           </span>
         )}
       </button>
-      {expanded && rows.map((r) => <Fragment key={r.first.seq}>{renderItem(r.item)}</Fragment>)}
+      {expanded && rows.map((r) => <LedgerItem key={r.first.seq} item={r.item} />)}
     </>
   );
 }
@@ -273,6 +279,17 @@ function LedgerBand({
   );
 }
 
+const LedgerBands = memo(function LedgerBands({
+  rows,
+  start,
+  span,
+  ticks,
+}: Omit<Parameters<typeof LedgerRow>[0], "detailed">) {
+  return [...bands(rows)].map(([key, groups]) => (
+    <LedgerBand key={key} groups={groups} small={rows.length <= 100} {...{ start, span, ticks }} />
+  ));
+});
+
 export type LedgerFilter = "All" | "Calls" | "Messages" | "Monitor" | "Issues";
 export function ToolLedger({
   ledger,
@@ -296,15 +313,18 @@ export function ToolLedger({
   const span = Math.max(1, ledger.span);
   const [unit, scale]: [string, number] =
     span < 1000 ? ["ms", 1] : span < 180000 ? ["s", 1000] : span < 7200000 ? ["m", 60000] : ["h", 3600000];
-  const ticks = ticksOf(span / scale).map((t) => t * scale);
+  const ticks = useMemo(() => ticksOf(span / scale).map((t) => t * scale), [span, scale]);
   const label = (t: number) => Number((t / scale).toPrecision(3));
-  const sections = {
-    All: rows,
-    Calls: rows.filter((r) => r.call),
-    Messages: rows.filter((r) => r.message),
-    Monitor: rows.filter((r) => r.monitor),
-    Issues: rows.filter((r) => r.failed),
-  };
+  const sections = useMemo(
+    () => ({
+      All: rows,
+      Calls: rows.filter((r) => r.call),
+      Messages: rows.filter((r) => r.message),
+      Monitor: rows.filter((r) => r.monitor),
+      Issues: rows.filter((r) => r.failed),
+    }),
+    [rows],
+  );
   const active = sections[filter].length ? filter : "All";
   const choices = (Object.keys(sections) as LedgerFilter[]).filter(
     (k) => k === "All" || (sections[k].length && sections[k].length !== rows.length),
@@ -361,14 +381,9 @@ export function ToolLedger({
           </div>
         </div>
       </div>
-      {[...bands(sections[active])].map(([key, groups]) => (
-        <LedgerBand
-          key={key}
-          groups={groups}
-          small={sections[active].length <= 100}
-          {...{ start, span, ticks, renderItem }}
-        />
-      ))}
+      <ItemRenderer.Provider value={renderItem}>
+        <LedgerBands rows={sections[active]} start={start} span={span} ticks={ticks} />
+      </ItemRenderer.Provider>
       <div className="entry ledger-entry">
         <div className="activity-controls ledger-bottom" />
       </div>

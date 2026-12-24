@@ -31,40 +31,49 @@ export function createExtensions({
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
 }) {
-  // The open tasks' files, read when a task or one of its folders changes, not at every change of the host.
-  const taskFiles = new Map<number, HomeFile[]>();
+  // Only tasks contributing files belong on the host-change path. The task creator is fixed;
+  // retirement and holds are read live. Sort at discovery, not on every burst of host changes.
+  type Contributor = { id: number; creator: string; files: HomeFile[] };
+  const taskFiles = new Map<number, Contributor>();
+  let contributors: Contributor[] = [];
   let closing = false;
 
-  function scanTasks() {
-    const open = new Set<number>();
-    for (const task of store.tasks()) {
-      if (task.status === "closed") continue;
-      open.add(task.id);
-      if (!taskFiles.has(task.id)) taskFiles.set(task.id, homeFiles(task.dir));
+  function scanTasks(id?: number) {
+    for (const task of id === undefined ? store.tasks() : [store.task(id)]) {
+      const files = task.status === "closed" ? [] : homeFiles(task.dir, taskFiles.get(task.id)?.files);
+      if (files.length) taskFiles.set(task.id, { id: task.id, creator: task.created_by ?? WORKSPACE, files });
+      else taskFiles.delete(task.id);
     }
-    for (const id of taskFiles.keys()) if (!open.has(id)) taskFiles.delete(id);
+    contributors = [...taskFiles.values()].sort((a, b) => a.id - b.id);
   }
 
   // The files of agents that are not retired and of open tasks; a task whose creator is retired keeps only its views.
   type OwnedFile = HomeFile & { owner_id: string | null; task_id: number | null };
 
-  function found() {
-    const files: OwnedFile[] = [];
-    for (const file of finder.all())
-      if (store.trajectoryById(file.trajectory)?.retired_at === null)
-        files.push({ ...file, owner_id: file.trajectory, task_id: null });
-    for (const file of shared.all()) files.push({ ...file, owner_id: WORKSPACE, task_id: null });
-    return [...files, ...taskOwnedFiles()];
+  function owners(ids: Set<string>) {
+    const rows = ids.size ? store.extensionOwners([...ids]) : [];
+    return new Map(rows.map((owner) => [owner.id, owner]));
   }
 
-  function taskOwnedFiles() {
+  function found() {
+    const agents = finder.all();
+    const ids = new Set(agents.map((file) => file.trajectory));
+    for (const { creator } of contributors) ids.add(creator);
+    const current = owners(ids);
+    const files: OwnedFile[] = [];
+    for (const file of agents)
+      if (current.get(file.trajectory)?.retired_at === null)
+        files.push({ ...file, owner_id: file.trajectory, task_id: null });
+    for (const file of shared.all()) files.push({ ...file, owner_id: WORKSPACE, task_id: null });
+    return [...files, ...taskOwnedFiles(current)];
+  }
+
+  function taskOwnedFiles(current: ReturnType<typeof owners>) {
     // Tasks that share a directory share its files; each file belongs to the newest of them.
     const byPath = new Map<string, OwnedFile>();
-    for (const [id, list] of [...taskFiles].sort(([a], [b]) => a - b)) {
-      if (!list.length) continue;
-      const creator = store.task(id).created_by ?? WORKSPACE;
-      const retired = store.trajectoryById(creator)!.retired_at !== null;
-      for (const file of list)
+    for (const { id, creator, files } of contributors) {
+      const retired = current.get(creator)!.retired_at !== null;
+      for (const file of files)
         if (!retired || file.folder === "instruments")
           byPath.set(file.path, { ...file, owner_id: retired ? null : creator, task_id: id });
     }
@@ -101,9 +110,9 @@ export function createExtensions({
     return null;
   }
 
-  function syncFiles() {
+  function syncFiles(catalog: ExtensionFile[]) {
     let touched = false;
-    const byPath = new Map(store.extensionFiles().map((file) => [file.path, file]));
+    const byPath = new Map(catalog.map((file) => [file.path, file]));
     for (const file of found()) {
       const known = byPath.get(file.path);
       byPath.delete(file.path);
@@ -135,10 +144,10 @@ export function createExtensions({
     return touched;
   }
 
-  function syncRefusals() {
+  function syncRefusals(catalog: ExtensionFile[]) {
     let touched = false;
     const taken = new Map<string, ExtensionFile>();
-    for (const file of store.extensionFiles()) {
+    for (const file of catalog) {
       const refused = refusal(file, taken);
       if (refused && file.state !== "refused") {
         store.updateExtensionFile(file.id, { state: "refused", note: refused });
@@ -156,9 +165,12 @@ export function createExtensions({
   // Brings the record and the services in line with the files, their owners and tasks.
   function reconcile() {
     if (closing) return;
-    const filesChanged = syncFiles();
-    const refusalsChanged = syncRefusals();
-    if (services.reconcile() || filesChanged || refusalsChanged) changed();
+    let catalog = store.extensionFiles();
+    const filesChanged = syncFiles(catalog);
+    if (filesChanged) catalog = store.extensionFiles();
+    const refusalsChanged = syncRefusals(catalog);
+    if (services.reconcile(refusalsChanged ? store.extensionFiles() : catalog) || filesChanged || refusalsChanged)
+      changed();
   }
 
   function operation(name: string, revision?: string, remote?: string) {
@@ -168,8 +180,12 @@ export function createExtensions({
 
   // Every file with its owner's name; a live one whose owner is held is stopped.
   function list() {
-    return store.extensionFiles().map((file) => {
-      const owner = file.owner_id ? store.trajectoryById(file.owner_id)! : null;
+    const files = store.extensionFiles();
+    const ids = new Set<string>();
+    for (const file of files) if (file.owner_id) ids.add(file.owner_id);
+    const current = owners(ids);
+    return files.map((file) => {
+      const owner = file.owner_id ? current.get(file.owner_id) : null;
       return {
         id: file.id,
         kind: file.kind,
@@ -222,13 +238,8 @@ export function createExtensions({
 
   return {
     reconcile,
-    taskChanged: (id: number) => {
-      const task = store.task(id);
-      if (task.status !== "closed") taskFiles.set(id, homeFiles(task.dir, taskFiles.get(id)));
-      scanTasks();
-      reconcile();
-    },
-    tasksChanged: () => (scanTasks(), reconcile()),
+    taskChanged: (id: number) => (scanTasks(id), reconcile()),
+    tasksChanged: (id?: number) => (scanTasks(id), reconcile()),
     serve: () => {
       services.serve();
       reconcile();
