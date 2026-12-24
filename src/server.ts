@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { supervisorSettings } from "./supervisor-settings.ts";
 import type { ReportArgs } from "./reports.ts";
 import type { inspectionReports } from "./inspection-reports.ts";
 import { retireBatch } from "./batch-retirement.ts";
@@ -58,15 +58,6 @@ import {
 } from "./codebase-files.ts";
 import { maxPreferenceBytes, readDesktopPreferences, saveDesktopPreferences } from "./desktop-preferences.ts";
 import { codebaseGrep } from "./codebase-grep.ts";
-
-const supervisorSettings = z.strictObject({
-  enabled: z.boolean(),
-  intervalMinutes: z.int().min(0).max(1440),
-  outputTokens: z.int().min(0).max(100_000_000),
-  settled: z.boolean(),
-  model: z.string(),
-  effort: z.string(),
-});
 
 const bearer = (request: IncomingMessage) => /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
 
@@ -241,6 +232,18 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       ({ params: [agent] }) => {
         if (currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
         host.review(agent);
+        return { ok: true };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/supervisor\/dismiss$/,
+      ({ caller, body }) => {
+        const person = currentPerson();
+        if (caller !== null || person?.role !== "owner") return refuse(403, "Owner required.");
+        const match = typeof body.id === "string" && /^review-([1-9]\d*)$/.exec(body.id);
+        if (!match || !Number.isSafeInteger(Number(match[1]))) return refuse(400, "Invalid review ID.");
+        if (!host.dismissReview(Number(match[1]), person.id)) return refuse(409, "This review is no longer queued.");
         return { ok: true };
       },
     ],

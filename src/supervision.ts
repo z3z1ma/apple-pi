@@ -45,7 +45,9 @@ function activityReader(db: DatabaseSync) {
 function rowReader(db: DatabaseSync, brief: boolean) {
   const body = (column: string) => (brief ? `substr(${column},1,481) AS excerpt` : `${column} AS body`);
   const review =
-    db.prepare(`SELECT q.agent,t.name AS agentName,o.task_id AS task,q.trigger,q.requested,q.started,q.ended,q.status,
+    db.prepare(`SELECT q.agent,t.name AS agentName,o.task_id AS task,q.trigger,q.requested,q.started,q.ended,
+    CASE WHEN q.started IS NOT NULL THEN q.limit_minutes END AS limitMinutes,
+    CASE WHEN q.dismissed_by IS NOT NULL THEN 'dismissed' ELSE q.status END AS status,
     q.supervisor,${body("q.body")},${brief ? "" : "q.entry,q.reply,"}(SELECT json_group_array(run_id) FROM supervisor_review_runs WHERE review_id=q.id) AS runs
     FROM supervisor_reviews q LEFT JOIN trajectories t ON t.id=q.agent LEFT JOIN run_task_owners o ON o.run_id=q.subject_run WHERE q.id=?`);
   const publication =
@@ -133,6 +135,7 @@ export function readInbox(db: DatabaseSync, before: string | null, search: Searc
   return {
     reviews,
     ...paging,
+    queued: history.queued(),
     activity: history
       .activity()
       .map(summary)

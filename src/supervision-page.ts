@@ -9,10 +9,10 @@ const sources = {
   review: `SELECT r.*,NULL AS publication,t.name AS agentName,o.task_id AS task
     FROM supervisor_reviews r LEFT JOIN trajectories t ON t.id=r.agent
     LEFT JOIN run_task_owners o ON o.run_id=r.subject_run`,
-  publication: `SELECT id,at AS requested,NULL AS agent,'reported' AS status,NULL AS started,NULL AS ended,
+  publication: `SELECT id,at AS requested,NULL AS agent,'reported' AS status,NULL AS dismissed_by,NULL AS started,NULL AS ended,
     'legacy' AS trigger,id AS publication,body,author_id AS supervisor,NULL AS agentName,NULL AS task,agents
     FROM supervisor_publications`,
-  run: `SELECT r.id,r.started_at AS requested,NULL AS agent,'reported' AS status,r.started_at AS started,
+  run: `SELECT r.id,r.started_at AS requested,NULL AS agent,'reported' AS status,NULL AS dismissed_by,r.started_at AS started,
     r.ended_at AS ended,'legacy' AS trigger,NULL AS publication,json_extract(c.metadata,'$.message') AS body,
     r.trajectory_id AS supervisor,NULL AS agentName,NULL AS task FROM supervisors s
     CROSS JOIN coordination_runs r ON r.trajectory_id=s.trajectory_id CROSS JOIN run_completions c ON c.run_id=r.id
@@ -91,7 +91,8 @@ export function historyReader(db: DatabaseSync, agent: string | null = null) {
     byId,
     withExtras,
     latest: () => latest(false),
-    activity: () => first("1", 32, undefined, false),
-    active: () => select("review", "q.status IN ('running','queued')", 1)[0],
+    activity: () => first("q.started IS NOT NULL", 32, undefined, false),
+    active: () => select("review", "q.status='running'", 1)[0],
+    queued: () => Number(db.prepare("SELECT count(*) AS n FROM supervisor_reviews WHERE status='queued'").get()!.n),
   };
 }

@@ -955,6 +955,13 @@ export const saveSupervisorSettings = (expected: SupervisorSettings, settings: S
     body: JSON.stringify({ expected, settings }),
   });
 
+export const dismissReview = (id: string) =>
+  get("/api/supervisor/dismiss", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+
 export const reviewWork = (id?: string) =>
   get(`/api/supervisor${id ? `/${enc(id)}` : ""}`, {
     method: "POST",

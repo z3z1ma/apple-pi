@@ -1587,15 +1587,15 @@ export async function createHost({
       checkSupervisor();
       emitState();
     },
-    ({ id, supervisor }) => {
-      void interruptSupervisor(id, supervisor);
+    ({ id, supervisor, limitMinutes }) => {
+      void interruptSupervisor(id, supervisor, limitMinutes);
     },
   );
-  async function interruptSupervisor(id: number, supervisor: string) {
+  async function interruptSupervisor(id: number, supervisor: string, limitMinutes: number) {
     const live = await liveOf(supervisor);
     if (closed || !live?.runId || live.stopping || store.activeReview()?.id !== id) return;
     store.cancelSelect(supervisor);
-    await cancelRun(live, live.runId, `Review #${id} exceeded five minutes.`);
+    await cancelRun(live, live.runId, `Review #${id} exceeded ${limitMinutes} minutes.`);
   }
   const selectShutdown = new AbortController();
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2400,6 +2400,11 @@ export async function createHost({
   return {
     state,
     review,
+    dismissReview(id: number, person: string) {
+      if (!store.dismissReview(id, person)) return false;
+      emitState();
+      return true;
+    },
     configureSupervisor,
     cwd,
     stateDir,

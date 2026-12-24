@@ -14,10 +14,14 @@ function inScope(scope: string) {
       return "q.agent IS NOT NULL";
     case "steered":
       return `EXISTS (SELECT 1 ${sent} AND EXISTS (SELECT 1 ${recipients}))`;
+    case "queued":
+      return "q.status='queued'";
     case "active":
       return "q.status IN ('queued','running')";
+    case "dismissed":
+      return "q.dismissed_by IS NOT NULL";
     case "gaps":
-      return "q.status IN ('failed','interrupted','finished')";
+      return "q.status IN ('failed','interrupted','finished') AND q.dismissed_by IS NULL";
     case "past":
       return "q.publication IS NOT NULL";
     default:
@@ -64,6 +68,7 @@ export function searchPredicate(db: DatabaseSync, query: string, scope: string, 
     CASE q.trigger WHEN 'manual' THEN 'By request' WHEN 'settled' THEN 'Agent settled' WHEN 'periodic' THEN 'Activity check'
       WHEN 'output' THEN 'Workspace output' WHEN 'legacy' THEN 'Earlier record' END,
     CASE q.status WHEN 'queued' THEN 'Queued' WHEN 'running' THEN 'In progress' WHEN 'reported' THEN 'Report'
-      WHEN 'finished' THEN 'No report' WHEN 'failed' THEN 'Failed' WHEN 'interrupted' THEN 'Interrupted' END,
+      WHEN 'finished' THEN 'No report' WHEN 'failed' THEN 'Failed' WHEN 'interrupted' THEN
+        CASE WHEN q.dismissed_by IS NULL THEN 'Interrupted' ELSE 'Dismissed' END END,
     q.body,(SELECT group_concat(m.body||' '||(SELECT group_concat(t.name,' ') ${recipients}),' ') ${sent}))`;
 }

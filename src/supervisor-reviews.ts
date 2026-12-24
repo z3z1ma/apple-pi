@@ -99,16 +99,23 @@ export function installReviews(db: DatabaseSync) {
       SELECT 1 FROM deliveries WHERE trajectory_id=NEW.id AND entry_id IS NULL AND wake)) BEGIN
       UPDATE supervisor_reviews SET ended=${now}, status='interrupted' WHERE supervisor=NEW.id AND status='running';
     END;`);
+  // Keep the existing status CHECK and distinguish an owner's dismissal from
+  // other interruptions (including disabling automatic settlement reviews).
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='dismissed_by'").get())
+    db.exec("ALTER TABLE supervisor_reviews ADD COLUMN dismissed_by TEXT");
 }
 
 type Review = { id: number; agent: string | null; trigger: string; subject_run: number | null; reply: string | null };
 
-function instruction(row: Review, periodic: boolean) {
+type Clock = { warningMinutes: number; limitMinutes: number };
+
+function instruction(row: Review, periodic: boolean, clock: Clock) {
   const focus = row.agent ? `trajectory:${row.agent}` : "workspace";
   const run = row.subject_run ? ` · run ${row.subject_run}` : "";
   const target = row.reply ? ` · entry:${row.agent}/${row.reply}` : "";
   const reason = !row.agent && periodic ? "active work check" : row.trigger;
-  return `Supervisor review: ${focus}${run}${target} · ${reason} · review #${row.id}\n${reviewBrief(row.agent ? "trajectory" : "workspace")}`;
+  const timing = `Report warning at ${clock.warningMinutes} min; hard stop at ${clock.limitMinutes} min from assignment, including waits.`;
+  return `Supervisor review: ${focus}${run}${target} · ${reason} · review #${row.id}\n${timing}\n${reviewBrief(row.agent ? "trajectory" : "workspace")}`;
 }
 
 export function reviews(db: DatabaseSync) {
@@ -128,11 +135,14 @@ export function reviews(db: DatabaseSync) {
   const output = db.prepare(
     "SELECT 1 FROM supervisor_progress,supervisor_schedule WHERE enabled AND tokens>0 AND output>=tokens",
   );
-  const active = db.prepare("SELECT id,supervisor,started FROM supervisor_reviews WHERE status='running'");
+  const clock = "warning_minutes AS warningMinutes, limit_minutes AS limitMinutes";
+  const active = db.prepare(`SELECT id,supervisor,started,${clock} FROM supervisor_reviews WHERE status='running'`);
   const previous = db.prepare(`SELECT agent FROM supervisor_review_runs r JOIN supervisor_reviews q ON q.id=r.review_id
     ORDER BY run_id DESC LIMIT 1`);
   const workspace = db.prepare("INSERT INTO supervisor_reviews(trigger) VALUES (?) RETURNING *");
-  const start = db.prepare(`UPDATE supervisor_reviews SET status='running', started=${now}, supervisor=? WHERE id=?`);
+  const start = db.prepare(`UPDATE supervisor_reviews SET status='running', started=${now}, supervisor=?,
+    (warning_minutes,limit_minutes)=(SELECT warning_minutes,limit_minutes FROM supervisor_timing)
+    WHERE id=? RETURNING ${clock}`);
   // One queue can stay busy indefinitely. Alternate scopes when both are due;
   // one workspace investigation can handle both active work and output.
   function automaticReview(periodic: boolean) {
@@ -144,7 +154,7 @@ export function reviews(db: DatabaseSync) {
   return {
     workspaceReport: () => (latest.get()?.id as string | undefined) ?? null,
     supervisorRunning: () => !!active.get(),
-    activeReview: () => active.get() as { id: number; supervisor: string; started: string } | undefined,
+    activeReview: () => active.get() as (Clock & { id: number; supervisor: string; started: string }) | undefined,
     interruptReview(id: number) {
       db.prepare(
         `UPDATE supervisor_reviews SET status='interrupted', ended=${now} WHERE id=? AND status='running'`,
@@ -152,6 +162,15 @@ export function reviews(db: DatabaseSync) {
     },
     supervisorRevision: () => String(revision.get()!.value),
     reviewed: (run: string) => !!reviewed.get(run),
+    dismissReview(id: number, person: string) {
+      return (
+        db
+          .prepare(
+            `UPDATE supervisor_reviews SET status='interrupted', ended=${now}, dismissed_by=? WHERE id=? AND status='queued'`,
+          )
+          .run(person, id).changes === 1
+      );
+    },
     enqueueReview(agent?: string) {
       // Freeze the last finished turn at request time. An active investigation
       // must not turn a later reply green just because the report arrived later.
@@ -169,10 +188,10 @@ export function reviews(db: DatabaseSync) {
       if (active.get()) return;
       const next = manual.get() ?? (automatic ? automaticReview(periodic) : undefined);
       if (!next) return;
-      start.run(supervisor, next.id!);
+      const timing = start.get(supervisor, next.id!) as Clock;
       if (!next.agent && (next.trigger !== "periodic" || output.get()))
         db.exec("UPDATE supervisor_progress SET output=0");
-      return { fact: instruction(next as Review, periodic), workspace: !next.agent };
+      return { fact: instruction(next as Review, periodic, timing), workspace: !next.agent };
     },
   };
 }

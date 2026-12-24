@@ -7,7 +7,7 @@ import { dollars, elapsed, indexOf, Live, primaryAgents } from "./facts.ts";
 import { canReadUnderstanding } from "./identity.ts";
 import { Mark, SupervisorGlyph } from "./marks.tsx";
 import { shareOrigin, go, paths } from "./route.ts";
-import { fullTime } from "./time.tsx";
+import { fullTime, useNow } from "./time.tsx";
 import { useReadReport } from "./workspace-report.ts";
 import { useReviewInbox, useReviewDetail } from "./use-review-inbox.ts";
 import { summary } from "./reply-summary.ts";
@@ -39,6 +39,7 @@ const trigger = {
 };
 const status = {
   queued: "Queued",
+  dismissed: "Dismissed",
   running: "In progress",
   reported: "Report",
   finished: "No report",
@@ -138,6 +139,7 @@ function NewReview({ state, refresh }: { state: HostState; refresh: () => void }
 // workspace keep one review from filling the entire chart.
 const stripSize = 32;
 function Activity({ reviews, current, open }: Browse) {
+  const [metric, plot] = useState<"usd" | "inferences">("inferences");
   const [focus, inspect] = useState<string>();
   const rows = reviews
     .filter((r) => !r.publication)
@@ -145,7 +147,7 @@ function Activity({ reviews, current, open }: Browse) {
     .reverse();
   if (!rows.length) return null;
   const peek = rows.find((r) => r.id === focus);
-  const peak = Math.max(1, ...rows.map((r) => r.inferences));
+  const peak = Math.max(Number.EPSILON, ...rows.map((r) => r[metric]));
   const cost = rows.reduce((sum, r) => sum + r.usd, 0);
   const total = rows.reduce((sum, r) => sum + r.inferences, 0);
   const latest = rows.findLast((r) => r.sent > 0);
@@ -153,9 +155,14 @@ function Activity({ reviews, current, open }: Browse) {
   return (
     <section className="sv-strip" aria-label="Recent review activity">
       <div className="sv-totals">
-        <h2>Last {count(rows.length, "review")}</h2>
-        <div>
-          <b>{dollars(cost)}</b> · {count(total, "inference")}
+        <h2>Last {count(rows.length, "started review")}</h2>
+        <div className="sv-metric" role="group" aria-label="Chart metric">
+          <button aria-pressed={metric === "inferences"} onClick={() => plot("inferences")}>
+            {count(total, "inference")}
+          </button>
+          <button aria-pressed={metric === "usd"} onClick={() => plot("usd")}>
+            {dollars(cost)}
+          </button>
         </div>
         <div className="sv-key">
           {count(sent, "steering message")}
@@ -187,7 +194,7 @@ function Activity({ reviews, current, open }: Browse) {
                 onClick={() => open(r)}
               >
                 {r.sent > 0 && <i />}
-                <span style={{ height: `${(36 * r.inferences) / peak}px` }} />
+                <span style={{ height: `${(30 * r[metric]) / peak}px` }} />
               </button>
             );
           })}
@@ -197,13 +204,14 @@ function Activity({ reviews, current, open }: Browse) {
             <>
               <strong>{subject(peek)}</strong>
               <span>
-                {minute.format(at(peek))} · {count(peek.inferences, "inference")} · {dollars(peek.usd)}
+                {status[peek.status]} · {minute.format(at(peek))} · {count(peek.inferences, "inference")} ·{" "}
+                {dollars(peek.usd)}
               </span>
             </>
           ) : (
             <>
               <span>{day.format(at(rows[0]!))}</span>
-              <span>Inferences per review →</span>
+              <span>{metric === "usd" ? "Cost" : "Inferences"} per review →</span>
               <span>Latest</span>
             </>
           )}
@@ -219,12 +227,14 @@ const filters = {
   agents: "Agent reviews",
   steered: "With steering",
   active: "Running or queued",
+  queued: "Queued",
+  dismissed: "Dismissed",
   gaps: "No report",
   past: "Past publications",
 };
 // Stable slots keep the scrollbar and day headings in place while a row is
-// unmounted. Reports reserve two excerpt lines, even for a one-line reply.
-const heading = 28;
+// unmounted. Only authored reports reserve a second line.
+const heading = 24;
 const overscan = 300;
 function historyLayout(reviews: Browse["reviews"]) {
   let group = { date: "", top: 0, height: 0 };
@@ -233,7 +243,7 @@ function historyLayout(reviews: Browse["reviews"]) {
     const date = day.format(at(review));
     if (date !== group.date) group = { date, top: group.top + group.height, height: heading };
     const top = group.top + group.height;
-    const height = review.hasReport ? 112 : 68;
+    const height = review.hasReport ? 50 : 32;
     group.height += height;
     positions.set(review.id, i);
     return { review, group, top, height };
@@ -282,18 +292,16 @@ function HistoryRow({
       <span className="sv-subject">
         {r.agent ? <Mark id={r.agent} state={state} name={subject(r)} size="xs" /> : <SupervisorGlyph />}
         <b>{subject(r)}</b>
-        <time dateTime={r.requested} title={fullTime(r.requested)}>
-          {minute.format(at(r))}
-        </time>
+        {r.task && <span className="sv-task">#{r.task}</span>}
       </span>
-      {r.hasReport && <span className="sv-excerpt">{summary(r.excerpt ?? "") || "Open report"}</span>}
-      <span className="sv-tag">
-        <span>
-          {r.hasReport ? trigger[r.trigger] : status[r.status]}
-          {r.task && ` · #${r.task}`}
-        </span>
+      <span className="sv-tag" title={trigger[r.trigger]}>
         {r.sent > 0 && <span className="sv-key">{r.sent} sent</span>}
+        {(!r.hasReport || !r.sent) && <span>{r.status === "running" ? "Running" : status[r.status]}</span>}
       </span>
+      <time dateTime={r.requested} title={fullTime(r.requested)}>
+        {minute.format(at(r))}
+      </time>
+      {r.hasReport && <span className="sv-excerpt">{summary(r.excerpt ?? "") || "Open report"}</span>}
     </button>
   );
 }
@@ -383,7 +391,7 @@ type HistoryProps = Browse & {
   search: (s: string) => void;
   filter: (s: string) => void;
 };
-function History({ search, filter, ...props }: HistoryProps) {
+function History({ search, filter, queued, ...props }: HistoryProps & { queued: number | undefined }) {
   const { reviews, query, scope, hasMore, pending, open } = props;
   return (
     <section className="sv-history" aria-label="Review history">
@@ -392,6 +400,18 @@ function History({ search, filter, ...props }: HistoryProps) {
           <h2>
             History <span className="count">{pending ? "Searching…" : `${reviews.length}${hasMore ? "+" : ""}`}</span>
           </h2>
+          {queued !== undefined && (
+            <button
+              className="sv-queue"
+              aria-pressed={scope === "queued"}
+              onClick={() => {
+                search("");
+                filter(scope === "queued" ? "all" : "queued");
+              }}
+            >
+              {queued} queued
+            </button>
+          )}
           <select aria-label="Filter reviews" value={scope} onChange={(e) => filter(e.target.value)}>
             {Object.entries(filters).map(([value, label]) => (
               <option value={value} key={value}>
@@ -421,7 +441,8 @@ const Prose = memo(function Prose({ text }: { text: string }) {
   // Read-only native views. A report isn't an invitation to answer a worker.
   return <Words text={text} />;
 });
-function Report({ review: r }: { review: Review }) {
+function Report({ review: r, dismiss }: { review: Review; dismiss: Dismiss }) {
+  if (r.status === "queued" || r.status === "running") return <PendingReview review={r} dismiss={dismiss} />;
   return (
     <>
       {r.body ? (
@@ -570,7 +591,74 @@ function Tools({ review: r }: { review: Review }) {
     </section>
   );
 }
-function Reading({ state, review: r, refresh }: Selected & { refresh: () => void }) {
+type Dismiss = ReturnType<typeof useReviewInbox>["dismiss"];
+function Duration({ from }: { from: string }) {
+  return (
+    <time dateTime={from} title={fullTime(from)}>
+      {elapsed(from, useNow())}
+    </time>
+  );
+}
+function PendingReview({ review: r, dismiss }: { review: Review; dismiss: Dismiss }) {
+  const live = useContext(Live);
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  async function remove() {
+    fail("");
+    wait(true);
+    try {
+      await dismiss(r.id);
+    } catch (cause) {
+      fail(String(cause));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="sv-pending">
+      <div className="sv-facts">
+        {r.status === "running" ? (
+          <>
+            <b>Running</b>
+            <span>
+              <Duration from={r.started ?? r.requested} />
+              {r.limitMinutes && ` / ${r.limitMinutes}:00`}
+            </span>
+            <span>{count(r.inferences, "inference")}</span>
+            <span>{dollars(r.usd)}</span>
+          </>
+        ) : (
+          <>
+            <b>Queued</b>
+            <Duration from={r.requested} />
+            <button className="btn" disabled={!live || busy} onClick={() => void remove()}>
+              {busy ? "Dismissing…" : "Dismiss review"}
+            </button>
+          </>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="fail-fact">
+          {error}
+        </p>
+      )}
+      <Sources review={r} />
+    </div>
+  );
+}
+function Dateline({ review: r, page }: { review: Review; page: Section }) {
+  return (
+    <div className="sv-dateline">
+      <time dateTime={r.requested} title={fullTime(r.requested)}>
+        {day.format(at(r))} · {minute.format(at(r))}
+      </time>
+      <span>{trigger[r.trigger]}</span>
+      {r.id.startsWith("review-") && <span>Review #{r.id.slice(7)}</span>}
+      <Copy label="Copy review link" value={new URL(reviewPath(r.id, page), shareOrigin()).href} />
+    </div>
+  );
+}
+function Reading({ state, review: r, refresh, dismiss }: Selected & { refresh: () => void; dismiss: Dismiss }) {
   const page = currentSection();
   const reader = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -580,13 +668,7 @@ function Reading({ state, review: r, refresh }: Selected & { refresh: () => void
   return (
     <article ref={reader} className="sv-reading" aria-label={`${subject(r)} review`}>
       <header>
-        <div className="sv-dateline">
-          <time dateTime={r.requested} title={fullTime(r.requested)}>
-            {day.format(at(r))} · {minute.format(at(r))}
-          </time>
-          <span>{trigger[r.trigger]}</span>
-          <Copy label="Copy review link" value={new URL(reviewPath(r.id, page), shareOrigin()).href} />
-        </div>
+        <Dateline review={r} page={page} />
         <h2>
           {r.agent && <Mark state={state} name={subject(r)} id={r.agent} size="sm" />}
           {subject(r)}
@@ -606,7 +688,7 @@ function Reading({ state, review: r, refresh }: Selected & { refresh: () => void
         </nav>
       </header>
       <div className="sv-document" hidden={page !== "Review"}>
-        <Report review={r} />
+        <Report review={r} dismiss={dismiss} />
       </div>
       {(page === "Steering" || (page === "Review" && r.steering.length > 0)) && (
         <Steering state={state} review={r} refresh={refresh} />
@@ -634,7 +716,7 @@ function ReviewPanel({
       </button>
     </p>
   ) : selected ? (
-    <Reading key={selected.id} state={state} review={selected} refresh={inbox.refresh} />
+    <Reading key={selected.id} state={state} review={selected} refresh={inbox.refresh} dismiss={inbox.dismiss} />
   ) : (
     <p className="sv-reading sv-note" role="status">
       {current
@@ -688,6 +770,7 @@ function ReviewDesk({
       <History
         {...props}
         open={(row) => open(row, inbox.controls.scope === "steered" ? "Steering" : "Review")}
+        queued={data.queued}
         {...inbox.controls}
         reviews={reviews}
         state={state}
@@ -712,7 +795,8 @@ function ReviewStatus({ state, active }: { state: HostState; active: SupervisorS
       ) : (
         active && (
           <button className="link" onClick={() => go(paths.supervisor(active.id))}>
-            <i className="dot run" /> {status[active.status]} · {subject(active)}
+            <i className="dot run" /> {status[active.status]} · {subject(active)}{" "}
+            {active.started && <Duration from={active.started} />}
           </button>
         )
       )}

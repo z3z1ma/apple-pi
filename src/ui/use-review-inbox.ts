@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SupervisorInbox, SupervisorReview } from "../browser-contract.ts";
-import { reviewDetail, reviewInbox, type HostState } from "./api.ts";
+import { dismissReview, reviewDetail, reviewInbox, type HostState } from "./api.ts";
 import { canReadUnderstanding } from "./identity.ts";
 
 // Append only to the page we asked for. A new head can overlap an older
@@ -31,7 +31,19 @@ export function useReviewInbox(state: HostState) {
   const [attempt, retry] = useState(0);
   const [older, request] = useState<{ key: string; cursor: string }>();
   const refresh = useCallback(() => retry((n) => n + 1), []);
-  const key = JSON.stringify([scope, query]);
+  const dismiss = useCallback(
+    async (id: string) => {
+      try {
+        await dismissReview(id);
+      } finally {
+        refresh();
+      }
+    },
+    [refresh],
+  );
+  // Explicit refresh (including a stale or successful dismissal) invalidates
+  // older pages too: the changed row may be well beyond the first 100.
+  const key = JSON.stringify([scope, query, attempt]);
   const enabled = canReadUnderstanding();
   const load = useCallback(
     (before?: string) => {
@@ -66,7 +78,7 @@ export function useReviewInbox(state: HostState) {
       clearTimeout(timer);
       abort?.();
     };
-  }, [load, query, revision, attempt, enabled]);
+  }, [load, query, revision, enabled]);
   useEffect(() => {
     return enabled && older?.key === key ? load(older.cursor) : undefined;
   }, [enabled, older, key, load]);
@@ -79,6 +91,7 @@ export function useReviewInbox(state: HostState) {
     data,
     error,
     refresh,
+    dismiss,
     attempt,
     controls: { query, scope, filter, search, more, pending: key !== result?.key },
   };

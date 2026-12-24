@@ -127,6 +127,45 @@ function ReviewTriggers({ settings, state }: Props) {
   );
 }
 
+function ReviewTiming({ settings }: { settings: SupervisorSettings }) {
+  const [limit, setLimit] = useState(String(settings.limitMinutes));
+  return (
+    <>
+      <div className="sv-thresholds">
+        <label>
+          Warn after (minutes)
+          <input
+            name="warningMinutes"
+            type="number"
+            inputMode="numeric"
+            required
+            min={1}
+            max={Number(limit) >= 2 ? Math.min(29, Number(limit) - 1) : 29}
+            defaultValue={settings.warningMinutes}
+          />
+        </label>
+        <label>
+          Stop after (minutes)
+          <input
+            name="limitMinutes"
+            type="number"
+            inputMode="numeric"
+            required
+            min={2}
+            max={30}
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+          />
+        </label>
+      </div>
+      <p>
+        Starting with the next review, Supervisor gets a warning to report before the hard stop (2–30 minutes). Both
+        times count from the start of each review, including waits.
+      </p>
+    </>
+  );
+}
+
 function SettingsDialog({ settings, state, close }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const live = useContext(Live);
@@ -147,6 +186,8 @@ function SettingsDialog({ settings, state, close }: Props & { close: () => void 
         settled: data.has("settled"),
         intervalMinutes: Number(data.get("intervalMinutes")),
         outputTokens: Number(data.get("outputTokens")),
+        warningMinutes: Number(data.get("warningMinutes")),
+        limitMinutes: Number(data.get("limitMinutes")),
         model: String(data.get("model")),
         effort: String(data.get("effort")),
       });
@@ -177,6 +218,7 @@ function SettingsDialog({ settings, state, close }: Props & { close: () => void 
         <h2>Supervisor settings</h2>
         <fieldset disabled={pending}>
           <ReviewTriggers settings={expected} state={state} />
+          <ReviewTiming settings={expected} />
           <ReviewModel settings={expected} state={state} />
         </fieldset>
         {error && (

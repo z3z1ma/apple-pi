@@ -286,6 +286,7 @@ export type BrowserEvent =
   | { type: "closed" };
 
 export interface SupervisorReview {
+  limitMinutes?: number;
   id: string;
   agent?: string;
   agentName?: string;
@@ -294,7 +295,7 @@ export interface SupervisorReview {
   requested: string;
   started?: string;
   ended?: string;
-  status: "queued" | "running" | "reported" | "interrupted" | "failed" | "finished";
+  status: "queued" | "running" | "reported" | "dismissed" | "interrupted" | "failed" | "finished";
   supervisor?: string;
   entry?: string;
   body?: string;
@@ -319,6 +320,7 @@ export type SupervisorSummary = Omit<
   sent: number;
 };
 export interface SupervisorInbox {
+  queued?: number;
   reviews: SupervisorSummary[];
   activity: SupervisorSummary[];
   latest?: SupervisorSummary;
@@ -336,6 +338,8 @@ export interface Supervision {
 export interface SupervisorSettings {
   enabled: boolean;
   intervalMinutes: number;
+  warningMinutes: number;
+  limitMinutes: number;
   outputTokens: number;
   settled: boolean;
   model: string;

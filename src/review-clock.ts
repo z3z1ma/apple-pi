@@ -1,14 +1,13 @@
 import type { Store } from "./store.ts";
 
 // One wall clock per assignment, not per run. A restart or a second select
-// must never extend a review. Leave the last minute for a normal report.
-const INVESTIGATE = 4 * 60_000;
-const REPORT = 60_000;
+// must never extend a review. Deadlines are fixed at dispatch.
+const minute = 60_000;
 type Active = NonNullable<ReturnType<Store["activeReview"]>>;
 
 export function requireReviewTime(store: Store, now = Date.now()) {
   const review = store.activeReview();
-  if (!review || now >= Date.parse(review.started) + INVESTIGATE)
+  if (!review || now >= Date.parse(review.started) + review.warningMinutes * minute)
     throw new Error("No investigation time remains. Give your final answer now instead of waiting.");
 }
 
@@ -25,7 +24,7 @@ export function reviewClock(store: Store, changed: () => void, interrupt: (revie
       if (waiting) store.cancelSelect(supervisor);
       store.addFact(
         supervisor,
-        `Review #${id} is in its final minute. Report now with an ordinary final answer. Include unresolved questions; do not wait again.`,
+        `Review #${id} has reached its report warning (${review.limitMinutes} min total limit). Report now with an ordinary final answer. Include unresolved questions; do not wait again.`,
         { wake: waiting },
       );
       if (waiting) store.taskExecution.defer(supervisor);
@@ -49,11 +48,13 @@ export function reviewClock(store: Store, changed: () => void, interrupt: (revie
   return (now: number) => {
     const review = store.activeReview();
     if (!review) return Infinity;
-    const reportAt = Date.parse(review.started) + INVESTIGATE;
+    const started = Date.parse(review.started);
+    const reportAt = started + review.warningMinutes * minute;
+    const expires = started + review.limitMinutes * minute;
     if (now < reportAt) return reportAt;
-    if (now < reportAt + REPORT) {
+    if (now < expires) {
       finishSoon(review);
-      return reportAt + REPORT;
+      return expires;
     }
     expire(review);
     return Infinity;

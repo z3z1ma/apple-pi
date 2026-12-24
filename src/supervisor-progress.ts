@@ -18,17 +18,27 @@ export function progress(db: DatabaseSync) {
     workerRunning: () => !!running.get(),
     supervisorProgress: () => read.get() as Progress,
     supervisorSchedule() {
-      const row = db.prepare("SELECT * FROM supervisor_schedule").get()!;
+      const row = db.prepare("SELECT * FROM supervisor_schedule JOIN supervisor_timing USING(id)").get()!;
       return {
         enabled: !!row.enabled,
         intervalMinutes: Number(row.minutes),
+        warningMinutes: Number(row.warning_minutes),
+        limitMinutes: Number(row.limit_minutes),
         outputTokens: Number(row.tokens),
         settled: !!row.settled,
       };
     },
     // In the settings transaction. Disabled triggers start fresh on re-enable;
     // leave manual requests, active reviews and the Stop All hold alone.
-    setSupervisorSchedule({ enabled, intervalMinutes, outputTokens, settled }: SupervisorSettings) {
+    setSupervisorSchedule({
+      enabled,
+      intervalMinutes,
+      outputTokens,
+      settled,
+      warningMinutes,
+      limitMinutes,
+    }: SupervisorSettings) {
+      db.prepare("UPDATE supervisor_timing SET warning_minutes=?, limit_minutes=?").run(warningMinutes, limitMinutes);
       db.prepare("UPDATE supervisor_schedule SET enabled=?, minutes=?, tokens=?, settled=?").run(
         +enabled,
         intervalMinutes,
@@ -82,6 +92,13 @@ export function installProgress(db: DatabaseSync) {
       tokens INTEGER NOT NULL, settled INTEGER NOT NULL
     );
     INSERT OR IGNORE INTO supervisor_schedule VALUES (1,1,10,16000,1);
+    -- Keep the schedule's column count compatible with older hosts' positional insert above.
+    CREATE TABLE IF NOT EXISTS supervisor_timing (
+      id INTEGER PRIMARY KEY CHECK(id=1),
+      warning_minutes INTEGER NOT NULL CHECK(warning_minutes>=1 AND warning_minutes<limit_minutes),
+      limit_minutes INTEGER NOT NULL CHECK(limit_minutes BETWEEN 2 AND 30)
+    ) STRICT;
+    INSERT OR IGNORE INTO supervisor_timing(id,warning_minutes,limit_minutes) VALUES (1,4,5);
     DROP TRIGGER IF EXISTS supervisor_worker_output;
     CREATE TRIGGER supervisor_worker_output AFTER UPDATE OF output_tokens ON usage_totals
     WHEN NEW.trajectory_id!='workspace' AND NEW.output_tokens>OLD.output_tokens
@@ -104,6 +121,10 @@ export function installProgress(db: DatabaseSync) {
 
     DROP TRIGGER IF EXISTS supervisor_settled;`);
   installReviews(db);
+  // Existing assignments keep the original 4/5-minute clock, including across restart.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='warning_minutes'").get())
+    db.exec(`ALTER TABLE supervisor_reviews ADD COLUMN warning_minutes INTEGER NOT NULL DEFAULT 4;
+      ALTER TABLE supervisor_reviews ADD COLUMN limit_minutes INTEGER NOT NULL DEFAULT 5;`);
   if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_publications') WHERE name='archived'").get())
     db.exec("ALTER TABLE supervisor_publications ADD COLUMN archived TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_publications') WHERE name='placement'").get())
