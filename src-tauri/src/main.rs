@@ -219,17 +219,12 @@ fn open_external(url: Url) {
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let cwd = if let Some(arg) = std::env::args_os().nth(1) {
-        PathBuf::from(arg).canonicalize()?
-    } else if let Some(path) = rfd::FileDialog::new()
-        .set_title("Open Apple Pi workspace")
-        .pick_folder()
-    {
-        path
-    } else {
-        app.handle().exit(0);
-        return Ok(());
-    };
+    // Normal launches start at home; explicit launches and update restarts keep their workspace.
+    let cwd = match std::env::args_os().nth(1) {
+        Some(arg) => PathBuf::from(arg),
+        None => app.path().home_dir()?,
+    }
+    .canonicalize()?;
     if !cwd.is_dir() {
         return Err("Workspace must be a directory".into());
     }
