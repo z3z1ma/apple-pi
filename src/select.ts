@@ -160,22 +160,31 @@ type Event = (Leaf & { networkScope?: string }) | { any: Event[] } | { all: Even
 // nested event recursively before persisting. The same leaf schemas apply at every depth.
 const MAX_DEPTH = 32;
 const MAX_EVENTS = 1024;
+const eventBounds = { minItems: 1, maxItems: MAX_EVENTS };
 const groupItems = Type.Array(Type.Unknown(), {
-  minItems: 1,
-  maxItems: MAX_EVENTS,
+  ...eventBounds,
   description: "Select events, recursively using the same event grammar.",
 });
 const groups = [Type.Object({ any: groupItems }, strict), Type.Object({ all: groupItems }, strict)] as const;
 const eventSchema = Type.Union([...leaves, peerLeaf, ...groups]);
-const events = Type.Array(eventSchema, { minItems: 1, maxItems: MAX_EVENTS });
+const events = Type.Array(eventSchema, eventBounds);
 export const selectParameters = Type.Object(
   { any: Type.Optional(events), all: Type.Optional(events), timeout_ms: Type.Optional(timeoutMs) },
   strict,
 );
-// Show the event grammar once. Keep the script API and nested any/all groups unchanged.
+// Each event variant requires exactly one distinct key. Advertise those keys once;
+// normalizeEvent still checks the original union at every depth. Keep a singleton
+// union so pre-validation coercion won't drop null keys or case-fold nested enums.
+const modelEvent = Type.Unsafe<Static<typeof eventSchema>>({
+  type: "object",
+  properties: Object.fromEntries(eventSchema.anyOf.flatMap(({ properties }) => Object.entries(properties))),
+  ...strict,
+  minProperties: 1,
+  maxProperties: 1,
+});
 export const modelSelectParameters = Type.Object(
   {
-    events: Type.Optional(events),
+    events: Type.Optional(Type.Array(Type.Union([modelEvent]), eventBounds)),
     mode: Type.Optional(Type.Enum(["any", "all"], { type: "string", description: "Defaults to any." })),
     timeout_ms: Type.Optional(timeoutMs),
   },
