@@ -1,0 +1,5 @@
+# Attached at runtime to the exact workspace loopback origin only.
+[[permission]]
+identifier = "allow-desktop-update"
+description = "Check for and install an official Apple Pi desktop update."
+commands.allow = ["desktop_update"]

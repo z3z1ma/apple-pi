@@ -5,10 +5,10 @@ mod login_path;
 #[cfg(target_os = "macos")]
 mod notifications;
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod browser_bridge;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod native_browser;
+mod updates;
 mod zoom;
 
 use std::{
@@ -251,16 +251,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 .build(),
         )
     };
+    app.manage(updates::Updater::new(cwd.clone()));
+    let builder =
+        builder.initialization_script(browser_bridge::initialize(app, Arc::clone(&destination))?);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let builder = builder
-        .initialization_script(browser_bridge::initialize(app, Arc::clone(&destination))?)
-        .on_page_load(|_, payload| {
-            // A new document has no tab inventory. Never leave native content
-            // covering a reload, even when the replacement UI fails to start.
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-                native_browser::reset();
-            }
-        });
+    let builder = builder.on_page_load(|_, payload| {
+        // A new document has no tab inventory. Never leave native content
+        // covering a reload, even when the replacement UI fails to start.
+        if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+            native_browser::reset();
+        }
+    });
     let window = builder
         .title("Apple Pi")
         .inner_size(1280.0, 840.0)
@@ -320,7 +321,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 .expect("first handshake");
             #[cfg(target_os = "macos")]
             notifications::install(&window, &url)?;
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
             browser_bridge::allow(&window, &url)?;
             window.navigate(url)?;
             Ok(())
@@ -360,9 +360,14 @@ fn report_failure(error: &dyn std::fmt::Display) {
 fn main() {
     let zoom = zoom::Zoom::default();
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.invoke_handler(tauri::generate_handler![updates::desktop_update]);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder
-        .invoke_handler(tauri::generate_handler![browser_bridge::browser_message])
+        .invoke_handler(tauri::generate_handler![
+            browser_bridge::browser_message,
+            updates::desktop_update
+        ])
         .on_window_event(|window, event| {
             if window.label() == "workspace"
                 && matches!(event, tauri::WindowEvent::CloseRequested { .. })
@@ -396,6 +401,9 @@ fn main() {
                 let host = life.host.take();
                 drop(life);
                 drop(host);
+                if let Some(updater) = app.try_state::<updates::Updater>() {
+                    updater.relaunch();
+                }
             }
         }),
         Err(error) => {

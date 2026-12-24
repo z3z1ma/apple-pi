@@ -1,3 +1,4 @@
+import { DesktopUpdate } from "./desktop-update.tsx";
 import { useCardFacts } from "./task-board.tsx";
 import { taskLane } from "./task-lane.ts";
 import { useRoomStatus } from "./workspace-rooms.ts";
@@ -2172,6 +2173,7 @@ function Navigation({
       {shortcuts.instruments}
       {shortcuts.add}
       {links.split}
+      <DesktopUpdate />
       {shortcuts.settings}
     </section>
   );

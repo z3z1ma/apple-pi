@@ -1,6 +1,18 @@
 {
   "bundle": {
     "targets": ["deb"],
-    "linux": { "deb": { "depends": ["libwebkit2gtk-4.1-0 (>= 2.40)", "libgtk-3-0", "xdg-utils", "bash"] } }
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0 (>= 2.40)",
+          "libgtk-3-0",
+          "xdg-utils",
+          "bash",
+          "curl",
+          "apt",
+          "pkexec | policykit-1"
+        ]
+      }
+    }
   }
 }

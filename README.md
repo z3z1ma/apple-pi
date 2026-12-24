@@ -83,6 +83,15 @@ You can also download [standalone executables and desktop packages](https://gith
 
 Running `apple-pi` in another directory opens another view of the same host. The default profile, `~/.apple-pi`, is shared across projects. Closing the browser tab leaves the host running. Ctrl-C in the terminal that started it stops the host and its work.
 
+### Updating the desktop app
+
+The desktop app checks at launch and every four hours. When the arrow appears above Settings, hover to see the version and source. Finish active work before clicking **Update and restart** (**Open installer** on Windows). Restarting the desktop host can interrupt running commands and agents. The app requests the same workspace on relaunch.
+
+- **Homebrew on macOS:** If the running copy belongs to the official cask in `/opt/homebrew` or `/usr/local`, Apple Pi checks the tap and runs `brew upgrade --cask z3z1ma/tap/apple-pi` on click. The separate CLI formula is not updated.
+- **GitHub:** Other desktop installations check the latest stable release and verify the download against GitHub’s SHA-256 digest. On macOS, keep the app in a writable folder. Apple Pi checks the bundle signature and requires the same team for Developer ID builds. Windows uses the bundled release’s NSIS installer; Debian-based Linux asks for administrator approval through polkit to install the `.deb` with apt.
+
+Checks contact GitHub without sending workspace data. If your version predates the updater, install a newer [desktop release](https://github.com/z3z1ma/apple-pi/releases) or upgrade the cask once to get it.
+
 ## Take the workspace with you
 
 [Android](android/README.md) and [iPhone](ios/README.md) are native companions for a **running** Apple Pi host. The app handles pairing, saved computers and reconnection. The workspace itself comes from the host, so an update there updates the phone UI too. Agents, terminals and files stay on the computer. Keep it awake and connected.

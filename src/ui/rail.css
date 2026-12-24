@@ -1538,6 +1538,7 @@ button.proc:active {
     order: 3;
     margin-top: 0;
   }
+  .rail-spine .row.go.spine-update,
   .rail-spine .rail-jump > button.spine-settings {
     order: 4;
   }
@@ -2841,4 +2842,17 @@ button.proc:active {
   .rail-spine[data-labels] .rail-jump .place-badge {
     order: 1;
   }
+}
+
+.rail-spine .row.go.spine-update svg circle {
+  fill: var(--ok);
+  stroke: var(--ok);
+}
+.rail-spine .row.go.spine-update svg path {
+  stroke: var(--bg);
+  stroke-width: 1.7;
+}
+.rail-spine .row.go.spine-update:disabled {
+  cursor: progress;
+  opacity: 0.65;
 }

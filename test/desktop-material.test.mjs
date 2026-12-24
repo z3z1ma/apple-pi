@@ -201,3 +201,72 @@ test("Agents and Instruments navigate, remember selections and never toggle the 
   for (let i = 0; i < 2; i++) await visit("Agents", "/agent/Ben");
   for (let i = 0; i < 2; i++) await visit("Instruments", "/view/Anna/two");
 });
+
+test("Desktop updates check quietly, install in one click and allow a failed install to be retried", async (t) => {
+  const { page, launch } = await workspace(t, rail);
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.checks = window.installs = 0;
+    window.applePiUpdates = {
+      async check() {
+        window.checks++;
+        if (window.checks === 1) throw new Error("Offline");
+        if (window.checks === 2) return null;
+        return { version: "1.2.3", source: "Homebrew" };
+      },
+      async install() {
+        window.installs++;
+        if (window.installs === 1) throw new Error("Homebrew is locked");
+      },
+    };
+  });
+  await launch();
+  await page.waitForFunction(() => window.checks === 1);
+  const update = page.getByRole("button", { name: "Update and restart" });
+  const interval = 4 * 60 * 60 * 1000;
+  await page.clock.fastForward(interval);
+  assert.equal(await page.evaluate(() => window.checks), 2);
+  assert.equal(await update.count(), 0);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await page.clock.fastForward(interval);
+  assert.match(await update.getAttribute("title"), /1\.2\.3 from Homebrew/);
+  assert.ok((await update.boundingBox()).y < (await page.locator(".spine-settings").boundingBox()).y);
+  await page.locator(".place-labels").click();
+  assert.ok(await update.evaluate((button) => button.scrollWidth <= button.clientWidth));
+  await update.click();
+  const failure = page.getByRole("dialog", { name: "Update failed" });
+  assert.match(await failure.innerText(), /Homebrew is locked/);
+  assert.equal(await page.evaluate(() => window.installs), 1);
+  await failure.getByRole("button", { name: "Retry and restart" }).click();
+  const busy = page.getByRole("button", { name: "Updating…" });
+  await page.waitForFunction(() => window.installs === 2);
+  assert.ok(await busy.isDisabled());
+  await page.clock.fastForward(interval);
+  assert.equal(await page.evaluate(() => window.checks), 3);
+});
+
+test("An update requires the desktop bridge and identifies the Windows installer", async (t) => {
+  const { page, launch } = await workspace(t, rail);
+  await launch();
+  await page.locator(".spine-settings").waitFor();
+  assert.equal(await page.locator(".spine-update").count(), 0);
+  await page.addInitScript(() => {
+    window.applePiUpdates = {
+      async check() {
+        document.documentElement.dataset.desktop = "windows";
+        return { version: "1.2.4", source: "GitHub" };
+      },
+      async install() {
+        throw "Could not start the installer";
+      },
+    };
+  });
+  await launch();
+  const update = page.getByRole("button", { name: "Open installer" });
+  assert.match(await update.getAttribute("title"), /1\.2\.4 from GitHub/);
+  await update.click();
+  assert.match(await page.getByRole("dialog").innerText(), /Could not start the installer/);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.ok(await update.isEnabled());
+});
