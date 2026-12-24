@@ -21,7 +21,7 @@
         display: none;
       }
     }
-    & .app :is(.hostbar, .rail, .rail-spine:not([data-labels]), .rail-utilities) {
+    & .app :is(.hostbar, .rail, .rail-spine, .rail-utilities) {
       background: transparent;
     }
     /* Strengthen small labels where the material shows through most. */

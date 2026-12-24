@@ -2732,8 +2732,6 @@ button.proc:active {
       box-shadow: none;
     }
     &[data-labels] {
-      background: var(--bg-float);
-      box-shadow: inset -1px 0 var(--line);
       & :is(.row.go, .rail-jump > button) {
         width: calc(var(--spine) - 14px);
         justify-content: flex-start;

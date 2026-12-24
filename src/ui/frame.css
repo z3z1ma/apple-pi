@@ -188,6 +188,11 @@
   .app .body:has(.main > form.composer[data-spawn]) :is(.rail-scroll, .rail-edge, .rail-utilities) {
     display: none;
   }
+  /* Only the rounded workspace edge separates the canvas from the frame. */
+  .app .rail[data-solo],
+  .app .body:has(.main > form.composer[data-spawn]) .rail {
+    border-right: 0;
+  }
   .app .rail,
   .app .rail-spine {
     background: var(--gutter);

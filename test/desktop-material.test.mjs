@@ -62,7 +62,7 @@ async function workspace(t, entry) {
   return { page, launch };
 }
 
-test("Mac tint previews and persists without making expanded Places translucent", async (t) => {
+test("Mac tint previews and persists across one uninterrupted header and Places frame", async (t) => {
   const { page, launch: render } = await workspace(t, entry);
   async function launch(prefs) {
     await render(prefs);
@@ -103,7 +103,11 @@ test("Mac tint previews and persists without making expanded Places translucent"
     await page.emulateMedia({ colorScheme });
     for (const palette of paletteId.options) {
       await page.evaluate((id) => window.setPalette(id), palette);
-      assert.equal(await alpha(".rail-spine"), 255, `${palette} ${colorScheme}`);
+      const surfaces = await page
+        .locator(".hostbar, .rail, .rail-spine")
+        .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+      assert.equal(new Set(surfaces).size, 1, `${palette} ${colorScheme}`);
+      assert.equal(await alpha(".rail-spine"), palette === "contrast" ? 255 : 0);
       assert.equal(await slider.isVisible(), palette !== "contrast");
     }
   }
@@ -170,6 +174,18 @@ test("Places docks across navigation and Cmd+B leaves the agent column alone", a
   await places.click();
   const docked = await width("main");
   assert.equal(full - docked, 136);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const spine = getComputedStyle(document.querySelector(".rail-spine"));
+      return [
+        spine.boxShadow,
+        spine.borderRightWidth,
+        getComputedStyle(document.querySelector(".rail")).borderRightWidth,
+        getComputedStyle(document.querySelector(".body"), "::after").left,
+      ];
+    }),
+    ["none", "0px", "0px", "184px"],
+  );
   await page.locator('[title="Tasks"]').click();
   await page.locator("main").click();
   assert.equal(await page.locator("main").innerText(), "tasks");
