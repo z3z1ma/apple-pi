@@ -46,6 +46,9 @@ const opacity = () => decodePreference(localStorage.getItem(personalKey(OPACITY)
 const tintFrame = (value: number) => document.documentElement.style.setProperty("--frame-opacity", `${value}%`);
 const THEME = "apple-pi-theme";
 type Theme = "system" | "light" | "dark";
+type NativeTheme = { postMessage: (theme: Theme) => Promise<void> };
+const desktop = window as Window & { webkit?: { messageHandlers?: { applePiTheme?: NativeTheme } } };
+const nativeTheme = window === window.top ? desktop.webkit?.messageHandlers?.applePiTheme : undefined;
 const theme = (): Theme => {
   const chosen = localStorage.getItem(personalKey(THEME));
   return chosen === "light" || chosen === "dark" ? chosen : "system";
@@ -65,6 +68,7 @@ export const applyTheme = (event?: StorageEvent) => {
   const chosen = theme();
   if (chosen === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = chosen;
+  nativeTheme?.postMessage(chosen).catch((error: unknown) => console.warn("Could not update window appearance", error));
 };
 export const isDark = () =>
   document.documentElement.dataset.theme

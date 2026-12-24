@@ -29,6 +29,20 @@ static void finish(Reply reply, NSString *result, NSError *error) {
         reply(nil, @"Invalid desktop source");
         return;
     }
+    if ([message.name isEqual:@"applePiTheme"]) {
+        // Override just the workspace, including its title bar and sidebar material.
+        // In System mode AppKit must drive WebKit's prefers-color-scheme, not vice versa.
+        NSAppearance *appearance = nil;
+        if ([message.body isEqual:@"dark"]) appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        else if ([message.body isEqual:@"light"]) appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        else if (![message.body isEqual:@"system"]) {
+            reply(nil, @"Invalid appearance");
+            return;
+        }
+        self.view.window.appearance = appearance;
+        reply(nil, nil);
+        return;
+    }
     if ([message.name isEqual:@"applePiQuickPanel"]) {
         NSString *status = [self.panel command:message.body];
         reply(status, status ? nil : @"Invalid shortcut command");
@@ -91,10 +105,12 @@ void apple_pi_notifications(void *webview, uint16_t port, const char *actions) {
     if (@available(macOS 11.0, *)) {
         WKWebView *view = (__bridge WKWebView *)webview;
         installBrowserPane(view, port, [NSString stringWithUTF8String:actions]);
-        if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple-pi.desktop"]) return;
         ApplePiNotifications *handler = [ApplePiNotifications new];
         handler.view = view;
         handler.port = port;
+        [view.configuration.userContentController addScriptMessageHandlerWithReply:handler
+            contentWorld:WKContentWorld.pageWorld name:@"applePiTheme"];
+        if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple-pi.desktop"]) return;
         handler.panel = [[ApplePiQuickPanel alloc] initWithView:view];
         [view.configuration.userContentController addScriptMessageHandlerWithReply:handler
             contentWorld:WKContentWorld.pageWorld name:@"applePiQuickPanel"];
