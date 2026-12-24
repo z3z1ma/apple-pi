@@ -1,6 +1,6 @@
 [package]
 name = "apple-pi-desktop"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 authors = ["Apple Pi contributors"]
 description = "Apple Pi desktop workspace"

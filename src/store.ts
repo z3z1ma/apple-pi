@@ -55,7 +55,7 @@ import { bareName, isAgentId } from "./core/trajectory-name.ts";
 import { humanMark, inspection, readDetachments, readMarks } from "./inspection-reports.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
 import { createHash } from "node:crypto";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { authorizeRead } from "./sql-reader.ts";
 /** @public Used by the external workspace harness. */
@@ -197,7 +197,7 @@ function quiescenceResetTrigger(name: string, event: string, seed: string): stri
   END;`;
 }
 
-// Keep historical backup records, stop values and transcript_bytes in the hashed schema for existing databases.
+// Keep historical backup records, stop values and transcript_bytes for existing databases.
 const schema = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -812,8 +812,12 @@ export function fewOf(items: string[]) {
   return named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : (named[0] ?? "");
 }
 
-const schemaId = createHash("sha256").update(schema).digest().readInt32BE(0);
-// This additive migration keeps existing workspaces and checkpoints readable.
+// user_version identifies the record format, not the text of CREATE statements. Retain
+// the v0.5.0 number. Earlier writers also hashed SQL comments and the now-unused
+// network_file_refs table. Leave those compatible databases (and their IDs) intact.
+const recordFormat = -1071261106;
+const compatibleFormats = new Set([recordFormat, -665897202 /* v0.3–v0.4 */, 232491506 /* pipe rename */]);
+
 const beforeMessageRefs = -784036270;
 const beforeBudgets = -726817921;
 const beforeObservationsAndDeadlines = -496260161;
@@ -836,34 +840,32 @@ const beforeScopedSharing = 489828055;
 const beforeCanonicalWaits = 990866695;
 const beforeDetach = -1072624592;
 const beforeDecisionRequests = -1206185588;
-// Used by startup migration and the generated operator reference.
-const recordSchemaVersions = {
-  current: schemaId,
-  legacy: [
-    beforeMessageRefs,
-    beforeBudgets,
-    beforeObservationsAndDeadlines,
-    beforeRetainedReadings,
-    beforeTaskCoordination,
-    beforeRunCompletions,
-    beforeTaskSubstrate,
-    beforePredicateNames,
-    beforeAttachments,
-    beforeAttentiveness,
-    beforeBlockedStatus,
-    beforeClosureRelease,
-    beforeElicitations,
-    beforeSideThreads,
-    beforeDismissals,
-    beforePeople,
-    beforeNetworkMail,
-    beforePeerDelivery,
-    beforeScopedSharing,
-    beforeCanonicalWaits,
-    beforeDetach,
-    beforeDecisionRequests,
-  ],
-};
+// Each incompatible predecessor has exactly one upgrade path. Only disposable
+// projections can be invalidated and rebuilt just because their SQL changed.
+const recordUpgrades = new Map<number, (db: DatabaseSync, version: number) => void>([
+  [beforeMessageRefs, migrateDatabase],
+  [beforeBudgets, migrateDatabase],
+  [beforeObservationsAndDeadlines, migrateDatabase],
+  [beforeRetainedReadings, migrateDatabase],
+  [beforeTaskCoordination, migrateDatabase],
+  [beforeRunCompletions, migrateDatabase],
+  [beforeTaskSubstrate, migrateDatabase],
+  [beforePredicateNames, migrateDatabase],
+  [beforeAttachments, migrateDatabase],
+  [beforeAttentiveness, migrateDatabase],
+  [beforeBlockedStatus, migrateDatabase],
+  [beforeClosureRelease, migrateDatabase],
+  [beforeElicitations, migrateAdditive],
+  [beforeSideThreads, migrateAdditive],
+  [beforeDismissals, migrateAdditive],
+  [beforePeople, migrateAdditive],
+  [beforeNetworkMail, migrateAdditive],
+  [beforePeerDelivery, migrateAdditive],
+  [beforeScopedSharing, migrateAdditive],
+  [beforeCanonicalWaits, migrateAdditive],
+  [beforeDetach, migrateAdditive],
+  [beforeDecisionRequests, migrateAdditive],
+]);
 const derivedId = createHash("sha256").update(derived).digest().readInt32BE(0);
 
 // Indexes the searchable text of the entries the condition selects: the leaves a human reads as someone's words, a
@@ -988,7 +990,7 @@ function migrateAdditive(db: DatabaseSync) {
   try {
     upgradeProjections(db);
     migrateNetworkMail(db);
-    db.exec(`PRAGMA user_version = ${schemaId}; COMMIT;`);
+    db.exec(`PRAGMA user_version = ${recordFormat}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -997,7 +999,6 @@ function migrateAdditive(db: DatabaseSync) {
 
 // Only explicitly supported legacy schemas are eligible for upgrade. Never infer compatibility from table names.
 function migrateDatabase(db: DatabaseSync, version: number) {
-  if (!recordSchemaVersions.legacy.includes(version)) return;
   // SQLite requires turning FK enforcement off before a transaction that rebuilds referenced tables.
   db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
   try {
@@ -1021,7 +1022,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
     // the journal/foreign-key pragmas outside the transaction.
     upgradeProjections(db);
     if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("Foreign key violation during schema upgrade.");
-    db.exec(`PRAGMA user_version = ${schemaId}; COMMIT;`);
+    db.exec(`PRAGMA user_version = ${recordFormat}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -1036,31 +1037,18 @@ function openDatabase(path: string) {
   // The previous host may just have died, leaving WAL recovery on another connection.
   db.exec("PRAGMA busy_timeout=5000");
   try {
-    const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-    if (
-      [
-        beforeElicitations,
-        beforeSideThreads,
-        beforeDismissals,
-        beforePeople,
-        beforeNetworkMail,
-        beforePeerDelivery,
-        beforeScopedSharing,
-        beforeCanonicalWaits,
-        beforeDetach,
-        beforeDecisionRequests,
-      ].includes(version)
-    )
-      migrateAdditive(db);
-    else if (!empty) migrateDatabase(db, version);
-    if (!empty && db.prepare("PRAGMA user_version").get()!.user_version !== schemaId) {
-      throw new Refusal(
-        `${path} was written by a different build of Apple Pi. This build cannot open it. Move ${dirname(path)} away, or start with APPLE_PI_STATE_DIR set to another directory.`,
-      );
+    const empty = version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema").get();
+    if (!empty && !compatibleFormats.has(version)) {
+      const upgrade = recordUpgrades.get(version);
+      if (!upgrade)
+        throw new Refusal(
+          `${path} uses an unsupported Apple Pi record format (${version}). Keep the workspace intact and open it with a compatible build. To start separately, set APPLE_PI_STATE_DIR to another directory.`,
+        );
+      upgrade(db, version);
     }
     db.exec(schema);
-    if (empty) db.exec(`PRAGMA user_version = ${schemaId}`);
+    if (empty) db.exec(`PRAGMA user_version = ${recordFormat}`);
     const built =
       db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'derived'").get() &&
       db.prepare("SELECT schema_id FROM derived").get()?.schema_id;

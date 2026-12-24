@@ -1,7 +1,7 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { DatabaseSync } from "node:sqlite";
 
-// Optional, disposable projections. Never put these in either hashed schema: opening an old
+// Optional, disposable projections. Never put these in the record or derived schema: opening an old
 // workspace must not require parsing every entry and every saved stack. The records are
 // append-only, but invalidate on repair too. Older writers can still append without the cache.
 export function installRecordHeaders(db: DatabaseSync) {

@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -28,5 +29,8 @@ jobs:
       - run: node scripts/release.mjs check
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: npm ci
+      - name: Verify workspace upgrades from released writers
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: node scripts/release-upgrades.mjs
       - run: npm run quality
       - run: npm run check:shell
