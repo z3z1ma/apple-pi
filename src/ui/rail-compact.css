@@ -67,9 +67,6 @@
 .rail-strip .row.go svg {
   margin: 0;
 }
-.rail-strip .tasks-access:not(:has(.count)) {
-  display: none;
-}
 .rail-strip .row.go:has(.count) {
   flex-direction: column;
   gap: var(--s1);
@@ -279,12 +276,6 @@
   color: inherit;
   background: none;
   font-size: var(--mono-l);
-}
-.rail-strip .tasks-access {
-  margin: 0;
-}
-.rail-strip .tasks-access [aria-hidden] {
-  display: none;
 }
 .rail-strip .row.go {
   min-height: var(--s6);

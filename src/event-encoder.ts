@@ -14,6 +14,7 @@ export function eventEncoder() {
         const {
           supervisorRevision: _,
           supervisorPaused: _paused,
+          supervisorRunning: _running,
           supervisorSettings: _settings,
           workspaceReport: _report,
           ...shared

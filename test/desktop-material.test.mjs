@@ -26,7 +26,7 @@ createRoot(document.getElementById('root')).render(<div className="app">
 
 const key = "apple-pi-frame-opacity";
 
-test("Mac tint previews and persists without making expanded Places translucent", async (t) => {
+async function workspace(t, entry) {
   const { outputFiles } = await build({
     stdin: { contents: entry, resolveDir: process.cwd(), loader: "tsx" },
     bundle: true,
@@ -58,6 +58,14 @@ test("Mac tint previews and persists without making expanded Places translucent"
       if (file.path.endsWith(".css")) await page.addStyleTag({ content: file.text });
       if (file.path.endsWith(".js")) await page.addScriptTag({ content: file.text });
     }
+  }
+  return { page, launch };
+}
+
+test("Mac tint previews and persists without making expanded Places translucent", async (t) => {
+  const { page, launch: render } = await workspace(t, entry);
+  async function launch(prefs) {
+    await render(prefs);
     await page.getByRole("button", { name: "Settings" }).click();
   }
   const alpha = (selector) =>
@@ -103,4 +111,91 @@ test("Mac tint previews and persists without making expanded Places translucent"
   await page.emulateMedia({ contrast: "more" });
   assert.equal(await slider.isVisible(), false);
   assert.equal(await alpha(".rail-spine"), 255);
+});
+
+const rail = `
+import {createRoot} from 'react-dom/client';
+import './src/ui/tokens.css';
+import './src/ui/base.css';
+import './src/ui/shell.css';
+import {bindViewer} from './src/ui/identity.ts';
+import {Live} from './src/ui/facts.ts';
+import {Rail} from './src/ui/rail.tsx';
+import {Layout,loadLayout} from './src/ui/layout.tsx';
+import {useRoute} from './src/ui/route.ts';
+import {CatchUpSummary} from './src/ui/catch-up-mark.ts';
+import {connectPreferences} from './src/ui/preferences.ts';
+import './src/ui/frame.css';
+import './src/ui/desktop-material.css';
+bindViewer({person:{id:'solo',role:'owner'},people:[]});
+window.writes=[];
+connectPreferences(window.prefs,async patch=>window.writes.push(patch));
+loadLayout();
+const state={cwd:'/work',host:{hostname:'local'},commands:[],terminals:[],browsers:[],extensions:[],views:[],
+ trajectories:[{id:'a',name:'Anna',state:'idle',cwd:'/work',written:6,pending:0,created_at:new Date().toISOString()}],
+ tasks:['ready','draft','blocked','closed','draft'].map((status,id)=>({status,id,participants:[]})),
+ taskRuns:[{id:0,count:2},{id:1,count:1}],elicitations:[{id:1,status:'pending'}],
+ supervisorRunning:true};
+function App(){
+ const {place}=useRoute();
+ return <Live.Provider value={true}><CatchUpSummary.Provider value={{count:125}}>
+ <div className="app"><div className="hostbar"/><div className="body">
+ <Rail state={state} place={place} needs={[]}/><main className="main" tabIndex={0}>{place.view}</main><Layout panel={false}/>
+ </div></div></CatchUpSummary.Provider></Live.Provider>;
+}
+createRoot(document.getElementById('root')).render(<App/>);
+`;
+
+test("Places docks across navigation and Cmd+B leaves the agent column alone", async (t) => {
+  const { page, launch } = await workspace(t, rail);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await launch();
+  const places = page.locator(".place-labels");
+  const width = async (selector) => (await page.locator(selector).boundingBox()).width;
+  await places.waitFor();
+  assert.equal(await page.locator('[data-route="Observations"]').count(), 0);
+  for (const [button, count] of [
+    ['[title="Tasks"]', "2"],
+    ['[title="Decisions"]', "1"],
+    [".browse-agents", "6"],
+    ['[title="Catch up"]', "99+"],
+  ]) {
+    const badge = page.locator(button + " .place-badge");
+    assert.equal(await badge.innerText(), count);
+    assert.ok(await badge.isVisible());
+  }
+  assert.ok(await page.locator(".place-working").isVisible());
+  const full = await width("main");
+  await places.click();
+  const docked = await width("main");
+  assert.equal(full - docked, 136);
+  await page.locator('[title="Tasks"]').click();
+  await page.locator("main").click();
+  assert.equal(await page.locator("main").innerText(), "tasks");
+  assert.equal(await width("main"), docked);
+  const prefs = await page.evaluate(() => window.writes.at(-1));
+  assert.ok(desktopPreferences.safeParse(prefs).success);
+  await launch(prefs);
+  await places.waitFor();
+  assert.equal(await width("main"), docked);
+  await page.locator(".browse-agents").click();
+  const roster = await width(".rail-scroll");
+  assert.ok(roster > 200);
+  await page.keyboard.press("Meta+b");
+  assert.equal(await width(".rail-scroll"), roster);
+  assert.equal(await width(".rail-spine"), 48);
+  await page.keyboard.press("Control+b");
+  assert.equal(await width(".rail-spine"), 184);
+  await page.locator(".rail-edge").press("ArrowRight");
+  assert.equal(await width(".rail-scroll"), roster + 16);
+  await places.click();
+  assert.equal(await width(".rail-scroll"), roster + 16);
+  await places.click();
+  assert.deepEqual(errors, []);
+  await page.setViewportSize({ width: 390, height: 820 });
+  await places.waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 1080, height: 820 });
+  await places.waitFor();
+  assert.equal(await width(".rail-spine"), 184);
 });

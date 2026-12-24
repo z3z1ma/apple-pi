@@ -36,7 +36,6 @@ import {
   TasksGlyph,
   NucleusGlyph,
   DecisionsGlyph,
-  ObservationsGlyph,
   SupervisorGlyph,
   CodebaseGlyph,
   GitGlyph,
@@ -579,19 +578,15 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
   ];
 }
 function recordLines(navigate: (path: string) => void): Line[] {
+  if (!canReadUnderstanding()) return [];
   return [
-    ...(canReadUnderstanding()
-      ? [
-          {
-            id: "supervisor",
-            group: "Go" as const,
-            label: "Supervisor",
-            hint: "Reports and activity",
-            ...destination(navigate, paths.supervisor()),
-          },
-        ]
-      : []),
-    { id: "observations", group: "Go", label: "Observations", ...destination(navigate, paths.observations()) },
+    {
+      id: "supervisor",
+      group: "Go",
+      label: "Supervisor",
+      hint: "Reports and activity",
+      ...destination(navigate, paths.supervisor()),
+    },
   ];
 }
 
@@ -1033,7 +1028,6 @@ const placeGlyphs = new Map([
   ["time", TimeGlyph],
   ["tasks", TasksGlyph],
   ["decisions", DecisionsGlyph],
-  ["observations", ObservationsGlyph],
   ["supervisor", SupervisorGlyph],
   ["codebase", CodebaseGlyph],
   ["git-changes", GitGlyph],

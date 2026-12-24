@@ -10,7 +10,7 @@ export function RegisterFilter({
   focusResult,
 }: {
   placeholder?: string;
-  place: "tasks" | "observations" | "catchUp";
+  place: "tasks" | "catchUp";
   value: string;
   update: (value: string) => void;
   openFirst: () => void;
@@ -19,7 +19,6 @@ export function RegisterFilter({
   const field = useRef<HTMLInputElement>(null);
   const [label, clear] = {
     tasks: ["Filter tasks", "Clear task filter"],
-    observations: ["Filter loaded observations", "Clear observation filter"],
     catchUp: ["Find in this feed", "Clear reply filter"],
   }[place];
   useEffect(() => {

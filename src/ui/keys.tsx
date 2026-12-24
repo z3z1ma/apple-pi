@@ -31,7 +31,7 @@ export const KEYS = {
     tasks: { keys: [["t"]], does: "open Tasks" },
     stop: { keys: [["⌥."]], does: "stop the agent you see" },
     focus: { keys: [["F6", "⇧F6"]], does: "cycle focus between rail, record, composer and side panel" },
-    rail: { keys: [[`${mod}B`]], does: "fold or open the rail" },
+    rail: { keys: [[`${mod}B`]], does: "show or hide Places labels" },
     resize: { keys: [["←", "→"]], does: "resize a focused edge; double-click resets" },
     zoom: { keys: [[`${mod}+`, `${mod}-`]], does: "zoom the workspace in or out" },
     actualSize: { keys: [[`${mod}0`]], does: "reset workspace zoom" },
@@ -70,11 +70,6 @@ export const KEYS = {
       does: "move between decisions on the current page",
     },
     open: { keys: [["Enter"]], does: "open the focused decision" },
-  },
-  observations: {
-    title: "Observations",
-    filter: { keys: [["f"]], does: "filter loaded observations" },
-    open: { keys: [["Enter"]], does: "open the first filter result" },
   },
   tasks: {
     title: "Tasks",

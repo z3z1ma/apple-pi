@@ -19,7 +19,10 @@
 .body {
   /* Keep the preferred widths without starving the reading surface on a smaller window. */
   --reading-min: min(384px, 35vw);
-  --rail-track: clamp(224px, var(--rail), calc(100% - var(--reading-min)));
+  --places-extra: 0px;
+  --rail-min: calc(224px + var(--places-extra));
+  --rail-preferred: calc(var(--rail) + var(--places-extra));
+  --rail-track: clamp(var(--rail-min), var(--rail-preferred), calc(100% - var(--reading-min)));
   display: grid;
   grid-template-columns: var(--rail-track) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -27,7 +30,7 @@
   position: relative;
 }
 .body.with-panel {
-  --rail-track: clamp(224px, var(--rail), calc(100% - 2 * var(--reading-min)));
+  --rail-track: clamp(var(--rail-min), var(--rail-preferred), calc(100% - 2 * var(--reading-min)));
   --panel-track: clamp(240px, var(--panel), calc(100% - var(--rail-track) - var(--reading-min)));
   grid-template-columns: var(--rail-track) minmax(0, 1fr) var(--panel-track);
 }
@@ -1010,7 +1013,7 @@ dialog.key-sheet[open] {
   /* A narrow workbench swaps its reading surface, not the whole view. */
   .body.with-panel[data-place="codebase"] {
     --codebase-column: 2;
-    --rail-track: clamp(224px, var(--rail), calc(100% - var(--reading-min)));
+    --rail-track: clamp(var(--rail-min), var(--rail-preferred), calc(100% - var(--reading-min)));
     grid-template-columns: var(--rail-track) minmax(0, 1fr);
   }
   .body.with-panel[data-place="codebase"] :is(.panel-edge, .panel-even) {
@@ -1234,6 +1237,10 @@ dialog.key-sheet[open] {
 }
 
 @media (width > 760px) {
+  .body:has(> .drawer > .rail > .rail-spine[data-labels]) {
+    --places-extra: 136px;
+    --spine: calc(48px + var(--places-extra));
+  }
   :root .body:has(> .drawer > .rail[data-solo]) {
     --rail-track: var(--spine);
   }

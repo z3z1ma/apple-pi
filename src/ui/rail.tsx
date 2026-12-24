@@ -1,3 +1,5 @@
+import { useCardFacts } from "./task-board.tsx";
+import { taskLane } from "./task-lane.ts";
 import { useRoomStatus } from "./workspace-rooms.ts";
 import { useDirectory } from "./remote-directory.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
@@ -76,14 +78,21 @@ import { chooseMachine } from "./remote-start.tsx";
 import { useRailDrag, useRailOrder } from "./rail-drag.ts";
 import { agentFileDrop } from "./rail-drop.ts";
 import { Kbd, KEYS, openKeySheet, typing } from "./keys.tsx";
-import { RailToggle, useDesktopRail, useCompactRail, openRail, toggleRail } from "./layout.tsx";
+import {
+  togglePlaces,
+  usePlacesLabels,
+  RailToggle,
+  useDesktopRail,
+  useCompactRail,
+  openRail,
+  toggleRail,
+} from "./layout.tsx";
 import {
   agentStyle,
   CatchUpGlyph,
   TimeGlyph,
   DecisionsGlyph,
   SupervisorGlyph,
-  ObservationsGlyph,
   GitGlyph,
   HumanMark,
   Mark,
@@ -672,7 +681,7 @@ function useAgentKeys(
         }
       }
     }
-    const registerFilter = place.view === "tasks" || (place.view === "observations" && place.id === undefined);
+    const registerFilter = place.view === "tasks";
     function plainKey(event: KeyboardEvent) {
       switch (event.key) {
         case "f":
@@ -1916,35 +1925,59 @@ function nucleusPath(state: HostState | undefined, place: Place) {
     ? paths.nucleus(place.name)
     : paths.home;
 }
-function TaskAccess({ state, needs }: { state: HostState | undefined; needs: Need[] }) {
-  const open = state?.tasks.filter((task) => task.status !== "closed") ?? [];
-  const asks = needs.some((need) => need.task !== null && open.some((task) => task.id === need.task));
+function unreadMessages(tiers: Tiers) {
+  let total = 0;
+  for (const [name, count] of tiers.unseen) {
+    if (!tiers.done.has(name) && !tiers.snoozed.has(name)) total += count;
+  }
+  return total;
+}
+
+function openDecisionCount(state: HostState | undefined) {
+  const forms = state?.elicitations?.filter((e) => e.status === "pending") ?? [];
+  const discussions = state?.consultations?.filter((c) => c.elicitationId === null) ?? [];
+  return forms.length + discussions.length;
+}
+
+function PlaceBadge({ count, label }: { count: number | undefined; label: string }) {
+  if (!count) return null;
+  const description = `${count} ${label}`;
   return (
-    <>
-      {asks && <i className="need-dot" />}
-      <span className="tasks-access">
-        {open.length > 0 && <span className="count">{open.length}</span>}
-        <span aria-hidden="true">
-          <Kbd of={KEYS.anywhere.tasks} />
-        </span>
-      </span>
-    </>
+    <span className="place-badge" title={description} aria-label={description} role="img">
+      {count > 99 ? "99+" : count}
+    </span>
   );
+}
+
+function TaskBadge({ state }: { state: HostState }) {
+  const facts = useCardFacts(state, state.tasks);
+  const count = state.tasks.filter((task) => {
+    const lane = taskLane(task, Boolean(facts.get(task.id)?.running));
+    return lane === "ready" || lane === "in work";
+  }).length;
+  return <PlaceBadge count={count} label="ready or in work" />;
+}
+
+function SupervisorDot({ state }: { state: HostState | undefined }) {
+  const live = useContext(Live);
+  return live && state?.supervisorRunning ? (
+    <span className="place-working" title="Review in progress" role="img" aria-label="Review in progress" />
+  ) : null;
 }
 
 // The workspace's places: Nucleus, time and the tasks, then the views agents made for the whole workspace.
 function Navigation({
   state,
   place,
-  needs,
+  unread,
   tool,
 }: {
   state?: HostState | undefined;
   place: Place;
-  needs: Need[];
+  unread: number;
   tool: ReturnType<typeof useToolRail>;
 }) {
-  const shortcuts = useRailShortcuts(tool, state);
+  const shortcuts = useRailShortcuts(tool, state, unread);
   const count = useContext(CatchUpSummary)?.count;
   const root = projectDestination(useViewRoot());
   const mapPath = nucleusPath(state, place);
@@ -1974,7 +2007,6 @@ function Navigation({
       "catchUp",
       "decisions",
       "supervisor",
-      "observations",
       "codebase",
       "changes",
       "terminals",
@@ -2009,11 +2041,7 @@ function Navigation({
       >
         <CatchUpGlyph />
         <span className="rail-label">Catch up</span>
-        {count !== undefined && (
-          <span aria-hidden="true" className="count catch-count">
-            {count}
-          </span>
-        )}
+        <PlaceBadge count={count} label="unread results" />
       </Destination>
     ),
     time: (
@@ -2039,7 +2067,7 @@ function Navigation({
           <path d="M9 4h7M9 9h7M9 14h7M2 4l1 1 3-3M2 9l1 1 3-3M2 14l1 1 3-3" />
         </svg>
         <span className="rail-label">Tasks</span>
-        <TaskAccess state={state} needs={needs} />
+        {state && <TaskBadge state={state} />}
       </Destination>
     ),
     decisions: (
@@ -2051,7 +2079,7 @@ function Navigation({
       >
         <DecisionsGlyph />
         <span className="rail-label">Decisions</span>
-        {needs.some((n) => "elicitation" in n || "consultation" in n) && <i className="need-dot" />}
+        <PlaceBadge count={openDecisionCount(state)} label="open decisions" />
       </Destination>
     ),
     supervisor: canReadUnderstanding() && (
@@ -2063,17 +2091,7 @@ function Navigation({
       >
         <SupervisorGlyph />
         <span className="rail-label">Supervisor</span>
-      </Destination>
-    ),
-    observations: (
-      <Destination
-        drag={nav.drag("observations", paths.observations())}
-        title="Observations"
-        path={paths.observations()}
-        current={place.view === "observations"}
-      >
-        <ObservationsGlyph />
-        <span className="rail-label">Observations</span>
+        <SupervisorDot state={state} />
       </Destination>
     ),
     codebase: (
@@ -2181,7 +2199,7 @@ function useToolRail(place: Place, compact: boolean, hasViews: boolean) {
   return { active: compact ? undefined : panel, panel, show, dismiss };
 }
 
-function useRailShortcuts(tool: ReturnType<typeof useToolRail>, state: HostState | undefined) {
+function useRailShortcuts(tool: ReturnType<typeof useToolRail>, state: HostState | undefined, unread: number) {
   const suggested = useViewRoot();
   const agents = useSection("agents");
   const { active, show, dismiss } = tool;
@@ -2233,14 +2251,16 @@ function useRailShortcuts(tool: ReturnType<typeof useToolRail>, state: HostState
         {" "}
         <button
           className="browse-agents"
-          title={active === "agents" && agents.expanded ? "Hide agents" : "Browse agents"}
-          aria-label="Browse agents"
+          title={active === "agents" && agents.expanded ? "Hide agents" : "Show agents"}
+          aria-label={active === "agents" && agents.expanded ? "Hide agents" : "Show agents"}
+          aria-description={unread ? `${unread} unread messages` : undefined}
           aria-expanded={active === "agents" && agents.expanded}
           onClick={() => jump("agents")}
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M3 3.5h9v8H7L3 14zm12 4h2V17l-4-2H9" />
           </svg>
+          <PlaceBadge count={unread} label="unread messages" />
         </button>
       </div>
     ),
@@ -2338,59 +2358,25 @@ function RailUtilities({ model, state, compact }: Pick<RailProps, "model" | "sta
     </div>
   );
 }
-// Expand the existing buttons over the canvas, not a second copy of the
-// navigation. The roster, reading position and split widths don't change.
 function PlacesSpine({ children }: { children: ReactNode }) {
   const desktop = useDesktopRail();
-  const [labels, setLabels] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!labels) return;
-    if (!desktop) return setLabels(false);
-    function outside(event: Event) {
-      if (!ref.current?.contains(event.target as Node)) setLabels(false);
-    }
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("focusin", outside, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("focusin", outside, true);
-    };
-  }, [desktop, labels]);
+  const labels = usePlacesLabels();
   return (
-    <div
-      ref={ref}
-      className="rail-spine"
-      data-labels={labels || undefined}
-      onClick={(event) => {
-        if (labels && (event.target as Element).closest("button") !== toggle.current) setLabels(false);
-      }}
-      onKeyDown={(event) => {
-        if (!labels || event.key !== "Escape" || (event.target as Element).closest(":popover-open")) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setLabels(false);
-        toggle.current?.focus();
-      }}
-    >
+    <div className="rail-spine" data-labels={(desktop && labels) || undefined}>
       {desktop && (
         <button
           type="button"
-          ref={toggle}
           className="row go place-labels"
           aria-expanded={labels}
           aria-label="Places"
-          title={labels ? "Hide navigation labels" : "Show navigation labels"}
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            setLabels(!labels);
-          }}
+          title={`${labels ? "Hide" : "Show"} navigation labels · ${KEYS.anywhere.rail.keys[0]?.[0]}`}
+          onClick={togglePlaces}
         >
           <svg viewBox="0 0 18 18" aria-hidden="true">
             <path d="M2.5 4h13m-13 5h13m-13 5h13" />
           </svg>
           <span className="rail-label">Places</span>
+          {labels && <Kbd of={KEYS.anywhere.rail} />}
         </button>
       )}
       {children}
@@ -2400,7 +2386,8 @@ function PlacesSpine({ children }: { children: ReactNode }) {
 function RailDrawer({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
   const sections = useSections(place.view);
   const tool = useToolRail(place, compact, Boolean(state?.views.length));
-  const navigation = <Navigation tool={tool} state={state} place={place} needs={needs} />;
+  const unread = useUnreadMessages(model);
+  const navigation = <Navigation tool={tool} state={state} place={place} unread={unread} />;
   const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen }, tool.dismiss);
   return (
     <div id="drawer" className="drawer" popover="auto">
@@ -2475,4 +2462,11 @@ function SessionCount() {
       {count}
     </span>
   ) : null;
+}
+
+function useUnreadMessages(model: RailModel | null) {
+  const owners = useOwners();
+  let unread = model ? unreadMessages(model.tiers) : 0;
+  for (const owner of owners.values()) if (owner.live) unread += unreadMessages(owner.tiers);
+  return unread;
 }

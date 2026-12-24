@@ -774,6 +774,8 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
   switch (target.view) {
     case "tasks":
       return taskRegisterLabel(new URL(path, location.origin).searchParams);
+    case "observation":
+      return `Observation #${target.id}`;
     case "task":
       return taskTabLabel(target.id, state);
     case "place":
@@ -795,7 +797,6 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
         nucleus: "Nucleus",
         timeline: "Time",
         decisions: "Decisions",
-        observations: "Observations",
         supervisor: "Supervisor",
         changes: "Git changes",
         codebase: "Codebase",

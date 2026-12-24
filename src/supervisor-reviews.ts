@@ -143,6 +143,7 @@ export function reviews(db: DatabaseSync) {
   }
   return {
     workspaceReport: () => (latest.get()?.id as string | undefined) ?? null,
+    supervisorRunning: () => !!active.get(),
     supervisorRevision: () => String(revision.get()!.value),
     reviewed: (run: string) => !!reviewed.get(run),
     enqueueReview(agent?: string) {

@@ -701,7 +701,7 @@ export function HostBar({
             <Kbd of={KEYS.anywhere.palette} />
           </button>
           <span className="bar-rest" />
-          {(["changes", "tasks", "task", "timeline", "place", "catchUp", "observations"] as string[]).includes(
+          {(["changes", "tasks", "task", "timeline", "place", "catchUp", "observation"] as string[]).includes(
             place.view,
           ) && (
             <button

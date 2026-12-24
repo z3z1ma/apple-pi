@@ -110,7 +110,7 @@ import { SessionIndex } from "./session-index.tsx";
 import { TerminalView } from "./terminal.tsx";
 import { DecisionsPage } from "./decision-history.tsx";
 import { Supervisor } from "./supervisor.tsx";
-import { Observations } from "./observations.tsx";
+import { ObservationDetail } from "./observations.tsx";
 import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 import { provideLibraries } from "./views/drawing.tsx";
@@ -173,7 +173,7 @@ async function openReference(place: Place, setRefusal: (message: string) => void
 function openNonView(ref: string, setRefusal: (message: string) => void) {
   const decision = decisionPath(ref);
   if (decision) return go(decision);
-  if (/^observation:\d+$/.test(ref)) return go(paths.observations(Number(ref.slice(12))));
+  if (/^observation:\d+$/.test(ref)) return go(paths.observation(Number(ref.slice(12))));
   if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
   if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
   if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
@@ -414,8 +414,7 @@ function renderPlace({
     nextPaneFrame(() => handle.current?.insert(text));
   }
 
-  if (place.view === "observations")
-    return <Observations state={state} {...(place.id === undefined ? {} : { id: place.id })} />;
+  if (place.view === "observation") return <ObservationDetail key={place.id} state={state} id={place.id} />;
   if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.browsers)} />;
   if (place.view === "terminal")
     return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.terminals)} onQuote={quoteTerminal} />;

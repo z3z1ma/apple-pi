@@ -461,6 +461,7 @@ export async function createHost({
       host: identity,
       workspaceCreatedAt,
       supervisorPaused: paused,
+      supervisorRunning: store.supervisorRunning(),
       supervisorSettings: supervisorSettings(),
       supervisorRevision: store.supervisorRevision(),
       workspaceReport: store.workspaceReport(),

@@ -2,7 +2,6 @@ import { personalKey } from "./identity.ts";
 // The workspace's proportions, which the human sets and this browser keeps: the rail's and the side panel's widths,
 // the rail folded to a compact strip, and the panel sharing the page evenly with the record.
 import { useLayoutEffect, useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
-import { KEYS } from "./keys.tsx";
 import { decodePreference, layoutPreference, savePreference } from "./preferences.ts";
 
 type Layout = ReturnType<typeof layoutPreference.parse>;
@@ -51,12 +50,17 @@ export const openRail = () => {
   if (layout.folded && desktopRail.matches) save({ folded: false });
 };
 export const toggleRail = () => save({ folded: !layout.folded });
+export const togglePlaces = () => save({ labels: !layout.labels });
+export const usePlacesLabels = () => Boolean(useLayout().labels);
 export const toggleEven = () => save({ even: !evenSplit() });
 
 function Edge({ side }: { side: "rail" | "panel" }) {
   const ref = useRef<HTMLDivElement>(null);
   const pane = () => document.querySelector(side === "rail" ? ".rail" : ".body > .panel")!;
   const width = () => Math.round(pane().getBoundingClientRect().width);
+  // Store the sidebar width independently of the extra room for Places labels.
+  const preferredWidth = () =>
+    width() - (side === "rail" ? parseFloat(getComputedStyle(pane()).getPropertyValue("--places-extra")) || 0 : 0);
   // Report the rendered width, not the preference (which may be capped, or overridden by Even split).
   useLayoutEffect(() => {
     // Disconnect before split teardown; a queued measurement must never look
@@ -74,7 +78,7 @@ function Edge({ side }: { side: "rail" | "panel" }) {
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
     const startX = event.clientX;
-    const startWidth = width();
+    const startWidth = preferredWidth();
     const root = document.documentElement;
     let moved = false;
     const move = (e: globalThis.PointerEvent) => {
@@ -86,7 +90,7 @@ function Edge({ side }: { side: "rail" | "panel" }) {
     };
     const end = () => {
       handle.removeEventListener("pointermove", move);
-      if (moved) save({ [side]: width(), ...(side === "panel" ? { even: false } : {}) });
+      if (moved) save({ [side]: preferredWidth(), ...(side === "panel" ? { even: false } : {}) });
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("lostpointercapture", end, { once: true });
@@ -95,12 +99,12 @@ function Edge({ side }: { side: "rail" | "panel" }) {
     const step = { ArrowLeft: -STEP, ArrowRight: STEP }[event.key];
     if (!step) return;
     event.preventDefault();
-    const next = width() + (side === "rail" ? step : -step);
+    const next = preferredWidth() + (side === "rail" ? step : -step);
     // Apply first so a resize at a constraint doesn't overwrite the preference with an unreachable width.
     const root = document.documentElement;
     if (side === "panel") root.removeAttribute("data-panel-even");
     root.style.setProperty(`--${side}`, `${next}px`);
-    save({ [side]: width(), ...(side === "panel" ? { even: false } : {}) });
+    save({ [side]: preferredWidth(), ...(side === "panel" ? { even: false } : {}) });
   }
   return (
     <div
@@ -142,7 +146,7 @@ export function RailToggle({ compact }: { compact: boolean }) {
       type="button"
       className="rail-toggle"
       onClick={toggleRail}
-      title={`${label} · ${KEYS.anywhere.rail.keys[0]?.[0]}`}
+      title={label}
       aria-label={label}
       aria-expanded={!compact}
     >
@@ -163,13 +167,16 @@ export function Layout({ panel, noRail = false }: { panel: boolean; noRail?: boo
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       if (
+        !desktopRail.matches ||
+        event.altKey ||
+        event.defaultPrevented ||
         !(event.metaKey || event.ctrlKey) ||
         event.key !== "b" ||
         (event.target instanceof HTMLElement && event.target.closest(".xterm"))
       )
         return;
       event.preventDefault();
-      toggleRail();
+      if (!event.repeat) togglePlaces();
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);

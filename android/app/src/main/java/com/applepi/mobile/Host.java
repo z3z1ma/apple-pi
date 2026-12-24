@@ -20,7 +20,7 @@ final class Host {
       Pattern.compile("(?:https://)?([a-z0-9.-]+|\\[[a-f0-9:.]+\\])(?::([1-9][0-9]{0,4}))?/?");
   private static final Pattern WORKSPACE =
       Pattern.compile(
-          "/(?:(?:nucleus|task|agent|t|terminal|browser|view|decisions|supervisor|observations|network|tasks|files|floor|changes|timeline|catch-up)(?:/[^?#]*)?)?(?:\\?[^#]*)?");
+          "/(?:observations/[0-9]+|(?:nucleus|task|agent|t|terminal|browser|view|decisions|supervisor|network|tasks|files|floor|changes|timeline|catch-up)(?:/[^?#]*)?)?(?:\\?[^#]*)?");
 
   final String origin, credential, route, pin;
   final NetworkHint hint;

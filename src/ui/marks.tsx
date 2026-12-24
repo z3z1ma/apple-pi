@@ -151,14 +151,6 @@ export function SupervisorGlyph() {
   );
 }
 
-export function ObservationsGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
-    </svg>
-  );
-}
-
 export function CodebaseGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

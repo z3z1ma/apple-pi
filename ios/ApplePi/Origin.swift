@@ -33,7 +33,7 @@ struct Origin {
         guard owns(candidate), let candidate, candidate.absoluteString.count <= 16384,
               let parts = URLComponents(url: candidate, resolvingAgainstBaseURL: false),
               parts.queryItems?.contains(where: { $0.name == "network" }) != true,
-              parts.percentEncodedPath.wholeMatch(of: #/\/(?:(?:nucleus|task|agent|t|terminal|browser|view|decisions|supervisor|observations|network|tasks|files|changes|timeline|catch-up)(?:/.*)?)?/#) != nil,
+              parts.percentEncodedPath.wholeMatch(of: #/\/(?:observations/[0-9]+|(?:nucleus|task|agent|t|terminal|browser|view|decisions|supervisor|network|tasks|files|changes|timeline|catch-up)(?:/.*)?)?/#) != nil,
               !parts.path.contains("\\"), !parts.path.split(separator: "/").contains("..") else { return "/" }
         return parts.percentEncodedPath + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
     }

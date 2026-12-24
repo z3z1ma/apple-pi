@@ -64,7 +64,6 @@
     grid-template-columns: minmax(0, 1fr);
     margin: 0;
   }
-  .rail-spine .tasks-access,
   .rail-spine .count {
     display: none;
   }
@@ -163,8 +162,7 @@
     color: var(--fg);
     box-shadow: inset 0 0 0 1px var(--shadow-lift);
   }
-  .rail-spine .rail-label,
-  .rail-spine .tasks-access [aria-hidden] {
+  .rail-spine .rail-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -181,14 +179,6 @@
     background: var(--bg);
     color: var(--fg-2);
     border-radius: 4px;
-  }
-  .rail-spine .row.go .need-dot {
-    position: absolute;
-    top: 1px;
-    left: 2px;
-  }
-  .rail-spine .tasks-access {
-    display: contents;
   }
   .rail-scroll > :first-child .sec-h,
   .rail-scroll > .roster:first-child .roster-tools {
@@ -951,23 +941,6 @@
 .destination:has([data-place="codebase"]) {
   margin-top: var(--s2);
 }
-.tasks-access {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  margin-left: auto;
-}
-.rail:not(.rail-strip) .tasks-access .count {
-  font-size: var(--mono);
-  color: var(--fg-2);
-}
-.row.go > .need-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--attn-mark);
-}
-
 /* Live commands */
 .machine {
   font: 400 var(--mono-s)/1.4 var(--f-mono);
@@ -1568,8 +1541,7 @@ button.proc:active {
   .rail-spine .rail-jump > button.spine-settings {
     order: 4;
   }
-  .rail-spine .row.go .count,
-  .rail-spine .row.go .need-dot {
+  .rail-spine .row.go .count {
     display: none;
   }
   .rail:not(.rail-strip) .rail-scroll {
@@ -2760,17 +2732,10 @@ button.proc:active {
       box-shadow: none;
     }
     &[data-labels] {
-      /* Labels float above the roster or document, never directly over the desktop. */
       background: var(--bg-float);
-      position: relative;
-      z-index: 9;
-      width: 184px;
-      border-radius: 0 10px 10px 0;
-      box-shadow:
-        0 0 0 1px var(--line),
-        8px 8px 26px rgb(0 0 0 / 18%);
+      box-shadow: inset -1px 0 var(--line);
       & :is(.row.go, .rail-jump > button) {
-        width: 170px;
+        width: calc(var(--spine) - 14px);
         justify-content: flex-start;
         padding: 0 8px;
         gap: 12px;
@@ -2780,7 +2745,7 @@ button.proc:active {
       }
       & > .rail-toggle {
         display: flex;
-        width: 170px;
+        width: calc(var(--spine) - 14px);
         padding-left: 8px;
         gap: 12px;
         font: 500 13px var(--f-sans);
@@ -2797,9 +2762,18 @@ button.proc:active {
         height: auto;
         clip-path: none;
       }
-      & .place-labels {
+      & .row.go.place-labels {
+        background: transparent;
+        box-shadow: none;
         font-weight: 620;
         color: var(--fg);
+      }
+      & .row.go.place-labels:hover {
+        background: var(--bg-3);
+      }
+      & .place-labels .kbd {
+        margin-left: auto;
+        color: var(--fg-3);
       }
       & .destination:has([data-place="codebase"])::before {
         width: calc(100% - 26px);
@@ -2826,5 +2800,58 @@ button.proc:active {
     position: absolute;
     right: 3px;
     top: 3px;
+  }
+}
+
+/* Keep the hit target and icon fixed as counts change. */
+.rail-spine :is(.place-badge, .place-working) {
+  flex: none;
+  margin-left: auto;
+  border-radius: 999px;
+  background: var(--cyan);
+  color: var(--bg);
+  pointer-events: auto;
+}
+.rail-spine .place-badge {
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  font: 680 11px/1 var(--f-sans);
+  font-variant-numeric: tabular-nums;
+}
+.rail-spine [data-route="Decisions"] .place-badge {
+  background: var(--attn);
+}
+.rail-spine [data-route="Tasks"] .place-badge,
+.rail-spine .place-working {
+  background: var(--ok);
+}
+.rail-spine .place-working {
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+}
+@media (width > 760px) {
+  .rail-spine:not([data-labels]) :is(.place-badge, .place-working) {
+    position: absolute;
+    top: -3px;
+    right: -5px;
+    box-shadow: 0 0 0 1.5px var(--gutter);
+  }
+  .rail-spine:not([data-labels]) .place-working {
+    top: 2px;
+  }
+  .rail-spine:not([data-labels]) .place-badge {
+    height: 15px;
+    min-width: 15px;
+    padding: 0 3px;
+  }
+  .rail-spine:not([data-labels]) button:has(.place-badge) svg {
+    transform: translate(-1px, 2px);
+  }
+  .rail-spine[data-labels] .rail-jump .place-badge {
+    order: 1;
   }
 }

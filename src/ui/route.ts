@@ -31,7 +31,7 @@ export type Place =
   | { view: "codebase" }
   | { view: "decisions"; decision?: { type: "elicitation" | "consultation"; id: number; revision?: number } }
   | { view: "supervisor"; id?: string }
-  | { view: "observations"; id?: number }
+  | { view: "observation"; id: number }
   | { view: "place"; agent: string; name: string };
 
 const enc = encodeURIComponent;
@@ -83,7 +83,7 @@ export const paths = {
   decision: (type: "elicitation" | "consultation", id: number, revision?: number) =>
     `/decisions/${type === "consultation" ? "consultation/" : ""}${id}${revision ? `@${revision}` : ""}`,
   supervisor: (id?: string) => (id ? `/supervisor/${enc(id)}` : "/supervisor"),
-  observations: (id?: number) => `/observations${id === undefined ? "" : `/${id}`}`,
+  observation: (id: number) => `/observations/${id}`,
   trajectory: (name: string, entry?: string, line?: string) =>
     `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
   task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
@@ -140,9 +140,8 @@ function recordPlace(path: string): Place | undefined {
   if (path === paths.supervisor()) return { view: "supervisor" };
   const report = /^\/supervisor\/([^/]+)$/.exec(path)?.[1];
   if (report) return { view: "supervisor", id: decodeURIComponent(report) };
-  const observation = /^\/observations(?:\/(\d+))?$/.exec(path);
-  if (observation)
-    return observation[1] ? { view: "observations", id: Number(observation[1]) } : { view: "observations" };
+  const observation = /^\/observations\/(\d+)$/.exec(path);
+  if (observation) return { view: "observation", id: Number(observation[1]) };
   return undefined;
 }
 

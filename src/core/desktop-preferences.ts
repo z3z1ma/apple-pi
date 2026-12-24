@@ -22,6 +22,7 @@ export const soundId = z.enum(["chime", "bubble", "arcade", "sparkle"]);
 export const layoutPreference = z.object({
   rail: z.number().optional(),
   panel: z.number().optional(),
+  labels: z.boolean().optional(),
   folded: z.boolean().optional(),
   even: z.boolean().optional(),
 });
