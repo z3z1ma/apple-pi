@@ -103,7 +103,7 @@ export function createExtensions({
     if (file.kind === "view") return null;
     if (file.kind === "service") return null;
     if (!madeName.test(file.name)) return `its name ${file.name} is not lower-case letters, digits and hyphens`;
-    if (hostOperations.includes(file.name)) return `${file.name} is a host operation`;
+    if (hostOperations.includes(file.name)) return `${file.name} is reserved by the host`;
     const holder = taken.get(file.name);
     if (holder) return `${holder.path} has the name ${file.name}`;
     taken.set(file.name, file);
@@ -209,24 +209,10 @@ export function createExtensions({
         task,
         revision,
         state,
-        description: descriptionOf(path) ?? "",
+        description: descriptionOf(path, revision) ?? "",
         parameters: {},
       }))
       .filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
-  }
-
-  function help(word: string) {
-    const all = operations();
-    if (!word)
-      return `\n${all.length} operation${all.length === 1 ? " was" : "s were"} made by agents; GET /api/ops?q=<word> lists the operations whose name or description has the word.`;
-    const matched = describe(word);
-    if (!matched.length) return `No operation made by agents has ${word} in its name or description.`;
-    return matched
-      .map(
-        (file) =>
-          `${file.name} (by ${file.owner}${file.task === null ? "" : `, task ${file.task}`}${file.state === "stopped" ? ", stopped" : ""})\n  ${file.description}`,
-      )
-      .join("\n");
   }
 
   // At start, a service waits for the human after a crash or a restore, and so does one of the workspace whose
@@ -248,7 +234,6 @@ export function createExtensions({
     operation,
     names: () => operations().map((file) => file.name),
     list,
-    help,
     answer: services.answer,
     pause: services.pause,
     async close() {

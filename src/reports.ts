@@ -1,11 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { fallbackHeaders } from "./record-headers.ts";
 import { statsProjectionsSchema } from "./report-projections.ts";
-import { coordinationReport } from "./diagnostics.ts";
 import { inspectionReports } from "./inspection-reports.ts";
 import { usageHistory } from "./usage-history.ts";
 
-const reports = { ...inspectionReports, stats: coordinationReport, usage: usageHistory };
+const reports = { ...inspectionReports, usage: usageHistory };
 export type ReportName = keyof typeof reports;
 export type ReportArgs<K extends ReportName> =
   Parameters<(typeof reports)[K]> extends [DatabaseSync, ...infer A] ? A : never;

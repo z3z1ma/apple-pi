@@ -372,7 +372,7 @@ function goToView(to: string) {
 }
 export const openView = (task: number, path: string) => goToView(paths.task(task, path));
 export const pinPlace = (v: HostState["views"][number]) =>
-  api.operation("link", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
+  api.operation("record", { from: "human", relation: v.pinned ? "unpinned" : "pinned", to: `file:${v.path}` });
 
 export const openPlace = (agent: string, path: string) => goToView(paths.place(agent, path));
 function leaveView(home: Home) {

@@ -31,6 +31,7 @@ export const resourceFile = (path: string) =>
       ? join(packageRoot, path)
       : join(runtimeRoot, path));
 const nativeCommand = {
+  cli: "",
   "browser-agent-cli": " __browser",
   "instruments/check": " check-view",
   "instruments/preview": " preview-view",
@@ -41,4 +42,4 @@ const shellPath = (path: string) =>
 export const runtimeCommand = (path: keyof typeof nativeCommand) =>
   native
     ? `${shellPath(process.execPath)}${nativeCommand[path]}`
-    : `${path === "browser-agent-cli" ? shellPath(process.execPath) : "node"} ${shellPath(runtimeFile(path))}`;
+    : `${path.endsWith("cli") ? shellPath(process.execPath) : "node"} ${shellPath(runtimeFile(path))}`;

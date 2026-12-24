@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { DeliverySummary } from "./core/tool-results.d.ts";
 
 // Keep only undelivered payloads. The immutable route and receipt survive
 // cancellation, expiry and acceptance, so an old key can never retarget mail.
@@ -130,7 +131,7 @@ export function deliveryStore(db: DatabaseSync) {
         min(retry) FILTER (WHERE status='queued') AS earliestRetryMs,
         min(expires) FILTER (WHERE status='queued') AS earliestExpiryMs
         FROM network_delivery JOIN network_outbox USING(id) WHERE scope=? AND actor=?`)
-        .get(scope, actor);
+        .get(scope, actor) as DeliverySummary;
     },
     pending(scope: string) {
       return !!db

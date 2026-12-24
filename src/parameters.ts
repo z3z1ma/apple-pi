@@ -59,37 +59,32 @@ const spawn = Type.Object({
     }),
   ),
 });
+const strict = { additionalProperties: false };
+const forkFields = {
+  message: Type.String(),
+  refs: Type.Optional(Type.Array(Type.String(), { description: "References for first message." })),
+  detach,
+  ...model,
+  budget: Type.Optional(budgetTarget),
+  task: Type.Optional(Type.Integer({ minimum: 1, description: "Initial task owner, not membership." })),
+  deadline: Type.Optional(deadline),
+  model: Type.Optional(Type.String({ description: "provider/id or unique suffix; inherits from source." })),
+  cwd: Type.Optional(Type.String({ description: "Working directory; default from's." })),
+  namespace: Type.Optional(
+    Type.Boolean({
+      description: "Use task workspace instead of cwd. Not a sandbox.",
+    }),
+  ),
+};
+export const sideThreadParameters = Type.Object(
+  { from: Type.String(), entry: Type.Optional(Type.String()), ...forkFields },
+  strict,
+);
+const decisionRef = Type.String({ pattern: "^(decision|elicitation|consultation):[1-9][0-9]*$" });
+const actions = ["join", "leave", "rename", "draft", "ready", "block", "close", "results"] as const;
 export const parameters = {
   spawn,
-  fork: Type.Object({
-    name: Type.Optional(Type.String({ description: "New agent name; required unless sideThread is true." })),
-    from: Type.String(),
-    entry: Type.Optional(
-      Type.String({
-        description:
-          "Committed entry id; required unless sideThread is true, when omission means the latest committed cut.",
-      }),
-    ),
-    message: Type.String(),
-    refs: Type.Optional(Type.Array(Type.String(), { description: "References for first message." })),
-    detach,
-    sideThread: Type.Optional(
-      Type.Boolean({
-        description: "Human only: generate an internal name and present this normal fork as a Side-Thread.",
-      }),
-    ),
-    ...model,
-    budget: Type.Optional(budgetTarget),
-    task: Type.Optional(Type.Integer({ minimum: 1, description: "Initial task owner, not membership." })),
-    deadline: Type.Optional(deadline),
-    model: Type.Optional(Type.String({ description: "provider/id or unique suffix; inherits from source." })),
-    cwd: Type.Optional(Type.String({ description: "Working directory; default from's." })),
-    namespace: Type.Optional(
-      Type.Boolean({
-        description: "Use task workspace instead of cwd. Not a sandbox.",
-      }),
-    ),
-  }),
+  fork: Type.Object({ name: Type.String(), from: Type.String(), entry: Type.String(), ...forkFields }, strict),
   send: Type.Object({
     message: Type.String(),
     attachments,
@@ -107,17 +102,21 @@ export const parameters = {
     ),
     id: Type.Optional(Type.String()),
   }),
-  observe: Type.Object({
-    body: Type.String({ minLength: 1 }),
-    subject: Type.Optional(Type.String()),
-    refs: Type.Optional(Type.Array(Type.String())),
-  }),
-  link: Type.Object({
-    from: Type.String(),
-    relation: Type.String(),
-    to: Type.String(),
-    note: Type.Optional(Type.String()),
-  }),
+  record: Type.Object(
+    {
+      body: Type.Optional(Type.String({ minLength: 1 })),
+      subject: Type.Optional(Type.String()),
+      refs: Type.Optional(Type.Array(Type.String())),
+      from: Type.Optional(Type.String()),
+      relation: Type.Optional(Type.String()),
+      to: Type.Optional(Type.String()),
+      note: Type.Optional(Type.String()),
+      decision: Type.Optional(decisionRef),
+      kind: Type.Optional(Type.Enum(["implementation", "concern", "outcome", "revisited"])),
+      successor: Type.Optional(decisionRef),
+    },
+    strict,
+  ),
   task_create: Type.Object({
     title: Type.String(),
     body: Type.Optional(Type.String()),
@@ -132,16 +131,62 @@ export const parameters = {
     parent: Type.Optional(Type.Integer()),
     deadline: Type.Optional(deadline),
   }),
-  task_rename: Type.Object({ task: Type.Integer(), title: Type.String() }),
-  task_status: Type.Object({
-    task: Type.Integer(),
-    status: Type.Enum(["draft", "ready", "blocked", "closed"]),
-    reason: Type.Optional(Type.String({ description: "Required nonblank blocker reason when setting blocked." })),
-    refs: Type.Optional(
-      Type.Array(Type.String(), { description: "Optional references supporting the blocker; blocked only." }),
-    ),
-    outcome: Type.Optional(Type.String()),
-    completion: Type.Optional(explicitTaskOutcome),
-    result: Type.Optional(Type.Unknown()),
-  }),
+  task: Type.Object(
+    {
+      id: Type.Integer(),
+      action: Type.Enum([...actions]),
+      pickup: Type.Optional(Type.Boolean()),
+      when: Type.Optional(Type.String()),
+      params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))),
+      title: Type.Optional(Type.String()),
+      reason: Type.Optional(Type.String({ description: "Required nonblank blocker reason for block." })),
+      refs: Type.Optional(
+        Type.Array(Type.String(), { description: "Optional references supporting the blocker; block only." }),
+      ),
+      completion: Type.Optional(explicitTaskOutcome),
+      result: Type.Optional(Type.Unknown()),
+    },
+    strict,
+  ),
 };
+
+// A single flat schema works across model providers. Check variant-specific field sets
+// before execution and in the view checker, even when field values are still templates.
+interface Fields {
+  required: string[];
+  optional: string[];
+}
+export const recordFields = {
+  decision: { required: ["decision", "kind", "body", "refs"], optional: ["successor"] },
+  link: { required: ["from", "relation", "to"], optional: ["note"] },
+  observation: { required: ["body"], optional: ["subject", "refs"] },
+};
+const none: Fields = { required: [], optional: [] };
+export const taskFields: Record<(typeof actions)[number], Fields> = {
+  join: { required: [], optional: ["pickup", "when", "params"] },
+  rename: { required: ["title"], optional: [] },
+  block: { required: ["reason"], optional: ["refs"] },
+  close: { required: ["completion"], optional: ["result"] },
+  leave: none,
+  draft: none,
+  ready: none,
+  results: none,
+};
+function fields(input: Record<string, unknown>, { required, optional }: Fields) {
+  const missing = required.find((key) => !Object.hasOwn(input, key));
+  if (missing) return `Missing required field: ${missing}.`;
+  const extra = Object.keys(input).find((key) => !required.includes(key) && !optional.includes(key));
+  if (extra !== undefined) return `Unexpected field: ${extra}.`;
+  return undefined;
+}
+export function recordInputError(input: Record<string, unknown>) {
+  return fields(
+    input,
+    "decision" in input ? recordFields.decision : "from" in input ? recordFields.link : recordFields.observation,
+  );
+}
+export function taskInputError({ id: _id, action, ...input }: Record<string, unknown>) {
+  if (action === "join" && "params" in input && !("when" in input)) return "params requires when.";
+  const variant = actions.find((key) => key === action);
+  return fields(input, variant ? taskFields[variant] : none);
+}

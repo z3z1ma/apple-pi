@@ -1,3 +1,4 @@
+import type { ControlResults, ToolResults } from "./core/tool-results.d.ts";
 import type { Static, TObject } from "typebox";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
@@ -22,18 +23,27 @@ export interface Result {
   [field: string]: unknown;
 }
 
-export interface Operation<T extends TObject = TObject> {
-  name: string;
+// Model previews can omit the entire data payload, not return a partial payload.
+type PayloadKeys<T> = T extends unknown ? Exclude<keyof T, "text"> : never;
+type Preview<T> = { text: string } & Partial<Record<PayloadKeys<T>, never>>;
+type Output<N extends string> = N extends keyof ToolResults
+  ? ToolResults[N] | (N extends "peers" | "introspect" | "select" ? Preview<ToolResults[N]> : never)
+  : N extends keyof ControlResults
+    ? ControlResults[N]
+    : Result;
+export interface Operation<N extends string = string, T extends TObject = TObject> {
+  name: N;
   description: string;
   parameters: T;
   prepareArguments?: (input: unknown) => unknown;
-  run: (caller: Caller, params: Static<T>, signal?: AbortSignal) => Result | Promise<Result>;
+  run: (caller: Caller, params: Static<T>, signal?: AbortSignal) => Output<N> | Promise<Output<N>>;
 }
 
 // What the operations list shows and checks of an operation.
 export type Described = Pick<Operation, "name" | "description" | "parameters" | "prepareArguments">;
 
-export const defineOperation = <T extends TObject>(operation: Operation<T>) => operation as unknown as Operation;
+export const defineOperation = <const N extends string, T extends TObject>(operation: Operation<N, T>) =>
+  operation as unknown as Operation<N>;
 
 // Gives an enum value written with other case or surrounding whitespace its one declared spelling. Pi's validation
 // coerces the rest: a single value for a list, numbers and booleans written as text, a number for a string.
@@ -51,13 +61,19 @@ export function coerce(schema: any, value: any): any {
   return value;
 }
 
+// Pi's model loop invokes prepareArguments before validateToolArguments. Reuse
+// that exact sequence for scripts; transport must not change accepted inputs.
+function prepare(operation: Described, input: unknown) {
+  return coerce(operation.parameters, operation.prepareArguments ? operation.prepareArguments(input) : input);
+}
+
 // Validates parameters as Pi validates a model's tool call, coercion included.
 export const validate = (operation: Described, params: unknown) =>
   validateToolArguments(operation, {
     type: "toolCall",
     id: "",
     name: operation.name,
-    arguments: coerce(operation.parameters, operation.prepareArguments ? operation.prepareArguments(params) : params),
+    arguments: prepare(operation, params),
   });
 
 export function toTool(operation: Operation, caller: Caller) {
@@ -66,8 +82,7 @@ export function toTool(operation: Operation, caller: Caller) {
     label: operation.name,
     description: operation.description,
     parameters: operation.parameters,
-    prepareArguments: (args) =>
-      coerce(operation.parameters, operation.prepareArguments ? operation.prepareArguments(args) : args),
+    prepareArguments: (args) => prepare(operation, args),
     execute: async (toolCallId, params, signal) => {
       const result = await operation.run({ ...caller, toolCallId }, params, signal);
       return { content: [{ type: "text" as const, text: result.text }], details: result };
@@ -76,15 +91,25 @@ export function toTool(operation: Operation, caller: Caller) {
 }
 
 // A JSON schema as a short type, such as {to: string[], note?: string}.
-function shape(schema: any): string {
-  if (schema.anyOf) return schema.anyOf.map(shape).join(" | ");
+function scalar(schema: any, typescript: boolean) {
+  if (!typescript) return schema.type ?? "JSON";
+  return schema.type === "integer" ? "number" : (schema.type ?? "unknown");
+}
+export function shape(schema: any, typescript = false): string {
+  const render = (item: unknown) => shape(item, typescript);
+  if (schema.anyOf) return schema.anyOf.map(render).join(" | ");
   if (schema.enum) return schema.enum.map((value: unknown) => JSON.stringify(value)).join(" | ");
   if (schema.const !== undefined) return JSON.stringify(schema.const);
-  if (schema.type === "array") return schema.items.anyOf ? `(${shape(schema.items)})[]` : `${shape(schema.items)}[]`;
-  if (schema.type !== "object") return schema.type ?? "JSON";
+  if (schema.type === "array")
+    return schema.items.anyOf || schema.items.enum ? `(${render(schema.items)})[]` : `${render(schema.items)}[]`;
+  if (schema.type !== "object") return scalar(schema, typescript);
+  return objectShape(schema, typescript);
+}
+function objectShape(schema: any, typescript: boolean) {
   const fields = Object.entries(schema.properties ?? {}).map(
-    ([name, field]) => `${name}${schema.required?.includes(name) ? "" : "?"}: ${shape(field)}`,
+    ([name, field]) => `${name}${schema.required?.includes(name) ? "" : "?"}: ${shape(field, typescript)}`,
   );
+  if (typescript && !fields.length) return "Record<string, unknown>";
   return `{${fields.join(", ")}}`;
 }
 

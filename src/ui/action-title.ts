@@ -1,3 +1,5 @@
+import { sharedToolNames } from "../core/operation-names.ts";
+
 // Name the operations, not their arguments. The full command stays in the disclosure.
 const verbs: Record<string, string> = {
   status: "Inspect checkout",
@@ -66,6 +68,16 @@ const tools: Record<string, string> = {
   state: "Task state",
   runs: "Check runs",
   stats: "Read usage",
+  task: "Manage task",
+  task_control: "Task execution",
+  deadline: "Change deadline",
+  delivery: "Manage delivery",
+  delivery_get: "Check delivery",
+  delivery_cancel: "Cancel delivery retries",
+  agent_control: "Manage agents",
+  stop: "Stop agents",
+  retire: "Retire agents",
+  record: "Record evidence",
   task_usage: "Check task cost",
   task_join: "Join task",
   task_leave: "Leave task",
@@ -87,7 +99,17 @@ const tools: Record<string, string> = {
 function label(dict: Record<string, string>, key = "") {
   return Object.hasOwn(dict, key) ? dict[key] : undefined;
 }
+// A shell line identifies the tool, not its payload (it may read stdin).
+// The script-call record carries the exact arguments and result.
+function applePiTitle(arg?: string) {
+  if (arg === "tools" || arg === "controls" || arg === "operations") return `Inspect ${arg}`;
+  if (arg === "control") return "Call control";
+  if (arg === "operation") return "Call operation";
+  if (arg && sharedToolNames.includes(arg)) return label(tools, arg) ?? "Call tool";
+  return "Run Apple Pi";
+}
 function namedScript(line: string, cmd: string, arg?: string, sub?: string) {
+  if (cmd === "apple-pi") return applePiTitle(arg);
   if (cmd === "git") {
     const verb = line
       .trim()
@@ -143,19 +165,26 @@ function shellSummary(command: string) {
 }
 type Call = { name: string; arguments?: Record<string, unknown> };
 
+function agentKey(action: unknown) {
+  return action === "stop" || action === "retire" ? action : "agent_control";
+}
+function recordKey(args: Record<string, unknown>) {
+  if (args.decision !== undefined) return "decision_update";
+  return args.from !== undefined ? "link" : "observe";
+}
+function elicitKey(args: Record<string, unknown>) {
+  if (args.get !== undefined) return "elicitation_get";
+  return args.cancel !== undefined ? "elicitation_cancel" : "elicit";
+}
+
 // Presentation only: keep the actual tool name and arguments intact in the record.
 export function actionKey({ name, arguments: args }: Call) {
   if (!args) return name;
   if (name === "task" && typeof args.action === "string") return `task_${args.action.trim().toLowerCase()}`;
-  if (name === "record") {
-    if (args.decision !== undefined) return "decision_update";
-    if (args.from !== undefined) return "link";
-    return "observe";
-  }
-  if (name === "elicit") {
-    if (args.get !== undefined) return "elicitation_get";
-    if (args.cancel !== undefined) return "elicitation_cancel";
-  }
+  if (name === "agent_control") return agentKey(args.action);
+  if (name === "delivery") return args.cancel === true ? "delivery_cancel" : "delivery_get";
+  if (name === "record") return recordKey(args);
+  if (name === "elicit") return elicitKey(args);
   return name;
 }
 

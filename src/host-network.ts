@@ -22,8 +22,8 @@ interface Hooks {
   store: Store;
   stateDir: string;
   extensions: () => ReturnType<typeof createExtensions>;
-  localSend: Operation;
-  spawn: Operation;
+  localSend: Operation<"send">;
+  spawn: Operation<"spawn">;
   deliver: (target: Trajectory) => Promise<void>;
   added: (name: string) => void;
   changed: () => void;

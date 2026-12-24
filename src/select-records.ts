@@ -1,3 +1,5 @@
+import { Value } from "typebox/value";
+import type { MatchedLeaf } from "./core/tool-results.d.ts";
 import { omitDecisionSource } from "./decision-room.ts";
 import { hostPattern } from "./peer-address.ts";
 import { taskCompletionFilter } from "./core/task-outcome.ts";
@@ -147,7 +149,7 @@ export function validateRecordLeaf(store: Store, event: RecordLeaf) {
   if ("artifact_revision" in event && !isAbsolute(event.artifact_revision.path))
     throw new Error("Artifact revision path must be absolute.");
 }
-function matchTaskState(store: Store, filter: Static<typeof taskState>) {
+function matchTaskState(store: Store, filter: Static<typeof taskState>): MatchedLeaf | undefined {
   const { task, key, after, absent } = filter;
   if (after !== undefined) {
     const row = store.selectTaskStateEvent(filter);
@@ -155,25 +157,36 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>) {
     return {
       state: {
         task,
-        key: row.key,
-        revision: row.revision,
-        ...(row.value === null ? { absent: true } : { value: JSON.parse(String(row.value)) as unknown }),
+        key: String(row.key),
+        revision: Number(row.revision),
+        ...(row.value === null ? { absent: true as const } : { value: JSON.parse(String(row.value)) as unknown }),
       },
     };
   }
-  const row = store.selectTaskValue(task, key!);
+  if (key === undefined) throw new Error("A level state wait needs a key.");
+  const row = store.selectTaskValue(task, key);
   if (absent) return row ? undefined : { state: { task, key, absent: true } };
   if (!row || !valueMatches(filter, row.value!)) return undefined;
-  return { state: { task, key, revision: row.revision, value: JSON.parse(String(row.value)) as unknown } };
+  return { state: { task, key, revision: Number(row.revision), value: JSON.parse(String(row.value)) as unknown } };
 }
-function matchDecision(store: Store, event: Extract<RecordLeaf, { elicitation: unknown } | { consultation: unknown }>) {
+function matchDecision(
+  store: Store,
+  event: Extract<RecordLeaf, { elicitation: unknown } | { consultation: unknown }>,
+): MatchedLeaf | undefined {
   if ("elicitation" in event) {
     const { id, after } = event.elicitation;
     const { status, revision, dismissed } = store.selectDecision(id);
     if (dismissed) return undefined;
     if (status !== "pending") {
       const record = store.elicitations.get(id);
-      return { elicitation: { ...record, spec: JSON.parse(JSON.stringify(record.spec, omitDecisionSource)) } };
+      if (record.status === "pending") return undefined;
+      return {
+        elicitation: {
+          ...record,
+          status: record.status,
+          spec: JSON.parse(JSON.stringify(record.spec, omitDecisionSource)),
+        },
+      };
     }
     if (after === undefined) return undefined;
     const entry = store.rooms.after(id, after);
@@ -190,23 +203,42 @@ function matchDecision(store: Store, event: Extract<RecordLeaf, { elicitation: u
       : undefined;
   }
   const record = store.consultations.get(event.consultation.id);
-  return consultationTerminal(record.phase) && !record.dismissed ? { consultation: record } : undefined;
+  return consultationTerminal(record.phase) && !record.dismissed
+    ? { consultation: { ...record, phase: record.phase } }
+    : undefined;
 }
 export function matchRecordLeaf(store: Store, event: RecordLeaf) {
   if ("state" in event) return matchTaskState(store, event.state);
   return matchRecordEvent(store, event);
 }
+// SQLite and peer streams both provide untyped rows. Check the same projections at both boundaries.
+const id = Type.Integer();
+const nullableText = Type.Union([Type.String(), Type.Null()]);
+export const recordEvidence = Type.Union([
+  Type.Object({
+    observation: Type.Object({ id, subject: nullableText, focused_task_id: Type.Union([id, Type.Null()]), host }),
+  }),
+  Type.Object({
+    link: Type.Object({ id, from_ref: Type.String(), relation: Type.String(), to_ref: Type.String(), host }),
+  }),
+  Type.Object({ artifact_revision: Type.Object({ id, path: Type.String(), revision: Type.String(), host }) }),
+]);
 function matchRecordEvent(store: Store, event: Exclude<RecordLeaf, { state: unknown }>) {
   if ("elicitation" in event || "consultation" in event) return matchDecision(store, event);
 
   if ("observation" in event) {
     const row = store.selectObservation(event.observation);
-    return row ? { observation: row } : undefined;
+    return row ? checkedEvidence({ observation: row }) : undefined;
   }
   if ("link" in event) {
     const row = store.selectLink(event.link);
-    return row ? { link: row } : undefined;
+    return row ? checkedEvidence({ link: row }) : undefined;
   }
   const row = store.selectArtifactRevision(event.artifact_revision);
-  return row ? { artifact_revision: { path: event.artifact_revision.path, ...row } } : undefined;
+  return row ? checkedEvidence({ artifact_revision: { path: event.artifact_revision.path, ...row } }) : undefined;
+}
+
+function checkedEvidence(value: unknown) {
+  Value.Assert(recordEvidence, value);
+  return value;
 }

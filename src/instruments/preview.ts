@@ -6,12 +6,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, type Browser, type Page, type Request } from "playwright-core";
-import { isNative, resourceFile, runtimeCommand } from "../layout.ts";
+import { resourceFile, runtimeCommand } from "../layout.ts";
 import { decodedAsset, frameHeaders, staticFile } from "../server-assets.ts";
 
 type Diagnostic = (message: string) => void;
 const { positionals, values } = parseArgs({
-  args: process.argv.slice(isNative ? 3 : 2),
+  args: process.argv.slice(2),
   allowPositionals: true,
   options: { fixture: { type: "string" }, width: { type: "string" }, theme: { type: "string" } },
 });

@@ -81,7 +81,7 @@ function TaskEditorDialog({ task, close }: { task: TaskInfo | undefined; close: 
     setError("");
     try {
       const result = task
-        ? await operation("task_rename", { task: task.id, title: title.trim() })
+        ? await operation("task", { id: task.id, action: "rename", title: title.trim() })
         : await operation("task_create", { title: title.trim(), body });
       if (!result) return setError("Task not saved.");
       finish(result.id, submittedFrom, generation);

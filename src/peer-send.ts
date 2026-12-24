@@ -1,6 +1,7 @@
 import { Type, type Static } from "typebox";
 import { checkMailAudience, directWake } from "./message-routing.ts";
-import { defineOperation, validate, type Operation, type Result, type Caller } from "./operations.ts";
+import type { ToolResults } from "./core/tool-results.d.ts";
+import { defineOperation, validate, type Operation, type Caller } from "./operations.ts";
 import { decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
 import { retryKey, splitAddress, hostPattern, type PeerRoutes } from "./peer-address.ts";
 import { fanout, type Recipient } from "./mail-fanout.ts";
@@ -35,7 +36,7 @@ export interface RemoteSend {
   match?: string;
 }
 interface NetworkMail {
-  send: (input: RemoteSend, signal?: AbortSignal) => Promise<Result>;
+  send: (input: RemoteSend, signal?: AbortSignal) => Promise<Extract<ToolResults["send"], { to: string }>>;
   resolve: (
     peer: string,
     target: string,
@@ -100,11 +101,11 @@ function checkRemote(input: Input, grouped: boolean) {
 function offline(): never {
   throw new Error("Remote send requires a network connection and a host. No local fallback.");
 }
-export function standaloneSend(store: Store, local: Operation, routes: PeerRoutes) {
+export function standaloneSend(store: Store, local: Operation<"send">, routes: PeerRoutes) {
   return peerSend(local, { send: offline, resolve: offline }, "local", routes, store, "standalone");
 }
 export function peerSend(
-  local: Operation,
+  local: Operation<"send">,
   network: NetworkMail,
   self: string,
   routes: PeerRoutes,

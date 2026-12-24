@@ -790,7 +790,7 @@ export async function attachmentBlob(id: string): Promise<Blob> {
   return response.blob();
 }
 
-// Tools and operations called as the human.
+// Tools, controls and installed operations called as the human.
 export async function operation(name: string, params: Record<string, unknown>) {
   const stream = hostStream;
   const before = stream?.received ?? 0;
@@ -877,7 +877,7 @@ export async function introspect(
   signal?: AbortSignal,
   params: unknown[] = [],
 ): Promise<{ columns: string[]; rows: unknown[][] } | { error: string }> {
-  const response = await request("/api/tools/introspect", {
+  const response = await request(operationPath("introspect"), {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ query, params }),
@@ -896,9 +896,12 @@ const stopping = (name: string | null, request: Promise<unknown>) => (
   dispatchEvent(new CustomEvent("stop", { detail: { name, request } })),
   request
 );
-export const stopTrajectory = (name: string) => stopping(name, post("/api/ops/stop", { names: [name] }));
-export const retire = (name: string, expected_ids: string[]) =>
-  post<Result>("/api/ops/retire", { names: [name], expected_ids });
+export const stopTrajectory = (name: string) =>
+  stopping(name, operation("agent_control", { action: "stop", names: [name] }));
+export function retire(name: string, expected_ids: string[], peer?: string) {
+  const params = { action: "retire", names: [name], expected_ids };
+  return peer === undefined ? operation("agent_control", params) : peerOperation(peer, "agent_control", params);
+}
 export async function retireBatch(
   batch: { ids: string[] } & ({ lead: string } | { hours: number; includeIdleStates: boolean }),
   peer?: string,

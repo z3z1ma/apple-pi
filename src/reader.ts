@@ -6,7 +6,7 @@ import { isNative } from "./layout.ts";
 import { openReader } from "./sql-reader.ts";
 
 type Request =
-  | { kind: "query"; sql: string; params: SQLInputValue[]; lossless: boolean }
+  | { kind: "query"; sql: string; params: SQLInputValue[] }
   | { kind: "report"; name: ReportName; args: unknown[] };
 type Result = ReturnType<ReturnType<typeof openReader>["query"]>;
 
@@ -27,8 +27,8 @@ export function createReader(path: string, env: NodeJS.ProcessEnv) {
       : fork(import.meta.filename, [path], { execArgv: [], ...options, stdio: [...options.stdio] });
   });
 
-  function query(sql: string, params: SQLInputValue[], signal?: AbortSignal, lossless = false) {
-    return request<Result>("sql", { kind: "query", sql, params, lossless } satisfies Request, signal);
+  function query(sql: string, params: SQLInputValue[], signal?: AbortSignal) {
+    return request<Result>("sql", { kind: "query", sql, params } satisfies Request, signal);
   }
 
   function report<K extends ReportName>(name: K, signal: AbortSignal | undefined, ...args: ReportArgs<K>) {
@@ -47,7 +47,7 @@ export function runReader(path: string) {
     try {
       const value =
         input.kind === "query"
-          ? (reader ??= openReader(path)).query(input.sql, input.params, input.lossless)
+          ? (reader ??= openReader(path)).query(input.sql, input.params)
           : (reports ??= (await import("./reports.ts")).openReports(path))(input.name, input.args);
       process.send!({ value });
     } catch (error) {

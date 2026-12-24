@@ -20,7 +20,7 @@ cp -n "$here/clocks.json" "$dir/instruments/"
 sample() {
   local peer=$1 file=$dir/samples/$2
   local auth=(-H "Authorization: Bearer $APPLE_PI_TOKEN" -H 'Accept: application/json')
-  local url=$APPLE_PI_URL/api/ops
+  local url=$APPLE_PI_URL/api/operations
   # Fail closed: discovery must advertise the revision we reviewed here.
   curl -fsS --max-time 15 "${auth[@]}" "$url?host=$peer&q=clock-probe" |
     jq -e --arg rev "$revision" 'any(.operations[]; .name == "clock-probe" and .revision == $rev)' >/dev/null

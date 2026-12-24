@@ -1,4 +1,3 @@
-import { Type } from "typebox";
 import { z } from "zod";
 import { resolve } from "./network-mail.ts";
 import { eventStreams } from "./select-stream.ts";
@@ -6,9 +5,8 @@ import { originFilter } from "./select-records.ts";
 import { bareName } from "./core/trajectory-name.ts";
 import type { RunCompletion } from "./diagnostics.ts";
 import { networkScope } from "./network-mail-store.ts";
-import { remoteRuns, runServer, watchRuns } from "./network-runs.ts";
+import { runServer, watchRuns } from "./network-runs.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
-import { defineOperation } from "./operations.ts";
 import { splitAddress, peerAlias, type PeerRoutes } from "./peer-address.ts";
 import { activeRemoteFilters, visitSelect, type RunFilter } from "./select.ts";
 import type { Store } from "./store.ts";
@@ -175,9 +173,6 @@ export function networkSelect(
     receive: server.receive,
     prepare: (input: Parameters<typeof visitSelect>[1], signal?: AbortSignal) =>
       prepareAddresses(store, config, network, routes, input, signal),
-    runs: (host: string, agent: string, signal?: AbortSignal) => remoteRuns(network(), host, agent, signal),
-    routes,
-    self: config.id,
     start() {
       started = true;
     },
@@ -195,31 +190,4 @@ export function networkSelect(
       delete store.selectNetwork.current;
     },
   };
-}
-
-export function runsOperation(store: Store, watches?: ReturnType<typeof networkSelect>) {
-  const self = watches?.self ?? "local";
-  const canonical = (value: string | undefined) =>
-    value === undefined || !watches ? value : watches.routes.agent(value);
-  return defineOperation({
-    name: "runs",
-    description: watches
-      ? "Read run completions newest first and the latest cursor (including an active run) on your machines. Defaults to yourself."
-      : "Read a trajectory's structured run completions, newest first, and its latest run cursor (including an active run). Defaults to your own trajectory. This does not wake anyone.",
-    parameters: Type.Object({ agent: Type.Optional(Type.String()) }),
-    async run(caller, { agent }, signal) {
-      agent = canonical(agent);
-      const target = agent === undefined || !watches ? undefined : splitAddress(agent);
-      if (target?.host && watches && target.host !== watches.self) {
-        const result = await watches.runs(target.host, target.agent, signal);
-        return { text: JSON.stringify(result), ...result };
-      }
-      const t = agent === undefined ? caller.trajectory : store.requireTrajectory(agent, "history");
-      if (!t) throw new Error("Name an agent.");
-      const completions = store.runCompletions(t.id);
-      const cursor = store.coordination.runCursor(t.id);
-      const address = `${self}/${t.id}`;
-      return { text: JSON.stringify({ cursor, completions }), address, cursor, completions };
-    },
-  });
 }

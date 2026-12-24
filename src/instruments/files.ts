@@ -761,7 +761,7 @@ async function recordChoice(
   words: string | undefined,
 ) {
   const ref = `${view}${view.includes("#") ? "&" : "#"}${selection}`;
-  const link = await host.call(null, "link", { from: "human", relation: "chose", to: ref, note: words });
+  const link = await host.call(null, "record", { from: "human", relation: "chose", to: ref, note: words });
   const body = `${what}: ${ref}${words ? `\n\n${words}` : ""}`;
   if (agent?.id === WORKSPACE) return link;
   return host.call(

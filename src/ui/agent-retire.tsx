@@ -133,11 +133,7 @@ export async function retireAgent(state: HostState, info: TrajectoryInfo, peer?:
 async function submitRetirement(name: string, reach: TrajectoryInfo[], peer?: string) {
   try {
     const ids = reach.map((t) => t.id);
-    const result =
-      peer === undefined
-        ? await api.retire(name, ids)
-        : await api.peerOperation(peer, "retire", { names: [name], expected_ids: ids });
-    return Boolean(result);
+    return Boolean(await api.retire(name, ids, peer));
   } catch (error) {
     api.showRefusal(
       `Could not confirm retirement; check the current record before retrying. ${error instanceof Error ? error.message : String(error)}`,

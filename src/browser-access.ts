@@ -62,7 +62,7 @@ const sharedCalls = new Set(
   [
     "send",
     "elicitation_answer",
-    "elicitation_cancel",
+    "elicit",
     "consultation_decide",
     "consultation_cancel",
     "decision_invite",

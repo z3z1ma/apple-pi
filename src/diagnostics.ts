@@ -120,12 +120,11 @@ export function createCoordinationDiagnostics(db: DatabaseSync) {
   }
   return {
     runCompletions,
-    runCursor(trajectoryId: string): string {
-      return String(
-        db
-          .prepare("SELECT cast(coalesce(max(id), 0) AS TEXT) AS cursor FROM coordination_runs WHERE trajectory_id = ?")
-          .get(trajectoryId)!.cursor,
-      );
+    completedRunAuthor(run: string) {
+      const row = db
+        .prepare("SELECT r.trajectory_id FROM coordination_runs r JOIN run_completions c ON c.run_id=r.id WHERE r.id=?")
+        .get(run);
+      return row && String(row.trajectory_id);
     },
     interruptForeign(hostId: string) {
       for (const row of db
@@ -164,16 +163,5 @@ export function createCoordinationDiagnostics(db: DatabaseSync) {
           .get(trajectoryId, inferenceCreatedAt, inferenceCreatedAt),
       );
     },
-    report: (name?: string) => coordinationReport(db, name),
   };
-}
-
-export function coordinationReport(db: DatabaseSync, name?: string) {
-  const scoped = name !== undefined;
-  const trajectories = db
-    .prepare(`SELECT * FROM trajectory_stats ${scoped ? "WHERE name=:name" : ""} ORDER BY name`)
-    .all(scoped ? { name } : {});
-  if (name && trajectories.length === 0) throw new Error(`No trajectory ${name}.`);
-  const tasks = db.prepare("SELECT * FROM task_stats ORDER BY id").all();
-  return { trajectories, tasks };
 }

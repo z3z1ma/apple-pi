@@ -1,3 +1,4 @@
+import type { ToolResults, SelectGroup, SelectMatch, MatchedLeaf } from "./core/tool-results.d.ts";
 import { requirePerson } from "./person-mail.ts";
 import type { RunCompletion } from "./diagnostics.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -20,8 +21,15 @@ import {
 } from "./select-records.ts";
 import { matchesTaskExecution } from "./task-execution.ts";
 
+type SelectReason = ToolResults["select"]["reason"];
+
 const strict = { additionalProperties: false };
 const terminalState = Type.Enum(["exited", "cancelled", "timed_out", "failed", "interrupted"], { type: "string" });
+const commandResult = Type.Object({
+  id: Type.Integer(),
+  state: terminalState,
+  exit_code: Type.Union([Type.Integer(), Type.Null()]),
+});
 const finishOutcome = Type.Union([Type.Literal("success"), Type.Literal("failure"), Type.Literal("cancelled")]);
 const completionOutcome = Type.Enum([...finishOutcome.anyOf.map((item) => item.const), "suspended", "interrupted"], {
   type: "string",
@@ -58,10 +66,10 @@ const leaves = [
         Type.Integer(),
         Type.Object(
           {
-            id: Type.Integer(),
-            state: Type.Optional(terminalState),
+            id: commandResult.properties.id,
+            state: Type.Optional(commandResult.properties.state),
             success: Type.Optional(Type.Boolean()),
-            exit_code: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
+            exit_code: Type.Optional(commandResult.properties.exit_code),
           },
           strict,
         ),
@@ -152,7 +160,7 @@ interface SelectNetwork {
   self: string;
   scope: string;
   online: (host: string) => boolean | undefined;
-  event: (event: RemoteEvent) => unknown;
+  event: (event: RemoteEvent) => MatchedLeaf | undefined;
   completion: (filter: RunFilter) => RunCompletion | undefined;
 }
 type Event = (Leaf & { networkScope?: string }) | { any: Event[] } | { all: Event[] };
@@ -167,11 +175,6 @@ const groupItems = Type.Array(Type.Unknown(), {
 });
 const groups = [Type.Object({ any: groupItems }, strict), Type.Object({ all: groupItems }, strict)] as const;
 const eventSchema = Type.Union([...leaves, peerLeaf, ...groups]);
-const events = Type.Array(eventSchema, eventBounds);
-export const selectParameters = Type.Object(
-  { any: Type.Optional(events), all: Type.Optional(events), timeout_ms: Type.Optional(timeoutMs) },
-  strict,
-);
 // Each event variant requires exactly one distinct key. Advertise those keys once;
 // normalizeEvent still checks the original union at every depth. Keep a singleton
 // union so pre-validation coercion won't drop null keys or case-fold nested enums.
@@ -182,7 +185,7 @@ const modelEvent = Type.Unsafe<Static<typeof eventSchema>>({
   minProperties: 1,
   maxProperties: 1,
 });
-export const modelSelectParameters = Type.Object(
+export const selectParameters = Type.Object(
   {
     events: Type.Optional(Type.Array(Type.Union([modelEvent]), eventBounds)),
     mode: Type.Optional(Type.Enum(["any", "all"], { type: "string", description: "Defaults to any." })),
@@ -190,18 +193,6 @@ export const modelSelectParameters = Type.Object(
   },
   strict,
 );
-
-export function normalizeModelSelect({
-  events,
-  mode,
-  ...rest
-}: Static<typeof modelSelectParameters>): Static<typeof selectParameters> {
-  if (!events) {
-    if (mode || rest.timeout_ms === undefined) throw new Error("Use events with optional mode, or timeout_ms alone.");
-    return rest;
-  }
-  return mode === "all" ? { ...rest, all: events } : { ...rest, any: events };
-}
 
 export const yieldParameters = Type.Object({ message: Type.Optional(Type.String()) });
 export const finishParameters = Type.Object({
@@ -213,7 +204,7 @@ export const finishParameters = Type.Object({
   result: Type.Optional(Type.Unknown()),
 });
 
-type SelectInput = { any?: unknown[]; all?: unknown[]; timeout_ms?: number };
+type SelectInput = { events?: unknown[]; mode?: "any" | "all"; timeout_ms?: number };
 export interface Wait {
   trajectory_id: string;
   mode: "any" | "all";
@@ -487,10 +478,10 @@ function normalizeEvent(context: NormalizeContext, event: unknown, depth: number
 // Address lookups may need a network round trip. Validate and bound the whole
 // tree before starting I/O; normal arm-time checks still run after it settles.
 export function visitSelect(store: Store, input: SelectInput, visit: (leaf: Leaf) => void) {
-  const group = input.any ?? input.all;
+  const group = input.events;
   if (!group) return input;
   const events = normalizeGroup({ store, now: Date.now(), count: 0, actor: "", visit }, structuredClone(group), 1);
-  return input.any ? { ...input, any: events } : { ...input, all: events };
+  return { ...input, events };
 }
 
 function watchedEvent(event: Event): RemoteEvent | undefined {
@@ -545,11 +536,11 @@ export function clearDismissedWaits(store: Store) {
 }
 
 function buildSelect(store: Store, id: string, input: SelectInput, now: number): Wait {
-  const group = input.any ?? input.all;
-  if ((input.any && input.all) || (!group && input.timeout_ms === undefined))
-    throw new Error("Use exactly one of any/all, or timeout_ms alone.");
+  const group = input.events;
+  if (!group && (input.mode || input.timeout_ms === undefined))
+    throw new Error("Use events with optional mode, or timeout_ms alone.");
   const events = group ? normalizeGroup({ store, now, count: 0, actor: id }, structuredClone(group), 1) : [];
-  const mode = input.all ? "all" : "any";
+  const mode = input.mode ?? "any";
   const deadline = selectDeadline(input.timeout_ms, now);
   return {
     trajectory_id: id,
@@ -581,11 +572,13 @@ export async function scriptSelect(
 ) {
   signal.throwIfAborted();
   const wait = buildSelect(store, id, input, Date.now());
-  const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+  const { promise, resolve, reject } = Promise.withResolvers<SelectReason>();
   const abort = () => reject(signal.reason);
   function check(now: number) {
     try {
-      const reason = dismissed(store, wait) ? { dismissed: true } : selectReason(store, wait, now);
+      const reason: SelectReason | undefined = dismissed(store, wait)
+        ? { dismissed: true }
+        : selectReason(store, wait, now);
       if (reason === undefined) return nextSelectDeadline(wait, now);
       resolve(reason);
     } catch (error) {
@@ -627,7 +620,7 @@ function matchMessage(event: Extract<Event, { message: unknown }>, messages: Sel
 
 function terminalCommand(store: Store, id: number) {
   const command = store.selectCommand(id);
-  return command && command.state !== "queued" && command.state !== "running" ? command : undefined;
+  return Value.Check(commandResult, command) ? command : undefined;
 }
 
 function matchCommandExit(store: Store, filter: Extract<Leaf, { command_exit: unknown }>["command_exit"]) {
@@ -712,7 +705,7 @@ interface MatchContext {
 function standaloneReason(event: Event) {
   return "peer" in event && event.peer.online ? { peer: event.peer } : undefined;
 }
-function matchEvent(context: MatchContext, event: Event): unknown {
+function matchEvent(context: MatchContext, event: Event): SelectMatch["event"] | undefined {
   if ("networkScope" in event) {
     const net = context.store.selectNetwork.current;
     if (!net && event.networkScope === "standalone") return standaloneReason(event);
@@ -728,7 +721,7 @@ function matchDelivery(store: Store, actor: string, { id, status }: DeliveryFilt
   if (!current || (status === undefined ? current === "queued" : current !== status)) return undefined;
   return { delivery: { id, status: current } };
 }
-function matchLocalEvent(context: MatchContext, event: Event): unknown {
+function matchLocalEvent(context: MatchContext, event: Event): SelectMatch["event"] | undefined {
   const { store, messages, elapsed } = context;
   if ("any" in event) return matchGroup(context, "any", event.any);
   if ("all" in event) return matchGroup(context, "all", event.all);
@@ -739,19 +732,19 @@ function matchLocalEvent(context: MatchContext, event: Event): unknown {
     : matchSharedState(store, context.actor, context.now, event);
 }
 
-function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]): unknown {
-  const matches = events.map((event, index) => {
+function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]): SelectGroup | undefined {
+  const matches: SelectMatch[] = [];
+  for (const [index, event] of events.entries()) {
     const match = matchEvent(context, event);
-    return match === undefined ? undefined : { index, event: match };
-  });
-  if (matches.length && (mode === "all" ? matches.every(Boolean) : matches.some(Boolean)))
-    return { [mode]: matches.filter(Boolean) };
-  return undefined;
+    if (match !== undefined) matches.push({ index, event: match });
+  }
+  if (!matches.length || (mode === "all" && matches.length !== events.length)) return undefined;
+  return mode === "all" ? { all: matches } : { any: matches };
 }
 
 // Predicates are level-triggered against durable state. Message leaves match only undelivered messages, including quiet
 // ones. The owner consumes all pending messages at the first inference after the wait resolves, as in legacy turns.
-function selectReason(store: Store, wait: Wait, now = Date.now()) {
+function selectReason(store: Store, wait: Wait, now = Date.now()): SelectReason | undefined {
   const messages = store.selectDeliveries(wait.trajectory_id);
   const human = messages.find(
     (m) => (m.kind === "message" && m.sender_id === null) || m.network_sender?.startsWith("person:"),

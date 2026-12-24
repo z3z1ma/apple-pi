@@ -15,7 +15,6 @@ import {
   sessionIdCheck,
   type WindowAt,
 } from "./transcript-read.ts";
-import { networkEvidenceSchema, networkEvidenceStore } from "./network-evidence-store.ts";
 import { networkMailSchema, networkMailStore, migrateNetworkMail } from "./network-mail-store.ts";
 import { transcriptReader } from "./network-mail-transcript.ts";
 import { spawnReceipts } from "./network-spawn-store.ts";
@@ -645,7 +644,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${networkEvidenceSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
+${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -1830,7 +1829,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
       canonicalAddress = resolve;
       localPrefix = `${id}/`;
     },
-    networkEvidence: networkEvidenceStore(db),
     networkTranscript: transcriptReader(db),
     networkSpawn: spawnReceipts(db),
     taskExecution: taskExecutionStore(db),
@@ -2349,7 +2347,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
     setTaskStatus: (
       taskId: number,
       status: TaskStatus,
-      outcome: string | null,
       changedBy: string | null,
       completion?: ExplicitTaskOutcome,
       result?: unknown,
@@ -2365,21 +2362,15 @@ export function openStore(path: string, writer?: DatabaseSync) {
         const at = now();
         const transition = db
           .prepare(
-            "INSERT INTO task_status (task_id, status, outcome, changed_by, created_at, reason, refs) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO task_status (task_id, status, changed_by, created_at, reason, refs) VALUES (?, ?, ?, ?, ?, ?)",
           )
-          .run(taskId, status, outcome, changedBy, at, reason, refs);
+          .run(taskId, status, changedBy, at, reason, refs);
         if (status === "closed") {
+          if (!completion) throw new Error("Closing a task needs completion.");
           taskCompletion.recordTaskCompletion(transition.lastInsertRowid, completion, result);
           const title = String(db.prepare("SELECT title FROM tasks WHERE id=?").get(taskId)!.title);
-          const summary = [completion, outcome].filter(Boolean).join(": ");
           return {
-            notice: releaseClosedTask(
-              taskId,
-              title,
-              changedBy,
-              summary ? `Status closed: ${summary}.` : "Status closed.",
-              at,
-            ),
+            notice: releaseClosedTask(taskId, title, changedBy, `Status closed: ${completion}.`, at),
           };
         }
         return {};

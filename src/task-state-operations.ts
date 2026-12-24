@@ -22,8 +22,12 @@ const parameters = Type.Object({
 });
 type Input = Static<typeof parameters>;
 
-const decoded = (row: ReturnType<Store["readTaskState"]>[number] | null) =>
-  row && { ...row, value: JSON.parse(row.value) as unknown };
+const decoded = (row: ReturnType<Store["readTaskState"]>[number]) => ({
+  ...row,
+  value: JSON.parse(row.value) as unknown,
+});
+
+const decodeCurrent = (row: ReturnType<Store["readTaskState"]>[number] | null) => row && decoded(row);
 
 function checkKey(key?: string) {
   if (key !== undefined && (!key.trim() || key.length > 200))
@@ -54,7 +58,7 @@ export function taskStateOperation(store: Store, changed: () => void) {
       ...caller.position(),
     });
     if (result.applied) changed();
-    const records = result.records.map((r) => ({ key: r.key, current: decoded(r.current) }));
+    const records = result.records.map((r) => ({ key: r.key, current: decodeCurrent(r.current) }));
     return {
       text: `${result.applied ? "Applied" : "Revision mismatch"}. ${JSON.stringify(records)}`,
       ...result,
@@ -86,7 +90,7 @@ export function taskStateOperation(store: Store, changed: () => void) {
       ...caller.position(),
     });
     if (applied) changed();
-    const current = decoded(row);
+    const current = decodeCurrent(row);
     return {
       text: `${applied ? "Applied" : "Revision mismatch"}. Current: ${JSON.stringify(current)}.`,
       applied,

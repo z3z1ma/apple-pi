@@ -1,6 +1,6 @@
 import { contributeMail, decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
 import { decisionTarget as noticeTarget } from "./decision-people.ts";
-import { decisionUpdateOperation } from "./decision-updates.ts";
+import { recordDecisionUpdate } from "./decision-updates.ts";
 import { currentPerson } from "./people.ts";
 import { validateTaskBudget } from "./task-accounting.ts";
 import { configuredWorkspace } from "./task-namespace.ts";
@@ -12,10 +12,10 @@ import { lineCount, prepareTaskDirectory, readDescription } from "./task-descrip
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
-import { Type } from "typebox";
+import type { Static } from "typebox";
 import { deadlineText, normalizeDeadline } from "./time.ts";
 import { defineOperation, type Caller } from "./operations.ts";
-import { parameters } from "./parameters.ts";
+import { parameters, taskInputError, recordInputError } from "./parameters.ts";
 import { reference, referencesIn, withReferences, type Reference } from "./references.ts";
 import {
   fewOf,
@@ -321,69 +321,45 @@ export function createTasks({
     notice(taskId, actor, `${actor.name} left.`);
   }
 
-  function validateCompletion(
-    status: TaskStatus,
-    outcome?: string,
-    completion?: ExplicitTaskOutcome,
-    result?: unknown,
-  ) {
-    if (status === "closed" && !completion && !outcome?.trim())
-      throw new Error("Closing a task needs an outcome or reference.");
-    if (status !== "closed" && (completion !== undefined || result !== undefined))
-      throw new Error("Completion and result require closed status.");
-  }
-
-  function blockerFor(status: TaskStatus, reason?: string, refs?: string[]) {
+  function checkedStatus(status: TaskStatus, reason?: string, refs?: string[]) {
     if (status !== "blocked") {
       if (reason !== undefined || refs !== undefined) throw new Error("Reason and refs require blocked status.");
-      return undefined;
+      return { status, blocker: undefined } as const;
     }
     if (!reason?.trim()) throw new Error("A blocked task needs a nonblank reason.");
-    return { reason: reason.trim(), refs: refs ?? [] };
+    return { status, blocker: { reason: reason.trim(), refs: refs ?? [] } } as const;
   }
 
   function setTaskStatus(
     actor: Actor,
     taskId: number,
     status: TaskStatus,
-    outcome?: string,
     completion?: ExplicitTaskOutcome,
     result?: unknown,
     blocker?: Blocker,
   ) {
     const task = store.task(taskId);
     if (sameStatus(task, status, blocker)) throw new Error(`Task ${taskId} is already ${status}.`);
-    validateCompletion(status, outcome, completion, result);
-    if (blocker && outcome !== undefined) throw new Error("Use reason, not outcome, when setting blocked status.");
     const cites = blocker?.refs.map(parse) ?? [];
-    const transition = store.setTaskStatus(
-      taskId,
-      status,
-      outcome ?? null,
-      actor?.id ?? null,
-      completion,
-      result,
-      blocker,
-    );
+    const transition = store.setTaskStatus(taskId, status, actor?.id ?? null, completion, result, blocker);
     refresh(taskId);
     directoryChanged(taskId);
     if (transition.notice !== undefined) {
       changed();
       return { notice: transition.notice };
     }
-    return statusNotice(taskId, actor, status, outcome, completion, blocker, cites);
+    return statusNotice(taskId, actor, status, completion, blocker, cites);
   }
 
   function statusNotice(
     taskId: number,
     actor: Actor,
     status: TaskStatus,
-    outcome: string | undefined,
     completion: ExplicitTaskOutcome | undefined,
     blocker: Blocker | undefined,
     cites: Reference[],
   ) {
-    const summary = blocker?.reason ?? [completion, outcome].filter(Boolean).join(": ");
+    const summary = blocker?.reason ?? completion;
     const { id } = notice(
       taskId,
       actor,
@@ -487,91 +463,148 @@ export function createTasks({
     return caller.trajectory;
   }
 
+  const statusByAction = { draft: "draft", ready: "ready", block: "blocked", close: "closed" } as const;
+  async function joinTask(
+    caller: Caller,
+    { id: task, pickup = false, when, params = [] }: Static<typeof parameters.task>,
+    signal?: AbortSignal,
+  ) {
+    const actor = participant(caller);
+    const { joined, seconds } = await workOn(
+      actor,
+      task,
+      caller.position().seq,
+      pickup,
+      when === undefined ? undefined : { sql: when, params },
+      signal,
+    );
+    const head = joined ? `Joined task ${task}; it is your focus.` : `Task ${task} is your focus.`;
+    return {
+      task,
+      joined,
+      text: [head, ...brief(task, actor), seconds && `The condition took ${seconds} s.`].filter(Boolean).join("\n"),
+    };
+  }
+  function changeStatus(
+    caller: Caller,
+    { id: task, completion, result, reason, refs }: Static<typeof parameters.task>,
+    next: TaskStatus,
+  ) {
+    const { status, blocker } = checkedStatus(next, reason, refs);
+    const cancelledDecisions = status === "closed" ? store.openDecisions(task) : [];
+    const { notice } = setTaskStatus(caller.trajectory, task, status, completion, result, blocker);
+    const change = { task, ref: `message:${notice}` };
+    if (status === "blocked") {
+      return {
+        text: withReferences(`Task ${task} is blocked: ${blocker.reason}`, blocker.refs),
+        ...change,
+        status,
+        ...blocker,
+      };
+    }
+    if (status !== "closed") return { text: `Task ${task} is ${status}.`, ...change, status };
+    const { openRequests, pending } = pendingResponses(task);
+    const open = pending.join(", ");
+    const cancelled = cancelledDecisions.map((d) => `decision:${d.id}`);
+    const openChildren = store.children(task).filter((c) => c.status !== "closed");
+    const children = openChildren.map((c) => `${c.id} (${c.status})`);
+    return {
+      text: `Task ${task} is closed. All participants and task assignments released. Requests without disposition: ${open || "none"}.${cancelled.length ? ` Cancelled: ${cancelled.join(", ")}.` : ""}${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
+      ...change,
+      status,
+      openRequests,
+      cancelledDecisions,
+      openChildren,
+      completion: store.taskCompletions(task)[0]!,
+    };
+  }
+  function observe(caller: Caller, input: Static<typeof parameters.record>) {
+    const body = input.body!;
+    let { subject, refs = [] } = input;
+
+    if (!body.trim()) throw new Error("An observation needs a nonempty body.");
+    const { entryId, callId } = caller.position();
+    refs = refs.map(store.canonicalReference);
+    if (subject !== undefined) subject = store.canonicalReference(subject);
+    const id = store.addObservation(
+      {
+        body,
+        ...(subject === undefined ? {} : { subject }),
+        refs,
+        author_id: caller.trajectory?.id ?? null,
+        source_entry_id: entryId,
+        script_call_id: callId,
+      },
+      subject === undefined ? undefined : parse(subject),
+      refs.map(parse),
+    );
+    changed();
+    return { text: `Recorded observation:${id}.`, id, ref: `observation:${id}` };
+  }
+  const sendOperation = defineOperation({
+    name: "send",
+    description:
+      "Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Agents may address only peers; use `elicit` for human questions or notices. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
+      "`request` names the one agent whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. " +
+      "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes." +
+      decisionMailHelp,
+    parameters: sendParameters,
+    run: async (caller, options) => {
+      if ("host" in options || "team" in options || "artifact" in options)
+        throw new Error("Remote send requires a network connection and a host. Nothing was sent locally.");
+      const decision = decisionTarget(options);
+      if (decision !== undefined) {
+        const result = contributeMail(store, caller, decision, options, parse);
+        changed();
+        return result;
+      }
+      const { id, accepted, recipients, humanRecipients, unreached } = await send(caller.trajectory, options);
+      if (!accepted)
+        return {
+          id,
+          status: "accepted" as const,
+          text: `Message ${id} was already accepted with this send ID; nothing new was recorded.`,
+          ref: `message:${id}`,
+        };
+      const audience = [
+        ...humanRecipients.map((address) => (address === "human" ? "the human" : address)),
+        ...recipients.map(
+          (r) => `${store.trajectoryById(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`,
+        ),
+      ];
+      const text = audience.length
+        ? `Accepted message ${id} for ${fewOf(audience)}.`
+        : `Accepted message ${id} as a task record; no recipients.`;
+      return { id, status: "accepted" as const, text: [text, ...unreached].join(" "), ref: `message:${id}` };
+    },
+  });
   const operations = [
     ...coordinationOperations(store, changed),
     defineOperation({
-      name: "send",
+      name: "record",
       description:
-        "Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Agents may address only peers; use `elicit` for human questions or notices. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
-        "`request` names the one agent whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. " +
-        "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes." +
-        decisionMailHelp,
-      parameters: sendParameters,
-      run: async (caller, options) => {
-        if ("host" in options || "team" in options || "artifact" in options)
-          throw new Error("Remote send requires a network connection and a host. Nothing was sent locally.");
-        const decision = decisionTarget(options);
-        if (decision !== undefined) {
-          const result = contributeMail(store, caller, decision, options, parse);
-          changed();
-          return result;
-        }
-        const { id, accepted, recipients, humanRecipients, unreached } = await send(caller.trajectory, options);
-        if (!accepted)
-          return {
-            id,
-            status: "accepted",
-            text: `Message ${id} was already accepted with this send ID; nothing new was recorded.`,
-            ref: `message:${id}`,
-          };
-        const audience = [
-          ...humanRecipients.map((address) => (address === "human" ? "the human" : address)),
-          ...recipients.map(
-            (r) => `${store.trajectoryById(r.trajectory_id)!.name} (${r.wake ? "wakes" : "at next turn"})`,
-          ),
-        ];
-        const text = audience.length
-          ? `Accepted message ${id} for ${fewOf(audience)}.`
-          : `Accepted message ${id} as a task record; no recipients.`;
-        return { id, status: "accepted", text: [text, ...unreached].join(" "), ref: `message:${id}` };
-      },
-    }),
-    defineOperation({
-      name: "observe",
-      description:
-        "Record an attributed observation with its body, optional subject reference and supporting refs. It is durable, changes no task or message state, and wakes no one. Query observations and their about/cites links with introspect. Use send instead when someone needs to hear or act on it.",
-      parameters: parameters.observe,
-      run: (caller, { body, subject, refs = [] }) => {
-        if (!body.trim()) throw new Error("An observation needs a nonempty body.");
-        const { entryId, callId } = caller.position();
-        refs = refs.map(store.canonicalReference);
-        if (subject !== undefined) subject = store.canonicalReference(subject);
-        const id = store.addObservation(
-          {
-            body,
-            ...(subject === undefined ? {} : { subject }),
-            refs,
+        "Durable, attributed, wakes nobody. Observe with body, optional subject and refs; link references with from, relation, to and optional note; or update an answered decision:N with decision, kind, body and evidence refs (successor iff revisited). Refs include task:N, entry:agent/id, message:N, file:/absolute/path@sha256:hex and URLs.",
+      parameters: parameters.record,
+      run(caller, input) {
+        const error = recordInputError(input);
+        if (error) throw new Error(error);
+        if (input.decision !== undefined) return recordDecisionUpdate(store, changed, parse, caller, input);
+        if (input.from !== undefined) {
+          const { from, relation, to, note } = input;
+          const { entryId, callId } = caller.position();
+          const id = store.addLink({
+            from: parse(from),
+            relation: relation!,
+            to: parse(to!),
+            note: note ?? null,
             author_id: caller.trajectory?.id ?? null,
             source_entry_id: entryId,
             script_call_id: callId,
-          },
-          subject === undefined ? undefined : parse(subject),
-          refs.map(parse),
-        );
-        changed();
-        return { text: `Recorded observation:${id}.`, id, ref: `observation:${id}` };
-      },
-    }),
-    decisionUpdateOperation(store, changed, parse),
-    defineOperation({
-      name: "link",
-      description:
-        "Record an attributed, directed assertion `from` one reference `relation` `to` another, such as task:3 rhymes-with file:/abs/path@sha256:<hex>; `relation` is any word you choose. The host records you, the time and your current entry; it delivers nothing and changes nothing else. " +
-        "References: task:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; @<revision> names an observed revision.",
-      parameters: parameters.link,
-      run: (caller, { from, relation, to, note }) => {
-        const { entryId, callId } = caller.position();
-        const id = store.addLink({
-          from: parse(from),
-          relation,
-          to: parse(to),
-          note: note ?? null,
-          author_id: caller.trajectory?.id ?? null,
-          source_entry_id: entryId,
-          script_call_id: callId,
-        });
-        changed();
-        return { text: `Recorded link:${id}.`, id, ref: `link:${id}` };
+          });
+          changed();
+          return { text: `Recorded link:${id}.`, id, ref: `link:${id}` };
+        }
+        return observe(caller, input);
       },
     }),
     defineOperation({
@@ -609,106 +642,50 @@ export function createTasks({
       },
     }),
     defineOperation({
-      name: "task_rename",
+      name: "task",
       description:
-        "Set a task's one-line title. Its description is task.md in its directory. Participants get a notice at their next inference.",
-      parameters: parameters.task_rename,
-      run: (caller, { task, title }) => {
-        const notice = setTaskTitle(caller.trajectory, task, title);
-        return { text: `Task ${task} is titled ${title.trim()}.`, task, title: title.trim(), ref: `message:${notice}` };
-      },
-    }),
-    defineOperation({
-      name: "task_join",
-      description:
-        "Join a non-closed task and make it your focus; other participants are unaffected. With `pickup`, join only if the task is ready and has no participants. With `when`, join only if that read-only introspect query, `params` bound to its ?, returns a row. " +
-        "The check and the join are one atomic step with no other change between them: agents that want the same work under one rule cannot both take it. The result states the task's facts. Participants get a notice at their next inference.",
-      parameters: Type.Object({
-        task: Type.Integer(),
-        pickup: Type.Optional(Type.Boolean()),
-        when: Type.Optional(Type.String()),
-        params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))),
-      }),
-      run: async (caller, { task, pickup = false, when, params = [] }, signal) => {
-        const actor = participant(caller);
-        const { joined, seconds } = await workOn(
-          actor,
-          task,
-          caller.position().seq,
-          pickup,
-          when === undefined ? undefined : { sql: when, params },
-          signal,
-        );
-        const head = joined ? `Joined task ${task}; it is your focus.` : `Task ${task} is your focus.`;
-        return {
-          task,
-          joined,
-          text: [head, ...brief(task, actor), seconds && `The condition took ${seconds} s.`].filter(Boolean).join("\n"),
-        };
-      },
-    }),
-    defineOperation({
-      name: "task_leave",
-      description:
-        "End your participation in a task. Its status does not change. Participants get a notice at their next inference.",
-      parameters: Type.Object({ task: Type.Integer() }),
-      run: (caller, { task }) => {
-        leaveTask(participant(caller), task, caller.position().seq);
-        return { text: `Left task ${task}.`, task };
-      },
-    }),
-    defineOperation({
-      name: "task_results",
-      description:
-        "Read immutable task closure records, newest first, and a completion cursor (0 if never closed). Legacy closures have unspecified outcome. Reopening preserves prior records. Does not wake anyone.",
-      parameters: Type.Object({ task: Type.Integer() }),
-      run: (_caller, { task }) => {
-        store.task(task);
-        const history = { task, cursor: store.taskCursor(task), completions: store.taskCompletions(task) };
-        return { text: JSON.stringify(history), ...history };
-      },
-    }),
-    defineOperation({
-      name: "task_status",
-      description:
-        "Set a task to draft, ready, blocked or closed. Blocked requires a nonblank reason and optional refs; update a blocker by setting blocked again with changed metadata. Blocked describes work, not execution admission, and suppresses quiescence reminders. Closing needs legacy `outcome` text or explicit `completion` (success/failure/cancelled), may include a structured `result`, and returns unanswered peer requests, cancelled human decisions and non-closed children. Closure ends all participation, focus on that task, and its spawn assignments, with quiet notices; active execution is unchanged. Any non-closed status reopens a closed task without restoring assignments. Participants get a notice at their next inference.",
-      parameters: parameters.task_status,
-      run: (caller, { task, status, outcome, completion, result, reason, refs }) => {
-        const blocker = blockerFor(status, reason, refs);
-        const cancelledDecisions = status === "closed" ? store.openDecisions(task) : [];
-        const { notice } = setTaskStatus(
-          caller.trajectory,
-          task,
-          status,
-          outcome || undefined,
-          completion,
-          result,
-          blocker,
-        );
-        const change = { task, status, ref: `message:${notice}` };
-        if (blocker)
-          return {
-            text: withReferences(`Task ${task} is blocked: ${blocker.reason}`, blocker.refs),
-            ...change,
-            ...blocker,
-          };
-        if (status !== "closed") return { text: `Task ${task} is ${status}.`, ...change };
-        const { openRequests, pending } = pendingResponses(task);
-        const open = pending.join(", ");
-        const cancelled = cancelledDecisions.map((d) => `decision:${d.id}`);
-        const openChildren = store.children(task).filter((c) => c.status !== "closed");
-        const children = openChildren.map((c) => `${c.id} (${c.status})`);
-        return {
-          text: `Task ${task} is closed. All participants and task assignments released. Requests without disposition: ${open || "none"}.${cancelled.length ? ` Cancelled: ${cancelled.join(", ")}.` : ""}${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
-          ...change,
-          openRequests,
-          cancelledDecisions,
-          openChildren,
-          completion: store.taskCompletions(task)[0],
-        };
+        "Join and focus atomically (pickup requires ready and empty; when is SQL that must return a row, with ? params), leave, rename with title, or set status. Block needs reason. Close with completion and optional result; releases participants and assignments and cancels pending decisions, not execution. Any other status reopens. Results reads closure history and cursor.",
+      parameters: parameters.task,
+      run(caller, input, signal) {
+        const error = taskInputError(input);
+        if (error) throw new Error(error);
+        const { id: task, action } = input;
+        switch (action) {
+          case "rename": {
+            const title = input.title!;
+            const notice = setTaskTitle(caller.trajectory, task, title);
+            return {
+              text: `Task ${task} is titled ${title.trim()}.`,
+              task,
+              title: title.trim(),
+              ref: `message:${notice}`,
+            };
+          }
+          case "join":
+            return joinTask(caller, input, signal);
+          case "leave": {
+            leaveTask(participant(caller), task, caller.position().seq);
+            return { text: `Left task ${task}.`, task };
+          }
+          case "results": {
+            store.task(task);
+            const history = { task, cursor: store.taskCursor(task), completions: store.taskCompletions(task) };
+            return { text: JSON.stringify(history), ...history };
+          }
+          default:
+            return changeStatus(caller, input, statusByAction[action]);
+        }
       },
     }),
   ];
 
-  return { send, sendNotice, operations, refresh, retired, validateRefs: (refs: string[]) => refs.forEach(parse) };
+  return {
+    send,
+    sendNotice,
+    sendOperation,
+    operations,
+    refresh,
+    retired,
+    validateRefs: (refs: string[]) => refs.forEach(parse),
+  };
 }

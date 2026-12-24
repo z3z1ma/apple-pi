@@ -12,7 +12,7 @@ export async function startSideThread({
   question: string;
   refs: string[];
 }) {
-  const result = await operation("fork", { from, entry, message: question, refs, sideThread: true });
+  const result = await operation("side_thread", { from, entry, message: question, refs });
   if (!result || typeof result.id !== "string" || typeof result.name !== "string")
     throw new Error("The fork did not return an agent.");
   return { id: result.id, name: result.name };

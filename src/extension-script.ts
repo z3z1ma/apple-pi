@@ -73,7 +73,7 @@ export function scriptOperation(
       signal.throwIfAborted();
       const bytes = readFileSync(file.path);
       const revision = revisionOf(bytes);
-      const source = pinned === undefined ? file.path : snapshot(file.path, bytes, pinned, revision);
+      const source = snapshot(file.path, bytes, pinned ?? revision, revision);
       try {
         const run = commands.script(
           owner,
@@ -92,7 +92,7 @@ export function scriptOperation(
         const result = scriptResult(name, run, end, !!remote);
         return caller.fullResult ? { ...result, name, revision } : result;
       } finally {
-        if (source !== file.path) rmSync(source, { force: true });
+        rmSync(source, { force: true });
       }
     },
   };

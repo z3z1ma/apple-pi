@@ -39,5 +39,5 @@ export async function retireBatch(host: Host, input: unknown) {
   }
   const selected = new Set(batch.map((t) => t.name));
   const names = batch.filter((t) => !t.started_by || !selected.has(t.started_by)).map((t) => t.name);
-  return host.call(null, "retire", { names, expected_ids: data.ids });
+  return host.call(null, "agent_control", { action: "retire", names, expected_ids: data.ids });
 }

@@ -2,7 +2,7 @@ import { unchangedTask, useTaskDrag } from "./task-drag.tsx";
 import { Files } from "./task-files.tsx";
 import { TaskUsage } from "./task-usage.tsx";
 import { useTaskRead } from "./task-read.ts";
-import type { TaskCompletion } from "../core/task-outcome.ts";
+import type { ExplicitTaskOutcome, TaskCompletion } from "../core/task-outcome.ts";
 import { scopeResults, taskScope, TaskScopes, type TaskScope } from "./task-register-scopes.tsx";
 import {
   CardHeading,
@@ -113,14 +113,7 @@ function TaskOutcome({ note }: { note: string }) {
 
 const STATUSES = ["draft", "ready", "blocked", "closed"];
 
-type Completion = "unspecified" | "success" | "failure" | "cancelled";
-const setTaskStatus = (task: TaskInfo, status: string, outcome?: string, completion: Completion = "unspecified") =>
-  operation("task_status", {
-    task: task.id,
-    status,
-    outcome,
-    ...(status === "closed" && completion !== "unspecified" ? { completion } : {}),
-  });
+const setTaskStatus = (task: TaskInfo, action: "draft" | "ready") => operation("task", { id: task.id, action });
 
 function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void }) {
   const live = useContext(Live);
@@ -130,8 +123,8 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState("");
-  const [completion, setCompletion] = useState<Completion>("unspecified");
-  const ready = live && !saving && (completion !== "unspecified" || !!outcome.trim());
+  const [completion, setCompletion] = useState<ExplicitTaskOutcome | "">("");
+  const ready = live && !saving && !!completion;
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
@@ -159,7 +152,9 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
           setError("");
           setSaving(true);
           try {
-            if (await setTaskStatus(task, "closed", outcome.trim() || undefined, completion)) {
+            if (
+              await operation("task", { id: task.id, action: "close", completion, result: outcome.trim() || undefined })
+            ) {
               if (dialog.current) close();
             } else setError("The host refused this change. Your note is still here.");
           } catch {
@@ -180,19 +175,25 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
           </p>
           <label>
             Completion outcome
-            <select value={completion} disabled={saving} onChange={(e) => setCompletion(e.target.value as Completion)}>
-              <option value="unspecified">Unspecified</option>
+            <select
+              required
+              value={completion}
+              disabled={saving}
+              onChange={(e) => setCompletion(e.target.value as ExplicitTaskOutcome)}
+            >
+              <option value="" disabled>
+                Choose an outcome…
+              </option>
               <option value="success">Success</option>
               <option value="failure">Failure</option>
               <option value="cancelled">Cancelled</option>
             </select>
           </label>
           <label>
-            Outcome note {completion === "unspecified" ? "(required)" : "(optional)"}
+            Outcome note (optional)
             <textarea
               name="outcome"
               rows={3}
-              required={completion === "unspecified"}
               disabled={saving}
               value={outcome}
               onChange={(e) => setOutcome(e.target.value)}
@@ -226,7 +227,7 @@ function StatusControl({ task }: { task: TaskInfo }) {
   function change(status: string) {
     if (status === "closed") setClosing(true);
     else if (status === "blocked") setBlocking(true);
-    else void setTaskStatus(task, status);
+    else if (status === "ready" || status === "draft") void setTaskStatus(task, status);
   }
   return (
     <>
@@ -440,7 +441,7 @@ function OutcomeRecords({ latest, owner }: { latest: TaskCompletion; owner: bool
   useEffect(() => {
     if (!owner) return;
     let active = true;
-    operation("task_results", { task: latest.task }).then(
+    operation("task", { id: latest.task, action: "results" }).then(
       (result) => {
         if (active) setRecords(Array.isArray(result?.completions) ? (result.completions as TaskCompletion[]) : null);
       },
@@ -468,11 +469,15 @@ function OutcomeRecords({ latest, owner }: { latest: TaskCompletion; owner: bool
               {record.changedBy ?? "Human"}
             </p>
             {record.detail && <TaskOutcome note={record.detail} />}
-            {record.result != null && (
-              <details>
-                <summary>Recorded result</summary>
-                <pre>{JSON.stringify(record.result, null, 2)}</pre>
-              </details>
+            {typeof record.result === "string" ? (
+              <TaskOutcome note={record.result} />
+            ) : (
+              record.result != null && (
+                <details>
+                  <summary>Recorded result</summary>
+                  <pre>{JSON.stringify(record.result, null, 2)}</pre>
+                </details>
+              )
             )}
           </li>
         ))}
@@ -481,17 +486,24 @@ function OutcomeRecords({ latest, owner }: { latest: TaskCompletion; owner: bool
   );
 }
 
+// Older closures stored a separate outcome note. A plain text result now serves as that note.
+function outcomeNote(summary: TaskSummary) {
+  const result = summary.status?.status === "closed" ? summary.completion?.result : undefined;
+  return summary.status?.outcome || (typeof result === "string" ? result : null);
+}
+
 function TaskStatus({ task, summary }: { task: TaskInfo; summary: TaskSummary | undefined }) {
   if (!summary) return null;
   // The live task can change before its status record catches up.
   const status = summary.status?.status === task.status ? summary.status : null;
+  const note = outcomeNote(summary);
   return (
     <>
       <div className="task-status-line">
         {status && <StatusFact summary={summary} />}
         <AdmissionNotice task={task} summary={summary} />
       </div>
-      {status?.outcome && <TaskOutcome key={status.created_at} note={status.outcome} />}
+      {status && note && <TaskOutcome key={status.created_at} note={note} />}
       {summary.completion?.task === task.id && (
         <OutcomeHistory key={summary.completion.id} latest={summary.completion} closed={task.status === "closed"} />
       )}

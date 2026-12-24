@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { callerScope, httpTool } from "./core/operation-names.ts";
+import { callerScope, reservedOperationNames } from "./core/operation-names.ts";
 import type { Host } from "./host.ts";
-import { madeName, nonProposable, proposable } from "./instruments/catalog.ts";
+import { proposal as validateProposal } from "./instruments/validate.ts";
+import { madeName, canPropose } from "./instruments/catalog.ts";
 import { describe } from "./operations.ts";
 import { peerAlias, standalonePeer } from "./peer-address.ts";
 import { acceptsJson, refuse } from "./server-http.ts";
@@ -48,34 +49,43 @@ function parameter(url: URL, name: string) {
   return values[0];
 }
 
-type Namespace = "tools" | "ops";
+type Namespace = "tools" | "controls" | "operations";
 
-function discoverCustom(host: Host, response: ServerResponse, caller: string | null, target: string, word: string) {
-  const peer = remote(host, target);
+function discoverCustom(host: Host, { response, caller, request }: Call, target: string | undefined, word: string) {
+  const peer = target === undefined ? undefined : remote(host, target);
   if (peer) return connected(response, (signal) => host.discoverPublished(caller, peer, word, signal));
   const operations = host.madeDescriptions(word);
+  if (target === undefined) {
+    const descriptions = operations
+      .map(
+        ({ name, owner, task, state, description }) =>
+          `${name} (by ${owner}${task === null ? "" : `, task ${task}`}${state === "stopped" ? ", stopped" : ""})\n  ${description}`,
+      )
+      .join("\n");
+    const text = discoveryText("operations", word, descriptions);
+    return acceptsJson(request) ? { text, operations } : { text };
+  }
   const id = host.network?.network().self.id ?? "local";
   const text = operations.map((o) => `${id}/${o.name}?revision=${o.revision}\n  ${o.description}`).join("\n");
   return { host: id, text, operations };
 }
 
-function discoveryText(host: Host, namespace: Namespace, word: string, descriptions: string) {
-  const tools = namespace === "tools";
-  const usage = `POST /api/${namespace}/<${tools ? "tool" : "operation"}> with the JSON parameters and the header "Authorization: Bearer $APPLE_PI_TOKEN" returns the result, or the refusal with an error status. Add "Accept: application/json" for structured results or discovery.`;
-  return [word ? "" : usage, descriptions, tools ? "" : host.madeHelp(word).trimStart()].filter(Boolean).join("\n");
+function discoveryText(namespace: Namespace, word: string, descriptions: string) {
+  if (word) return descriptions;
+  const usage = `POST /api/${namespace}/<${namespace.slice(0, -1)}> with the JSON parameters and the header "Authorization: Bearer $APPLE_PI_TOKEN" returns the result, or the refusal with an error status. Add "Accept: application/json" for structured results or discovery.`;
+  return [usage, descriptions].filter(Boolean).join("\n");
 }
 
-export function discoverOperations(host: Host, { url, request, response, caller }: Call, namespace: Namespace = "ops") {
-  const word = url.searchParams.get("q")?.trim() ?? "";
+export function discoverOperations(host: Host, call: Call, namespace: Namespace) {
+  const { url, request } = call;
+  const word = parameter(url, "q")?.trim() ?? "";
   const target = parameter(url, "host");
-  if (target !== undefined) {
-    if (namespace === "tools") refuse(400, "Tools run locally. Supply a host in the tool parameters where supported.");
-    return discoverCustom(host, response, caller, target, word);
-  }
-  const tools = namespace === "tools";
-  const builtin = tools ? host.operations.filter((o) => httpTool(o.name)) : host.controls;
-  const matched = builtin.filter((o) => `${o.name}\n${o.description}`.toLowerCase().includes(word.toLowerCase()));
-  const text = discoveryText(host, namespace, word, describe(matched));
+  if (namespace === "operations") return discoverCustom(host, call, target, word);
+  if (target !== undefined) refuse(400, `GET /api/${namespace} is local; only /api/operations accepts a host query.`);
+  const matched = host[namespace].filter((o) =>
+    `${o.name}\n${o.description}`.toLowerCase().includes(word.toLowerCase()),
+  );
+  const text = discoveryText(namespace, word, describe(matched));
   if (!acceptsJson(request)) return { text };
   const builtins = matched.map(({ name, description, parameters }) => ({
     name,
@@ -83,57 +93,65 @@ export function discoverOperations(host: Host, { url, request, response, caller 
     parameters,
     callerScope: callerScope(name),
   }));
-  return tools ? { text, tools: builtins } : { text, operations: [...builtins, ...host.madeDescriptions(word)] };
+  return { text, [namespace]: builtins };
 }
 
-function proposal(host: Host, view: string, caller: string | null, name: string) {
+function proposal(namespace: Namespace, view: string, caller: string | null, name: string, body: unknown) {
   if (caller !== null || !/^(file:\/\S+@sha256:[0-9a-f]{64}|(entry|message):\S+)$/.test(view))
     refuse(
       400,
       "proposed_by names a view revision as file:<path>@sha256:<hex>, or the entry or message a view is written in, and only the human commits a proposal; nothing was done.",
     );
-  if (
-    nonProposable.has(name) ||
-    ([...host.operations, ...host.controls].some((o) => o.name === name) && !(proposable as string[]).includes(name))
-  )
+  if (namespace === "controls" || (namespace === "tools" && !canPropose(name)))
     refuse(400, `A view does not propose ${name}; nothing was done.`);
+  const checked = validateProposal(name, body);
+  if ("error" in checked) refuse(400, checked.error);
 }
 
 function checkNamespace(host: Host, name: string, namespace: Namespace, url: URL) {
-  const builtin = host.operations.some((op) => op.name === name);
-  if (namespace === "ops") {
-    if (builtin) refuse(404, `No operation ${name}.`);
+  if (namespace === "operations") {
+    if (!madeName.test(name) || reservedOperationNames.includes(name)) refuse(404, `No operation ${name}.`);
+    if (url.searchParams.has("host")) refuse(400, "Use POST /api/operations/<host>/<name> for a published operation.");
     return;
   }
-  if (!builtin || !httpTool(name)) {
-    const tools = host.operations.map((op) => op.name).filter(httpTool);
-    refuse(404, `No HTTP tool ${name}; ${nearestOf(name, tools)}.`);
+  const builtin = host[namespace];
+  if (!builtin.some((op) => op.name === name)) {
+    const names = builtin.map((op) => op.name);
+    refuse(404, `No HTTP ${namespace.slice(0, -1)} ${name}; ${nearestOf(name, names)}.`);
   }
   if (url.searchParams.has("revision") || url.searchParams.has("host"))
-    refuse(400, "Tool calls take their parameters in the JSON body, not host or revision query parameters.");
+    refuse(400, `Calls to /api/${namespace} take JSON parameters, not host or revision query parameters.`);
 }
 
-export function invokeOperation(host: Host, call: Call, namespace: Namespace = "ops") {
+export function invokeOperation(host: Host, call: Call, namespace: Namespace) {
   const { caller, body, request, response, url, params } = call;
   const name = params.at(-1)!;
   const target = params.length === 2 ? params[0] : undefined;
   checkNamespace(host, name, namespace, url);
-  if (url.searchParams.has("host")) refuse(400, "Use POST /api/ops/<host>/<name> for a published operation.");
   const revision = parameter(url, "revision");
   const view = parameter(url, "proposed_by");
+  if (view !== undefined) {
+    if (target !== undefined || revision !== undefined)
+      refuse(400, "A qualified or pinned call cannot include proposed_by.");
+    proposal(namespace, view, caller, name, body);
+  }
   const json = acceptsJson(request);
   return connected(response, async (signal) => {
-    if (target !== undefined || revision !== undefined) {
-      if (view !== undefined || !madeName.test(name))
-        refuse(400, "A qualified or pinned call must name a custom operation, without proposed_by.");
-      const peer = target === undefined ? undefined : remote(host, target);
-      return host.callCustom(caller, name, body, peer, revision, signal, json);
-    }
-    if (view !== undefined) proposal(host, view, caller, name);
-    const result = await host.call(caller, name, body, signal, json);
+    const result =
+      namespace === "operations"
+        ? await host.callCustom(
+            caller,
+            name,
+            body,
+            target === undefined ? undefined : remote(host, target),
+            revision,
+            signal,
+            json,
+          )
+        : await host.call(caller, name, body, signal, json);
     if (!view || !result.ref) return result;
     // A committed act still needs its provenance even if the client disconnected.
-    const link = await host.call(null, "link", { from: result.ref, relation: "proposed-by", to: view });
+    const link = await host.call(null, "record", { from: result.ref, relation: "proposed-by", to: view });
     return { ...result, provenance: link.ref };
   });
 }

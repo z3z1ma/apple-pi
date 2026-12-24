@@ -212,7 +212,46 @@ WHERE t.id = ?;
 
 Bind a task ID. `direct` counts work assigned to this task at dispatch; `subtree` already includes it, so don't add the rows together. Joining or leaving a task later doesn't rewrite the bill. `task_budget_members` and `task_budget_readings` show which limits apply. These are ordinary views: join them to your own query or inspect their definitions in `sqlite_schema`.
 
-For operations that need a host, scripts can search `GET /api/tools?q=…` and `GET /api/ops?q=…` from Bash, then POST JSON with the same identity and authority. That includes reading run history on another machine. Run IDs tell you **when a run started** relative to others, not which work it handled: a busy worker can pick up your request mid-run. For a specific reply, send a request and wait for `message.answers` with its ID.
+### What if the next caller is a shell script?
+
+Save the first query above as `waits.sql`. In an agent’s Bash shell, you can turn it into a little command that prints one line per wait condition:
+
+```bash
+jq -Rs '{query: .}' waits.sql | apple-pi introspect | jq -r '.rows[] | @tsv'
+```
+
+Now you can `sort` it, `diff` two snapshots, or keep just the lines that matter to your build. The script runs as the agent. It doesn’t need a new account or a model turn to interpret the result.
+
+In agent shells, `apple-pi` is the full CLI from the running host, ahead of other installations on `PATH`. Use `"$APPLE_PI_CLI"` if you replace `PATH`. Your login shell is unchanged.
+
+**Tools are Apple Pi’s instruction set. Controls administer the computer. Operations are callable software installed on that computer.**
+
+| What you need | Discover | Call from an agent shell | HTTP |
+| --- | --- | --- | --- |
+| A tool shared with the model | `apple-pi tools [NAME]` | `apple-pi peers '{"writable":true}'` | `/api/tools` |
+| A built-in host control | `apple-pi controls [NAME]` | `apple-pi control network '{}'` | `/api/controls` |
+| An installed executable | `apple-pi operations [NAME]` | `apple-pi operation clock-probe < input.json` | `/api/operations` |
+
+Use `GET` on the listed path to discover names and `POST` to that path plus `/<name>` with the same JSON arguments to call one. For example, `apple-pi tools agent_control` describes how to stop or retire agents. An agent can use `apple-pi agent_control '{"action":"stop","names":["Scout"]}'` only on agents it started directly or indirectly. Stopping holds them; retiring them is permanent.
+
+Discovery doesn’t grant permission. An agent can inspect network health, or work on a shared Codebase draft through `code_room` when granted access. Only humans can change attentiveness, answer human decisions or publish an operation. An installed operation runs **as its owner**, not as whoever calls it. The [clock experiment](examples/field-lab/) shows how to call a reviewed revision on another machine and hand a question to an agent there.
+
+For multiple calls, run a TypeScript module in one process. The global `pi` uses the same tools and returns structured results, so programs don't need to parse model-facing text:
+
+```bash
+apple-pi run <<'TS'
+const { hosts } = await pi.peers({ writable: true })
+for (const host of hosts) {
+  for (const agent of host.agents) console.log(agent.address)
+}
+TS
+```
+
+`apple-pi run report.mts [args...]` supports relative imports and top-level await. Use erasable TypeScript for portability between Node and native builds. This runs ordinary, **unsandboxed** code with the caller's permissions. It does not type-check on execution. `apple-pi types` prints the host's declarations; with TypeScript 6+ installed, check a module using `tsc --ignoreConfig --strict --target esnext --module preserve --noEmit "$APPLE_PI_TYPES" report.mts`.
+
+Discover each set with `pi.tools()`, `pi.controls.list()` or `pi.operations.list()`. Call a tool directly, a control by name (`await pi.controls.network()`), or an installed program with `await pi.operations.call(name, args)`.
+
+Calls reject on HTTP errors; inspect the result for domain outcomes such as `applied: false` on a state revision conflict. Pass `{ signal }` as the second argument to a tool to cancel the request. Cancellation doesn't undo a completed mutation.
 
 ### Give the work a lifetime of its own
 

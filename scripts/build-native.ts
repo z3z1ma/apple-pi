@@ -43,6 +43,7 @@ try {
       join(checker, "native", `${process.platform}-${process.arch}`, checkerName),
   );
   file("everystate.LICENSE", join(checker, "LICENSE"));
+  file("core/tool-results.d.ts", join(root, "src/core/tool-results.d.ts"));
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
   for (const name of ["example.json", "live.json"]) file(`instruments/${name}`, join(root, "src/instruments", name));
@@ -84,18 +85,11 @@ import { tmpdir } from "node:os";
 const assets = {${mapping}};
 globalThis.applePiNativeAssets = assets;
 const command = process.argv[2];
-if (command === "--version") console.log(${JSON.stringify(version)});
-else if (command === "--help" || command === "-h") console.log("Usage: apple-pi [--help | --version | [--headless] [--bind <private-ip:port>] | pair [owner-id] | network <command> | hub <config-path> | check-view [--inline] <file> | preview-view <file> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]]\\nStarts or attaches to your Apple Pi host (~/.apple-pi), opening a view for this directory.\\nUse --headless for a server account (no view, automatic port). Use --bind 10.0.0.1:8443 on the host for private HTTPS (automatic certificate, also works with --headless). Run apple-pi pair in a private terminal to pair a phone with a running host. Run apple-pi network --help to set up or join a network.\\nEnvironment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE, PORT, APPLE_PI_TLS_BIND, APPLE_PI_TLS_CERT, APPLE_PI_TLS_KEY, APPLE_PI_PUBLIC_ORIGIN.");
-else if (command === "pair") await import("../../src/pair-cli.ts");
-else if (command === "network") await import("../../src/network-cli.ts");
-else if (command === "hub") await import("../../src/network-hub.ts");
-else if (command === "check-view") await import("../../src/instruments/check.ts");
-else if (command === "preview-view") await import("../../src/instruments/preview.ts");
-else if (command === "__browser") await import("../../src/browser-agent-cli.ts");
+if (command === "__browser") await import("../../src/browser-agent-cli.ts");
 else if (command === "__network") (await import("../../src/network-engine.ts")).runNetworkEngine();
 else if (command === "__writer") (await import("../../src/writer.ts")).runWriter(process.argv[3], process.argv[4]);
 else if (command === "__reader") (await import("../../src/reader.ts")).runReader(process.argv[3]);
-else {
+else await (await import("../../src/cli.ts")).cli(() => ${JSON.stringify(version)}, async () => {
   const { registerBunOAuthFlows } = await import("@earendil-works/pi-ai/bun-oauth");
   registerBunOAuthFlows();
   // Bedrock also uses a computed module URL by default. Use the SDK's
@@ -109,8 +103,7 @@ else {
     const destination = join(pi, name.slice(3)); mkdirSync(dirname(destination), {recursive: true}); writeFileSync(destination, readFileSync(path));
   }
   process.env.PI_PACKAGE_DIR = pi;
-  await import("../../src/main.ts");
-}
+});
 `,
   );
   mkdirSync(dirname(outfile), { recursive: true });

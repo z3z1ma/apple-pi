@@ -53,9 +53,7 @@ export function BlockTaskDialog({ task, close }: { task: TaskInfo; close: () => 
             .map((ref) => ref.trim())
             .filter(Boolean);
           try {
-            if (
-              await operation("task_status", { task: task.id, status: "blocked", reason: reason.trim(), refs: links })
-            )
+            if (await operation("task", { id: task.id, action: "block", reason: reason.trim(), refs: links }))
               dismiss();
           } finally {
             setBusy(false);

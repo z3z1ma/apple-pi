@@ -5,7 +5,7 @@ export function classify(request: unknown, size: number): Priority {
   if (size > 256 * 1024) return 4;
   const envelope = request as {
     kind?: string;
-    body?: { path?: unknown; method?: string; kind?: string; agent?: string };
+    body?: { path?: unknown; method?: string; kind?: string };
   } | null;
   const { kind, body: input } = envelope ?? {};
   const body = input ?? {};
@@ -13,7 +13,6 @@ export function classify(request: unknown, size: number): Priority {
     case "owner":
       return owner(body.method, body.path);
     case "runs":
-      return body.agent ? 4 : 2;
     case "directory-stream":
       return 2;
     case "mail":

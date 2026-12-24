@@ -397,7 +397,7 @@ export function WebLink({ href, children }: { href: string; children?: ReactNode
 }
 
 export function RefChip({ value }: { value: string }) {
-  if (portable(value)) return <Citation key={value} value={value} inline />;
+  if (portable(value)) return <Citation key={value} value={value} />;
   return /^https?:\/\//i.test(value) ? <WebLink href={value} /> : <WorkspaceChip value={value} />;
 }
 

@@ -183,6 +183,8 @@ function resolveLocal(root, file, specifier) {
 }
 
 function reason(root, file, edge) {
+  // The CLI loads one user-supplied program, not an Apple Pi dependency.
+  if (file === "src/program-run.ts" && edge.source?.name === "entry") return null;
   if (typeof edge.source?.value !== "string") return "module specifier must be a string literal";
   const specifier = edge.source.value;
   if (specifier.startsWith(".")) {

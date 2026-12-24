@@ -19,7 +19,8 @@
 // act from its operation and params, never from a view's label, and only commit (including the human's direct-act
 // grant) calls it. Run sources are separate: they execute under the owner's authority, not as proposed acts.
 import { z } from "zod";
-import { parameters } from "../parameters.ts";
+import { reservedOperationNames } from "../core/operation-names.ts";
+import type { parameters } from "../parameters.ts";
 import { charts } from "./components/charts.ts";
 import { data } from "./components/data.ts";
 import { display } from "./components/display.ts";
@@ -59,36 +60,29 @@ export const reference = z
   .string()
   .regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
 
-// The operations a view can propose: every host operation except introspect, which makes no record to link
-// to the view; task_join and task_leave, which only an agent can call; and stop, retire, budget and deadline, which are
-// dedicated host controls. In particular a view's durable allows-acts grant must not permit budget adjustments.
-// bash is a tool, not an operation.
-export const proposable = Object.keys(parameters) as [keyof typeof parameters, ...(keyof typeof parameters)[]];
-// Reserved host operations cannot be treated as extension-defined names by either proposal path.
+// A revision grant must not authorize a new built-in just because its schema is shared
+// with the page. validate.ts also restricts which branches of task and record can run.
+export const proposable = [
+  "spawn",
+  "fork",
+  "send",
+  "task_create",
+  "task",
+  "record",
+] as const satisfies readonly (keyof typeof parameters)[];
+export function canPropose(name: string): name is (typeof proposable)[number] {
+  return (proposable as readonly string[]).includes(name);
+}
+// Names that match the custom operation grammar still cannot route around host restrictions.
 export const nonProposable = new Set([
-  "introspect",
-  "task_join",
-  "task_leave",
-  "stop",
-  "retire",
-  "retry_directory",
-  "network",
-  "peers",
-  "transcript",
-  "budget",
-  "deadline",
-  "select",
-  "yield",
-  "exit",
-  "checkpoint",
+  ...reservedOperationNames.filter((name) => !canPropose(name)),
+  // Retired built-ins must not dispatch as custom operations in existing views.
+  "observe",
+  "link",
   "stats",
   "runs",
-  "task_results",
-  "task_control",
-  "attentiveness",
   "task_usage",
-  "state",
-  "lock",
+  "transcript",
 ]);
 // The name of an operation an agent made: its file name without suffix.
 export const madeName = /^[a-z0-9-]+$/;
@@ -133,7 +127,7 @@ export const actions = {
       params: z.record(z.string(), z.unknown()).optional(),
     }),
     description:
-      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks built-in params against their schemas, as listed by GET /api/tools and GET /api/ops; a $template where a number goes is one ${…}. Custom params pass through as JSON and are validated by the operation itself; its registration is checked on commit.",
+      "puts one call of a host operation, or of an operation an agent made, by the human in their composer, printed by the host from operation and params. On commit the host calls it as the human and links the record it made proposed-by this view's revision. A commit's acts run in order, not atomically: a refused one stays with the host's refusal. The checker checks built-in params against their schemas, as listed by GET /api/tools and GET /api/operations; a $template where a number goes is one ${…}. Custom params pass through as JSON and are validated by the operation itself; its registration is checked on commit.",
   },
   open: {
     execution: "host",

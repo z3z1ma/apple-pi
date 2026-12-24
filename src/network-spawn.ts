@@ -54,7 +54,7 @@ function localArguments<T>(input: T) {
   return input;
 }
 
-export function standaloneSpawn(local: Operation, routes: PeerRoutes): Operation {
+export function standaloneSpawn(local: Operation<"spawn">, routes: PeerRoutes): Operation<"spawn"> {
   return {
     ...local,
     parameters: Type.Object({ ...fields, host: routed.properties.host }, strict),
@@ -114,7 +114,13 @@ async function start(network: Network, body: Request, signal?: AbortSignal) {
   return { ...result, address, host: body.host, text: `Started ${result.name} on ${body.host}: ${address}.` };
 }
 
-export function networkSpawn(config: PeerConfig, network: () => Network, store: Store, local: Operation, hooks: Hooks) {
+export function networkSpawn(
+  config: PeerConfig,
+  network: () => Network,
+  store: Store,
+  local: Operation<"spawn">,
+  hooks: Hooks,
+) {
   const scope = networkScope(config, hooks.installation);
   const spawn = defineOperation({
     name: "spawn",

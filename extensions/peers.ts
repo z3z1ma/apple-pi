@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Type, type Static } from "typebox";
-import { prepareModelSelect } from "../src/core/select.ts";
+import { Type } from "typebox";
 import type { Model } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
@@ -810,7 +809,6 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
     description:
       "Wait in this session; Escape/stop aborts, no restart recovery. Nest {any:[...]} or {all:[...]} to depth 32. Root timeout_ms races events or stands alone. Matches consume queued direct mail (including quiet), not notices. run_completion.after filters dispatch IDs, not specific requests (introspect run_cursors); task_result.after uses task results cursor.",
     parameters: SELECT_PARAMETERS,
-    prepareArguments: (args) => prepareModelSelect(args) as Static<typeof SELECT_PARAMETERS>,
     async execute(_id, params, signal, _update, ctx) {
       const { group, name } = need(ctx);
       const member = find(group, name)!;

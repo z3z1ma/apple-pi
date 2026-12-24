@@ -1,0 +1,113 @@
+import { readFileSync } from "node:fs";
+import { resourceFile } from "./layout.ts";
+import { shape, type Described } from "./operations.ts";
+import { recordFields, taskFields } from "./parameters.ts";
+
+type Properties = Described["parameters"]["properties"];
+
+// The model sees a flat object. Use the same field sets as validation to
+// recover discriminated unions and reject keys belonging to other variants.
+function variant(
+  properties: Properties,
+  { required, optional }: { required: string[]; optional: string[] },
+  action?: string,
+) {
+  const keys = [...required, ...optional];
+  const fields = Object.fromEntries(keys.map((key) => [key, properties[key]]));
+  if (action) {
+    fields.action = { const: action };
+    required = ["action", ...required];
+  }
+  return shape({ type: "object", properties: fields, required }, true);
+}
+
+function input({ name, parameters }: Described) {
+  const properties = parameters.properties;
+  if (name === "agent_control")
+    return [
+      variant(properties, { required: ["names"], optional: [] }, "stop"),
+      variant(properties, { required: ["names"], optional: ["expected_ids"] }, "retire"),
+    ].join(" | ");
+  if (name === "deadline")
+    return ["task", "name"]
+      .map((target) => variant(properties, { required: [target, "deadline"], optional: [] }))
+      .join(" | ");
+  if (name === "network") return "Record<string, never>";
+  if (name === "code_room")
+    return [
+      "Record<string, never>",
+      variant(properties, { required: ["grant"], optional: ["path", "query", "offset"] }),
+      variant(properties, { required: ["grant", "path", "edit"], optional: ["query", "offset"] }),
+    ].join(" | ");
+  if (name === "task")
+    return Object.entries(taskFields)
+      .map(([action, fields]) => variant(properties, { ...fields, required: ["id", ...fields.required] }, action))
+      .join(" | ");
+  if (name === "record")
+    return Object.values(recordFields)
+      .map((fields) => variant(properties, fields))
+      .join(" | ");
+  if (name === "select")
+    return shape({ ...parameters, properties: { ...properties, events: { type: "SelectEvent[]" } } }, true);
+  return shape(parameters, true);
+}
+
+// Provider schemas describe the first level of select. The runtime validates
+// the same event keys at every depth, one per event.
+function selectEvents({ parameters }: Described) {
+  const event = (parameters.properties.events as { items: { anyOf: [{ properties: Properties }] } }).items.anyOf[0];
+  const properties = { ...event.properties, any: { type: "SelectEvent[]" }, all: { type: "SelectEvent[]" } };
+  return `interface Events ${shape({ ...event, properties, required: Object.keys(properties) }, true)}
+export type SelectEvent = { [K in keyof Events]: Pick<Events,K> & Partial<Record<Exclude<keyof Events,K>,never>> }[keyof Events];`;
+}
+
+function inputs(definitions: Described[]) {
+  return definitions.map((definition) => `  ${definition.name}: ${input(definition)};`).join("\n");
+}
+
+function methods(definitions: Described[], kind: "Tool" | "Control") {
+  const indent = kind === "Tool" ? "  " : "    ";
+  return definitions
+    .map(({ name, description }) => {
+      const key = JSON.stringify(name);
+      const args = `${kind}Inputs[${key}]`;
+      const empty =
+        name === "peers" || name === "network" || name === "code_room"
+          ? `${indent}${name}(args?: undefined, options?: CallOptions): Promise<${kind}Result<${key}, {}>>;\n`
+          : "";
+      return `${indent}/** ${description.replaceAll("*/", "* /")} */
+${empty}${indent}${name}<const I extends ${args}>(args: I & Exact<I, ${args}>, options?: CallOptions): Promise<${kind}Result<${key}, I>>;`;
+    })
+    .join("\n");
+}
+
+export function programTypes(tools: Described[], agentControls: Described[]) {
+  const results = readFileSync(resourceFile("core/tool-results.d.ts"), "utf8");
+  return `${results}
+${selectEvents(tools.find((tool) => tool.name === "select")!)}
+export interface ToolInputs {
+${inputs(tools)}
+}
+export interface ControlInputs {
+${inputs(agentControls)}
+}
+
+type Exact<I, Allowed> = Allowed extends unknown ? I extends Allowed ? Record<Exclude<keyof I, keyof Allowed>, never> : never : never;
+interface CallOptions { signal?: AbortSignal }
+interface Descriptor { name: string; description: string; parameters: Record<string, unknown>; callerScope: string }
+interface InstalledOperation { name: string; description: string; revision: string; parameters: Record<string, unknown>; owner?: string | null; task?: number | null; state?: string }
+export interface ApplePi {
+${methods(tools, "Tool")}
+  tools(options?: CallOptions): Promise<Descriptor[]>;
+  controls: {
+    list(options?: CallOptions): Promise<Descriptor[]>;
+${methods(agentControls, "Control")}
+  };
+  operations: {
+    list(options?: CallOptions & {host?: string}): Promise<InstalledOperation[]>;
+    call(name: string, args?: unknown, options?: CallOptions & ({host: string; revision: string} | {host?: never; revision?: string})): Promise<{text: string; ref?: string; [key: string]: unknown}>;
+  };
+}
+declare global { const pi: ApplePi }
+`;
+}

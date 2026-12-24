@@ -16,7 +16,7 @@ export type Fresh = {
   effort: string;
   additionalModels?: string[];
 };
-export type Act = Proposal & { id: string; refused?: string; uncertain?: boolean };
+export type Act = Proposal & { id: string; endpoint?: string; refused?: string; uncertain?: boolean };
 // Persist the view override with its words, including an intentional empty audience.
 // Keep only attribution, not another copy of the text or the entire source view.
 export type Placement = Pick<Draft, "path" | "revision" | "to"> & {

@@ -4,29 +4,21 @@ import { liveRequest, liveSnapshot, type LiveRequest } from "./core/collaboratio
 import { collaboration } from "./network-collaboration.ts";
 import { readable, writable, visibilityModes, type Audience } from "./core/network.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { Type } from "typebox";
 import { z } from "zod";
 import type { NetworkAgent, NetworkDirectory, Peer, Visibility } from "./core/network.ts";
 import { bareName, isNameWord } from "./core/trajectory-name.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { RemoteRefusal } from "./network-rpc.ts";
 import { outbox } from "./network-outbox.ts";
-import {
-  evidenceFields,
-  evidenceQuery,
-  fetchEvidence,
-  prepareEvidence,
-  recordNetworkMessage,
-  serveEvidence,
-} from "./network-evidence.ts";
+import { evidenceFields, prepareEvidence, recordNetworkMessage } from "./network-evidence.ts";
 import { networkScope } from "./network-mail-store.ts";
 import { readTranscript } from "./network-mail-transcript.ts";
 import type { Store, StoredEntry, Trajectory } from "./store.ts";
-import { defineOperation, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import { directoryPublisher, directorySubscriber } from "./network-directory-stream.ts";
 import { applicationHealth, observeDirectory } from "./network-health.ts";
 import { peerDiscovery, directoryQuery, filterDirectory, fold, type Directory } from "./network-discovery.ts";
-import { splitAddress, hostPattern, peerRoutes, type PeerRoutes } from "./peer-address.ts";
+import { peerRoutes, type PeerRoutes } from "./peer-address.ts";
 import { peerSend, type RemoteSend } from "./peer-send.ts";
 
 interface Host {
@@ -34,7 +26,7 @@ interface Host {
   network: () => Network;
   config: PeerConfig;
   installation: string;
-  localSend: Operation;
+  localSend: Operation<"send">;
   changed: () => void;
   deliver: (t: Trajectory) => Promise<void>;
 }
@@ -77,7 +69,6 @@ const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("orbit"), id: z.uuid() }),
   liveRequest,
   windowSchema,
-  evidenceQuery,
   request,
 ]);
 const agentsSchema = z.array(
@@ -444,7 +435,7 @@ function outgoing({ store, network, config, changed }: Host, scope: string, subs
       request: input.request,
       answers: input.answers,
       wake: input.wake,
-      ...prepareEvidence(store, config, { ...input, id, target, binding: peer, scope }),
+      ...prepareEvidence(store, config, { ...input, binding: peer, scope }),
     });
     queue.enqueue(id, mail);
   }
@@ -554,12 +545,6 @@ export function createNetworkMail(host: Host) {
         return visibleId(from, query.name);
       case "send":
         return accept(from, query);
-      case "evidence":
-        try {
-          return serveEvidence(store, config, scope, binding(from), query.ref);
-        } catch {
-          throw new Refused("Evidence unavailable. Check its revision and sharing, or ask for a snapshot.");
-        }
       case "transcript":
         return readWindow(from, query);
     }
@@ -624,12 +609,6 @@ export function createNetworkMail(host: Host) {
   }
   const routes = peerRoutes(network, (user, machine) => store.network.delivery.aliases(scope, user, machine));
   store.setLocalPeer(config.id, routes.agent);
-  const extra = tools(host, directory, transcript, scope, routes, (peer, name, signal) => {
-    const net = network();
-    const session = net.peer?.(peer);
-    const cached = session && hint(subscriber, session, name);
-    return cached ? Promise.resolve(cached.target) : resolve(net, peer, name, signal);
-  });
   return {
     ...lifecycle,
     orbit,
@@ -637,7 +616,7 @@ export function createNetworkMail(host: Host) {
     closeCollaboration: live.close,
     routes,
     send: peerSend(host.localSend, { send, resolve: resolveTarget }, config.id, routes, store, scope),
-    extra,
+    extra: tools(store, host.changed, directory, scope, routes),
     receive,
     directory,
     async browserDirectory(localOnly = false) {
@@ -667,60 +646,7 @@ export function createNetworkMail(host: Host) {
   };
 }
 
-type Transcript = (
-  peer: string,
-  id: string,
-  after?: number,
-  before?: number,
-  signal?: AbortSignal,
-) => Promise<StoredEntry[]>;
-// A single system entry (tool definitions) can be larger than a model page.
-// Preserve the conversation and cursor for every entry, not a prefix of the
-// oldest blob. Only explicit JSON callers need canonical, unabridged entries.
-function previewEntry({ entry }: StoredEntry) {
-  if (entry.type === "custom_message") return entry.content;
-  if (entry.type !== "message") return entry.type;
-  const m = entry.message;
-  if (m.role === "assistant")
-    return { role: m.role, content: m.content.filter((b) => b.type === "text" || b.type === "toolCall") };
-  if (m.role === "toolResult") return { tool: m.toolName, content: m.content.filter((b) => b.type === "text") };
-  return m.role === "user" ? m.content : m.role;
-}
-function transcriptPreview(entries: StoredEntry[]) {
-  const lines = entries.map((row) => `${row.seq} ${row.source}: ${JSON.stringify(previewEntry(row))}`);
-  const limit = Math.floor(32000 / Math.max(lines.length, 1));
-  const text = lines.map((line) => (line.length > limit ? line.slice(0, limit) + "…" : line)).join("\n");
-  return `${text || "No entries."}\nConversation preview. For full entries POST to /api/tools/transcript with Accept: application/json.`;
-}
-function transcriptPage(address: string, entries: StoredEntry[]) {
-  return { address, entries, before: entries[0]?.seq, after: entries.at(-1)?.seq };
-}
-function tools(
-  { network, config, store, changed }: Pick<Host, "network" | "store" | "changed"> & { config: Peer },
-  directory: Directory,
-  transcript: Transcript,
-  scope: string,
-  routes: PeerRoutes,
-  remoteId: (host: string, name: string, signal?: AbortSignal) => Promise<string>,
-) {
-  const host = Type.String({ pattern: hostPattern });
-  const agent = Type.String({ minLength: 1 });
-  function readEvidence(ref: string, fullResult?: boolean, signal?: AbortSignal) {
-    return fetchEvidence(
-      store,
-      config.id,
-      ref,
-      (peer, name) => remoteId(peer, name, signal),
-      async (peer, body) => {
-        if (peer === config.id) return serveEvidence(store, config, scope, null, body.ref);
-        return rpc(network(), peer, body, signal);
-      },
-      (rows) => {
-        const entries = entriesSchema.parse(rows) as unknown as StoredEntry[];
-        return { ...(fullResult && { entries }), text: transcriptPreview(entries) };
-      },
-    );
-  }
+function tools(store: Store, changed: () => void, directory: Directory, scope: string, routes: PeerRoutes) {
   return [
     peerDiscovery(directory, routes, (id, text) => {
       const agent = active(store, id);
@@ -729,58 +655,18 @@ function tools(
       changed();
       return claim;
     }),
-    defineOperation({
-      name: "transcript",
-      description:
-        "Read permitted history by agent name or address (50 entries; exclusive cursors), or fetch one exact evidence ref.",
-      parameters: Type.Object(
-        {
-          host: Type.Optional(host),
-          agent: Type.Optional(agent),
-          ref: Type.Optional(Type.String({ minLength: 1 })),
-          after: Type.Optional(Type.Integer({ minimum: -1 })),
-          before: Type.Optional(Type.Integer({ minimum: 0 })),
-        },
-        { additionalProperties: false },
-      ),
-      async run(caller, { host: via, agent: value, ref, after, before }, signal) {
-        if (ref !== undefined) {
-          if ([via, value, before, after].some((field) => field !== undefined)) throw new Error("Use ref alone.");
-          return readEvidence(routes.evidence(ref), caller.fullResult, signal);
-        }
-        if (!value) throw new Error("Supply an agent address or an evidence ref.");
-        value = routes.agent(value);
-        const { host: peer, agent } = splitAddress(value, via === undefined ? undefined : routes.host(via));
-        const host = peer ?? config.id;
-        const id = host === config.id ? store.record(value)?.id : await remoteId(host, agent, signal);
-        if (!id) throw new Refused(unavailable);
-        const entries = await transcript(host, id, after, before, signal);
-        return {
-          ...(caller.fullResult && transcriptPage(`${host}/${id}`, entries)),
-          text: transcriptPreview(entries),
-        };
-      },
-    }),
   ];
 }
 
-// A network of one has the same directory, transcript limits and evidence rules.
+// A network of one has the same directory and self-description rules.
 // Do not start transport, activate grants or drain a previous network's outbox.
 export function standaloneTools(store: Store, config: Peer, changed: () => void, routes: PeerRoutes) {
   const scope = "standalone";
   store.setLocalPeer(config.id, routes.agent);
-  function network(): never {
-    throw new Error("Remote addresses require a network peer.");
-  }
   const directory: Directory = async (_, hostId, filters, signal) => {
     signal?.throwIfAborted();
     const agents = hostId && hostId !== config.id ? [] : listing(store, scope, true, undefined, filters);
     return { self: config, online: true, peers: [], agents };
   };
-  const transcript: Transcript = async (peer, id, after, before) => {
-    if (peer !== config.id || !active(store, id)) throw new Refused(unavailable);
-    if (after !== undefined && before !== undefined) throw new Error("Choose after or before, not both.");
-    return readTranscript(store, id, scope, true, after, before);
-  };
-  return tools({ network, config, store, changed }, directory, transcript, scope, routes, network);
+  return tools(store, changed, directory, scope, routes);
 }

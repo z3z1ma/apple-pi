@@ -8,7 +8,7 @@ import {
   validateElicitationSpec,
   type Elicitation,
 } from "./core/elicitation.ts";
-import { defineOperation } from "./operations.ts";
+import { defineOperation, type Caller } from "./operations.ts";
 import { decisionActor, decisionTarget } from "./decision-people.ts";
 import { loadDecisionSpec } from "./decision-artifacts.ts";
 import type { Store, Trajectory } from "./store.ts";
@@ -89,77 +89,78 @@ function noticeOptions({ task, to, refs, notice, ...extra }: Static<typeof reque
   return { notice, ...(task !== undefined && { task }), ...(to !== undefined && { to }), ...(refs && { refs }) };
 }
 
-export function elicitationOperations(
+export function elicitationOperation(
   store: Store,
   changed: () => void,
   humanNeed: (requester: string, personId?: string) => void,
   sendNotice: (
     owner: Trajectory,
     options: { notice: string; task?: number; refs?: string[]; to?: string },
-  ) => Promise<{ text: string; ref: string }>,
+  ) => Promise<{ text: string; ref: string; id: number }>,
 ) {
-  return [
-    defineOperation({
-      name: "elicit",
-      description:
-        "Contact people: a short title alone asks for freeform text. Put context in description. Add options for a choice or use path to a decision.json artifact. For a one-way notification instead, use notice with optional to, task, refs (no question or wait). See reference/decisions.md for fields, interactive presentations and revisions. Use to: person:<id> for one decider (default shared). To replace your open question supply revise: ID, revision and reason. Wait with select {elicitation:{id}}.",
-      parameters: request,
-      run(caller, input) {
-        const owner = caller.trajectory;
-        if (!owner) throw new Error("Only a trajectory can request a human elicitation.");
-        const { task, to, notice, revise, revision, reason, ...spec } = input;
-        if (notice !== undefined) return sendNotice(owner, noticeOptions(input));
-        if (revise === undefined && (revision !== undefined || reason !== undefined))
-          throw new Error("Only revisions accept revision and reason.");
-        const record =
-          revise !== undefined
-            ? reviseQuestion(store, owner, caller.cwd, input)
-            : store.elicitations.create(
-                owner.id,
-                questionTask(store, owner, task),
-                question(caller.cwd, spec),
-                caller.position(),
-                decisionTarget(store.people, to),
-              );
-        humanNeed(owner.name, record.targetPerson?.id);
-        changed();
-        return result(record);
-      },
-    }),
-    defineOperation({
-      name: "elicitation_get",
-      description:
-        "Read decision:<id>, its revisions, contributions, invitations and human answer. Structured HTTP results include presentation source.",
-      parameters: Type.Object({ id: number }, strict),
-      run(_caller, { id }) {
-        return result({ ...store.elicitations.get(id), room: store.rooms.get(id) });
-      },
-    }),
-    defineOperation({
-      name: "elicitation_cancel",
-      description: "Cancel a pending decision (decider or requester only; revision defaults to 1).",
-      parameters: Type.Object({ id: number, revision }, strict),
-      run(caller, { id, revision }) {
-        if (caller.trajectory && store.elicitations.owner(id) !== caller.trajectory.id)
-          throw new Error("Only the requester or human may cancel an elicitation.");
-        const linked = store.elicitations.get(id).consultationId;
-        if (
-          !caller.trajectory &&
-          linked &&
-          currentPerson()?.role === "member" &&
-          !consultationAwaitingHuman(store.consultations.get(linked).phase)
-        )
-          throw new Error("Members may cancel only an open human decision.");
-        const record = store.elicitations.cancel(
-          id,
-          caller.trajectory ? undefined : decisionActor(store.elicitations.get(id)),
-          revision,
-        );
-        changed();
-        return result(record);
-      },
-    }),
-  ];
+  function ask(caller: Caller, input: Static<typeof request>) {
+    const owner = caller.trajectory;
+    if (!owner) throw new Error("Only a trajectory can request a human elicitation.");
+    const { task, to, notice, revise, revision, reason, ...spec } = input;
+    if (notice !== undefined) return sendNotice(owner, noticeOptions(input));
+    if (revise === undefined && (revision !== undefined || reason !== undefined))
+      throw new Error("Only revisions accept revision and reason.");
+    const record =
+      revise !== undefined
+        ? reviseQuestion(store, owner, caller.cwd, input)
+        : store.elicitations.create(
+            owner.id,
+            questionTask(store, owner, task),
+            question(caller.cwd, spec),
+            caller.position(),
+            decisionTarget(store.people, to),
+          );
+    humanNeed(owner.name, record.targetPerson?.id);
+    changed();
+    return result(record);
+  }
+  function cancelQuestion(caller: Caller, id: number, revision?: number) {
+    if (caller.trajectory && store.elicitations.owner(id) !== caller.trajectory.id)
+      throw new Error("Only the requester or human may cancel an elicitation.");
+    const linked = store.elicitations.get(id).consultationId;
+    if (
+      !caller.trajectory &&
+      linked &&
+      currentPerson()?.role === "member" &&
+      !consultationAwaitingHuman(store.consultations.get(linked).phase)
+    )
+      throw new Error("Members may cancel only an open human decision.");
+    const record = store.elicitations.cancel(
+      id,
+      caller.trajectory ? undefined : decisionActor(store.elicitations.get(id)),
+      revision,
+    );
+    changed();
+    return result(record);
+  }
+  return defineOperation({
+    name: "elicit",
+    description:
+      "Ask a human with title (free text), plus options for a choice, or path to decision.json. Shared unless to=person:<id>. Revise with revise:ID, revision and reason. Alternatively notice (one-way, optional to/task/refs), get:ID for history and answer, or cancel:ID for your pending question (revision defaults to 1).",
+    parameters: Type.Object(
+      { ...request.properties, get: Type.Optional(number), cancel: Type.Optional(number) },
+      strict,
+    ),
+    run(caller, { get, cancel, ...input }) {
+      if (get !== undefined) {
+        if (cancel !== undefined || Object.keys(input).length) throw new Error("Use get alone.");
+        if (!caller.trajectory && currentPerson()?.role === "member")
+          throw new Error("Members may use elicit only to cancel.");
+        return result({ ...store.elicitations.get(get), room: store.rooms.get(get) });
+      }
+      if (cancel !== undefined) {
+        if (Object.keys(input).some((key) => key !== "revision"))
+          throw new Error("Use cancel with optional revision only.");
+        return cancelQuestion(caller, cancel, input.revision);
+      }
+      return ask(caller, input);
+    },
+  });
 }
 
 export function elicitationAnswerOperation(store: Store, changed: () => void) {

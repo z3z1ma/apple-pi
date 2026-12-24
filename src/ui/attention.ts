@@ -215,7 +215,7 @@ const label = (text: string, peer?: string) => (peer ? `${text} · ${peer}` : te
 // Pins belong to the workspace (like view pins), not to the browser origin or a reusable agent name.
 function setPin(id: string, pinned: boolean, peer?: string) {
   const params = { from: "human", relation: pinned ? "pinned" : "unpinned", to: `trajectory:${id}` };
-  const request = peer ? peerOperation(peer, "link", params) : operation("link", params);
+  const request = peer ? peerOperation(peer, "record", params) : operation("record", params);
   return request.catch((error: unknown) => {
     showRefusal(label(`Could not save pin: ${String(error)}`, peer));
     return null;

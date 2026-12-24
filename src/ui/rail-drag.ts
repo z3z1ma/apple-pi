@@ -23,7 +23,9 @@ export async function detachAgent(t: TrajectoryInfo, peer?: string) {
     // Older owners accept arbitrary links but only act on the old relation.
     const relation = t.detached === undefined && "lifted" in t ? "lifted" : "detached";
     const params = { from: "human", relation, to: `trajectory:${t.id}` };
-    return Boolean(peer === undefined ? await operation("link", params) : await peerOperation(peer, "link", params));
+    return Boolean(
+      peer === undefined ? await operation("record", params) : await peerOperation(peer, "record", params),
+    );
   } catch (error) {
     showRefusal(`Could not detach ${t.name}${peer ? ` on ${peer}` : ""}: ${String(error)}`);
     return false;

@@ -1,5 +1,5 @@
 // Keep the child import graph independent of store initialization, migrations and the host SDK.
-import { constants as sqlite, DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { constants as sqlite, DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
 import { registerRegex } from "./sql-regex.ts";
 
 const reads = new Set([sqlite.SQLITE_SELECT, sqlite.SQLITE_READ, sqlite.SQLITE_FUNCTION, sqlite.SQLITE_RECURSIVE]);
@@ -30,27 +30,25 @@ export function openReader(path: string) {
       ? sqlite.SQLITE_OK
       : authorizeRead(action),
   );
-  function query(query: string, params: SQLInputValue[] = [], lossless = false) {
+  function query(query: string, params: SQLInputValue[] = []) {
     try {
       const statement = db.prepare(query);
       statement.setReturnArrays(true);
-      if (lossless) statement.setReadBigInts(true);
+      statement.setReadBigInts(true);
       const rows = statement.all(...params);
       // JSON cannot represent all SQLite values natively. The tagged cells preserve large integers, blobs and
       // infinities without colliding with SQLite's scalar text values (including JSON stored as text).
       return {
         columns: statement.columns().map((column) => column.name),
-        rows: lossless
-          ? rows.map((row) =>
-              (row as unknown as unknown[]).map((value) => {
-                if (typeof value === "bigint")
-                  return Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() };
-                if (value instanceof Uint8Array) return { blob: Buffer.from(value).toString("base64") };
-                if (typeof value === "number" && !Number.isFinite(value)) return { real: String(value) };
-                return value;
-              }),
-            )
-          : rows,
+        rows: rows.map((row) =>
+          (row as unknown as SQLOutputValue[]).map((value) => {
+            if (typeof value === "bigint")
+              return Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() };
+            if (value instanceof Uint8Array) return { blob: Buffer.from(value).toString("base64") };
+            if (typeof value === "number" && !Number.isFinite(value)) return { real: String(value) };
+            return value;
+          }),
+        ),
       };
     } catch (error) {
       const message = (error as Error).message;

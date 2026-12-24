@@ -24,7 +24,7 @@ if (existsSync(prebuilds))
 // the package's dependencies have been installed, and skip prebuilt tarballs.
 import { spawnSync } from "node:child_process";
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-if (!existsSync(join(packageRoot, "dist/runtime/main.js")) || !existsSync(join(packageRoot, "dist/ui/app.js"))) {
+if (!existsSync(join(packageRoot, "dist/runtime/cli.js")) || !existsSync(join(packageRoot, "dist/ui/app.js"))) {
   // Invoke Node directly: npm is a .cmd shim on Windows, not a spawnable binary.
   for (const target of ["scripts/build-ui.mjs", "scripts/build-runtime.mjs"]) {
     const result = spawnSync(process.execPath, [target], { cwd: packageRoot, stdio: "inherit" });

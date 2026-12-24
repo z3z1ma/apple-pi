@@ -1,3 +1,4 @@
+import { operationPath } from "../../core/operation-names.ts";
 import { safeViews, ViewSource } from "./safe.tsx";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ContextType } from "react";
 import type { evidence as schemas } from "../../instruments/components/evidence.ts";
@@ -48,7 +49,7 @@ type FrameView = SourceView & { revision: string; owner: string | null; direct: 
 
 const readable =
   /^\/api\/(state|events|timeline|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
-const writable = ["/api/tools/introspect", "/api/views/errors"];
+const writable = [operationPath("introspect"), "/api/views/errors"];
 
 type Tell = (message: unknown, transfer?: Transferable[]) => void;
 

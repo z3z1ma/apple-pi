@@ -1,3 +1,4 @@
+import { operationPath } from "../core/operation-names.ts";
 import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { checking, commitViewAct, grants } from "./view-commit.ts";
 import { PromptStash, draftTarget } from "./prompt-stash.tsx";
@@ -267,8 +268,8 @@ function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode
 
 // The few operations whose parameters read better as a phrase; the parameters each phrase names.
 const phrases: Record<string, [string[], (p: Record<string, unknown>) => ReactNode]> = {
-  task_status: [["task", "status"], (p) => `task ${p.task} → ${p.status}`],
-  link: [
+  task: [["id", "action"], (p) => `#${p.id} · ${p.action}`],
+  record: [
     ["from", "relation", "to"],
     (p) => (
       <>
@@ -298,7 +299,8 @@ function ViewName({ draft, state }: { draft: Draft | Placement; state?: HostStat
 }
 
 function ActLine({ act, state }: { act: Proposal; state?: HostState | undefined }) {
-  const [named, phrase] = phrases[act.operation] ?? [[], () => null];
+  const phraseKey = act.operation === "record" && !("from" in act.params) ? "" : act.operation;
+  const [named, phrase] = (Object.hasOwn(phrases, phraseKey) ? phrases[phraseKey] : null) ?? [[], () => null];
   const rest = Object.entries(act.params).filter(([key]) => !named.includes(key));
   const owner = state?.extensions.find(
     (e) => e.kind === "operation" && e.state !== "refused" && e.name === act.operation,
@@ -1065,10 +1067,11 @@ export function Composer({
         );
         if (same) return same.id;
         const id = crypto.randomUUID();
-        if (act.direct) void commitDirect({ ...act, id });
+        const proposed = { ...act, id, endpoint: operationPath(act.operation) };
+        if (act.direct) void commitDirect(proposed);
         else {
-          pending.current = [...pending.current, { ...act, id }];
-          setMessage((m) => ({ ...m, acts: [...m.acts, { ...act, id }] }));
+          pending.current = [...pending.current, proposed];
+          setMessage((m) => ({ ...m, acts: [...m.acts, proposed] }));
         }
         return id;
       },

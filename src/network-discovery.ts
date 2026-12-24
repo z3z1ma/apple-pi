@@ -210,7 +210,7 @@ function prepare(filters: Query, routes: PeerRoutes, compact: boolean) {
 export function peerDiscovery(
   directory: Directory,
   routes: PeerRoutes,
-  describe: (id: string, text: string) => NetworkAgent["claim"] | null,
+  describe: (id: string, text: string) => NonNullable<NetworkAgent["claim"]> | null,
 ) {
   return defineOperation({
     name: "peers",
@@ -234,7 +234,8 @@ export function peerDiscovery(
         .filter((p) => !host || host === p.id)
         .map((p) => roster(p, self, request, caller.trajectory?.id))
         .sort((a, b) => Number(!a.agents.length) - Number(!b.agents.length));
-      return { ...(caller.fullResult && { hosts, online }), text: preview(hosts, offset, online, request) };
+      const text = preview(hosts, offset, online, request);
+      return caller.fullResult ? { hosts, online, text } : { text };
     },
   });
 }

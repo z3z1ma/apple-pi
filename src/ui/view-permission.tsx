@@ -31,7 +31,7 @@ export function DirectControl({
     setError("");
     if (allowed) pause();
     try {
-      const result = await api.operation("link", {
+      const result = await api.operation("record", {
         from: "human",
         relation: allowed ? "revokes-acts" : "allows-acts",
         to: `file:${path}@${revision}`,

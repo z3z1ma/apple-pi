@@ -33,7 +33,7 @@ const categories = [
   ["state", /^\/api\/state$/],
   ["transcript", /^\/api\/trajectories\/[^/]+\/(?:entries|entry-mentions|decision-anchors|replies)$/],
   ["inspection", /^\/api\/(?:trajectories|inferences|timeline|usage|score|returns|mentions)(?:\/|$)/],
-  ["tools", /^\/api\/(?:tools|ops)(?:\/|$)/],
+  ["tools", /^\/api\/(?:tools|controls|operations)(?:\/|$)/],
   ["files", /^\/api\/(?:workspace|codebase|attachments|file|path)(?:\/|$)/],
   ["network", /^\/api\/network(?:\/|$)/],
   ["other", /^\/api\//],

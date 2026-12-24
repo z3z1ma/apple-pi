@@ -1,8 +1,16 @@
+import { Type } from "typebox";
+import { taskCompletionFilter } from "./core/task-outcome.ts";
 import { Value } from "typebox/value";
 import { z } from "zod";
 import type { Peer } from "./core/network.ts";
 import type { Network } from "./network-transport.ts";
-import { matchRecordLeaf, originFilter, remoteEventSchema, type RemoteEvent } from "./select-records.ts";
+import {
+  matchRecordLeaf,
+  originFilter,
+  remoteEventSchema,
+  recordEvidence,
+  type RemoteEvent,
+} from "./select-records.ts";
 import type { Store } from "./store.ts";
 import { findTaskCompletion } from "./task-completions.ts";
 
@@ -86,18 +94,36 @@ const update = z.strictObject({
   index: z.int().nonnegative(),
   value: z.union([z.null(), z.literal(true), z.record(z.string(), z.object({}).passthrough())]),
 });
+const nullableText = Type.Union([Type.String(), Type.Null()]);
+const remoteEvidence = Type.Union([
+  recordEvidence,
+  Type.Object({
+    task_result: Type.Object({
+      id: Type.String(),
+      task: Type.Integer(),
+      outcome: Type.Required(taskCompletionFilter).properties.outcome,
+      result: Type.Unknown(),
+      detail: nullableText,
+      changedBy: nullableText,
+      completedAt: Type.String(),
+      host: Type.String(),
+    }),
+  }),
+]);
 function evidence(event: RemoteEvent, value: z.infer<typeof update>["value"]) {
   if (value === null) return undefined;
   if ("agent_idle" in event && value === true) return event;
   const field = Object.keys(event)[0]!;
   if (value === true || "agent_idle" in event || !Object.hasOwn(value, field))
     throw new Error("Unexpected event response.");
-  return { [field]: { ...value[field], host: origin(event) } };
+  const result: unknown = { [field]: { ...value[field], host: origin(event) } };
+  Value.Assert(remoteEvidence, result);
+  return result;
 }
 
 export function eventStreams(network: () => Network, changed: () => void) {
   const active = new Map<string, { controller: AbortController; events: RemoteEvent[] }>();
-  const matches = new Map<string, unknown>();
+  const matches = new Map<string, ReturnType<typeof evidence>>();
   function clear(events: RemoteEvent[]) {
     for (const event of events) matches.delete(JSON.stringify(event));
   }

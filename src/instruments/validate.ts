@@ -5,15 +5,18 @@ import { resolveElementProps, validateSpec, VisibilityConditionStrictSchema, typ
 import {
   actionDefinition,
   actions,
+  canPropose,
   componentNames,
   definition,
   families,
+  madeName,
   nonProposable,
   type ActionName,
   type ComponentDef,
+  type proposable,
 } from "./catalog.ts";
 import { formats } from "./parse.ts";
-import { parameters } from "../parameters.ts";
+import { parameters, recordInputError, taskInputError } from "../parameters.ts";
 
 // json-render's own catalog.validate strips `state` and `on` and skips prop types, so the host checks the input
 // strictly and renders the checked input itself. A value that is only known while the view runs (data, a repeat
@@ -132,34 +135,56 @@ function recordExpression(expression: Record<string, unknown>, at: Path, live: b
   if (expressionUnknown(expression, live)) found.unknown.push(at);
 }
 
-// A proposal's parameters, checked against the operation's own schema with the host's coercion. A value known only while
-// the view runs is checked when the human commits, except that a $template for a number is one \${…}, so it reads as one value.
-function proposalErrors({ operation, params = {} }: Record<string, unknown>, at: string): string[] {
-  if (typeof operation !== "string") return [];
-  if (!Object.hasOwn(parameters, operation) || !params || typeof params !== "object" || Array.isArray(params))
-    return [];
-  const schema = parameters[operation as keyof typeof parameters];
+// Only task mutations and observations/links are human acts. The operation owns the
+// required/allowed fields per branch; a dynamic task action is rechecked once resolved.
+function branchError(operation: string, input: Record<string, unknown>, binding: boolean) {
+  if (operation === "record") {
+    if (Object.hasOwn(input, "decision")) return "A view does not propose decision updates.";
+    if (input.relation === "allows-acts" || input.relation === "revokes-acts")
+      return "A view cannot change direct-action permission. Use the host control instead.";
+    return recordInputError(input);
+  }
+  if (operation !== "task" || (binding && expressive(input.action))) return;
+  if (typeof input.action !== "string" || !["rename", "draft", "ready", "block", "close"].includes(input.action))
+    return "A view proposes task actions rename, draft, ready, block or close.";
+  return taskInputError(input);
+}
+
+// Check a binding before resolving expressions, then the actual act in the page and
+// on the server. A resolved value is data, even if it contains keys starting with $.
+function bindingProposalErrors({ operation, params = {} }: Record<string, unknown>, at: string): string[] {
+  if (typeof operation !== "string" || !canPropose(operation) || !isParams(params)) return [];
+  return proposalErrors(operation, params, at, true);
+}
+
+function proposalErrors(
+  operation: (typeof proposable)[number],
+  params: Record<string, unknown>,
+  at: string,
+  binding: boolean,
+): string[] {
+  const schema = parameters[operation];
   const fields = schema.properties as Record<string, TSchema>;
-  const given = params as Record<string, unknown>;
-  const errors = [
-    ...Object.keys(given).flatMap((key) =>
-      key in fields ? [] : [`${at}/params/${key}: ${operation} takes ${Object.keys(fields).join(", ")}`],
-    ),
-    ...(schema.required ?? []).flatMap((key: string) =>
-      key in given ? [] : [`${at}/params: ${operation} needs ${key}`],
-    ),
-  ];
-  for (const [key, value] of Object.entries(given)) {
-    const field = fields[key];
-    if (!field) continue;
-    errors.push(...fieldErrors(field, value, `${at}/params/${key}`));
+  const error = branchError(operation, params, binding);
+  const errors = error ? [`${at}/params: ${error}`] : [];
+  for (const key of schema.required ?? []) {
+    if (!Object.hasOwn(params, key)) errors.push(`${at}/params: ${operation} needs ${key}`);
+  }
+  for (const [key, value] of Object.entries(params)) {
+    if (!Object.hasOwn(fields, key))
+      errors.push(`${at}/params/${key}: ${operation} takes ${Object.keys(fields).join(", ")}`);
+    else errors.push(...fieldErrors(fields[key]!, value, `${at}/params/${key}`, binding));
   }
   return errors;
 }
 
-function fieldErrors(field: TSchema, value: unknown, at: string): string[] {
+function isParams(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function fieldErrors(field: TSchema, value: unknown, at: string, binding: boolean): string[] {
   const template = (value as { $template?: unknown })?.$template;
-  if (expressive(value)) {
+  if (binding && expressive(value)) {
     return typeof template === "string" &&
       /integer|number/.test(String((field as { type?: unknown }).type)) &&
       !/^\$\{[^}]+\}$/.test(template)
@@ -171,17 +196,18 @@ function fieldErrors(field: TSchema, value: unknown, at: string): string[] {
 
 // An act as a view proposes it while it runs: its parameters with the host's coercion, so a $template that reads as one
 // number is that number, or the error that keeps it from the composer.
-export function proposal(
-  operation: string,
-  params: Record<string, unknown>,
-): { params: Record<string, unknown> } | { error: string } {
-  if (nonProposable.has(operation)) return { error: `A view does not propose ${operation}.` };
-  // An operation an agent made takes any JSON; the host checks the name when the human commits.
-  if (!Object.hasOwn(parameters, operation)) return { params };
-  const errors = proposalErrors({ operation, params }, operation);
+export function proposal(operation: string, params: unknown): { params: Record<string, unknown> } | { error: string } {
+  if (!isParams(params)) return { error: "A proposal takes a JSON object." };
+  if (!canPropose(operation)) {
+    if (nonProposable.has(operation) || !madeName.test(operation))
+      return { error: `A view does not propose ${operation}.` };
+    // An operation an agent made takes any JSON; the host checks registration on commit.
+    return { params };
+  }
+  const errors = proposalErrors(operation, params, operation, false);
   return errors.length
     ? { error: errors.join("; ") }
-    : { params: Value.Convert(parameters[operation as keyof typeof parameters], params) as Record<string, unknown> };
+    : { params: Value.Convert(parameters[operation], params) as Record<string, unknown> };
 }
 
 const expressive = (value: unknown): boolean =>
@@ -424,7 +450,7 @@ function actionErrors(at: string, b: Binding, params: Found): string[] {
     errors.push(`${at}/params: $item here gives the item's state path; pass a value with {"$template": "\${field}"}`);
   if (actions[b.action].execution === "state" && typeof b.params?.statePath === "string" && isActs(b.params.statePath))
     errors.push(`${at}/params/statePath: /acts is the host's; read it with $state`);
-  if (b.action === "propose") errors.push(...proposalErrors(b.params ?? {}, `${at}/params`));
+  if (b.action === "propose") errors.push(...bindingProposalErrors(b.params ?? {}, `${at}/params`));
   return errors;
 }
 

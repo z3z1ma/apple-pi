@@ -1,6 +1,6 @@
 import { recordedCommandNames } from "../core/operation-names.ts";
 import { useFollowSend } from "./reading-composer.ts";
-import { actionKey } from "./action-title.ts";
+import { actionKey, actionTitle } from "./action-title.ts";
 import type { CommandIndex } from "./record-tail.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
@@ -1333,12 +1333,15 @@ function ScriptCallRow({ call }: { call: ScriptCall }) {
   } catch {
     // Shown as written when opened.
   }
+  const request = { name: call.name, arguments: args };
+  const intent = actionKey(request) !== call.name ? actionTitle(request) : null;
   return (
     <div className="entry script" data-script-call={call.id}>
       <p className="tool-line">
         <span className="dot hollow" />
         <button type="button" className="call-open" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="verb">{call.name}</span>
+          {intent && <span>{intent}</span>}
           {args && typeof args === "object" && <Gists args={args} />}
         </button>
         <span>by a script</span>

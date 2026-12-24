@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Result } from "./operations.ts";
+import type { ToolResults, RecipientReceipt } from "./core/tool-results.d.ts";
 import type { Store } from "./store.ts";
 
 export interface Recipient {
@@ -18,7 +18,7 @@ interface Batch {
   recipients: Recipient[];
   payload: unknown;
   resolve: (recipient: Recipient) => Promise<{ target: string; binding: string; match?: string }>;
-  deliver: (recipient: Recipient, key: string) => Promise<Result>;
+  deliver: (recipient: Recipient, key: string) => Promise<ToolResults["send"]>;
   signal: AbortSignal | undefined;
 }
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -40,17 +40,19 @@ async function pin(batch: Batch, key: string, slot: number, recipient: Recipient
     )!;
   return JSON.parse(pinned) as Pick<Recipient, "target" | "binding" | "match">;
 }
-function failure(error: unknown): Result {
-  return { status: "failed", text: error instanceof Error ? error.message : String(error) };
+function failure(error: unknown) {
+  return { status: "failed" as const, text: error instanceof Error ? error.message : String(error) };
 }
 async function deliver(batch: Batch, recipient: Recipient, key: string) {
   const { store, self, actor } = batch;
   try {
     if (recipient.peer === self) {
       const id = store.network.delivery.localReceipt(key, actor);
-      if (id) return { id, status: "accepted", ref: `message:${id}`, text: `Message ${id} already accepted.` };
+      if (id) return { id, status: "accepted" as const, ref: `message:${id}`, text: `Message ${id} already accepted.` };
     }
-    return await batch.deliver(recipient, key);
+    const receipt = await batch.deliver(recipient, key);
+    if (!("id" in receipt) || "receipts" in receipt) throw new Error("Expected a single message receipt.");
+    return receipt;
   } catch (error) {
     const row = store.network.reservation(batch.scope, actor, key);
     if (row) {
@@ -60,13 +62,13 @@ async function deliver(batch: Batch, recipient: Recipient, key: string) {
     return failure(error);
   }
 }
-function disposition(results: Result[]) {
+function disposition(results: RecipientReceipt[]): Extract<ToolResults["send"], { receipts: unknown }>["status"] {
   const ok = results.filter((r) => r.status === "accepted" || r.status === "queued");
   if (!ok.length) return "failed";
   if (ok.length !== results.length) return "partial";
   return ok.some((r) => r.status === "queued") ? "queued" : "accepted";
 }
-function summary(id: string, receipts: Result[]) {
+function summary(id: string, receipts: RecipientReceipt[]) {
   const status = disposition(receipts);
   const lines = receipts.map((r) => `${r.to}${r.request ? " (request)" : ""}: ${r.status} ${r.id ?? ""} — ${r.text}`);
   return { id, status, receipts, text: `Batch ${id}: ${status}.\n${lines.join("\n")}` };
@@ -78,7 +80,7 @@ export async function fanout(batch: Batch) {
   if (store.network.delivery.pin(key, -1, hash) !== hash)
     throw new Error("Retry key already used. Retry unchanged or choose another id.");
   const seen = new Set<string>();
-  const receipts: Result[] = [];
+  const receipts: RecipientReceipt[] = [];
   // Resolve in bounded waves. Deduplicate in input order, not RPC completion
   // order, so the request always wins and snapshots have bounded concurrency.
   async function lookup(recipient: Recipient, slot: number) {

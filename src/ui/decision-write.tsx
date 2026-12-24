@@ -51,7 +51,9 @@ async function send(target: Target, action: Action, submission: Submission) {
   const result =
     action === "dismiss"
       ? await postReceipt("/api/needs/dismiss", { key, revision }, signal)
-      : await postReceipt(operationPath(operation), { id, revision, ...submission }, signal);
+      : type === "elicitation" && action === "cancel"
+        ? await postReceipt(operationPath("elicit"), { cancel: id, revision }, signal)
+        : await postReceipt(operationPath(operation), { id, revision, ...submission }, signal);
   if (result.error !== undefined) return result.error;
   if (!confirms(result, target, action, submission)) throw new Error("Unconfirmed decision");
   return null;

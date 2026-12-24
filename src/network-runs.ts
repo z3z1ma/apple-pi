@@ -14,10 +14,7 @@ const watch = z.strictObject({
   after: cursor.optional(),
   runId: cursor.optional(),
 });
-const request = z.union([
-  z.strictObject({ agent: z.string().min(1).max(1024) }),
-  z.strictObject({ watch: z.array(watch).min(1).max(1024) }),
-]);
+const request = z.strictObject({ watch: z.array(watch).min(1).max(1024) });
 const completion = z.object({
   id: cursor,
   runId: cursor,
@@ -35,7 +32,6 @@ const completion = z.object({
   message: z.string().optional(),
   refs: z.array(z.string()).optional(),
 });
-const history = z.object({ id: z.uuid(), cursor, completions: z.array(completion) });
 const response = z.array(z.object({ index: z.int().nonnegative(), record: completion })).min(1);
 const maxSize = 16 * 1024 * 1024;
 
@@ -74,21 +70,14 @@ export function runServer(store: Store, self: Peer, scope: string) {
   function receive(from: Peer, body: unknown, signal: AbortSignal) {
     return body && typeof body === "object" && "events" in body
       ? serveEvents(store, self, scope, from, body, signal, listeners)
-      : historyResponse(from, body, signal);
+      : watchResponse(from, body, signal);
   }
-  async function* historyResponse(from: Peer, body: unknown, signal: AbortSignal) {
+  async function* watchResponse(from: Peer, body: unknown, signal: AbortSignal) {
     if (self.owner !== from.owner) throw new Error("Only your own machines can read runs.");
     const query = request.safeParse(body).data;
     if (!query) throw new Error("Invalid run query.");
-    let result;
-    if ("watch" in query) result = await poll(query.watch, signal);
-    else {
-      const t = store.record(`${self.id}/${query.agent}`);
-      if (!t || t.id === "workspace") throw new Error("Unknown agent on that machine.");
-      result = { id: t.id, cursor: store.coordination.runCursor(t.id), completions: store.runCompletions(t.id) };
-    }
-    const text = JSON.stringify(result);
-    if (text.length > maxSize) throw new Error("Run history too large.");
+    const text = JSON.stringify(await poll(query.watch, signal));
+    if (text.length > maxSize) throw new Error("Run completion response too large.");
     for (let i = 0; i < text.length; i += 262144) yield text.slice(i, i + 262144);
   }
   return {
@@ -106,18 +95,9 @@ async function query(net: Network, host: string, body: unknown, signal: AbortSig
   let text = "";
   for await (const chunk of net.request(host, { kind: "runs", body }, signal)) {
     text += chunk;
-    if (text.length > maxSize) throw new Error("Run history too large.");
+    if (text.length > maxSize) throw new Error("Run completion response too large.");
   }
   return JSON.parse(text);
-}
-
-export async function remoteRuns(net: Network, host: string, agent: string, signal?: AbortSignal) {
-  const deadline = AbortSignal.timeout(15000);
-  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  const data = history.parse(await query(net, host, { agent }, stop));
-  const address = `${host}/${data.id}`;
-  const completions = data.completions.map((row) => ({ ...row, agent: address }));
-  return { address, cursor: data.cursor, completions };
 }
 
 export async function watchRuns(net: Network, host: string, filters: RunFilter[], signal: AbortSignal) {

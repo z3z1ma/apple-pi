@@ -7,16 +7,15 @@ export function attentivenessOperation(store: Store, changed: () => void) {
   return defineOperation({
     name: "attentiveness",
     description:
-      "Set a persistent idle wake interval in milliseconds (1 minute to 24 hours), or null for at ease. Agents may configure only themselves; the human names a trajectory. Explicit select waits, holds and task admission controls take precedence.",
+      "Human only: set a persistent idle wake interval in milliseconds (1 minute to 24 hours), or null for at ease. Explicit select waits, holds and task admission controls take precedence.",
     parameters: Type.Object({
-      agent: Type.Optional(Type.String()),
+      agent: Type.String(),
       idle_wake_ms: Type.Union([Type.Integer({ minimum: 60_000, maximum: 86_400_000 }), Type.Null()]),
     }),
     run: (caller, { agent, idle_wake_ms }) => {
-      const target = agent === undefined ? caller.trajectory : store.requireTrajectory(agent);
+      if (caller.trajectory) throw Object.assign(new Error("Only the human may set attentiveness."), { status: 403 });
+      const target = store.requireTrajectory(agent);
       if (!target || target.retired_at || target.id === WORKSPACE) throw new Error("Name a current trajectory.");
-      if (caller.trajectory && target.id !== caller.trajectory.id)
-        throw new Error("Agents may set only their own attentiveness.");
       store.setIdleWake(target.id, idle_wake_ms);
       changed();
       return {

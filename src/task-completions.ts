@@ -33,10 +33,10 @@ export function taskCompletionStore(db: DatabaseSync) {
           .get(task)!.cursor,
       );
     },
-    recordTaskCompletion(statusId: number | bigint, outcome: ExplicitTaskOutcome | undefined, result: unknown) {
+    recordTaskCompletion(statusId: number | bigint, outcome: ExplicitTaskOutcome, result: unknown) {
       db.prepare(`INSERT INTO task_completion_details(status_id,outcome,result) VALUES (?,?,?)`).run(
         statusId,
-        outcome ?? "unspecified",
+        outcome,
         JSON.stringify(result ?? null),
       );
     },

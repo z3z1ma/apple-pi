@@ -14,7 +14,7 @@ async function collect(dir) {
     const path = join(dir, entry.name);
     if (path === "ui") continue; // Already built by the UI bundler.
     if (entry.isDirectory()) await collect(path);
-    else if (entry.name.endsWith(".ts")) files.push(join(source, path));
+    else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts")) files.push(join(source, path));
     else assets.push(path);
   }
 }
