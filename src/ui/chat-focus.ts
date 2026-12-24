@@ -86,8 +86,13 @@ export const humanVisibleCalls = (item: Item) =>
       actionKey(call) === "elicit" ||
       (call.name === "send" && humanSend(item, call)),
   );
-export const humanFacing = (item: Item) =>
-  conversationalHuman(item) || Boolean(item.decisions?.length) || humanVisibleCalls(item).length > 0;
+// What woke a turn and which tools ran alongside a reply never decide whether
+// its words are visible. Apply this before both whole-turn and inline grouping.
+const alwaysVisible = (item: Item) =>
+  Boolean(wordsOf(assistantOf(item))) ||
+  conversationalHuman(item) ||
+  Boolean(item.decisions?.length) ||
+  humanVisibleCalls(item).length > 0;
 
 // A monitor reports its exit as a separate note, with the log paths in the same entry.
 // Keep it in activity alongside the calls; the command record already supplies issue counts.
@@ -143,8 +148,7 @@ export function backgroundKind(items: Item[], fallback: "peer" | "monitor" = "pe
   return monitor && peer ? "mixed" : monitor ? "monitor" : peer ? "peer" : fallback;
 }
 
-function coordinationItem(item: Item, records?: Records) {
-  if (humanFacing(item) || conversationSignal(item, records)) return false;
+function coordinationItem(item: Item) {
   if (backgroundHead(item)) return true;
   // Mixed assistant items are indivisible. Never hide other work just because it includes a send.
   const calls = callsOf(assistantOf(item));
@@ -157,19 +161,10 @@ export type ConversationGapPart =
   | { kind: "item"; item: Item }
   | { kind: "activity"; activity: ActivityKind; key: number; items: Item[] };
 
-function visibleWork(item: Item, records: Records | undefined) {
-  return (
-    humanFacing(item) ||
-    Boolean(wordsOf(assistantOf(item))) ||
-    (conversationSignal(item, records) && !callsOf(assistantOf(item)).length)
-  );
-}
-
 function gapKind(item: Item, inBackground: boolean, records?: Records): ActivityKind | null {
-  const coordinated = inBackground
-    ? !humanFacing(item) && !conversationSignal(item, records)
-    : coordinationItem(item, records);
-  return coordinated ? "coordination" : visibleWork(item, records) ? null : "tools";
+  if (alwaysVisible(item)) return null;
+  if (conversationSignal(item, records)) return callsOf(assistantOf(item)).length ? "tools" : null;
+  return inBackground || coordinationItem(item) ? "coordination" : "tools";
 }
 
 export function conversationGaps(items: Item[], inBackground = false, records?: Records): ConversationGapPart[] {
@@ -201,7 +196,8 @@ export function conversationTurns(turns: Turn[], records?: Records): Conversatio
   const parts: ConversationTurnPart[] = [];
   for (const turn of turns) {
     const compact =
-      backgroundHead(turn.head) && turn.items.every((item) => !humanFacing(item) && !conversationSignal(item, records));
+      backgroundHead(turn.head) &&
+      turn.items.every((item) => !alwaysVisible(item) && !conversationSignal(item, records));
     if (!compact) parts.push({ kind: "turn", turn });
     else {
       const last = parts.at(-1);

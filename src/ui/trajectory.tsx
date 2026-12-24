@@ -37,7 +37,6 @@ import {
   conversationGaps,
   conversationTurnWork,
   type ConversationGapPart,
-  humanFacing,
   conversationalHuman,
   humanVisibleCalls,
   backgroundContext,
@@ -2650,10 +2649,8 @@ function arrivalSummary(
   arrivals: Item[],
   projected: ReturnType<typeof conversationTurns>,
   records: Map<string, CommandRecord>,
-  preview: Item | null,
 ) {
   const compact = new Set(!arrivals.length ? [] : projected.flatMap((part) => compactItems(part, records)));
-  if (preview) compact.delete(preview);
   const visible = arrivals.filter((item) => !compact.has(item));
   const coordination = arrivals.length - visible.length;
   return { visible, coordination, first: visible[0] ?? arrivals[0] };
@@ -3468,14 +3465,6 @@ function conversationNavigation(projected: ReturnType<typeof conversationTurns>)
   return { navigation: chapters, coordination };
 }
 
-// A delegated worker with no conversation yet still has a useful result to read. Keep only its latest settled reply.
-function workerReply(info: TrajectoryInfo | undefined, turns: Turn[], projected: ReturnType<typeof conversationTurns>) {
-  const last = projected.at(-1);
-  if (info?.addressed || last?.kind !== "coordination" || turns.some((turn) => turn.items.some(humanFacing)))
-    return null;
-  return finalOf(last.turns.at(-1)!);
-}
-
 function settledRecord(state: HostState | undefined, info: TrajectoryInfo | undefined) {
   if (!state || !info || info.pending || info.interrupted || info.directoryError) return false;
   if (info.last_completion && info.last_completion.outcome !== "success") return false;
@@ -3484,9 +3473,9 @@ function settledRecord(state: HostState | undefined, info: TrajectoryInfo | unde
 }
 
 // Only a mounted answer qualifies, never a folded row near its sequence.
-function openingAnswer(log: HTMLElement, turn: Turn | undefined, worker: Item | null) {
+function openingAnswer(log: HTMLElement, turn: Turn | undefined) {
   if (!turn || !log.clientHeight) return null;
-  const reply = backgroundContext(turn) ? worker : finalOf(turn);
+  const reply = finalOf(turn);
   if (!reply) return null;
   const message = assistantOf(reply);
   if (message.stopReason !== "stop" || message.errorMessage || !wordsOf(message)) return null;
@@ -3719,7 +3708,6 @@ export function TrajectoryView({
   );
   const projected = useMemo(() => conversationTurns(turns, byCall), [turns, byCall]);
   const span = useMemo(() => turnWindow(projected, center, entries), [projected, center, entries]);
-  const latestWorkerReply = useMemo(() => workerReply(info, turns, projected), [info, turns, projected]);
   const { navigation, coordination } = useMemo(() => conversationNavigation(projected), [projected]);
   const turnIndex = useMemo(() => new Map(turns.map((turn, index) => [turn.key, index])), [turns]);
   // Streaming text, cursor motion and roster updates should not reclassify
@@ -3954,7 +3942,7 @@ export function TrajectoryView({
   function openLongAnswer(log: HTMLDivElement) {
     if (working || newer || span.later) return false;
     if (!retired && !settledRecord(state, info)) return false;
-    const answer = openingAnswer(log, lastTurn, latestWorkerReply);
+    const answer = openingAnswer(log, lastTurn);
     if (!answer) return false;
     const { row, seq } = answer;
     const divider = row.previousElementSibling;
@@ -4507,10 +4495,7 @@ export function TrajectoryView({
 
   const arrivals = useMemo(() => arrivalsSince(items, away), [items, away]);
   const asking = arrivals.filter(asksHuman).length;
-  const arrival = useMemo(
-    () => arrivalSummary(arrivals, projected, byCall, latestWorkerReply),
-    [arrivals, projected, byCall, latestWorkerReply],
-  );
+  const arrival = useMemo(() => arrivalSummary(arrivals, projected, byCall), [arrivals, projected, byCall]);
 
   function itemHighlight(item: Item) {
     const highlighted = highlight !== null && item.entries.some((e) => e.entry.id === highlight);
@@ -4525,7 +4510,7 @@ export function TrajectoryView({
   }
   function lastAnswer(item: Item) {
     if (!lastTurn || newer) return false;
-    return item === (backgroundContext(lastTurn) ? latestWorkerReply : finalOf(lastTurn));
+    return item === finalOf(lastTurn);
   }
   const draw = (item: Item, turn: number | null = null, concise = false) => {
     const first = item.entries[0];
@@ -4652,17 +4637,14 @@ export function TrajectoryView({
   function drawConversationActivity(
     part: Extract<ConversationGapPart, { kind: "activity" }>,
     turn: Turn,
-    background: boolean,
     active: boolean,
   ) {
     const { key, items, activity } = part;
     const { ledger, seeking, open } = activityDisclosure(part);
     const renderItem = (item: Item) => draw(item, item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null);
-    const tail = background && active && streamRow;
     const props = {
       renderItem,
       seeking,
-      tail,
       items,
       open,
       working: active,
@@ -4676,12 +4658,7 @@ export function TrajectoryView({
       },
       records: byCall,
       now,
-      children: open && !ledger && (
-        <>
-          {items.map(renderItem)}
-          {tail}
-        </>
-      ),
+      children: open && !ledger && items.map(renderItem),
     };
     return activity === "coordination" ? (
       <CoordinationFold
@@ -4693,12 +4670,12 @@ export function TrajectoryView({
       <ToolActivityFold key={`w${key}`} mixed={activity === "mixed"} {...props} />
     );
   }
-  function drawConversationWork(turn: Turn, background: boolean, active: boolean) {
+  function drawConversationWork(turn: Turn, active: boolean) {
     return gaps
       .get(turn)!
       .map((part) =>
         part.kind === "activity"
-          ? drawConversationActivity(part, turn, background, active && part.items.at(-1) === turn.items.at(-1))
+          ? drawConversationActivity(part, turn, active && part.items.at(-1) === turn.items.at(-1))
           : draw(part.item, part.item === turn.head ? (turnIndex.get(turn.key) ?? 0) + 1 : null, true),
       );
   }
@@ -4706,7 +4683,7 @@ export function TrajectoryView({
     const inProgress = turn === lastTurn && working;
     return (
       <section key={turn.key} className={turnClass(inProgress, true)} data-turn={index}>
-        {drawConversationWork(turn, true, inProgress)}
+        {drawConversationWork(turn, inProgress)}
       </section>
     );
   }
@@ -4752,9 +4729,8 @@ export function TrajectoryView({
         {drawTurnHead(turn, index, concise)}
         {drawTurnFold(turn, concise, facts, open, inProgress, end)}
         {answers.length > 0 && <TurnReadings answered={answers} openStack={openStack} />}
-        {concise ? drawConversationWork(turn, false, inProgress) : drawWork(open, work, facts, groupOpen)}
+        {concise ? drawConversationWork(turn, inProgress) : drawWork(open, work, facts, groupOpen)}
         {final && draw(final, null, concise)}
-        {inProgress && streamRow}
       </section>
     );
   }
@@ -4762,20 +4738,12 @@ export function TrajectoryView({
     return span.parts.map((part) => {
       if (part.kind === "turn") return drawTurn(part.turn, turnIndex.get(part.turn.key) ?? 0);
       const all = part.turns.flatMap((turn) => turn.items);
-      const open = reveal(`p${part.key}`, all) || isOpen(`p${part.key}`, false);
-      const preview = !open && all.includes(latestWorkerReply!) ? latestWorkerReply : null;
-      const grouped = preview ? all.filter((item) => item !== preview) : all;
-      return (
-        <Fragment key={`coordination${part.key}`}>
-          {drawCoordination(
-            part.key,
-            grouped,
-            () => part.turns.map((turn) => drawTurn(turn, turnIndex.get(turn.key) ?? 0, true)),
-            part.turns.includes(lastTurn!) && working,
-            part.turns.length,
-          )}
-          {preview && draw(preview, null, true)}
-        </Fragment>
+      return drawCoordination(
+        part.key,
+        all,
+        () => part.turns.map((turn) => drawTurn(turn, turnIndex.get(turn.key) ?? 0, true)),
+        part.turns.includes(lastTurn!) && working,
+        part.turns.length,
       );
     });
   }
@@ -4839,7 +4807,8 @@ export function TrajectoryView({
         {!span.earlier && drawSetup()}
         {!span.earlier && pageError(true)}
         {drawConversation()}
-        {!turns.length && windowReady && !newer && streamRow}
+        {/* Pending text belongs to the chat tail, never to the last activity disclosure. */}
+        {!span.later && !newer && (turns.length ? working : windowReady) && streamRow}
         {!span.later && pageError(false)}
         {!span.later && drawEndState()}
       </div>

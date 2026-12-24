@@ -183,7 +183,6 @@ type ActivityFoldProps = {
   onInspect?: () => void;
   seeking?: boolean;
   children: ReactNode;
-  tail?: ReactNode;
   renderItem?: (item: Item) => ReactNode;
   records: Map<string, CommandRecord>;
   now: number;
@@ -364,7 +363,7 @@ function ActivityTrigger({
 }
 
 function ActivityFold(props: FoldProps) {
-  const { owner, items, kind, open, onToggle, onInspect, seeking, children, renderItem, tail, records, now } = props;
+  const { owner, items, kind, open, onToggle, onInspect, seeking, children, renderItem, records, now } = props;
   const content = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const { filter, restore, changeFilter } = useActivityFilter(items, seeking);
@@ -421,19 +420,16 @@ function ActivityFold(props: FoldProps) {
         >
           <ActivityWindow items={items} records={records} now={now}>
             {ledger && renderItem ? (
-              <>
-                <ToolLedger
-                  ledger={ledger}
-                  renderItem={renderItem}
-                  filter={filter}
-                  onFilter={changeFilter}
-                  onCollapse={() => {
-                    trigger.current?.focus({ preventScroll: true });
-                    toggle();
-                  }}
-                />
-                {tail}
-              </>
+              <ToolLedger
+                ledger={ledger}
+                renderItem={renderItem}
+                filter={filter}
+                onFilter={changeFilter}
+                onCollapse={() => {
+                  trigger.current?.focus({ preventScroll: true });
+                  toggle();
+                }}
+              />
             ) : (
               children
             )}
