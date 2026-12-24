@@ -1,3 +1,4 @@
+import { rosterReplacements } from "./changes.ts";
 import type { HostState, TrajectoryInfo } from "./browser-contract.ts";
 import { isSideThreadName } from "./core/trajectory-name.ts";
 import type { Store } from "./store.ts";
@@ -34,16 +35,23 @@ export function hostRoster(
     };
   }
 
-  let previous: Summary[] = [];
+  let previous: readonly Summary[] = [];
   let projected: TrajectoryInfo[] = [];
   let dynamic = new Set<string>();
   let priorNames = new Map<string, string>();
-  let hadExtras = false;
+  let hadErrors = false;
+  let priorBudgets: ReturnType<Store["rosterBudgets"]> | undefined;
 
   // These inputs can change independently of this trajectory's durable revision.
+  function hasExternalChanges(budgets: ReturnType<Store["rosterBudgets"]>) {
+    return budgets !== priorBudgets || hadErrors || directoryErrors.size > 0 || dynamic.size > 0;
+  }
+
   function needsRefresh(id: string, prior: TrajectoryInfo, budgets: ReturnType<Store["rosterBudgets"]>) {
     return (
-      dynamic.has(id) || budgets.has(id) || prior.budgets.length > 0 || directoryErrors.get(id) !== prior.directoryError
+      dynamic.has(id) ||
+      (budgets !== priorBudgets && (budgets.has(id) || prior.budgets.length > 0)) ||
+      directoryErrors.get(id) !== prior.directoryError
     );
   }
 
@@ -51,8 +59,8 @@ export function hostRoster(
     const rows = store.trajectorySummaries();
     const budgets = store.rosterBudgets(inFlight);
     // With no external inputs, the hot scan compares only references in two dense arrays.
-    const extras = budgets.size > 0 || directoryErrors.size > 0;
-    const checkExternal = extras || hadExtras || dynamic.size > 0;
+    const checkExternal = hasExternalChanges(budgets);
+    if (rows === previous && !checkExternal) return { names: priorNames, trajectories: projected };
     const dirty: number[] = [];
     const pending: Wait[] = [];
     let membership = rows.length !== previous.length;
@@ -123,9 +131,11 @@ export function hostRoster(
         last_completion: trajectory.last_completion,
       };
     }
+    if (!membership && dirty.length) rosterReplacements(projected, trajectories, dirty);
     previous = rows;
     priorNames = names;
-    hadExtras = extras;
+    hadErrors = directoryErrors.size > 0;
+    priorBudgets = budgets;
     projected = trajectories;
     dynamic = refresh;
     return { names, trajectories };

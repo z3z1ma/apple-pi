@@ -9,16 +9,23 @@ import type { DecisionAnchor } from "./browser-contract.ts";
 export function decisionAnchors(db: DatabaseSync, requester: string, from: number, through: number): DecisionAnchor[] {
   const rows = db
     .prepare(`
-    WITH receipts AS MATERIALIZED (
-      SELECT seq, json_extract(entry,'$.message.toolName') AS name,
-        json_extract(entry,'$.message.details') AS details,
-        json_extract(entry,'$.message.content[0].text') AS body
-      FROM entries WHERE trajectory_id=?1 AND seq BETWEEN ?2 AND ?3 AND role='toolResult'
-        AND json_extract(entry,'$.message.toolName') IN ('elicit','consult')
-        AND NOT coalesce(json_extract(entry,'$.message.isError'),0)
+    -- A pair of index seeks normally rules out receipt recovery altogether. For mixed histories,
+    -- identify candidates in narrow headers before touching potentially multi-MB tool outputs.
+    WITH legacy AS MATERIALIZED (
+      SELECT 1 WHERE EXISTS (SELECT 1 FROM elicitations WHERE requester_id=?1 AND source_seq IS NULL)
+        OR EXISTS (SELECT 1 FROM consultations WHERE requester_id=?1 AND source_seq IS NULL)
+    ), receipts AS MATERIALIZED (
+      SELECT e.seq, json_extract(e.entry,'$.message.toolName') AS name,
+        json_extract(e.entry,'$.message.details') AS details,
+        json_extract(e.entry,'$.message.content[0].text') AS body
+      FROM legacy CROSS JOIN entries e INDEXED BY entries_by_role LEFT JOIN entry_headers h
+        ON h.trajectory_id=e.trajectory_id AND h.seq=e.seq
+      WHERE e.trajectory_id=?1 AND e.seq BETWEEN ?2 AND ?3 AND e.role='toolResult'
+        AND CASE WHEN h.seq IS NULL THEN json_extract(e.entry,'$.message.toolName') ELSE h.tool END IN ('elicit','consult')
+        AND NOT coalesce(CASE WHEN h.seq IS NULL THEN json_extract(e.entry,'$.message.isError') ELSE h.is_error END,0)
       UNION ALL
       SELECT seq, name, result_json AS details, result AS body
-      FROM script_calls WHERE trajectory_id=?1 AND seq BETWEEN ?2 AND ?3
+      FROM legacy CROSS JOIN script_calls WHERE trajectory_id=?1 AND seq BETWEEN ?2 AND ?3
         AND name IN ('elicit','consult') AND is_error=0
     ), identities AS (
       SELECT seq, name, CASE name

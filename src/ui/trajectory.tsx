@@ -1,3 +1,4 @@
+import type { CommandIndex } from "./record-tail.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
 import { Contents } from "./record-contents.tsx";
@@ -737,7 +738,7 @@ function OperationCall({ name, block, outcome, live, scripts, selecting }: Opera
 type Context = {
   name: string;
   state?: HostState | undefined;
-  records: CommandRecord[];
+  records: CommandIndex;
   outcomes: Map<string, Outcome>;
   partial: AgentSessionEvent | null;
   scripts: (from: number, to: number) => ReactNode;
@@ -812,7 +813,7 @@ function BlockCall({
         <BashCall
           tool={block.name}
           args={block.arguments ?? {}}
-          record={records.find((r) => r.call_id === block.id)}
+          record={records.first.get(block.id)}
           outcome={outcome}
           live={live?.details}
           scripts={scripts}
@@ -896,9 +897,7 @@ function HumanCallPreview({ block, outcome, name }: { block: any; outcome?: Outc
 function toolDetailsLabel(message: any, ctx: Context, expanded: boolean) {
   const calls = callsOf(message);
   const failed = calls.filter(
-    (call) =>
-      ctx.outcomes.get(call.id)?.message.isError ||
-      endOf(ctx.records.find((record) => record.call_id === call.id))?.ok === false,
+    (call) => ctx.outcomes.get(call.id)?.message.isError || endOf(ctx.records.first.get(call.id))?.ok === false,
   ).length;
   return `${expanded ? "Hide tool details" : "Tool details"} · ${calls.length} ${calls.length === 1 ? "call" : "calls"}${failed ? ` · ${failed} failed` : ""}`;
 }
@@ -1862,7 +1861,7 @@ type ItemProps = {
   owner: string;
   people?: HostState | undefined;
   decisionState?: HostState | undefined;
-  records: CommandRecord[];
+  records: CommandIndex;
   calls: ScriptCall[];
   live: AgentSessionEvent | null;
   picked: LineSelection | null;
@@ -2086,7 +2085,7 @@ function ItemNotes({ props, livePage }: { props: ItemProps; livePage: boolean })
         </button>
       ))}
       {item.entries.map((stored) => {
-        const record = records.find((r) => r.mismatch && r.call_id === (stored.entry as any).message?.toolCallId);
+        const record = records.mismatch.get((stored.entry as any).message?.toolCallId);
         return record ? (
           <p key={stored.seq} className="host-note mismatch">
             <i aria-hidden="true" />
@@ -3698,7 +3697,7 @@ export function TrajectoryView({
   const arriving = useRef<LineSelection | null>(null);
 
   const anchors = useDecisionAnchors(key, findScope(retired, info), entries, state);
-  const { setup, items, turns, byCall, byLeaf, itemOf, sawAt, byResponse, answered } = useRecordIndex(
+  const { setup, items, turns, commands, byCall, byLeaf, itemOf, sawAt, byResponse, answered } = useRecordIndex(
     entries,
     inferences,
     records,
@@ -4528,7 +4527,7 @@ export function TrajectoryView({
         lastAnswer={lastAnswer(item)}
         people={people}
         decisionState={item.decisions?.length ? state : undefined}
-        records={records}
+        records={commands}
         calls={calls}
         live={itemLive(item, partial)}
         picked={selectionIn(item, selection)}

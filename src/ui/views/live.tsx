@@ -1,3 +1,4 @@
+import { commandIndex } from "../record-tail.ts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { live as schemas } from "../../instruments/components/live.ts";
@@ -299,7 +300,7 @@ function Excerpt({ name, choose }: { name: string; choose: (items: Item[]) => It
   const ctx: RecordContext = {
     name,
     state,
-    records: records ?? [],
+    records: commandIndex(records ?? []),
     outcomes,
     partial: live.partials[name] ?? null,
     scripts: () => null,

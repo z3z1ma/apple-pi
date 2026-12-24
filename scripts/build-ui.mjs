@@ -1,8 +1,10 @@
 // Keep all browser asset delivery options in one place. The host serves these
 // names and injects the standalone frame bundles into isolated HTML documents.
 import { build, analyzeMetafile } from "esbuild";
-import { readdir, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 
 const root = join(import.meta.dirname, "..");
 const outdir = "dist/ui";
@@ -23,7 +25,7 @@ const drawingEntries = (await readdir(join(root, drawingDir)))
 
 // app.js alone omits shared chunks. Count each static dependency once, without
 // charging the startup path for dynamic imports, fonts or source maps.
-function reportStartup(outputs) {
+async function prepareStartup(outputs) {
   const scripts = new Set([`${outdir}/app.js`]);
   let bytes = 0;
   for (const name of scripts) {
@@ -32,7 +34,20 @@ function reportStartup(outputs) {
       if (dependency.kind === "import-statement" && !dependency.external) scripts.add(dependency.path);
     }
   }
-  console.log(`Startup: ${bytes} JS bytes (${scripts.size} files), ${outputs[`${outdir}/app.css`].bytes} CSS bytes`);
+  const css = `${outdir}/app.css`;
+  // Precompress only the startup graph, not the many lazy language/drawing
+  // bundles or source maps that would also swell the native executable.
+  const directory = join(root, outdir, "gzip");
+  await mkdir(directory, { recursive: true });
+  for (const name of [...scripts, css]) {
+    const body = await readFile(join(root, name));
+    if (body.length < 1024) continue;
+    const digest = createHash("sha256").update(body).digest("hex");
+    const path = join(directory, `${digest}.gz`);
+    await writeFile(`${path}.tmp`, gzipSync(body));
+    await rename(`${path}.tmp`, path);
+  }
+  if (report) console.log(`Startup: ${bytes} JS bytes (${scripts.size} files), ${outputs[css].bytes} CSS bytes`);
 }
 
 // All these files are generated. In particular, remove old hashed chunks and
@@ -44,6 +59,7 @@ for (const options of [
     entryPoints: { app: "src/ui/main.tsx", preview: "src/ui/preview.tsx" },
     format: "esm",
     splitting: true,
+    metafile: true,
     jsx: "automatic",
     outdir,
     entryNames: "[name]",
@@ -68,6 +84,6 @@ for (const options of [
   },
 ]) {
   const result = await build({ ...shared, ...options });
-  if (result.metafile && options.splitting) reportStartup(result.metafile.outputs);
-  if (result.metafile) console.log(await analyzeMetafile(result.metafile));
+  if (options.splitting) await prepareStartup(result.metafile.outputs);
+  if (report) console.log(await analyzeMetafile(result.metafile));
 }

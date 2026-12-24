@@ -78,6 +78,30 @@ function readCommands(db: DatabaseSync, trajectory: string | null, after = 0, re
   }[];
 }
 
+// The transcript needs only attempts whose leaf is loaded, plus the before/after
+// comparison for visible stack edits. Select narrow ids before fetching readings.
+function readInferences(
+  db: DatabaseSync,
+  trajectory: string | null,
+  after = 0,
+  window?: { from: number; through: number; include: number[] },
+) {
+  const columns = "id, leaf_entry_id, model, effort, readings, stop_reason, error, created_at";
+  if (!window)
+    return db
+      .prepare(`SELECT ${columns} FROM inferences WHERE trajectory_id=? AND id>? ORDER BY id`)
+      .all(trajectory, after) as unknown as Inference[];
+  // At the live edge, resume on the id index rather than rescanning the loaded sequence range.
+  const index =
+    after && window.through === Number.MAX_SAFE_INTEGER ? "inferences_by_trajectory" : "inferences_by_sequence";
+  return db
+    .prepare(`SELECT ${columns} FROM inferences NOT INDEXED WHERE trajectory_id=?1 AND id>?2 AND id IN (
+    SELECT id FROM inferences INDEXED BY ${index} WHERE trajectory_id=?1 AND id>?2 AND through_seq BETWEEN ?3 AND ?4
+    UNION ALL SELECT value FROM json_each(?5)
+  ) ORDER BY id`)
+    .all(trajectory, after, window.from, window.through, JSON.stringify(window.include)) as unknown as Inference[];
+}
+
 export const inspection = {
   // Each edit and rollback of a trajectory's stack, with the first inference that sent it and the one before that.
   stackEdits(this: void, db: DatabaseSync, trajectoryId: string) {
@@ -87,16 +111,30 @@ export const inspection = {
       )
       .all(trajectoryId) as (Pick<StackVersion, "id" | "base_seq" | "origin" | "note"> & { created_at: string })[];
     if (!versions.length) return [];
-    const sent = db
-      .prepare("SELECT id, stack_version_id, created_at FROM inferences WHERE trajectory_id = ? ORDER BY id")
-      .all(trajectoryId) as { id: number; stack_version_id: number; created_at: string }[];
-    const first = new Map<number, number>();
-    sent.forEach((i, at) => first.has(i.stack_version_id) || first.set(i.stack_version_id, at));
-    return versions.map((v) => {
-      const after = first.get(v.id);
-      const at = after ?? sent.findLastIndex((i) => i.created_at < v.created_at) + 1;
-      return { ...v, before: at > 0 ? sent[at - 1]!.id : null, after: after === undefined ? null : sent[after]!.id };
+    // Seek the first send of each version and its predecessor, not every inference's readings.
+    // An unsent edit has no send boundary: retain record order even if the clock moved backwards.
+    const first = db.prepare("SELECT min(id) AS id FROM inferences WHERE trajectory_id=? AND stack_version_id=?");
+    const prior = db.prepare("SELECT max(id) AS id FROM inferences WHERE trajectory_id=? AND id<?");
+    const edits = versions.map((v) => {
+      const after = first.get(trajectoryId, v.id)!.id as number | null;
+      const before = after === null ? null : (prior.get(trajectoryId, after)!.id as number | null);
+      return { ...v, before, after };
     });
+    // Visit the history at most once across *all* unsent edits: as the time fence
+    // decreases, the last qualifying record can only stay put or move backwards.
+    const unsent = edits
+      .filter((v) => v.after === null)
+      .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+    const previous = db.prepare(
+      "SELECT max(id) AS id FROM inferences WHERE trajectory_id=? AND id<=? AND created_at<?",
+    );
+    let ceiling = Number.MAX_SAFE_INTEGER;
+    for (const edit of unsent) {
+      edit.before = previous.get(trajectoryId, ceiling, edit.created_at)!.id as number | null;
+      if (edit.before === null) break;
+      ceiling = edit.before;
+    }
+    return edits;
   },
 
   scriptCalls: (db: DatabaseSync, trajectory: string | null, after = 0) =>
@@ -107,13 +145,7 @@ export const inspection = {
       )
       .all(trajectory, after) as unknown as ScriptCall[],
 
-  inferences: (db: DatabaseSync, trajectory: string | null, after = 0) =>
-    db
-      .prepare(
-        `SELECT i.id, i.leaf_entry_id, i.model, i.effort, i.readings, i.stop_reason, i.error, i.created_at
-           FROM inferences i WHERE i.trajectory_id = ? AND i.id > ? ORDER BY i.id`,
-      )
-      .all(trajectory, after) as unknown as Inference[],
+  inferences: readInferences,
 
   commands: readCommands,
   commandTail(this: void, db: DatabaseSync, trajectory: string | null, after: number, pending: number[]) {

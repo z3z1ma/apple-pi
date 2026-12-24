@@ -1,7 +1,7 @@
 import { pane, networkSplit } from "./pane.ts";
 import { networkPeer } from "./network-scope.ts";
 import { useMarkRoster } from "./facts.ts";
-import { commandActivity, recordTail } from "./record-tail.ts";
+import { commandActivity, commandIndex, inferenceScope, recordTail } from "./record-tail.ts";
 import { personalKey, myMessage } from "./identity.ts";
 // Record data and its indexed reading model, independent of presentation and scrolling.
 import { z } from "zod";
@@ -256,21 +256,46 @@ function firstUnread(items: Item[], since: number | null | undefined) {
     ? null
     : (items.find((item) => !myMessage(item.entries[0]) && item.entries.at(-1)!.seq > since) ?? null);
 }
-function useRecordActivity(name: string, key: string, info: TrajectoryInfo | undefined, revision: number) {
+function useAttempts(
+  name: string,
+  agent: string,
+  info: TrajectoryInfo | undefined,
+  revision: number,
+  scope: string | null,
+) {
   const [inferences, setInferences] = useState<Inference[]>([]);
+  const attemptUpdate = useRef<() => void>(() => {});
+  useEffect(() => setInferences([]), [agent]);
+  useEffect(() => {
+    if (scope === null) return;
+    const attempts = recordTail(
+      (after) => api.inferences(agent, after, scope),
+      (i) => i.stop_reason === null,
+      setInferences,
+    );
+    attemptUpdate.current = attempts.refresh;
+    return attempts.close;
+  }, [agent, scope]);
+  useEffect(() => {
+    if (scope !== null && name) attemptUpdate.current();
+  }, [scope, name, agent, info?.last_seq, info?.inference?.id, info?.inference?.stop_reason, info?.state, revision]);
+  return inferences;
+}
+function useRecordActivity(
+  name: string,
+  key: string,
+  info: TrajectoryInfo | undefined,
+  revision: number,
+  scope: string | null,
+) {
   const [calls, setCalls] = useState<ScriptCall[]>([]);
   const [records, setRecords] = useState<CommandRecord[]>([]);
   const update = useRef<() => void>(() => {});
   const agent = info?.id ?? key;
+  const inferences = useAttempts(name, agent, info, revision, scope);
   useEffect(() => {
-    setInferences([]);
     setCalls([]);
     setRecords([]);
-    const attempts = recordTail(
-      (after) => api.inferences(agent, after),
-      (i) => i.stop_reason === null,
-      setInferences,
-    );
     const scripts = recordTail(
       (after) => api.scriptCalls(agent, after),
       (c) => c.is_error === null,
@@ -279,12 +304,10 @@ function useRecordActivity(name: string, key: string, info: TrajectoryInfo | und
     const commands = commandActivity((after, pending) => api.commandTail(agent, after, pending), setRecords);
     update.current = () => {
       void commands.refresh();
-      void attempts.refresh();
       void scripts.refresh();
     };
     return () => {
       commands.close();
-      attempts.close();
       scripts.close();
     };
   }, [agent]);
@@ -326,7 +349,9 @@ export function useRecordData(
   const [stackEdits, setStackEdits] = useState<StackEdit[]>([]);
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision((n) => n + 1);
-  const { inferences, calls, records } = useRecordActivity(name, key, info, revision);
+  const atEnd = !newer;
+  const scope = useMemo(() => inferenceScope(entries, stackEdits, atEnd), [entries, stackEdits, atEnd]);
+  const { inferences, calls, records } = useRecordActivity(name, key, info, revision, scope);
   useEffect(() => {
     let current = true;
     if (name)
@@ -514,7 +539,7 @@ export function useRecordIndex(
     });
   }, [entries, setup.length, anchors]);
   const turns = useMemo(() => turnsOf(items), [items]);
-  const byCall = useMemo(() => new Map(records.map((r) => [r.call_id, r])), [records]);
+  const commands = useMemo(() => commandIndex(records), [records]);
   const byLeaf = useMemo(() => {
     const map = new Map<string, Inference[]>();
     for (const inference of inferences)
@@ -571,5 +596,5 @@ export function useRecordIndex(
     () => new Set([...byResponse.values()].flat().map((inference) => inference.id)),
     [byResponse],
   );
-  return { setup, items, turns, byCall, byLeaf, itemOf, sawAt, byResponse, answered };
+  return { setup, items, turns, commands, byCall: commands.latest, byLeaf, itemOf, sawAt, byResponse, answered };
 }

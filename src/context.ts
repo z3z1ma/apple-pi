@@ -152,7 +152,7 @@ export function createContexts({
   // call (even at the same sequence) and never let providers mutate a cached message. Budget
   // both message text and object overhead across all trajectories, evicting least recent first.
   type Projection = { seq: number; messages: Message[] };
-  type Prefix = { rows: Projection[]; weight: number };
+  type Prefix = { version?: StackVersion; rows: Projection[]; weight: number };
   const prefixes = new Map<number, Prefix>();
   const budget = 32 * 1024 * 1024;
   let weight = 0;
@@ -173,12 +173,30 @@ export function createContexts({
     return entries.map(({ seq, entry }) => ({ seq, messages: entryMessages(entry) }));
   }
 
+  // A fork, rewind or edit can put most of the context into the version itself.
+  // Check the current id every time, but only decode its immutable body once.
+  // Like entry projections, it shares the LRU budget and never escapes by reference.
+  function latest(trajectoryId: string) {
+    const id = store.latestStackVersionId(trajectoryId);
+    const cached = !store.inTransaction() && prefixes.get(id)?.version;
+    return cached ? copy(cached) : store.stackVersion(id);
+  }
+
+  function cacheBase(prefix: Prefix, version: StackVersion) {
+    const cost = charge(version);
+    if (cost > budget) return;
+    prefix.version = copy(version);
+    prefix.weight += cost;
+    weight += cost;
+  }
+
   function currentRows(version: StackVersion) {
     if (store.inTransaction()) return project(store.entries(version.trajectory_id, version.base_seq));
     const prefix: Prefix = prefixes.get(version.id) ?? { rows: [], weight: 0 };
     const after = prefix.rows.at(-1)?.seq ?? version.base_seq;
     const entries = store.entries(version.trajectory_id, after);
     const tail = project(entries);
+    if (!prefixes.has(version.id)) cacheBase(prefix, version);
     prefixes.delete(version.id);
     prefixes.set(version.id, prefix);
     const rows = prefix.rows.map(({ seq, messages }) => ({ seq, messages: copy(messages) }));
@@ -190,12 +208,16 @@ export function createContexts({
       weight += cost;
       prefix.weight += cost;
     }
+    trimPrefixes();
+    return rows.concat(tail);
+  }
+
+  function trimPrefixes() {
     while (weight > budget || prefixes.size > 32) {
       const oldest = prefixes.keys().next().value!;
       weight -= prefixes.get(oldest)!.weight;
       prefixes.delete(oldest);
     }
-    return rows.concat(tail);
   }
 
   // Interleave retained dispatch snapshots with entries, in order. Stack versions already absorb the
@@ -264,7 +286,7 @@ export function createContexts({
   }
 
   function current(trajectory: Trajectory) {
-    const version = store.latestStackVersion(trajectory.id);
+    const version = latest(trajectory.id);
     const { stack, through } = stackFrom(version, trajectory.id);
     return { version, stack, through };
   }
@@ -298,7 +320,7 @@ export function createContexts({
   }
 
   function prepare(trajectory: Trajectory, ambient: AmbientSnapshot, readings: (tokens: number) => string) {
-    const version = store.latestStackVersion(trajectory.id);
+    const version = latest(trajectory.id);
     const result = stackFrom(version, trajectory.id);
     const { stack, through, snapshots } = result;
     const cacheable = result.contiguous && !store.inTransaction();
@@ -391,10 +413,10 @@ export function createContexts({
     if (error) {
       store.addFact(
         trajectory.id,
-        `Rejected the context.json edit ${cause}: ${error}. The stack stays at version ${store.latestStackVersion(trajectory.id).id}; context.json shows it again.`,
+        `Rejected the context.json edit ${cause}: ${error}. The stack stays at version ${store.latestStackVersionId(trajectory.id)}; context.json shows it again.`,
       );
     } else {
-      const previous = stackFrom(store.latestStackVersion(trajectory.id), trajectory.id, last.through).stack;
+      const previous = stackFrom(latest(trajectory.id), trajectory.id, last.through).stack;
       const id = store.addStackVersion({
         trajectory_id: trajectory.id,
         base_seq: last.through,
@@ -483,7 +505,7 @@ export function createContexts({
   function rollback(trajectory: Trajectory, failedVersionId: number, error: string) {
     const failed = store.stackVersion(failedVersionId);
     const good = store.knownGoodStackVersion(trajectory.id);
-    if (failed.id !== store.latestStackVersion(trajectory.id).id || good.id === failed.id) return;
+    if (failed.id !== store.latestStackVersionId(trajectory.id) || good.id === failed.id) return;
     const messages = stackFrom(good, trajectory.id, failed.base_seq).stack;
     const id = store.addStackVersion({
       trajectory_id: trajectory.id,

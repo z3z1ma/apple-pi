@@ -12,6 +12,7 @@ import { projectDestination, projectPath, useViewRoot } from "./view-root.ts";
 // the tree for the searchable archive at the foot.
 import {
   Fragment,
+  useMemo,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -37,7 +38,7 @@ import {
   type Tiers,
 } from "./attention.ts";
 import { manualArchiveBlockReasons } from "./archive-policy.ts";
-import { AgentIdentity, DirectoryLabel, Unread, rowStatus, BranchFacts } from "./rail-facts.tsx";
+import { AgentIdentity, DirectoryLabel, Unread, rowStatus, BranchFacts, useRowFacts } from "./rail-facts.tsx";
 
 import { useAllNeeds } from "./network-needs.ts";
 import { useOwners } from "./owner-snapshots.tsx";
@@ -58,19 +59,7 @@ import {
 } from "./rail-layout.tsx";
 import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
-import {
-  activity,
-  age,
-  dollars,
-  elapsed,
-  focusOf,
-  indexOf,
-  Live,
-  originOf,
-  primaryAgents,
-  topOf,
-  useNow,
-} from "./facts.ts";
+import { activity, dollars, elapsed, focusOf, indexOf, Live, originOf, primaryAgents, topOf, useNow } from "./facts.ts";
 
 import { startAgentIn, writeTo } from "./composer.tsx";
 import { directoryLabels } from "./remote-roster.ts";
@@ -200,12 +189,12 @@ function matchDetail(state: HostState, t: TrajectoryInfo, filter: string) {
 }
 
 type AgentActivity = ReturnType<typeof activity>;
-function agentSubject(state: HostState, t: TrajectoryInfo, now: number) {
+function agentSubject(state: HostState, t: TrajectoryInfo, ago: string) {
   return (
     focusOf(state, t.name)?.title ||
     t.purpose ||
     t.last_text?.trim().slice(0, 180) ||
-    (t.last_entry_at ? `Last activity ${age(t.last_entry_at, now)} ago` : `Created ${age(t.created_at, now)} ago`)
+    `${t.last_entry_at ? "Last activity" : "Created"} ${ago} ago`
   );
 }
 function agentTitle(t: TrajectoryInfo, subject: string, fresh: number, doing: AgentActivity) {
@@ -294,10 +283,9 @@ function AgentRow({
   needs: Need[];
   archiveReason: string | undefined;
 }) {
-  const now = useNow();
+  const { doing, ago } = useRowFacts(state, t, true)!;
   const live = useContext(Live);
-  const doing = activity(state, t, now);
-  const subject = agentSubject(state, t, now);
+  const subject = agentSubject(state, t, ago);
   const snoozed = tiers.snoozed.get(t.name);
   const onLeave = archived(tiers, t);
   return (
@@ -340,7 +328,7 @@ function AgentRow({
               {teamSize}
             </span>
           )}
-          <span className="roster-age">{age(t.last_entry_at ?? t.created_at, now)}</span>
+          <span className="roster-age">{ago}</span>
           {subject && (
             <span className="purpose" title={subject}>
               {subject}
@@ -2435,7 +2423,18 @@ function RailDrawer({ compact, state, place, needs, model, filter, setFilter, se
   );
 }
 
-export function Rail({ state, place, needs }: { state?: HostState | undefined; place: Place; needs: Need[] }) {
+type RailInputs = { state?: HostState | undefined; place: Place; needs: Need[] };
+
+export function Rail(props: RailInputs) {
+  // useRoute parses a fresh Place on every streamed preview. The rail depends on
+  // the resolved place and URL (including query-only navigation), not the preview.
+  return useMemo(
+    () => <WorkspaceRail {...props} />,
+    [props.state, props.needs, JSON.stringify(props.place), location.pathname, location.search],
+  );
+}
+
+function WorkspaceRail({ state, place, needs }: RailInputs) {
   const tiers = useTiers(state, needs);
   const [filter, setFilter] = useState("");
   const status = useState<StatusFilter>("");

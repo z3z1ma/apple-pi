@@ -1,3 +1,4 @@
+import type { CommandIndex } from "./record-tail.ts";
 import { forMe } from "./identity.ts";
 import { splitRefs } from "../references.ts";
 import type { CommandRecord, DecisionAnchor, DeliveryDetails, Inference, StackEdit, StoredEntry } from "./api.ts";
@@ -162,18 +163,18 @@ export function itemsOf(entries: StoredEntry[]) {
   return items;
 }
 
-function messageKind(message: any, records: CommandRecord[]) {
+function messageKind(message: any, records: CommandIndex) {
   if (message.role === "toolResult") return "result";
   if (message.role === "user") return "you";
   if (message.stopReason === "aborted" && !message.content?.length) return "stop";
   const calls = callsOf(message);
   const first = calls[0];
-  const record = first && records.find((r) => r.call_id === first.id);
+  const record = first && records.first.get(first.id);
   if (record) return `${first.name} · load ${record.load}`;
   return calls.length ? calls.map((c) => c.name).join(" · ") : "prose";
 }
 
-export function kindOf(item: Item, records: CommandRecord[]): string {
+export function kindOf(item: Item, records: CommandIndex): string {
   const { entry, source } = item.entries[0];
   if (entry.type === "custom_message")
     return source === "note" ? "host" : source === "watcher" ? "watcher" : source === "peer" ? "peer" : "message";

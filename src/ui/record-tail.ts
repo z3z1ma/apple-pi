@@ -1,4 +1,4 @@
-import type { CommandRecord } from "./api.ts";
+import type { CommandRecord, StoredEntry, StackEdit } from "./api.ts";
 
 function coalesced<T>(read: () => Promise<T>, merge: (result: T) => void) {
   let running = false;
@@ -35,8 +35,12 @@ export function recordTail<T extends { id: number }>(
 ) {
   let rows: T[] = [];
   let settled = 0;
+  let initial = true;
   function merge(after: number, tail: T[]) {
-    if (tail.length || settled < rows.length) {
+    // A new window may contain no attempts. Clear the previous window on
+    // that first successful response, not when starting the request.
+    if (initial || tail.length || settled < rows.length) {
+      initial = false;
       // Older hosts ignore the cursor and send every row.
       if (tail.length && tail[0]!.id <= after) settled = 0;
       rows = rows.slice(0, settled).concat(tail);
@@ -95,4 +99,45 @@ export function commandActivity(
     // Bound the URL even on hosts with unusually many simultaneous monitors.
     return pending.size > 256 ? read(0, []) : read(after, [...pending]);
   }, merge);
+}
+
+// A provider can reuse a call ID. Preserve the first matching command and first
+// mismatch used by detail rows; timing summaries use the latest command.
+export function commandIndex(records: CommandRecord[]) {
+  const first = new Map<string, CommandRecord>();
+  const mismatch = new Map<string, CommandRecord>();
+  const latest = new Map<string, CommandRecord>();
+  for (const row of records) {
+    if (!first.has(row.call_id)) first.set(row.call_id, row);
+    if (row.mismatch && !mismatch.has(row.call_id)) mismatch.set(row.call_id, row);
+    latest.set(row.call_id, row);
+  }
+  return { first, mismatch, latest };
+}
+export type CommandIndex = ReturnType<typeof commandIndex>;
+
+// Reserve room for the next history pages. Growing the span geometrically
+// avoids resetting the settled cursor for each page or each live append.
+export function inferenceScope(entries: StoredEntry[], edits: StackEdit[], atEnd: boolean) {
+  if (!entries.length) return null;
+  const block = 2 ** Math.ceil(Math.log2(Math.max(128, entries.length)));
+  const from = Math.floor(entries[0]!.seq / block) * block;
+  const through = atEnd ? Number.MAX_SAFE_INTEGER : (Math.floor(entries.at(-1)!.seq / block) + 1) * block - 1;
+  if (from === 0 && atEnd) return "";
+  const include = editAttempts(entries, edits);
+  // Fall back to the full history for unusually edit-dense windows. Old
+  // hosts also return the full history when they don't recognize the scope.
+  if (include.size > 128) return "";
+  return `&from=${from}&through=${through}${include.size ? `&include=${[...include].join(",")}` : ""}`;
+}
+
+function editAttempts(entries: StoredEntry[], edits: StackEdit[]) {
+  const versions = new Set(entries.map((row) => row.stack_version_id));
+  const include = new Set<number>();
+  for (const edit of edits) {
+    if (!versions.has(edit.id)) continue;
+    if (edit.before !== null) include.add(edit.before);
+    if (edit.after !== null) include.add(edit.after);
+  }
+  return include;
 }

@@ -5,7 +5,7 @@ import { isSideThreadName } from "../core/trajectory-name.ts";
 import type { HostState } from "./api.ts";
 import { agentFilterWords } from "./agent-library.tsx";
 import { isArchived } from "./attention.ts";
-import { activity, dollars, indexOf, primaryAgents, useNow } from "./facts.ts";
+import { activity, dollars, indexOf, primaryAgents } from "./facts.ts";
 import { personalKey } from "./identity.ts";
 import { Mark, PinGlyph } from "./marks.tsx";
 import { networkDrop } from "./network-drop.ts";
@@ -15,7 +15,7 @@ import { useOwnerIssues, useOwners, type OwnerSnapshot } from "./owner-snapshots
 import { visitAgent } from "./rail-visit.ts";
 import { useRailFolds } from "./rail-folds.ts";
 import { decodePreference, numberMap } from "./preferences.ts";
-import { AgentIdentity, BranchFacts, DirectoryLabel, Unread, rowStatus } from "./rail-facts.tsx";
+import { AgentIdentity, BranchFacts, DirectoryLabel, Unread, rowStatus, useRowFacts } from "./rail-facts.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
 import { RemoteMenu, remoteContextMenu, remoteMenuKey } from "./remote-menu.tsx";
 import {
@@ -131,10 +131,10 @@ const visit = (address: string) => (event: { shiftKey: boolean }) =>
   (event.shiftKey ? openSplit : go)(paths.remote(address));
 const indent = (depth: number) => ({ "--agent-indent": `${Math.min(depth, 3) * 12}px` }) as CSSProperties;
 
-function remoteStatus(host: Machine, a: RosterAgent, now: number, nestedLeave: boolean) {
+function useRemoteStatus(host: Machine, a: RosterAgent, nestedLeave: boolean) {
   const t = a.record;
-  if (host.state && t) {
-    const doing = activity(host.state, t, now);
+  const doing = useRowFacts(host.state, t, false)?.doing;
+  if (doing && t) {
     const words = [
       a.archived && !nestedLeave && "on leave",
       a.snoozed && "snoozed",
@@ -177,9 +177,9 @@ function useReveal(active: boolean) {
 }
 
 type AgentRow = Extract<RosterRow, { kind: "agent" }>;
-function rowDetails(host: Machine, agent: RosterAgent, now: number, nestedLeave: boolean) {
+function useRowDetails(host: Machine, agent: RosterAgent, nestedLeave: boolean) {
   const t = agent.record;
-  const status = remoteStatus(host, agent, now, nestedLeave);
+  const status = useRemoteStatus(host, agent, nestedLeave);
   const text = host.live ? status.text : `last known: ${status.text}`;
   const cost = t ? dollars(t.cost) : null;
   const details = [text, cost, agent.unread && `${agent.unread} unread`, t?.purpose].filter(Boolean).join(" · ");
@@ -201,7 +201,15 @@ function rowData(agent: RosterAgent, waiting: boolean) {
   };
 }
 
-function RemoteMark({ host, row, status }: { host: Machine; row: AgentRow; status: ReturnType<typeof remoteStatus> }) {
+function RemoteMark({
+  host,
+  row,
+  status,
+}: {
+  host: Machine;
+  row: AgentRow;
+  status: ReturnType<typeof useRemoteStatus>;
+}) {
   const { agent, depth, key: address } = row;
   return (
     <Mark
@@ -230,7 +238,7 @@ function RemoteAgent({
 }) {
   const { agent, depth, key: address } = row;
   const nestedLeave = !!agent.hidden && !filtering;
-  const { text, cost, status, details, hint, purpose } = rowDetails(host, agent, useNow(), nestedLeave);
+  const { text, cost, status, details, hint, purpose } = useRowDetails(host, agent, nestedLeave);
   const ref = useReveal(current);
   return (
     <div

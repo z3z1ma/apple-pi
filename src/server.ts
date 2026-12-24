@@ -100,6 +100,19 @@ function decisionInteger(name: string, value: string, minimum: number) {
   return n;
 }
 
+function inferenceWindow(params: URLSearchParams) {
+  if (!params.has("from")) return undefined;
+  const from = decisionInteger("from", params.get("from")!, 0);
+  const through = decisionInteger("through", params.get("through") ?? String(Number.MAX_SAFE_INTEGER), 0);
+  const include =
+    params
+      .get("include")
+      ?.split(",")
+      .map((id) => decisionInteger("include", id, 1)) ?? [];
+  if (from > through || include.length > 128) refuse(400, "Invalid inference window.");
+  return { from, through, include };
+}
+
 // The unqualified endpoint is also consumed by instruments, in ascending order.
 function taskMail(host: Host, id: number, params: URLSearchParams) {
   if (!params.has("limit")) return host.store.taskMessages(id);
@@ -555,6 +568,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
           "inferences",
           host.store.record(name!)?.id ?? null,
           decisionInteger("after", url.searchParams.get("after") ?? "0", 0),
+          inferenceWindow(url.searchParams),
         ),
     ],
     [

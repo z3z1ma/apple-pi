@@ -81,9 +81,11 @@ function project(before: HostState | undefined, event: Update) {
   }
   if (!before) throw new Error("Missing owner snapshot.");
   checkOrder(event.changes.lists);
-  const next = applyChanges(before, event.changes);
-  for (const key of Object.keys(event.changes.lists)) {
-    if ((next[key as keyof HostState] as unknown[]).includes(undefined)) throw new Error("Invalid owner order.");
+  const next = applyChanges(before, event.changes, remeasure);
+  // Only the explicit order can introduce a missing row into JSON input.
+  for (const [key, change] of Object.entries(event.changes.lists)) {
+    if (change.order && (next[key as keyof HostState] as unknown[]).includes(undefined))
+      throw new Error("Invalid owner order.");
   }
   return next;
 }
@@ -114,6 +116,14 @@ function measure(value: unknown): number {
   } else size = Buffer.byteLength(JSON.stringify(value));
   sizes.set(value, size);
   return size;
+}
+// A replacement leaves the array overhead unchanged. Charge the final row
+// once per touched position, even if the peer sent repeated ids in `set`.
+function remeasure(before: unknown[], after: unknown[], indices: Set<number>) {
+  let size = sizes.get(before);
+  if (size === undefined) return; // e.g. a new list supplied in fields
+  for (const i of indices) size += measure(after[i]) - measure(before[i]);
+  sizes.set(after, size);
 }
 function stateSize(state: HostState) {
   let size = 2;

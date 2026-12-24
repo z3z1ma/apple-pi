@@ -46,22 +46,76 @@ function listChanges(old: Item[], value: Item[]): ListChange {
   return change;
 }
 
+// The roster projection already knows which positions it replaced. Only trust
+// that knowledge for the exact immutable pair. Slow subscribers can skip many
+// snapshots; neither side of this hint should keep the other alive.
+const replacements = new WeakMap<Item[], WeakMap<Item[], number[]>>();
+export function rosterReplacements(before: Item[], after: Item[], dirty: number[]) {
+  replacements.getOrInsertComputed(before, () => new WeakMap()).set(after, dirty);
+}
+
+function changedRows(before: Item[], after: Item[], dirty: number[]): ListChange {
+  const set: Item[] = [];
+  for (const i of dirty) if (!sameItem(before[i]!, after[i]!)) set.push(after[i]!);
+  return { set, removed: [] };
+}
+
+function fieldChanges(old: unknown, value: unknown) {
+  if (!Array.isArray(old) || !Array.isArray(value)) return;
+  const dirty = replacements.get(old)?.get(value);
+  if (dirty) return changedRows(old, value, dirty);
+  return isList(old) && isList(value) ? listChanges(old, value) : undefined;
+}
+
 export function stateChanges(before: HostState, after: HostState): StateChanges {
   const changes: StateChanges = { fields: {}, lists: {} };
   for (const [key, value] of Object.entries(after) as [keyof HostState, unknown][]) {
     const old = before[key];
     if (old === value) continue;
-    if (isList(old) && isList(value)) {
-      const change = listChanges(old, value);
+    const change = fieldChanges(old, value);
+    if (change) {
       if (change.set.length || change.removed.length || change.order) changes.lists[key] = change;
     } else if (JSON.stringify(old) !== JSON.stringify(value)) Object.assign(changes.fields, { [key]: value });
   }
   return changes;
 }
 
-export function applyChanges(state: HostState, { fields, lists }: StateChanges): HostState {
+// A busy stream replaces a few rows at a time in otherwise stable lists.
+// Keep only positions (never old rows), shared by immutable snapshots with
+// the same order. Structural edits still use the full Map merge above.
+const positions = new WeakMap<Item[], Map<Item["id"], number>>();
+type Replaced = (before: Item[], after: Item[], indices: Set<number>) => void;
+
+function listPositions(items: Item[]) {
+  const cached = positions.get(items);
+  if (cached) return cached;
+  const index = new Map<Item["id"], number>();
+  items.forEach((item, i) => index.set(item.id, i));
+  positions.set(items, index);
+  return index;
+}
+
+function updateList(items: Item[], change: ListChange, replaced?: Replaced) {
+  if (change.order || change.removed.length !== 0) return merge(items, change);
+  const index = listPositions(items);
+  // Match the original merge's duplicate-id collapse even on malformed input.
+  if (index.size !== items.length) return merge(items, change);
+  const next = items.slice();
+  const touched = replaced && new Set<number>();
+  for (const row of change.set) {
+    const i = index.get(row.id);
+    if (i === undefined || items[i]!.id !== row.id) return merge(items, change);
+    next[i] = row;
+    touched?.add(i);
+  }
+  positions.set(next, index);
+  if (touched) replaced!(items, next, touched);
+  return next;
+}
+
+export function applyChanges(state: HostState, { fields, lists }: StateChanges, replaced?: Replaced): HostState {
   const next = { ...state, ...fields };
   for (const [key, change] of Object.entries(lists))
-    Object.assign(next, { [key]: merge(next[key as keyof HostState] as Item[], change) });
+    Object.assign(next, { [key]: updateList(next[key as keyof HostState] as Item[], change, replaced) });
   return next;
 }

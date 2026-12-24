@@ -39,6 +39,7 @@ export function rosterReader<T extends { id: string; created_at: string }>(
     (SELECT revision FROM roster_revisions WHERE id='') AS membership FROM roster_revisions`);
   const changed = db.prepare(sql("AND t.id IN (SELECT id FROM roster_revisions WHERE revision > ?)"));
   let cache: Map<string, T> | undefined;
+  let snapshot: readonly T[] = [];
   let seen = 0;
   let lastCreated = "";
   function update(rows: Map<string, T>) {
@@ -57,11 +58,8 @@ export function rosterReader<T extends { id: string; created_at: string }>(
     // Read the cursor first. A concurrent commit can make a row visible early,
     // but can never cause its change to be skipped in the following sweep.
     const { latest, membership } = version.get()!;
-    let rebuild = !cache || Number(membership) > seen;
-    if (cache && !rebuild && Number(latest) > seen) {
-      rebuild = update(cache);
-    }
-    if (!cache || rebuild) {
+    if (cache && Number(latest) === seen) return snapshot;
+    if (!cache || Number(membership) > seen || update(cache)) {
       cache = new Map(
         full
           .all()
@@ -71,6 +69,8 @@ export function rosterReader<T extends { id: string; created_at: string }>(
       lastCreated = [...cache.values()].at(-1)?.created_at ?? "";
     }
     seen = Number(latest);
-    return [...cache.values()];
+    // Preserve identity until the next revision. Never update a published array in place.
+    snapshot = [...cache.values()];
+    return snapshot;
   };
 }

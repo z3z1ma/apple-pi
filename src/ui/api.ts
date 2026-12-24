@@ -525,8 +525,8 @@ export const score = (span: { from?: number; to?: number }, buckets: number, pit
   get<Score>(
     `/api/score?${new URLSearchParams({ buckets: String(buckets), pitch: String(pitch), ...Object.fromEntries(Object.entries(span).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(Math.round(v))]]))) })}`,
   );
-export const inferences = (name: string, after = 0) =>
-  get<Inference[]>(`/api/trajectories/${enc(name)}/inferences${after ? `?after=${after}` : ""}`);
+export const inferences = (name: string, after = 0, scope = "") =>
+  get<Inference[]>(`/api/trajectories/${enc(name)}/inferences${after || scope ? `?after=${after}${scope}` : ""}`);
 export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
 export const commandTail = (name: string, after: number, pending: number[]) =>
   get<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>(

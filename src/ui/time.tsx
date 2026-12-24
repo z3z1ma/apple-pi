@@ -3,7 +3,10 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 // Whether the host answers. Nothing ticks while it does not.
 export const Live = createContext(true);
 
-export const useNow = () => useSyncExternalStore(useContext(Live) ? onTick : still, () => now);
+export function useClock<T>(select: (now: number) => T) {
+  return useSyncExternalStore(useContext(Live) ? onTick : still, () => select(now));
+}
+export const useNow = () => useClock((time) => time);
 
 const dayMonth = new Intl.DateTimeFormat([], { day: "numeric", month: "short" });
 const dayMonthYear = new Intl.DateTimeFormat([], { day: "numeric", month: "short", year: "numeric" });
@@ -44,7 +47,7 @@ const still = () => () => {};
 
 // Re-renders only when its printed text changes; still while the host does not answer.
 export function When({ at }: { at: string }) {
-  const text = useSyncExternalStore(useContext(Live) ? onTick : still, () => when(at, now));
+  const text = useClock((time) => when(at, time));
   return (
     <time
       className="when"

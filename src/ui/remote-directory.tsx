@@ -1,5 +1,5 @@
 import { networkPeer } from "./network-scope.ts";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { NetworkDirectory, Peer } from "../core/network.ts";
 import { mergeDirectory } from "./machine-health.ts";
 import { request } from "./api.ts";
@@ -42,7 +42,11 @@ function useSnapshot(enabled: boolean) {
       clearTimeout(timer);
     };
   }, [revision, enabled]);
-  return { data, enabled, error: enabled ? error : "Disconnected", refresh };
+  // Streaming previews re-render the shell, not the directory or its subscribers.
+  return useMemo(
+    () => ({ data, enabled, error: enabled ? error : "Disconnected", refresh }),
+    [data, enabled, error, refresh],
+  );
 }
 const Directory = createContext<ReturnType<typeof useSnapshot>>({
   data: undefined,

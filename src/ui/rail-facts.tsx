@@ -1,7 +1,30 @@
 // Identity, status accents and branch counts are identical on every machine.
-import type { TrajectoryInfo } from "./api.ts";
-import type { activity } from "./facts.ts";
+import { useMemo } from "react";
+import { useClock } from "./time.tsx";
+import type { HostState, TrajectoryInfo } from "./api.ts";
+import { activity, age } from "./facts.ts";
 import { PinGlyph } from "./marks.tsx";
+
+type RowFacts = { doing: ReturnType<typeof activity>; ago: string };
+
+// Only age and activity detail can change between host snapshots. Reuse the
+// snapshot until a displayed label changes; don't redraw every emblem each second.
+export function useRowFacts(state: HostState | undefined, t: TrajectoryInfo | undefined, showAge: boolean) {
+  const select = useMemo(() => {
+    if (!state || !t) return () => undefined;
+    let checked: number | undefined;
+    let facts: RowFacts | undefined;
+    return (now: number) => {
+      if (checked === now) return facts;
+      const ago = showAge ? age(t.last_entry_at ?? t.created_at, now) : "";
+      const doing = activity(state, t, now);
+      if (facts?.ago !== ago || facts.doing.detail !== doing.detail) facts = { doing, ago };
+      checked = now;
+      return facts;
+    };
+  }, [state, t, showAge]);
+  return useClock(select);
+}
 
 // An unread count: quiet text, never a block.
 export const Unread = ({ count }: { count: number }) =>

@@ -1,4 +1,5 @@
 // Public UI assets and isolated frame documents. The caller has already checked the request origin.
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename } from "node:path";
@@ -40,6 +41,51 @@ export const frameHeaders = {
   "x-dns-prefetch-control": "off",
 };
 
+// Only esbuild's fingerprinted output names can survive an upgrade without
+// revalidation. In particular, source maps can change independently of JS.
+const fingerprinted = /^\/(?:chunks\/[\w.-]+-[A-Z2-7]{8}\.js|fonts\/[\w.-]+-[A-Z2-7]{8}\.woff2?)$/;
+
+function acceptsGzip(header: string | undefined) {
+  return header?.split(",").some((item) => {
+    const match = /^gzip(?:\s*;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(item.trim());
+    return match && Number(match[1] ?? 1) > 0;
+  });
+}
+
+async function sendAsset(request: IncomingMessage, response: ServerResponse, path: string, type: string, body: Buffer) {
+  // Hash the file we actually read: a host can span multiple in-place builds.
+  // Identity and gzip are equivalent but not byte-identical (weak validator).
+  const digest = createHash("sha256").update(body).digest("hex");
+  const tag = `"${digest}"`;
+  response.setHeader("etag", `W/${tag}`);
+  response.setHeader(
+    "cache-control",
+    fingerprinted.test(path) ? "private, max-age=31536000, immutable" : "private, no-cache",
+  );
+  response.setHeader("vary", "Accept-Encoding");
+  const validators = request.headers["if-none-match"];
+  if (validators === "*" || validators?.split(",").some((item) => item.trim().replace(/^W\//, "") === tag)) {
+    response.writeHead(304);
+    response.end();
+    return;
+  }
+  if (
+    body.length >= 1024 &&
+    (type === "text/javascript" || type === "text/css") &&
+    acceptsGzip(request.headers["accept-encoding"])
+  ) {
+    // Optional, addressed by logical name even in native builds. A missing
+    // sidecar (old build, lazy chunk or changed file) means send the original.
+    const compressed = await readFile(resourceFile(`dist/ui/gzip/${digest}.gz`)).catch(() => undefined);
+    if (compressed) {
+      response.setHeader("content-encoding", "gzip");
+      body = compressed;
+    }
+  }
+  response.setHeader("content-length", body.length);
+  send(response, 200, type, body);
+}
+
 export async function serveStatic(request: IncomingMessage, response: ServerResponse, path: string) {
   const file = staticFile(path);
   // The shell and all workspace panes share one origin. No remote framing.
@@ -59,6 +105,8 @@ export async function serveStatic(request: IncomingMessage, response: ServerResp
     return true;
   }
   if (request.method !== "GET" || !file) return false;
-  send(response, 200, file[1], await readFile(file[0]));
+  const body = await readFile(file[0]);
+  if (file === page) send(response, 200, file[1], body);
+  else await sendAsset(request, response, path, file[1], body);
   return true;
 }

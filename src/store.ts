@@ -2,6 +2,7 @@ import { installTaskSummaries, taskSummaryReader } from "./task-summary-read.ts"
 import { installSystemStates, systemStates } from "./session-system.ts";
 import { installRecordHeaders, recordHeaders } from "./record-headers.ts";
 import { installProgress, progress } from "./supervisor-progress.ts";
+import { installRosterBudgets, rosterBudgetReader } from "./roster-budgets.ts";
 import { installRoster, rosterReader } from "./roster-read.ts";
 import {
   replyQuery,
@@ -1067,6 +1068,7 @@ function openDatabase(path: string) {
     // Additive query indexes, independent of record and derived schema versions.
     db.exec(`CREATE INDEX IF NOT EXISTS messages_by_task ON messages (task_id) WHERE task_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS inferences_by_time ON inferences (created_at, id);
+      CREATE INDEX IF NOT EXISTS inferences_by_version ON inferences (trajectory_id, stack_version_id);
       CREATE INDEX IF NOT EXISTS inferences_by_sequence ON inferences (trajectory_id, through_seq);
       CREATE INDEX IF NOT EXISTS entries_written ON entries (trajectory_id)
         WHERE source != 'human' AND type NOT IN ('model_change', 'thinking_level_change') AND coalesce(role, '') != 'system';
@@ -1099,6 +1101,7 @@ function openDatabase(path: string) {
     installDecisionHistory(db);
     installDecisionRoom(db);
     installRoster(db);
+    installRosterBudgets(db);
     installProgress(db);
     // Preserve the link's endpoints and legacy null trajectory author. Anonymous links stay anonymous.
     db.exec(`CREATE TABLE IF NOT EXISTS link_people (
@@ -1351,27 +1354,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     return rows.map((row) => ({ ...row }) as BudgetReading);
   }
 
-  // A state snapshot needs the same subtree totals for every descendant. Aggregate once per
-  // scope, then distribute the readings, including retired members in the totals as usual.
-  function rosterBudgets(inFlight: ReadonlySet<string>) {
-    const byAgent = new Map<string, BudgetReading[]>();
-    if (!hasBudgets.get()) return byAgent;
-    const scopes = new Map<string, BudgetReading>();
-    for (const row of db.prepare("SELECT * FROM budget_readings").iterate() as Iterable<
-      Omit<BudgetReading, "in_flight">
-    >)
-      scopes.set(row.trajectory_id, { ...row, in_flight: 0 });
-    if (!scopes.size) return byAgent;
-    for (const member of db.prepare("SELECT * FROM budget_members ORDER BY scope_id").iterate()) {
-      const reading = scopes.get(String(member.scope_id))!;
-      const id = String(member.trajectory_id);
-      if (inFlight.has(id)) reading.in_flight++;
-      const readings = byAgent.get(id) ?? [];
-      readings.push(reading);
-      byAgent.set(id, readings);
-    }
-    return byAgent;
-  }
+  const rosterBudgets = rosterBudgetReader(db);
 
   // Whether a query returns a row, read on this connection: it is compiled under an authorizer that lets it only read
   // and runs with query_only set, so it can change nothing.
@@ -1436,6 +1419,9 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const idOf = (key: string) => record(key)?.id ?? null;
 
   const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
+
+  const latestStack = db.prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?");
+  const latestStackVersionId = (trajectoryId: string) => latestStack.get(trajectoryId)!.id as number;
 
   function stackVersion(id: number): StackVersion {
     const row = db
@@ -2057,14 +2043,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
 
     stackVersion,
 
-    latestStackVersion: (trajectoryId: string) =>
-      stackVersion(
-        (
-          db.prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?").get(trajectoryId) as {
-            id: number;
-          }
-        ).id,
-      ),
+    latestStackVersionId,
+    latestStackVersion: (trajectoryId: string) => stackVersion(latestStackVersionId(trajectoryId)),
 
     // The latest version that is not an unproven edit: a host-made version (including an explicit human rewind),
     // or an edit the provider answered. A later provider refusal must never silently restore a discarded tail.
@@ -2085,20 +2065,18 @@ export function openStore(path: string, writer?: DatabaseSync) {
         if (seq <= (recorded.get(trajectoryId)?.seq ?? -1)) recorded.delete(trajectoryId);
         const source = sourceOf(entry);
         const role = entry.type === "message" ? entry.message.role : null;
-        const version = db
-          .prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?")
-          .get(trajectoryId) as { id: number };
+        const versionId = latestStackVersionId(trajectoryId);
         db.prepare(
           "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), version.id);
-        headers.entry(trajectoryId, seq, source, version.id, entry);
+        ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), versionId);
+        headers.entry(trajectoryId, seq, source, versionId, entry);
         if (role === "system") systemState(trajectoryId, seq);
         db.prepare("INSERT INTO entry_times VALUES (?, ?, ?, ?)").run(trajectoryId, seq, entry.timestamp, role);
         db.prepare(searchable("e.trajectory_id = ? AND e.seq = ?")).run(trajectoryId, seq);
         recordEntryUsage(trajectoryId, seq, entry);
         if (role === "assistant") accounting.captureEntry(trajectoryId, seq);
         attachEntry(trajectoryId, entry);
-        return { seq, source, entry, stack_version_id: version.id };
+        return { seq, source, entry, stack_version_id: versionId };
       });
     },
 
