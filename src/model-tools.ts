@@ -1,7 +1,8 @@
 import { Type } from "typebox";
 import { defineOperation, validate, type Caller, type Operation } from "./operations.ts";
 import { parameters } from "./parameters.ts";
-import { modelSelectParameters, normalizeModelSelect, prepareModelSelect } from "./select.ts";
+import { modelSelectParameters, normalizeModelSelect } from "./select.ts";
+import { prepareModelSelect } from "./core/select.ts";
 
 const strict = { additionalProperties: false };
 const actions = ["join", "leave", "rename", "draft", "ready", "block", "close", "results"] as const;
@@ -50,8 +51,8 @@ export function modelOperations(operations: Operation[]) {
       if ("params" in fields && !("when" in fields)) throw new Error("params requires when.");
       if (action === "join" || action === "leave" || action === "rename" || action === "results")
         return dispatch(`task_${action}`, caller, { task: id, ...fields }, signal);
-      if (action !== "close" && ("completion" in fields || "result" in fields))
-        throw new Error("Only close accepts completion and result.");
+      if (action === "close" && !fields.completion)
+        throw new Error("Close requires completion: success, failure or cancelled.");
       return dispatch("task_status", caller, { task: id, status: status[action], ...fields }, signal);
     },
   });

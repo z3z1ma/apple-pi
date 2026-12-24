@@ -100,12 +100,12 @@ function proposal(host: Host, view: string, caller: string | null, name: string)
 }
 
 function checkNamespace(host: Host, name: string, namespace: Namespace, url: URL) {
-  const model = host.operations.some((op) => op.name === name);
+  const builtin = host.operations.some((op) => op.name === name);
   if (namespace === "ops") {
-    if (model) refuse(404, `No operation ${name}.`);
+    if (builtin) refuse(404, `No operation ${name}.`);
     return;
   }
-  if (!model || !httpTool(name)) {
+  if (!builtin || !httpTool(name)) {
     const tools = host.operations.map((op) => op.name).filter(httpTool);
     refuse(404, `No HTTP tool ${name}; ${nearestOf(name, tools)}.`);
   }

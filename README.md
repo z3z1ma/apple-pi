@@ -202,6 +202,18 @@ An agent can run that query through `introspect`. So can a script or a live view
 
 This makes the organization itself available for inspection. An agent can discover that two peers are waiting on the same resource, follow a request back to its sender, or look at its own recent runs and notice that it’s spent the morning acknowledging messages. It can change how it works on the strength of what it finds. If one lesson should outlive the investigation, agents can write it into `INVARIANTS.md`. The host reads that file afresh on every inference, alongside the human’s `AGENTS.md`. There’s no mandatory reflection step.
 
+The model sees a small, fixed set of tools. The host can grow without adding a schema to every inference. For example, ask how much work a task did directly and how much its whole subtree did:
+
+```sql
+SELECT t.title, u.scope, u.usd, u.responses, u.unknown_cost
+FROM tasks AS t JOIN task_usage AS u ON u.task_id = t.id
+WHERE t.id = ?;
+```
+
+Bind a task ID. `direct` counts work assigned to this task at dispatch; `subtree` already includes it, so don't add the rows together. Joining or leaving a task later doesn't rewrite the bill. `task_budget_members` and `task_budget_readings` show which limits apply. These are ordinary views: join them to your own query or inspect their definitions in `sqlite_schema`.
+
+For operations that need a host, scripts can search `GET /api/tools?q=…` and `GET /api/ops?q=…` from Bash, then POST JSON with the same identity and authority. That includes reading run history on another machine. Run IDs tell you **when a run started** relative to others, not which work it handled: a busy worker can pick up your request mid-run. For a specific reply, send a request and wait for `message.answers` with its ID.
+
 ### Give the work a lifetime of its own
 
 A process is a poor place to keep the only copy of a job. In Apple Pi a task gets a directory. Its description is `task.md`. Put a reproducer, a half-finished patch, a benchmark corpus or a page for exploring the results beside it. The people and agents doing the work can change without moving any of it.

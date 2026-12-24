@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import { delimiter, dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { installContext } from "./context.ts";
 import { installForeground, installPeerTools, setInstaller, type PeerOptions } from "./peers.ts";
@@ -25,7 +27,16 @@ export function createApplePi(options: PeerOptions = {}): ExtensionFactory {
   return (pi: ExtensionAPI) => {
     pi.on("session_start", (_event, ctx) => {
       const problem = profileProblem(pi, ctx);
-      if (problem && ctx.hasUI) ctx.ui.notify(problem, "warning");
+      if (problem) {
+        if (ctx.hasUI) ctx.ui.notify(problem, "warning");
+        return;
+      }
+      // Pi's Bash tool inherits the process PATH, also for local peers. Only
+      // expose the checker, not every executable installed with the extension.
+      const entry = createRequire(import.meta.url).resolve("everystate");
+      const bin = join(dirname(entry), "..", "native", `${process.platform}-${process.arch}`);
+      const paths = process.env.PATH?.split(delimiter) ?? [];
+      if (!paths.includes(bin)) process.env.PATH = [bin, ...paths].join(delimiter);
     });
     pi.registerCommand("apple-pi", {
       description: "Show the native Apple Pi profile status",

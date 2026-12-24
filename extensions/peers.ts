@@ -652,7 +652,7 @@ function installPeerTools(pi: ExtensionAPI, current: () => { group: Group; name:
   pi.on("before_agent_start", (event, ctx) => {
     const me = current();
     if (!me || profileProblem(pi, ctx)) return;
-    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nOne agent does one thing at a time; you are not limited to one. Look for opportunities to work concurrently, explore independently, or benefit from a second perspective. Spawn or fork other agents when doing so would improve the work or shorten the time to completion. Coordinate with them using send (quiet by default; set wake:true when a new run is needed), select (wait without polling), and exit (send a final handoff and settle). A message from another agent begins "From: <name>". They share your filesystem; their working directory may differ. A task namespace changes cwd, not isolation or access controls.`;
+    event.systemPromptOptions.customPrompt = `Your name is ${me.name}.\n${event.systemPromptOptions.customPrompt ?? ""}\nSpawn or fork for independently useful work. Peers share files, not necessarily cwd; task namespaces are not sandboxes. Mail begins "From: <name>". Send quietly unless action is needed; select instead of polling. Everystate is available via Bash.`;
   });
   function validateLaunchTask(group: Group, task: number | undefined, namespace: boolean) {
     if (namespace && task === undefined) throw Error("namespace:true requires an explicit task.");
