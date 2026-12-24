@@ -2806,11 +2806,11 @@ button.proc:active {
   flex: none;
   margin-left: auto;
   border-radius: 999px;
-  background: var(--cyan);
-  color: var(--bg);
   pointer-events: auto;
 }
 .rail-spine .place-badge {
+  background: var(--fg);
+  color: var(--bg);
   display: grid;
   place-items: center;
   min-width: 17px;
@@ -2819,14 +2819,8 @@ button.proc:active {
   font: 680 11px/1 var(--f-sans);
   font-variant-numeric: tabular-nums;
 }
-.rail-spine [data-route="Decisions"] .place-badge {
-  background: var(--attn);
-}
-.rail-spine [data-route="Tasks"] .place-badge,
 .rail-spine .place-working {
   background: var(--ok);
-}
-.rail-spine .place-working {
   width: 8px;
   height: 8px;
   margin-right: 4px;
