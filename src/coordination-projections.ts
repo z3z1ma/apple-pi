@@ -174,3 +174,23 @@ SELECT 'trajectory',trajectory_id,CASE WHEN owner_id IS NULL THEN 'human' ELSE '
 UNION ALL
 SELECT 'task', cast(task_id AS TEXT), owner_kind, owner_key, role, 'ownership', record_key FROM task_ownership;
 `;
+
+// Cursor reads include empty histories. A run cursor advances at dispatch,
+// whereas a task cursor advances only on closure, even across reopenings.
+export const completionViews = `
+CREATE VIEW IF NOT EXISTS task_cursors AS
+SELECT t.id AS task_id, (SELECT cast(coalesce(max(s.id),0) AS TEXT) FROM task_status s
+  WHERE s.task_id=t.id AND s.status='closed') AS cursor FROM tasks t;
+CREATE VIEW IF NOT EXISTS task_results AS
+SELECT s.task_id, s.id AS completion_id, coalesce(c.outcome,'unspecified') AS outcome,
+  coalesce(c.result,'null') AS result, s.outcome AS detail, s.changed_by, s.created_at AS completed_at
+FROM task_status s LEFT JOIN task_completion_details c ON c.status_id=s.id WHERE s.status='closed';
+CREATE VIEW IF NOT EXISTS run_cursors AS
+SELECT t.id AS trajectory_id,t.name,t.retired_at,
+  (SELECT cast(coalesce(max(r.id),0) AS TEXT) FROM coordination_runs r WHERE r.trajectory_id=t.id) AS cursor
+FROM trajectories t WHERE t.id!='workspace';
+CREATE VIEW IF NOT EXISTS run_results AS
+SELECT r.id AS run_id, r.trajectory_id, t.name, t.retired_at, c.outcome, c.result, c.detail, c.metadata,
+  r.end_seq, r.started_at, r.ended_at
+FROM coordination_runs r JOIN run_completions c ON c.run_id=r.id JOIN trajectories t ON t.id=r.trajectory_id;
+`;

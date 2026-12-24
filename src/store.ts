@@ -41,10 +41,11 @@ import {
   workReturn,
   workReturnsSchema,
 } from "./work-returns.ts";
-import { coordinationProjectionsSchema } from "./coordination-projections.ts";
+import { reportProjectionsSchema } from "./report-projections.ts";
+import { coordinationProjectionsSchema, completionViews } from "./coordination-projections.ts";
 import { baseDirectories, baseDirectorySchema } from "./base-directory.ts";
 import { taskWorkspaceSchema } from "./task-namespace.ts";
-import { createTaskAccounting, taskAccountingSchema } from "./task-accounting.ts";
+import { createTaskAccounting, taskAccountingSchema, taskReadingViews } from "./task-accounting.ts";
 import { taskExecutionSchema, taskExecutionStore } from "./task-execution.ts";
 import { createCoordinationDiagnostics, diagnosticsSchema } from "./diagnostics.ts";
 import { taskCompletionSchema, taskCompletionStore } from "./task-completions.ts";
@@ -1102,6 +1103,9 @@ function openDatabase(path: string) {
     installSystemStates(db);
     installDecisionHistory(db);
     installDecisionRoom(db);
+    db.exec(taskReadingViews);
+    db.exec(completionViews);
+    db.exec(reportProjectionsSchema);
     installRoster(db);
     installRosterBudgets(db);
     installProgress(db);

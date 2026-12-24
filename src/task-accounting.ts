@@ -113,6 +113,86 @@ function isRunCommand(callId: string) {
   return !callId.startsWith("view:") && !callId.startsWith("file:");
 }
 
+function taskTree(root: string, recursive: string) {
+  return `WITH RECURSIVE tree(id) AS (
+    SELECT ${root} UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id WHERE ${recursive}
+  )`;
+}
+
+// Drive each join from the requested subtree. IN (correlated subquery) can rebuild
+// an owner list for every row of the entire history when used inside a view.
+function modelRows(tree: string) {
+  return `${tree}, owned(id) AS MATERIALIZED (
+    SELECT o.run_id FROM tree CROSS JOIN run_task_owners o ON o.task_id=tree.id
+  ), branches AS (SELECT a.* FROM tree CROSS JOIN consultation_attempts a ON a.task_id=tree.id),
+  model AS (SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM owned
+    CROSS JOIN assistant_entry_run_owners e ON e.run_id=owned.id
+    CROSS JOIN entry_usage u ON e.trajectory_id=u.trajectory_id AND e.seq=u.seq
+    UNION ALL SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM branches WHERE ended_at IS NOT NULL AND cost IS NOT NULL)`;
+}
+
+const tree = taskTree("?", "?");
+const modelUsage = modelRows(tree);
+const metrics = {
+  runs: `(SELECT count(*) FROM owned)+(SELECT count(*) FROM branches)`,
+  active_runs: `(SELECT count(*) FROM owned CROSS JOIN coordination_runs r ON r.id=owned.id WHERE r.ended_at IS NULL)
+    +(SELECT count(*) FROM branches WHERE ended_at IS NULL)`,
+  inferences: `(SELECT count(*) FROM owned CROSS JOIN inference_run_owners i ON i.run_id=owned.id)+(SELECT count(*) FROM branches)`,
+  responses: "count(*)",
+  unknown_cost: "count(*)-count(cost)",
+  usd: "coalesce(sum(cost),0)",
+  input_tokens: "coalesce(sum(input_tokens),0)",
+  output_tokens: "coalesce(sum(output_tokens),0)",
+  cache_read_tokens: "coalesce(sum(cache_read_tokens),0)",
+  cache_write_tokens: "coalesce(sum(cache_write_tokens),0)",
+  commands: `(SELECT count(*) FROM cmds)`,
+  active_commands: `(SELECT count(*) FROM cmds WHERE state IN ('queued','running'))`,
+  bash_load_seconds: `(SELECT coalesce(sum(load * max(0,(julianday(coalesce(ended_at,'now'))-julianday(started_at))*86400)),0)
+    FROM cmds WHERE started_at IS NOT NULL)`,
+  terminals: `(SELECT count(*) FROM terms)`,
+  active_terminals: `(SELECT count(*) FROM terms WHERE state!='ended')`,
+} satisfies Record<keyof TaskResourceUsage, string>;
+
+function usageQuery(model: string, projection: string) {
+  return `${model},
+    cmds AS (SELECT c.state,c.load,c.started_at,c.ended_at FROM owned
+      CROSS JOIN command_run_owners o ON o.run_id=owned.id CROSS JOIN commands c ON c.id=o.command_id),
+    terms AS (SELECT t.state FROM owned
+      CROSS JOIN terminal_run_owners o ON o.run_id=owned.id CROSS JOIN terminals t ON t.id=o.terminal_id)
+    SELECT ${projection} FROM model`;
+}
+const columns = Object.entries(metrics);
+const usageSql = usageQuery(modelUsage, columns.map(([name, sql]) => `${sql} AS ${name}`).join(", "));
+
+// SQLite has no LATERAL subquery. Expand a single aggregate row per selected
+// task/scope with json_each, so all columns share one traversal of the responses.
+const usageRow = usageQuery(
+  modelRows(taskTree("root.id", "s.scope='subtree'")),
+  `json_array(json_object(${columns.map(([name, sql]) => `'${name}', ${sql}`).join(", ")}))`,
+);
+const configured =
+  "b.usd IS NOT NULL OR b.responses IS NOT NULL OR b.max_concurrent_runs IS NOT NULL OR b.max_active_commands IS NOT NULL";
+function ancestors(root: string) {
+  return `WITH RECURSIVE ancestors(id) AS (SELECT ${root} UNION ALL SELECT t.parent_id FROM ancestors a CROSS JOIN tasks t ON t.id=a.id WHERE t.parent_id IS NOT NULL)`;
+}
+export const taskReadingViews = `
+CREATE VIEW IF NOT EXISTS task_usage AS
+WITH scopes(scope) AS (VALUES ('direct'), ('subtree'))
+SELECT root.id AS task_id, s.scope, ${columns.map(([name]) => `json_extract(totals.value,'$.${name}') AS ${name}`).join(", ")}
+FROM tasks root CROSS JOIN scopes s CROSS JOIN json_each((${usageRow})) totals;
+
+CREATE VIEW IF NOT EXISTS task_budget_members AS
+SELECT member.id AS task_id,b.task_id AS budget_task_id
+FROM tasks member CROSS JOIN json_each((${ancestors("member.id")} SELECT json_group_array(id) FROM ancestors)) a
+CROSS JOIN task_budgets b ON b.task_id=a.value WHERE ${configured};
+
+CREATE VIEW IF NOT EXISTS task_budget_readings AS
+SELECT b.task_id,t.title,b.usd,b.responses,b.max_concurrent_runs,b.max_active_commands,
+  u.usd AS spent,u.responses AS completed,u.unknown_cost AS unknown,u.active_runs,u.active_commands
+FROM task_budgets b JOIN tasks t ON t.id=b.task_id JOIN task_usage u ON u.task_id=b.task_id
+WHERE u.scope='subtree' AND (${configured});
+`;
+
 export function createTaskAccounting(db: DatabaseSync) {
   const currentRun = db.prepare(
     "SELECT id FROM coordination_runs WHERE trajectory_id=? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
@@ -156,16 +236,6 @@ export function createTaskAccounting(db: DatabaseSync) {
     const run = activeRun(trajectoryId);
     if (run !== null) db.prepare("INSERT INTO terminal_run_owners VALUES (?, ?)").run(terminalId, run);
   }
-  // Start with the small task tree. Materialize just its run ids once, rather than
-  // rebuilding the owner list for each resource in the detailed usage report.
-  const tree = `WITH RECURSIVE tree(id) AS (
-    SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id=tree.id WHERE ?
-  )`;
-  const modelUsage = `${tree}, owned(id) AS MATERIALIZED (
-    SELECT o.run_id FROM tree CROSS JOIN run_task_owners o ON o.task_id=tree.id
-  ), branches AS (SELECT * FROM consultation_attempts WHERE task_id IN tree),
-  model AS (SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM entry_usage u JOIN assistant_entry_run_owners e ON e.trajectory_id=u.trajectory_id AND e.seq=u.seq WHERE e.run_id IN owned
-    UNION ALL SELECT input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost FROM branches WHERE ended_at IS NOT NULL AND cost IS NOT NULL)`;
   // Admission depends only on outstanding work. Drive these joins from the state
   // indexes, including background commands whose owning run has already ended.
   const activeRuns = `(SELECT count(*) FROM coordination_runs r CROSS JOIN run_task_owners o ON o.run_id=r.id
@@ -173,23 +243,7 @@ export function createTaskAccounting(db: DatabaseSync) {
   const activeCommands = `(SELECT count(*) FROM commands c CROSS JOIN command_run_owners a ON a.command_id=c.id
     CROSS JOIN run_task_owners o ON o.run_id=a.run_id WHERE c.state IN ('queued','running') AND o.task_id IN tree)`;
   function usage(taskId: number, recursive: boolean): TaskResourceUsage {
-    return db
-      .prepare(`${modelUsage},
-      cmds AS (SELECT c.* FROM commands c JOIN command_run_owners o ON o.command_id=c.id WHERE o.run_id IN owned),
-      terms AS (SELECT t.* FROM terminals t JOIN terminal_run_owners o ON o.terminal_id=t.id WHERE o.run_id IN owned)
-      SELECT (SELECT count(*) FROM owned)+(SELECT count(*) FROM branches) AS runs,
-        ${activeRuns} AS active_runs,
-        (SELECT count(*) FROM inference_run_owners WHERE run_id IN owned)+(SELECT count(*) FROM branches) AS inferences,
-        count(*) AS responses, count(*)-count(cost) AS unknown_cost, coalesce(sum(cost),0) AS usd,
-        coalesce(sum(input_tokens),0) AS input_tokens, coalesce(sum(output_tokens),0) AS output_tokens,
-        coalesce(sum(cache_read_tokens),0) AS cache_read_tokens, coalesce(sum(cache_write_tokens),0) AS cache_write_tokens,
-        (SELECT count(*) FROM cmds) AS commands,
-        ${activeCommands} AS active_commands,
-        (SELECT coalesce(sum(load * max(0,(julianday(coalesce(ended_at,'now'))-julianday(started_at))*86400)),0)
-          FROM cmds WHERE started_at IS NOT NULL) AS bash_load_seconds,
-        (SELECT count(*) FROM terms) AS terminals,
-        (SELECT count(*) FROM terms WHERE state!='ended') AS active_terminals FROM model`)
-      .get(taskId, Number(recursive)) as TaskResourceUsage;
+    return db.prepare(usageSql).get(taskId, Number(recursive)) as TaskResourceUsage;
   }
   // Mirror modelUsage for this task alone. Drive the joins from owned runs and
   // materialize only timestamp/cost pairs, not the entries or their contents.
@@ -247,9 +301,9 @@ export function createTaskAccounting(db: DatabaseSync) {
   function envelopes(taskId: number) {
     if (!anyBudget.get()) return [];
     return db
-      .prepare(`WITH RECURSIVE ancestors(id) AS (SELECT ? UNION ALL SELECT t.parent_id FROM tasks t JOIN ancestors a ON t.id=a.id WHERE t.parent_id IS NOT NULL)
+      .prepare(`${ancestors("?")}
       SELECT b.task_id, t.title, b.usd, b.responses, b.max_concurrent_runs, b.max_active_commands FROM task_budgets b JOIN tasks t ON t.id=b.task_id
-      WHERE b.task_id IN ancestors AND (b.usd IS NOT NULL OR b.responses IS NOT NULL OR b.max_concurrent_runs IS NOT NULL OR b.max_active_commands IS NOT NULL) ORDER BY b.task_id`)
+      WHERE b.task_id IN ancestors AND (${configured}) ORDER BY b.task_id`)
       .all(taskId) as Omit<TaskBudgetReading, "spent" | "completed" | "unknown" | "active_runs" | "active_commands">[];
   }
   function taskBudgetReadings(taskId: number): TaskBudgetReading[] {
