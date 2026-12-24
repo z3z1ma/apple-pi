@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One fresh notebook per run. Only the local loopback ever sees the caller token.
+# One fresh notebook per run. The CLI handles local authentication.
 set -euo pipefail
 if (( $# < 4 || $# > 11 )); then
   echo 'Usage: compare.sh TASK_DIR ZONE UTC PEER_ID [up to 7 more peer IDs]' >&2
@@ -19,12 +19,10 @@ cp -n "$here/clocks.json" "$dir/instruments/"
 
 sample() {
   local peer=$1 file=$dir/samples/$2
-  local auth=(-H "Authorization: Bearer $APPLE_PI_TOKEN" -H 'Accept: application/json')
-  local url=$APPLE_PI_URL/api/operations
-  # Fail closed: discovery must advertise the revision we reviewed here.
-  curl -fsS --max-time 15 "${auth[@]}" "$url?host=$peer&q=clock-probe" |
-    jq -e --arg rev "$revision" 'any(.operations[]; .name == "clock-probe" and .revision == $rev)' >/dev/null
-  curl -fsS --max-time 30 "${auth[@]}" -d "$params" "$url/$peer/clock-probe?revision=$revision" |
+  # Pin what we reviewed here, never a digest supplied by the peer.
+  apple-pi operations clock-probe --host "$peer" |
+    jq -e --arg rev "$revision" '.revision == $rev' >/dev/null
+  apple-pi operation clock-probe --host "$peer" --revision "$revision" "$params" |
     jq -e --arg peer "$peer" --arg revision "$revision" --argjson input "$params" '
       .text | fromjson | {offset,node,tzdb} | select(all(.[]; type == "string" and length < 64))
       | . + $input + {peer:$peer,revision:$revision}' > "$file.tmp"

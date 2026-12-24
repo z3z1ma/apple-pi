@@ -42,7 +42,7 @@
     const cards = requests.map(({ address, name, id, atDispatch }) => {
       const reply = replies.find((r) => r.answers === id && r.sender === address);
       const card = document.createElement("article");
-      card.append(show("h2", name), show("code", address));
+      card.append(show("h2", name), show("code", address), show("code", `Request ${id}`));
       if (reply) {
         card.className = "answered";
         card.append(show("pre", reply.body));

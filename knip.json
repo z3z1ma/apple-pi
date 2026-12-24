@@ -14,7 +14,7 @@
     "src/ui/drawing/*.ts",
     "extensions/apple-pi.ts",
     "scripts/*.{ts,mjs}",
-    "examples/roundtable/ask.ts",
+    "examples/roundtable/ask.mjs",
     "examples/shared-browser/session.ts",
     "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
   ],

@@ -253,6 +253,17 @@ Discover each set with `pi.tools()`, `pi.controls.list()` or `pi.operations.list
 
 Calls reject on HTTP errors; inspect the result for domain outcomes such as `applied: false` on a state revision conflict. Pass `{ signal }` as the second argument to a tool to cancel the request. Cancellation doesn't undo a completed mutation.
 
+[Browse the examples](examples/) for working scripts, views and small applications.
+
+#### Updating scripts from 0.4.x
+
+Version 0.5.0 removes the old HTTP spellings. Review installed scripts and services before upgrading, especially ones that start automatically.
+
+- Replace `/api/ops` with `/api/controls` for host administration or `/api/operations` for installed programs. Use `agent_control` with `action: "stop"` or `"retire"` for agents. Attentiveness is human-managed.
+- Use the model forms of `task`, `record`, `elicit` and `select` instead of separate HTTP verbs or payloads. For instance, `apple-pi task '{"id":42,"action":"join"}'` replaces `task_join`. Use `introspect` with local SQL views such as `task_usage`, `run_results` and `transcript` for reports.
+- The background command tool is now `pipe`, not `monitor`. It remains model-only.
+- An operation runs from a temporary copy beside its source so a queued call executes the recorded revision. Keep `operations/` writable and don't rely on the executable's filename. The revision doesn't pin dependencies.
+
 ### Give the work a lifetime of its own
 
 A process is a poor place to keep the only copy of a job. In Apple Pi a task gets a directory. Its description is `task.md`. Put a reproducer, a half-finished patch, a benchmark corpus or a page for exploring the results beside it. The people and agents doing the work can change without moving any of it.

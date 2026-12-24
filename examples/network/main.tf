@@ -1,15 +1,3 @@
-# Credential-free manifest generator. No providers or remote commands.
-# Example terraform.tfvars: two installations for Alex, one for Sam on
-# the shared lab host. Only share an owner across mutually trusted peers.
-#
-# relay_url = "wss://relay.example.org"
-# peers = {
-#   alex_mac = { owner = "alex", host = "mac", user = "alex" }
-#   alex_lab = { owner = "alex", host = "lab", user = "abut", url = "ws://127.0.0.1:5740" }
-#   sam_lab  = { owner = "sam",  host = "lab", user = "sam",  url = "ws://127.0.0.1:5740" }
-# }
-#
-# After apply, export with `terraform output -json team`.
 terraform {
   required_version = ">= 1.3"
 }

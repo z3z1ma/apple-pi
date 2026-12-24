@@ -125,7 +125,15 @@
         ]
       }
     },
-    "detail": { "type": "Stack", "props": {}, "children": ["pick", "body"] },
+    "detail": { "type": "Stack", "props": {}, "children": ["empty", "pick", "body"] },
+    "empty": {
+      "type": "Empty",
+      "props": {
+        "title": "No matching activity",
+        "text": "Try another source or search. Health shows recorded polls. The example starts with no sources enabled."
+      },
+      "visible": { "$state": "/data/feed/total", "eq": 0 }
+    },
     "pick": {
       "type": "Empty",
       "props": {
@@ -133,12 +141,17 @@
         "text": "Select a row on this page to see its stored excerpt and review disposition. Details appear after the matching read completes."
       },
       "visible": {
-        "$or": [
-          { "$state": "/data/feed/detail", "not": true },
-          { "$state": "/data/feed/request/source", "neq": { "$state": "/source" } },
-          { "$state": "/data/feed/request/page", "neq": { "$state": "/page" } },
-          { "$state": "/data/feed/request/selected", "neq": { "$state": "/selected" } },
-          { "$state": "/data/feed/request/search", "neq": { "$state": "/search" } }
+        "$and": [
+          { "$state": "/data/feed/total", "gt": 0 },
+          {
+            "$or": [
+              { "$state": "/data/feed/detail", "not": true },
+              { "$state": "/data/feed/request/source", "neq": { "$state": "/source" } },
+              { "$state": "/data/feed/request/page", "neq": { "$state": "/page" } },
+              { "$state": "/data/feed/request/selected", "neq": { "$state": "/selected" } },
+              { "$state": "/data/feed/request/search", "neq": { "$state": "/search" } }
+            ]
+          }
         ]
       }
     },

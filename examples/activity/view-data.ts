@@ -1,12 +1,10 @@
 // Read-only data for the workspace Activity view: one page of observations, the selected stored excerpt,
 // and summary charts. Args: <absolute config> <source|all> <page> <selected id> <search> [tab].
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
-import { isAbsolute } from "node:path";
-const [configPath, source = "all", pageArg = "1", selected = "", search = "", tab] = process.argv.slice(2);
-if (!configPath || !isAbsolute(configPath)) throw new Error("invalid_config_path");
-const { inbox, sources } = JSON.parse(readFileSync(configPath, "utf8"));
-if (typeof inbox !== "string" || !isAbsolute(inbox)) throw new Error("invalid_inbox_path");
+import { readConfig } from "./config.ts";
+const [configPath, source = "all", pageArg = "1", selected = "", search = "", tab = "inbox"] = process.argv.slice(2);
+if (!configPath) throw new Error("invalid_config_path");
+const { inbox, sources } = readConfig(configPath);
 const db = new DatabaseSync(inbox, { readOnly: true });
 const all = (sql: string, ...p: any[]) => db.prepare(sql).all(...p) as any[];
 const pageSize = 50;
@@ -29,7 +27,7 @@ for (const [name, label] of [
   ["slack", "Slack"],
   ["atlassian", "Jira + Confluence"],
 ] as const) {
-  const key = sources?.[name]?.sourceKey;
+  const key = sources[name]?.sourceKey;
   if (typeof key === "string") labels.set(key, label);
 }
 const label = (key: string) => labels.get(key) ?? key;
@@ -126,9 +124,8 @@ try {
             ? "Last poll succeeded"
             : "No success recorded",
   }));
-  // Existing installations omit the tab argument and still receive the entire snapshot.
-  const page = tab === undefined || tab === "inbox" ? readPage() : {};
-  const charts = tab === undefined || tab === "charts" ? readCharts() : {};
+  const page = tab === "inbox" ? readPage() : {};
+  const charts = tab === "charts" ? readCharts() : {};
   db.exec("COMMIT");
   console.log(JSON.stringify({ sourceOptions, health, ...page, ...charts }));
 } finally {

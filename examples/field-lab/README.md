@@ -8,12 +8,14 @@ In an agent shell here, review `clock-probe.sh` first. It reads one JSON object 
 
 ```bash
 set -euo pipefail
-lab=$(apple-pi task_create '{"title":"Compare time zone data"}' | jq -er '.dir')
+task=$(apple-pi task_create '{"title":"Compare time zone data"}')
+lab=$(jq -er '.dir' <<<"$task")
+jq '.id' <<<"$task"
 mkdir -p "$lab/operations"
 install -m 755 clock-probe.sh "$lab/operations/clock-probe.sh"
 ```
 
-Once the host has discovered the file, check that the descriptor names your task. Operation names are unique across the host. The executable runs as the task creator, from the task directory, even if another agent calls it. Closing the task removes the operation from discovery.
+Once the host has discovered the file, check that the descriptor’s `task` matches your task ID. Operation names are unique across the host. The executable runs as the task creator, from the task directory, even if another agent calls it. Closing the task removes the operation from discovery.
 
 ```bash
 apple-pi operations clock-probe
@@ -30,6 +32,6 @@ apple-pi operations clock-probe --host lab-a
 ./compare.sh "$lab" America/Asuncion 2025-07-01T12:00:00Z lab-a lab-b
 ```
 
-`compare.sh` uses `curl`, `shasum` and `jq`. It checks each advertised revision against the local script and pins the call to that digest. The pin covers the file, **not** the remote runtime. The script keeps successful samples even if a peer fails. Use a fresh task directory for each comparison; `clocks.json` displays the samples there.
+`compare.sh` uses Bash, `shasum` and `jq`. It checks each advertised revision against the local script and pins the call to that digest. The pin covers the file, **not** the remote runtime. The script keeps successful samples even if a peer fails. Use a fresh task directory for each comparison; `clocks.json` displays the samples there.
 
 If the offsets differ, `handoff.sh RETRY_KEY PEER_ID/UUID QUESTION` sends a request with a stable retry key and waits for acceptance, not the answer. Use the receipt ID with the `message.answers` predicate of `select` for the reply.

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
 
@@ -192,7 +192,7 @@ async function launch(headless: boolean) {
 }
 
 async function main([raw, task]: string[]) {
-  if (!raw || !task?.startsWith("/")) throw new Error("Usage: node session.ts URL /absolute/fresh/task");
+  if (!raw || !task || !isAbsolute(task)) throw new Error("Usage: node session.ts URL ABSOLUTE_TASK_DIRECTORY");
   target(raw);
   const browser = await launch(true);
   let display: Browser | undefined;
