@@ -125,10 +125,11 @@ export function applyChanges(state: HostState, { fields, lists }: StateChanges, 
 // hostRoster snapshot. Send it once, not one complete agent per descendant.
 // Changes to scope membership travel as replacement budget arrays instead.
 type RosterPatch = NonNullable<BrowserChanges["roster"]>;
-function appendRow(rows: RosterPatch["rows"], i: number, a: TrajectoryInfo, b: TrajectoryInfo) {
+function appendRow(rows: RosterPatch["rows"], i: number, a: TrajectoryInfo, b: TrajectoryInfo, shared: boolean) {
   const set: Partial<TrajectoryInfo> = {};
   const remove: (keyof TrajectoryInfo)[] = [];
   for (const key of Object.keys(b) as (keyof TrajectoryInfo)[]) {
+    if (shared && key === "budgets") continue;
     if (a[key] !== b[key] && JSON.stringify(a[key]) !== JSON.stringify(b[key])) Object.assign(set, { [key]: b[key] });
   }
   for (const key of Object.keys(a) as (keyof TrajectoryInfo)[]) if (b[key] === undefined) remove.push(key);
@@ -155,11 +156,12 @@ function rosterPatch(before: TrajectoryInfo[], after: TrajectoryInfo[], { dirty,
   for (const i of dirty) {
     const a = before[i]!;
     const b = after[i]!;
+    const shared = a.budgets === b.budgets || sharedScopes(a, b, seen, scopes);
     if (budgetOnly[cursor] === i) {
       cursor++;
-      if (sharedScopes(a, b, seen, scopes)) continue;
+      if (shared) continue;
     }
-    appendRow(rows, i, a, b);
+    appendRow(rows, i, a, b, shared);
   }
   return { rows, scopes };
 }
@@ -172,18 +174,50 @@ export function browserChanges(before: HostState, after: HostState): BrowserChan
   return roster.rows.length || roster.scopes.length ? { ...rest, roster } : rest;
 }
 
-export function applyBrowserChanges(state: HostState, changes: BrowserChanges) {
-  const next = applyChanges(state, changes);
+// Keep scope readings on the browser snapshot, not every descendant. The symbol
+// follows object spreads without becoming a wire field. No mutation of prior
+// snapshots, and a budget-only event keeps the roster and its indexes intact.
+const readings = Symbol("shared budget readings");
+type BrowserSnapshot = HostState & { [readings]?: ReadonlyMap<string, RosterPatch["scopes"][number]> };
+
+export function agentBudgets(state: BrowserSnapshot, agent: TrajectoryInfo) {
+  const current = state[readings];
+  return current && agent.budgets.length
+    ? agent.budgets.map((scope) => current.get(scope.trajectory_id) ?? scope)
+    : agent.budgets;
+}
+
+// Structural or catch-up deltas may carry complete rows with a new membership
+// or newer readings. Fold the old overlay into the baseline before merging them.
+function rebase(state: BrowserSnapshot, changes: BrowserChanges): BrowserSnapshot {
+  const current = state[readings];
+  if (!current) return state;
+  if (
+    !changes.lists.trajectories &&
+    !changes.fields.trajectories &&
+    !changes.roster?.rows.some(([, set]) => set.budgets)
+  )
+    return state;
+  const next = { ...state };
+  delete next[readings];
+  next.trajectories = state.trajectories.map((row) =>
+    row.budgets.some((scope) => current.has(scope.trajectory_id)) ? { ...row, budgets: agentBudgets(state, row) } : row,
+  );
+  return next;
+}
+
+export function applyBrowserChanges(state: BrowserSnapshot, changes: BrowserChanges): HostState {
+  state = rebase(state, changes);
+  const next: BrowserSnapshot = applyChanges(state, changes);
   if (!changes.roster) return next;
   const { rows, scopes } = changes.roster;
-  const trajectories = state.trajectories.slice();
   if (scopes.length) {
-    const updates = new Map(scopes.map((scope) => [scope.trajectory_id, scope]));
-    trajectories.forEach((row, i) => {
-      if (row.budgets.some((scope) => updates.has(scope.trajectory_id)))
-        trajectories[i] = { ...row, budgets: row.budgets.map((scope) => updates.get(scope.trajectory_id) ?? scope) };
-    });
+    const current = new Map(state[readings]);
+    for (const scope of scopes) current.set(scope.trajectory_id, scope);
+    next[readings] = current;
   }
+  if (!rows.length) return next;
+  const trajectories = state.trajectories.slice();
   for (const [i, set, remove] of rows) {
     const row = { ...trajectories[i]!, ...set };
     for (const key of remove) delete row[key];

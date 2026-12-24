@@ -104,6 +104,7 @@ export interface TrajectoryInfo {
   cwd: string;
   directoryError?: string;
   cost: number;
+  /** Membership and initial readings. In the browser resolve current values with agentBudgets(state, row). */
   budgets: BudgetReading[];
   deadline: string | null;
   interrupted: boolean;

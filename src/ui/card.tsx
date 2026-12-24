@@ -1,3 +1,4 @@
+import { agentBudgets } from "../changes.ts";
 import { session } from "./identity.ts";
 import { budgetText } from "../budgets.ts";
 // One card for any agent the chrome names: rest the pointer or focus on an element with data-agent="<name>" and the
@@ -194,7 +195,7 @@ function Body({ state, name, tiers, onDone }: { state: HostState; name: string; 
         </dd>
         <dt>spend</dt>
         <dd>{dollars(t.cost)}</dd>
-        {t.budgets.map((b) => (
+        {agentBudgets(state, t).map((b) => (
           <div key={b.trajectory_id} style={{ display: "contents" }}>
             <dt>budget</dt>
             <dd>{budgetText(b)} (advisory)</dd>

@@ -1,3 +1,4 @@
+import { agentBudgets } from "../changes.ts";
 import {
   useContext,
   useId,
@@ -8,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { budgetText, type BudgetReading } from "../budgets.ts";
-import { changeBudget, showRefusal, type BudgetChange, type TrajectoryInfo } from "./api.ts";
+import { changeBudget, showRefusal, type BudgetChange, type HostState, type TrajectoryInfo } from "./api.ts";
 import { busy, Live } from "./facts.ts";
 
 // Closing a popover or switching records must not unlock a pending write.
@@ -297,22 +298,23 @@ function BudgetStatus({
   );
 }
 
-export function BudgetForm({ info }: { info: TrajectoryInfo }) {
-  const own = info.budgets.find((b) => b.trajectory_id === info.id);
+export function BudgetForm({ info, state }: { info: TrajectoryInfo; state: HostState }) {
+  const budgets = agentBudgets(state, info);
+  const own = budgets.find((b) => b.trajectory_id === info.id);
   return (
     <BudgetEditor
       key={info.id}
       subject={`agent:${info.id}`}
       target={{ agent: { id: info.id, name: info.name } }}
-      label={info.budgets.length ? "Advisory budget" : "Set budget"}
+      label={budgets.length ? "Advisory budget" : "Set budget"}
       values={`${own?.usd}:${own?.responses}`}
     >
       <h2>
         Budget <span className="label">Advisory only</span>
       </h2>
-      {info.budgets.length > 0 && (
+      {budgets.length > 0 && (
         <div className="budget-scopes">
-          {info.budgets.map((b) => (
+          {budgets.map((b) => (
             <ScopeGauge key={b.trajectory_id} reading={b} own={b.trajectory_id === info.id} />
           ))}
         </div>

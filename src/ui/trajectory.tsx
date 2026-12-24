@@ -2909,7 +2909,7 @@ function ActiveFacts({
       </span>
       <Path value={info.cwd} />
       <span>{dollars(info.cost ?? 0)}</span>
-      <BudgetForm info={info} />
+      <BudgetForm info={info} state={state} />
       <DeadlineForm target={{ name }} deadline={info.deadline} />
       <AttentivenessControl info={info} />
       <NetworkSharing key={info.id} info={info} />
