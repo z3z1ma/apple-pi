@@ -936,6 +936,16 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["POST", /^\/api\/stop$/, async () => (await host.stopAll(), {})],
     [
       "POST",
+      /^\/api\/retry$/,
+      async ({ body }) => {
+        if (typeof body.trajectory !== "string" || typeof body.runId !== "string")
+          refuse(400, "Retry requires a trajectory ID and a failed run ID.");
+        await host.retryTrajectory(body.trajectory, body.runId);
+        return {};
+      },
+    ],
+    [
+      "POST",
       /^\/api\/rewind$/,
       async ({ body }) => {
         if (typeof body.trajectory !== "string" || typeof body.entry !== "string")

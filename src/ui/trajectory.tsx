@@ -5,6 +5,7 @@ import type { CommandIndex } from "./record-tail.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
 import { Contents } from "./record-contents.tsx";
+import { RetryAgent } from "./retry-agent.tsx";
 import { ReplyAction } from "./entry-reply.tsx";
 import { AttachmentPosition } from "./composer-anchor.tsx";
 import { publicSight } from "./chat-sight.ts";
@@ -2466,7 +2467,7 @@ class PageBoundary extends Component<PageProps, Record<string, never>, PageAncho
   }
 }
 
-function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (text: string) => void }) {
+function FailedEndState({ info }: { info: TrajectoryInfo }) {
   const failure =
     info.inference?.stop_reason === "error"
       ? `Inference ${info.inference.id} failed`
@@ -2477,11 +2478,7 @@ function FailedEndState({ info, onWrite }: { info: TrajectoryInfo; onWrite: (tex
         <i className="fail-mark" aria-hidden="true" />
         {failure}
       </p>
-      <p>
-        <button className="btn" onClick={() => onWrite("Please try again.")}>
-          Retry
-        </button>
-      </p>
+      <RetryAgent info={info} />
     </div>
   );
 }
@@ -2570,7 +2567,7 @@ function EndState({
         </p>
       </div>
     );
-  if (doing.failed) return <FailedEndState info={info} onWrite={onWrite} />;
+  if (doing.failed) return <FailedEndState info={info} />;
   return <WaitingEndState selecting={Boolean(info.select_wait)} doing={doing} empty={empty} />;
 }
 

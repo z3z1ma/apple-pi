@@ -9,6 +9,9 @@
   user-select: none;
   opacity: 0.14;
 }
+.chat-depth[data-day] {
+  opacity: 0.12;
+}
 .chat-horizon {
   position: absolute;
   inset: -9px;

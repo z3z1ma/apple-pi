@@ -11,6 +11,8 @@ import {
   decodePreference,
   preferenceChanged,
   savePreference,
+  setChatBackground,
+  useChatBackground,
   setSpellLanguage,
   useSpellLanguage,
 } from "./preferences.ts";
@@ -109,7 +111,7 @@ function canManageDevices() {
 
 export function settingsSections() {
   return [
-    { id: "settings-appearance", label: "Theme and color palette", jump: "Theme" },
+    { id: "settings-appearance", label: "Theme, color palette and conversation background", jump: "Theme" },
     { id: "spell-language", label: "Spellbook language", jump: "Spells" },
     { id: "settings-sounds", label: "Notification sounds", jump: "Sounds" },
     {
@@ -387,7 +389,7 @@ function QuickPanelSettings() {
   return (
     <section id="settings-shortcut" className="settings-shortcut">
       <h3>Global shortcut</h3>
-      <label className="sound-toggle">
+      <label className="settings-toggle">
         <input
           type="checkbox"
           checked={enabled}
@@ -469,6 +471,7 @@ export const Settings = memo(function Settings() {
     if (guard.current) guard.current({ kind: "close", proceed });
     else proceed();
   }
+  const background = useChatBackground();
   const [appearance, setAppearance] = useState(theme);
   const [selected, setSelected] = useState(palette);
   useEffect(() => {
@@ -544,6 +547,14 @@ export const Settings = memo(function Settings() {
               </select>
             </label>
             {open && document.documentElement.dataset.desktop === "macos" && <FrameOpacity />}
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                checked={background}
+                onChange={(event) => setChatBackground(event.target.checked)}
+              />
+              Show the Nucleus agent behind conversation text
+            </label>
             <PalettePicker selected={selected} choose={choose} />
           </section>
           <SpellLanguagePicker />
@@ -551,7 +562,7 @@ export const Settings = memo(function Settings() {
         <div className="settings-column">
           <section id="settings-sounds" className="settings-sounds">
             <h3>Notification sounds</h3>
-            <label className="sound-toggle">
+            <label className="settings-toggle">
               <input
                 type="checkbox"
                 checked={!sounds.muted}

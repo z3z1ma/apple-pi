@@ -1,3 +1,5 @@
+import { activity, type Accent } from "./activity.ts";
+import { planet } from "./planet.ts";
 import { corner, type Crystal } from "./crystal.ts";
 import type { Ink } from "./stage-ink.ts";
 import { light, type Tint } from "./core-mesh.ts";
@@ -6,7 +8,7 @@ import { turn, unit } from "./orbital.ts";
 
 type Context = CanvasRenderingContext2D;
 type Point = { x: number; y: number; z: number };
-type Cut = { points: Point[]; faces: [Point, Point, Point][]; edges: [Point, Point][] };
+type Cut = { points: Point[]; faces: [Point, Point, Point][]; edges: { a: Point; b: Point }[] };
 
 // Keep references into the projected points so the renderer can reuse the
 // same five triangulations for the entire constellation.
@@ -20,7 +22,7 @@ function cut(sides: number): Cut {
       a = ring(i),
       b = ring(i + 1),
       c = ring(i + 2);
-    edges.push([pole, a], [a, b], [a, c]);
+    edges.push({ a: pole, b: a }, { a, b }, { a, b: c });
     faces.push([pole, a, c], [a, b, c]);
   }
   return { points, faces, edges };
@@ -42,23 +44,6 @@ function spin(cut: Crystal, points: Point[], time: number, r: number) {
     p.x = (q.x * u + q.z * v) * scale;
     p.y = (q.y * c - z * s) * scale;
   }
-}
-
-function sphere(ctx: Context, r: number, tint: Tint, alpha: number) {
-  const glass = ctx.createRadialGradient(-0.3 * r, -0.4 * r, 0, 0, 0, r);
-  glass.addColorStop(0, "#ffffff");
-  glass.addColorStop(0.4, tint.light);
-  glass.addColorStop(0.84, tint.tone(0.67, 0.12));
-  glass.addColorStop(0.93, tint.light);
-  glass.addColorStop(1, tint.rim);
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = glass;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, turn);
-  ctx.fill();
-  ctx.strokeStyle = tint.rim;
-  ctx.lineWidth = 0.85;
-  ctx.stroke();
 }
 
 function facets(ctx: Context, body: Cut, r: number, color: string, alpha: number) {
@@ -83,7 +68,7 @@ function wires(ctx: Context, body: Cut, r: number, tint: Tint, alpha: number) {
   stroke.addColorStop(1, tint.base);
   ctx.strokeStyle = stroke;
   ctx.lineCap = "round";
-  for (const [a, b] of body.edges) {
+  for (const { a, b } of body.edges) {
     const facing = unit(0.57 + (a.z + b.z));
     ctx.lineWidth = (0.53 + 0.023 * r) * (0.75 + facing * 0.4);
     ctx.globalAlpha = alpha * (0.14 + 0.84 * facing);
@@ -134,6 +119,8 @@ export function gem(
   time: number,
   highlight: number,
   ink: Ink,
+  tiles: Map<string, HTMLCanvasElement>,
+  fx: Accent | undefined,
 ): void {
   if (radius <= 0) return;
   const identity = agent.crystal;
@@ -146,16 +133,18 @@ export function gem(
   ctx.translate(x, y);
   light(ctx, 0, 0, radius * (ink.lightMode ? 2.55 : 2.15), color, alpha * power);
   light(ctx, 0, 0, radius * 0.76, color, alpha * (power + 0.08));
-  if (ink.lightMode) sphere(ctx, radius, tint, alpha);
-  else {
+  if (ink.lightMode) {
+    planet(ctx, radius, identity, alpha, tiles);
+    if (fx) activity(ctx, fx, radius, alpha);
+  } else {
     let body = cuts.get(identity.sides);
     if (!body) cuts.set(identity.sides, (body = cut(identity.sides)));
     spin(identity, body.points, time, radius);
     facets(ctx, body, radius, color, alpha);
     wires(ctx, body, radius, tint, alpha);
+    if (fx) activity(ctx, fx, radius, alpha, body.edges);
   }
-  // Keep the silhouette clean. Only human requests and faults leave a
-  // steady reflection in the glass; activity itself uses the profile hue.
+  // Only human requests and faults leave a steady reflection.
   if (agent.status === "needs" || agent.status === "error") {
     light(ctx, 0, radius * 0.53, radius * 1.12, ink.status[agent.status], alpha * 0.6);
   }

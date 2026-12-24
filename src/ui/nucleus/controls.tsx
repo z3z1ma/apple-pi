@@ -6,6 +6,9 @@ import { Mark } from "../marks.tsx";
 import type { HostState } from "../api.ts";
 import { typing } from "../keys.tsx";
 
+// Start uncluttered on phones. Rotation and resizing must not undo an explicit toggle.
+export const initialLabels = () => !matchMedia("(width < 480px), (pointer: coarse)").matches;
+
 export function outside(event: KeyboardEvent) {
   return (
     event.defaultPrevented ||

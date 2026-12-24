@@ -954,6 +954,8 @@ export async function changeBudget(change: BudgetChange) {
 }
 export const cancelCommand = (id: number, generation: string) =>
   post<{ requested: true }>(`/api/commands/${id}/cancel-generation`, { generation });
+export const retry = (trajectory: string, runId: string) =>
+  post<Record<string, never>>("/api/retry", { trajectory, runId });
 export const rewind = (trajectory: string, entry: string) =>
   post<Record<string, never>>("/api/rewind", { trajectory, entry });
 export const stopHost = () => post("/api/host/stop");

@@ -1,3 +1,4 @@
+import { RetryAgent } from "./retry-agent.tsx";
 import { AnchorMenuAction } from "./composer-anchor.tsx";
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -319,8 +320,6 @@ function openAgentSettings(t: TrajectoryInfo) {
   if (!document.getElementById(id)?.matches(":popover-open")) trigger.click();
 }
 
-export const retryAgent = (name: string) => api.operation("send", { message: "Please try again.", to: [name] });
-
 function LocalAgentViews({ state, t, close }: { state: HostState; t: TrajectoryInfo; close: () => void }) {
   const live = useContext(Live);
   const parent = indexOf(state).byName.get(t.parent ?? t.started_by ?? "");
@@ -329,6 +328,7 @@ function LocalAgentViews({ state, t, close }: { state: HostState; t: TrajectoryI
       {parent && !parent.sideThread && parent.cwd !== t.cwd && (
         <OriginAction origin={parent} fork={!!t.parent} close={close} />
       )}
+      <RetryAgent info={t} close={close} />
       <AnchorMenuAction agent={t} close={close} />
       {!networkPeer && session()?.person.role === "owner" && (
         <button role="menuitem" disabled={!live} onClick={() => (close(), openAgentSettings(t))}>

@@ -1,6 +1,8 @@
+import { activity, type Accent } from "./activity.ts";
+import { relief } from "./planet.ts";
 import type { Crystal } from "./crystal.ts";
 import { Gestures, type Cue } from "./core-gestures.ts";
-import { light, mesh, shell, type Tint } from "./core-mesh.ts";
+import { light, mesh, shell, type Pose, type Tint } from "./core-mesh.ts";
 import { lunar } from "./lunar-core.ts";
 import type { Status } from "./model.ts";
 
@@ -11,6 +13,7 @@ type Frame = Point & {
   /** Unscaled seconds, independent of the orbit's hover clock. */
   dt: number;
   mood: Status;
+  accent?: Accent | undefined;
   heat: number;
   context?: number;
   listening: boolean;
@@ -199,6 +202,7 @@ function ring(ctx: Context, r: number, color: string, alpha: number, aspect = 1)
 }
 
 export class NucleusCore {
+  private terrain?: ReturnType<typeof relief>;
   private body?: ReturnType<typeof mesh>;
   private gaze = new Attention();
   private eyes = new Eyelids();
@@ -289,6 +293,19 @@ export class NucleusCore {
     return this.body;
   }
 
+  private paintSurface(ctx: Context, f: Frame, tint: Tint, surface: Pose) {
+    const { alpha } = surface;
+    if (f.lightMode) {
+      if (this.terrain?.seed !== f.crystal.seed) this.terrain = relief(f.crystal.seed, 448);
+      lunar(ctx, tint, surface, this.terrain.tile, f.crystal.phase);
+      if (f.accent) activity(ctx, f.accent, 100, alpha);
+    } else {
+      const body = this.geometry(f.crystal);
+      shell(ctx, body, tint, surface, f.radius);
+      if (f.accent) activity(ctx, f.accent, 100, alpha, body.wires);
+    }
+  }
+
   draw(ctx: Context, f: Frame) {
     if (f.radius <= 0) return;
     const {
@@ -361,8 +378,7 @@ export class NucleusCore {
       spark,
       alpha,
     };
-    if (f.lightMode) lunar(ctx, tint, surface);
-    else shell(ctx, this.geometry(f.crystal), tint, surface, f.radius);
+    this.paintSurface(ctx, f, tint, surface);
     ctx.restore();
     ctx.translate(x * 20 + pose.sideways + stride * 2, y * 15 - 2 + pose.nod + tap * 3 - 3 * beacon);
     const tilt =

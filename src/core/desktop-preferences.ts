@@ -43,6 +43,7 @@ export const nucleusPreference = z.strictObject({
 });
 export const desktopPreferences = z
   .strictObject({
+    "apple-pi-chat-background": z.boolean(),
     "apple-pi-chat-wide": z.boolean(),
     "apple-pi-nucleus": nucleusPreference,
     "apple-pi-workspace-report": fingerprint,

@@ -10,7 +10,7 @@ import type { HostState } from "./api.ts";
 import { activity, contextOf, dollars, focusOf, Live, origin, stops, tokens, useNow } from "./facts.ts";
 import { writeTo } from "./composer.tsx";
 import { Mark } from "./marks.tsx";
-import { AgentMenuItems, retryAgent } from "./agent-menu.tsx";
+import { AgentMenuItems } from "./agent-menu.tsx";
 import { archiveAgent, isArchived, notDone, openNeeds, pinsOf, useTiers, type Need, type Tiers } from "./attention.ts";
 import { manualArchiveBlockReason } from "./archive-policy.ts";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
@@ -64,7 +64,6 @@ function AgentContextMenu({
     if (target.parent === card.current && card.current?.matches(":popover-open")) card.current.hidePopover();
   };
   const ask = needs.find((need) => need.who === t.name);
-  const failed = activity(state, t, 0).failed;
   return createPortal(
     <div
       ref={menu}
@@ -82,11 +81,6 @@ function AgentContextMenu({
       {ask && (
         <button role="menuitem" disabled={!live} onClick={() => (close(), openNeeds(ask.key))}>
           <span>Answer</span>
-        </button>
-      )}
-      {failed && (
-        <button role="menuitem" disabled={!live} onClick={() => (close(), retryAgent(t.name))}>
-          <span>Retry</span>
         </button>
       )}
       {session()?.person.role === "owner" && (

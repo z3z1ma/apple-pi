@@ -1,5 +1,7 @@
+import { thumbGaze } from "./thumb.ts";
 import { crystal } from "./crystal.ts";
 import { memo, useLayoutEffect, useRef } from "react";
+import { useChatBackground } from "../preferences.ts";
 import { useTheme } from "../views/host.tsx";
 import { activity, indexOf, contextOf } from "../facts.ts";
 import type { HostState, TrajectoryInfo } from "../api.ts";
@@ -48,6 +50,7 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
   const core = acquireCore(id);
   const identity = crystal(id, creation);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const thumb = thumbGaze(canvas, canvas.closest(".conversation"), motion);
   let cursor: Point | null = null;
   let glancing = 0;
   const horizon = canvas.parentElement!.querySelector<HTMLElement>(".chat-horizon")!;
@@ -57,6 +60,11 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
     next = 0;
   function schedule() {
     if (visible && !frame && !document.hidden) frame = requestAnimationFrame(draw);
+  }
+  function gaze(now: number) {
+    const touch = thumb.read(now, canvas.width);
+    next = now + (touch || now < glancing ? 30 : 48);
+    return touch ?? cursor;
   }
   let settling = 0;
   function draw(now: number) {
@@ -71,7 +79,6 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
     if (!still && now < next) return;
     const dt = Math.min(0.06, (now - last) / 1000);
     last = now;
-    next = now + (now < glancing ? 30 : 48);
     if (mood === "held") settling += dt;
     const center = canvas.width / 2;
     const radius = center / 2.2;
@@ -86,7 +93,7 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
       heat: heat[mood],
       context,
       listening: false,
-      pointer: cursor,
+      pointer: gaze(now),
       reduced: still,
       lightMode: day,
     });
@@ -117,6 +124,7 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
   return {
     schedule,
     dispose() {
+      thumb.dispose();
       releaseCore(id, core);
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -128,7 +136,11 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
   };
 }
 
-export const Afterglow = memo(function Afterglow({ id, creation, mood, info }: Subject) {
+export const Afterglow = memo(function Afterglow(subject: Subject) {
+  return useChatBackground() ? <Backdrop {...subject} /> : null;
+});
+
+function Backdrop({ id, creation, mood, info }: Subject) {
   const day = useTheme() === "light";
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = contextOf(info?.inference?.readings ?? "");
@@ -144,12 +156,12 @@ export const Afterglow = memo(function Afterglow({ id, creation, mood, info }: S
     return () => loop.current?.dispose();
   }, [id, creation]);
   return (
-    <div className="chat-depth" aria-hidden="true">
+    <div className="chat-depth" data-day={day || undefined} aria-hidden="true">
       <canvas className="chat-core" width="640" height="640" ref={canvas} />
       <Horizon day={day} />
     </div>
   );
-});
+}
 
 export function LocalAfterglow({
   info,

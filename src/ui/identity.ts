@@ -21,6 +21,7 @@ export function personalKey(key: string, peer = networkPeer) {
   return peer &&
     key !== "apple-pi-theme" &&
     key !== "apple-pi-palette" &&
+    key !== "apple-pi-chat-background" &&
     key !== "apple-pi-frame-opacity" &&
     key !== "apple-pi-spell-language"
     ? `apple-pi-network:${encodeURIComponent(peer)}:${local}`

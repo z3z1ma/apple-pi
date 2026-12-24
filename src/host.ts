@@ -65,6 +65,7 @@ import { bareName, isAgentId, isNameWord, isHumanName, isSideThreadName } from "
 import { createTasks, deliveryDetails, deliverySource } from "./tasks.ts";
 import { attachmentDeliveryContent } from "./attachment-delivery.ts";
 import { validateAttachmentSelection } from "./core/attachments.ts";
+import { installRetry, retryInference } from "./session-retry.ts";
 import { sessionSeeds } from "./session-restore.ts";
 import { stackError } from "./stack.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
@@ -1370,6 +1371,7 @@ export async function createHost({
       customTools,
     });
     live.session = session;
+    installRetry(session, () => live.failure !== undefined);
     session.agent.streamFunction = transport.wrap(session.agent.streamFunction);
     // The SDK's finishTurn boundary runs after all tool results are persisted, and can end a run without
     // aborting it or making another provider request. No tool stays in flight while a wait is armed.
@@ -1503,6 +1505,28 @@ export async function createHost({
     endUnsettledTurn(live, runId, { outcome: closed ? "interrupted" : "failure", detail: error.message });
   }
 
+  function retryTarget(id: string, runId: string) {
+    const t = store.trajectoryById(id);
+    if (closed || !t || [WORKSPACE, supervisorId].includes(id) || !eligibleRun(t) || store.selectWait(id))
+      throw new Error("Retry requires an idle, unheld agent with an available run slot.");
+    const last = store.runCompletions(id, 1)[0];
+    if (last?.outcome !== "failure" || last.runId !== runId)
+      throw new Error("Only the latest failed run can be retried.");
+    const error = directoryFailure(t);
+    if (error) throw new Error(error);
+    return t;
+  }
+
+  async function retryTrajectory(id: string, runId: string) {
+    const live = await activate(retryTarget(id, runId));
+    // Activation can yield to mail, another click, a stop or a task change.
+    // Recheck synchronously with admission, including the exact failed run.
+    if (live.stopping) throw new Error("This agent is stopping.");
+    retryTarget(id, runId);
+    await runTurn(live, runId);
+    emitState();
+  }
+
   // A trajectory is running from the moment the host starts a turn until Pi reports the run settled. A running
   // trajectory takes every pending message at its next inference boundary and, once settled, starts again if
   // one of them wakes it. An idle trajectory starts a turn when a message wakes it; quiet ones wait for it.
@@ -1510,6 +1534,11 @@ export async function createHost({
     const { id } = live.trajectory;
     if (closed || live.stopping || !eligibleRun(store.trajectoryById(id)!) || !canWake(id)) return;
     if (directoryFailure(live.trajectory)) return;
+    await runTurn(live);
+  }
+
+  async function runTurn(live: Live, retry?: string) {
+    const { id } = live.trajectory;
     const runId = store.transaction(() => {
       store.taskExecution.clearDeferred(id);
       store.setTrajectoryState(id, "running");
@@ -1533,6 +1562,11 @@ export async function createHost({
       }
       const error = directoryFailure(live.trajectory);
       if (error) throw new Error(error);
+      if (retry !== undefined) {
+        // As at any inference boundary, the recorder will consume pending mail.
+        retryInference(live.session, retry).catch(failed);
+        return;
+      }
       checkScriptMail(id);
       const messages = store.pendingDeliveries(id);
       const last = messages.pop()!;
@@ -2520,6 +2554,7 @@ export async function createHost({
     viewCommand: commands.view,
     deliver,
     network: network.connection,
+    retryTrajectory,
     rewindTrajectory,
     terminals,
     browsers,

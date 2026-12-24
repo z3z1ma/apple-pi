@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { NetworkPeer } from "../core/network.ts";
 import type { NetworkOrbit } from "../core/network-orbit.ts";
-import { Icon, Tool } from "./nucleus/controls.tsx";
+import { Icon, Tool, initialLabels } from "./nucleus/controls.tsx";
 import type { Agent, Scene } from "./nucleus/model.ts";
 import { Stage } from "./nucleus/stage.tsx";
 import { sharedScene } from "./remote-orbit-model.ts";
@@ -76,7 +76,7 @@ export function RemoteOrbit({ host, system }: { host: NetworkPeer; system: Netwo
   const mode = useTheme();
   const picker = useRef<HTMLDialogElement>(null);
   const [paused, pause] = useState(false);
-  const [labels, label] = useState(true);
+  const [labels, label] = useState(initialLabels);
   const [hover, preview] = useState<string | null>(null);
   const [pin, select] = useState<string | null>(null);
   const scene = useMemo(() => sharedScene(host, system, pin), [host, system, pin]);

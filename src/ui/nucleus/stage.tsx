@@ -1,3 +1,5 @@
+import { thumbGaze } from "./thumb.ts";
+import { accent } from "./activity.ts";
 import { outside } from "./controls.tsx";
 import { orbits } from "./stage-atlas.ts";
 import { useTheme } from "../views/host.tsx";
@@ -89,6 +91,7 @@ class Signals {
   private previous: Scene | null = null;
   private packets: { event: SceneEvent; age: number }[] = [];
   private flashes = new Map<string, number>();
+  private tools = new Map<string, number>();
   private seen = new Set<string>();
   private ingest(scene: Scene, core: NucleusCore, poses: Map<string, Body>, still: boolean) {
     if (this.previous === scene) return null;
@@ -104,11 +107,15 @@ class Signals {
     if (changed || still) return null;
     return this.dispatch(fresh, core, name, poses);
   }
+  private mark(e: SceneEvent) {
+    this.flashes.set(e.from, 0.8);
+    if (e.kind === "tool" && e.label !== "checkpoint") this.tools.set(e.from, 0.8);
+    if (e.kind === "message" || e.kind === "done") this.packets.push({ event: e, age: 0 });
+  }
   private dispatch(fresh: SceneEvent[], core: NucleusCore, name: string, poses: Map<string, Body>) {
     let glance: Body | undefined;
     for (const e of fresh.slice(0, 10)) {
-      this.flashes.set(e.from, 0.8);
-      if (e.kind === "message" || e.kind === "done") this.packets.push({ event: e, age: 0 });
+      this.mark(e);
       if (e.from !== name && e.to !== name) continue;
       react(core, e);
       glance ??= poses.get(e.from === name ? e.to : e.from);
@@ -139,9 +146,11 @@ class Signals {
     return glance;
   }
   private decay(dt: number, still: boolean) {
-    for (const [name, left] of this.flashes) {
-      if (left < dt || still) this.flashes.delete(name);
-      else this.flashes.set(name, left - dt);
+    for (const timers of [this.flashes, this.tools]) {
+      for (const [name, left] of timers) {
+        if (left < dt || still) timers.delete(name);
+        else timers.set(name, left - dt);
+      }
     }
     this.packets = still ? [] : this.packets.filter((p) => p.age < 1).slice(-16);
   }
@@ -156,6 +165,10 @@ class Signals {
     if (from !== to) packet(ctx, from, to, event, age, ink);
     else if (event.kind === "message" && event.label === "human message")
       packet(ctx, { ...from, x: f.x, y: 2 * f.y, radius: 0 }, to, event, age, ink);
+  }
+  // A quick tool can start and finish between scene snapshots.
+  pulse(name: string) {
+    return unit((this.tools.get(name) ?? 0) * 3);
   }
   flash(name: string) {
     return this.flashes.get(name) ?? 0;
@@ -176,12 +189,16 @@ class StagePainter {
   readonly labels = new Labels();
   private signals = new Signals();
   private drift = { x: 0, y: 0 };
+  // A hover stops orbital drift, not work in progress.
+  private tiles = new Map<string, HTMLCanvasElement>();
+  private activityTime = 0;
   private clock = 0;
   private time = 0;
   private speed = 1;
   sling = new Sling();
   private poses = new Map<string, Body>();
   activeGroup: string | null = null;
+  thumb: Point | null = null;
   gaze: Point | null = null;
   pointer: Point | null = null;
   related: string | null = null;
@@ -224,6 +241,7 @@ class StagePainter {
     const cursor = this.pointer;
     const target = this.targetSpeed(f);
     this.speed += (target - this.speed) * (1 - Math.exp(-dt * (this.hover ? 22 : 5)));
+    this.activityTime += dt;
     this.time += dt * this.speed;
     this.clock += dt * this.speed * (p.lens === "orbit" ? 1 : 0.24) * (p.listening ? 0.42 : 1);
     const pull = 1 - Math.exp(-dt * 3);
@@ -237,7 +255,18 @@ class StagePainter {
     pinch(ctx, b, this.poses);
     ctx.globalAlpha = b.alpha;
     const phase = a.crystal.phase;
-    gem(ctx, a, b.x, b.y, b.radius, this.time + phase, lit ? 1 : this.signals.flash(a.name), ink);
+    gem(
+      ctx,
+      a,
+      b.x,
+      b.y,
+      b.radius,
+      this.time + phase,
+      lit ? 1 : this.signals.flash(a.name),
+      ink,
+      this.tiles,
+      accent(a, this.activityTime, this.signals.pulse(a.name)),
+    );
     ctx.restore();
   }
   private focal(ctx: Pen, b: Body, p: Props, dt: number, still: boolean, glance: Point | null) {
@@ -254,8 +283,9 @@ class StagePainter {
       dt,
       heat: a.heat,
       mood: a.status,
+      accent: accent(a, this.activityTime, this.signals.pulse(a.name)),
       listening: p.listening,
-      pointer: this.gaze ?? this.pointer,
+      pointer: this.thumb ?? this.gaze ?? this.pointer,
       glance,
       reduced: still,
       lightMode: p.ink.lightMode,
@@ -298,6 +328,12 @@ class StagePainter {
       return b;
     });
   }
+  private pruneTiles(crew: Body[]) {
+    if (this.tiles.size > crew.length + 16) {
+      const visible = new Set(crew.map((b) => b.agent.crystal.seed));
+      for (const seed of this.tiles.keys()) if (!visible.has(seed)) this.tiles.delete(seed);
+    }
+  }
   private labelsEnabled(p: Props, available: DOMRectReadOnly, width: number) {
     return p.labels && (!p.live || !!p.onAim || available.width < width - 40);
   }
@@ -316,6 +352,7 @@ class StagePainter {
     const poses = (this.poses = new Map([[focus.agent.name, focus]]));
     const active = this.activeAgent(p);
     const crew = this.projectCrew(raw, p, active);
+    this.pruneTiles(crew);
     this.sling.apply(crew, f, dt, still);
     ctx.clearRect(0, 0, w, h);
     sky(ctx, { x: w / 2, y: h / 2 }, this.time, this.drift, this.formation.camera.sky, f, ink);
@@ -463,6 +500,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
     last = now;
     sizeCanvas();
     if (props.ambient) hover(null);
+    painter.thumb = still ? null : thumb.read(now);
     painter.draw(ctx, props, width, height, dt, still, available);
     hover(painter.pointer);
   }
@@ -587,7 +625,8 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
     schedule();
   };
   // Let the eyes see through the reader without hover, picking or orbital drag.
-  const field = canvas.closest(".nu-field");
+  const field = canvas.closest<HTMLElement>(".nu-field");
+  const thumb = thumbGaze(canvas, field, motion);
   function follow(e: Event) {
     const target = e.target instanceof Element ? e.target : null;
     const peer = target?.closest<HTMLElement>("[data-peer]")?.dataset.peer ?? null;
@@ -648,6 +687,7 @@ function stage(canvas: HTMLCanvasElement, ctx: Pen, read: () => Props) {
       field?.removeEventListener("focusin", follow, true);
       field?.removeEventListener("focusout", clear);
       field?.removeEventListener("pointerleave", clear);
+      thumb.dispose();
       clicks();
       document.fonts.removeEventListener("loadingdone", fontsLoaded);
       document.removeEventListener("visibilitychange", schedule);

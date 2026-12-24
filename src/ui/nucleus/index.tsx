@@ -16,7 +16,7 @@ import { startAgent } from "../composer.tsx";
 import { summary } from "../reply-summary.ts";
 import { go, paths, openSplit } from "../route.ts";
 import { When } from "../time.tsx";
-import { outside, Icon, Lenses, Tool, type Navigate } from "./controls.tsx";
+import { outside, Icon, Lenses, Tool, initialLabels, type Navigate } from "./controls.tsx";
 import { Peek } from "./peek.tsx";
 import { useScene, type Agent, type Lens, type Scene } from "./model.ts";
 import { Navigation, Expanded } from "./navigation.tsx";
@@ -141,7 +141,7 @@ function useControls(
 ) {
   const [paused, pause] = useState(false);
   const [immersive, expand] = useState(false);
-  const [labels, label] = useState(true);
+  const [labels, label] = useState(initialLabels);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.repeat || outside(e)) return;

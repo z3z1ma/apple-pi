@@ -92,17 +92,34 @@ export function preferenceChanged(event: StorageEvent, ...keys: string[]) {
   return event.key === null || keys.some((key) => event.key === personalKey(key));
 }
 
-function subscribeSpellLanguage(update: () => void) {
-  const changed = (event: StorageEvent) => {
-    if (preferenceChanged(event, SPELL_LANGUAGE)) update();
-  };
-  window.addEventListener(SPELL_LANGUAGE, update);
-  window.addEventListener("storage", changed);
-  return () => {
-    window.removeEventListener(SPELL_LANGUAGE, update);
-    window.removeEventListener("storage", changed);
+function subscribePreference(key: keyof DesktopPreferences) {
+  return (update: () => void) => {
+    const changed = (event: StorageEvent) => {
+      if (preferenceChanged(event, key)) update();
+    };
+    window.addEventListener(key, update);
+    window.addEventListener("storage", changed);
+    return () => {
+      window.removeEventListener(key, update);
+      window.removeEventListener("storage", changed);
+    };
   };
 }
+
+const CHAT_BACKGROUND = "apple-pi-chat-background";
+const subscribeChatBackground = subscribePreference(CHAT_BACKGROUND);
+const readChatBackground = () => localStorage.getItem(personalKey(CHAT_BACKGROUND)) !== "false";
+
+export function useChatBackground() {
+  return useSyncExternalStore(subscribeChatBackground, readChatBackground);
+}
+
+export function setChatBackground(enabled: boolean) {
+  savePreference(CHAT_BACKGROUND, enabled);
+  window.dispatchEvent(new Event(CHAT_BACKGROUND));
+}
+
+const subscribeSpellLanguage = subscribePreference(SPELL_LANGUAGE);
 
 export function useSpellLanguage(): SpellLanguage {
   return useSyncExternalStore(subscribeSpellLanguage, readSpellLanguage);

@@ -7,6 +7,7 @@ import { droppedEntries } from "./context-drops.ts";
 import { withAmbient, type AmbientSnapshot } from "./ambient.ts";
 import { estimateStackTokens } from "./stack-validation.ts";
 import { EFFORTS } from "./parameters.ts";
+import { INFERENCE_RETRY } from "./session-retry.ts";
 import { entryMessages, stackError } from "./stack.ts";
 import type { StackVersion, StoredEntry, Store, Trajectory } from "./store.ts";
 
@@ -35,6 +36,17 @@ function addReading(message: Message, readings: string): Message {
   const content =
     typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
   return { ...message, content: [{ type: "text", text: readings }, ...content] } as Message;
+}
+
+// Keep failures in history, but attach retry readings to the last real input,
+// not to an error the provider drops. Only replay this at explicit retry
+// boundaries so older dispatch hashes remain reproducible.
+function removeFailedTail(stack: Message[]) {
+  let tail = stack.at(-1);
+  while (tail?.role === "assistant" && tail.stopReason === "error") {
+    stack.pop();
+    tail = stack.at(-1);
+  }
 }
 
 function withReadings(stack: Message[], readings: string) {
@@ -151,7 +163,7 @@ export function createContexts({
   // Only cache projections of committed, immutable entries. Re-read retained attempts on every
   // call (even at the same sequence) and never let providers mutate a cached message. Budget
   // both message text and object overhead across all trajectories, evicting least recent first.
-  type Projection = { seq: number; messages: Message[] };
+  type Projection = { seq: number; messages: Message[]; retry: boolean };
   type Prefix = { version?: StackVersion; rows: Projection[]; weight: number };
   const prefixes = new Map<number, Prefix>();
   const budget = 32 * 1024 * 1024;
@@ -170,7 +182,11 @@ export function createContexts({
   }
 
   function project(entries: StoredEntry[]): Projection[] {
-    return entries.map(({ seq, entry }) => ({ seq, messages: entryMessages(entry) }));
+    return entries.map(({ seq, entry }) => ({
+      seq,
+      messages: entryMessages(entry),
+      retry: entry.type === "custom" && entry.customType === INFERENCE_RETRY,
+    }));
   }
 
   // A fork, rewind or edit can put most of the context into the version itself.
@@ -199,12 +215,12 @@ export function createContexts({
     if (!prefixes.has(version.id)) cacheBase(prefix, version);
     prefixes.delete(version.id);
     prefixes.set(version.id, prefix);
-    const rows = prefix.rows.map(({ seq, messages }) => ({ seq, messages: copy(messages) }));
+    const rows = prefix.rows.map((row) => ({ ...row, messages: copy(row.messages) }));
     for (const [index, row] of tail.entries()) {
       // A projected string may be a slice retaining the input JSON. Charge the whole entry.
       const cost = charge(entries[index]);
       if (row.seq !== after + index + 1 || prefix.weight + cost > budget) break;
-      prefix.rows.push({ seq: row.seq, messages: copy(row.messages) });
+      prefix.rows.push({ ...row, messages: copy(row.messages) });
       weight += cost;
       prefix.weight += cost;
     }
@@ -243,7 +259,8 @@ export function createContexts({
       }
     };
     apply(version.base_seq);
-    for (const { seq, messages } of entries) {
+    for (const { seq, messages, retry } of entries) {
+      if (retry) removeFailedTail(stack);
       stack.push(...messages);
       apply(seq);
     }

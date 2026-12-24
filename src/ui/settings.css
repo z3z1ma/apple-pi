@@ -170,13 +170,13 @@
   color: var(--fg-2);
   font: var(--mono-s)/1.4 var(--f-mono);
 }
-#settings .sound-toggle {
+#settings .settings-toggle {
   cursor: pointer;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--s2);
 }
-#settings .sound-toggle input {
+#settings .settings-toggle input {
   width: var(--s4);
   height: var(--s4);
   cursor: pointer;
@@ -398,7 +398,7 @@
     :is(
       .btn,
       select,
-      .sound-toggle,
+      .settings-toggle,
       .spell-language label,
       .settings-jump button,
       .palette-tools .link,
