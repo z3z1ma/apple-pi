@@ -5,16 +5,14 @@ import { request } from "./api.ts";
 type Pairing = DeviceInvite | NonNullable<DeviceList["pending"]> | { id: string; approved: true; expiresAt: number };
 type Action = "invite" | "approve" | "cancel" | "revoke";
 
-async function change(action: Action, id?: string) {
-  const response = await request(`/api/devices/${action}`, {
+function change(action: Action | "access", body: object) {
+  return request(`/api/devices/${action}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ id }),
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
     keepalive: action === "cancel",
   });
-  if (!response.ok && response.status !== 404) throw new Error(`Device request failed (${response.status}).`);
-  return response;
 }
 
 export function useDevices() {
@@ -23,6 +21,7 @@ export function useDevices() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [revision, refresh] = useState(0);
   const read = useRef<AbortController | null>(null);
   const closed = useRef(false);
@@ -32,7 +31,7 @@ export function useDevices() {
     closed.current = false;
     return () => {
       closed.current = true;
-      if (unapproved.current) change("cancel", unapproved.current).catch(() => {});
+      if (unapproved.current) change("cancel", { id: unapproved.current }).catch(() => {});
     };
   }, []);
 
@@ -68,7 +67,7 @@ export function useDevices() {
       } else if (next.pending && next.pending.expiresAt > Date.now()) {
         unapproved.current = next.pending.id;
         setPairing(next.pending);
-      } else if (checkingCode) {
+      } else if (checkingCode || (id && !next.origin)) {
         unapproved.current = undefined;
         setPairing(undefined);
         setNotice("This request is no longer pending.");
@@ -86,6 +85,7 @@ export function useDevices() {
       } catch {
         if (!signal.aborted) setError("Could not refresh devices.");
       }
+      if (!signal.aborted) setSyncing(false);
       if (!signal.aborted && id) timer = setTimeout(load, 1500);
     }
     load();
@@ -95,24 +95,59 @@ export function useDevices() {
     };
   }, [busy, revision, id, checkingCode]);
 
-  async function run(action: Action, target?: string) {
+  function begin() {
     read.current?.abort();
     setBusy(true);
     setError("");
     setNotice("");
+  }
+  function finish() {
+    setBusy(false);
+    setSyncing(true);
+    refresh((n) => n + 1);
+  }
+
+  async function invite() {
+    const response = await change("invite", {});
+    if (!response.ok) throw new Error();
+    const next: DeviceInvite = await response.json();
+    if (closed.current) return void change("cancel", { id: next.id }).catch(() => {});
+    unapproved.current = next.id;
+    setPairing(next);
+  }
+
+  async function access(bind: string | null, pair = false) {
+    begin();
     try {
-      const response = await change(action, target);
+      const response = await change("access", { bind });
+      if (response.status === 409) {
+        const { error } = await response.json();
+        setNotice(error);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      if (pair && !closed.current) {
+        await invite().catch(() => setNotice("Private access is on. Choose Pair phone to try the QR code again."));
+      }
+    } catch {
+      setNotice("Could not confirm the change. Check private access before trying again.");
+    } finally {
+      finish();
+    }
+  }
+
+  async function run(action: Action, target?: string) {
+    begin();
+    try {
+      if (action === "invite") return await invite();
+      const response = await change(action, { id: target });
+      if (!response.ok && response.status !== 404) throw new Error();
       if (!response.ok) {
         if (target === id) {
           unapproved.current = undefined;
           setPairing(undefined);
         }
         setNotice("This request is no longer available. Check the updated device list.");
-      } else if (action === "invite") {
-        const invite: DeviceInvite = await response.json();
-        if (closed.current) return void change("cancel", invite.id).catch(() => {});
-        unapproved.current = invite.id;
-        setPairing(invite);
       } else if (action === "revoke") {
         setList((prev) => prev && { ...prev, devices: prev.devices.filter((device) => device.id !== target) });
         setNotice("Access revoked.");
@@ -127,9 +162,12 @@ export function useDevices() {
     } catch {
       setNotice("Could not confirm the change. Check the device list and try again.");
     } finally {
-      setBusy(false);
-      refresh((n) => n + 1);
+      finish();
     }
   }
-  return { list, pairing, error, notice, busy, run, reload: () => refresh((n) => n + 1) };
+  function reload() {
+    setNotice("");
+    refresh((n) => n + 1);
+  }
+  return { list, pairing, error, notice, busy: busy || syncing, run, access, reload };
 }

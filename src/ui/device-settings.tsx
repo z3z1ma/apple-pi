@@ -1,38 +1,98 @@
 import { QRCodeSVG } from "qrcode.react";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { DeviceList } from "../core/devices.ts";
+import type { DeviceList, MobileAccess } from "../core/devices.ts";
 import { useDevices } from "./devices.ts";
 import { useNow } from "./time.tsx";
 import "./device-settings.css";
 
 type Model = ReturnType<typeof useDevices>;
 
-function Setup({ port }: { port: number }) {
+function Setup({ model, mobile }: { model: Model; mobile: MobileAccess }) {
+  const [choice, choose] = useState<string>();
+  const [first] = mobile.addresses;
+  if (!first)
+    return mobile.error ? null : <p role="status">Connect to a private network or VPN, then choose Refresh.</p>;
+  const host = choice ?? first.host;
+  const selected = mobile.addresses.some((address) => address.host === host);
   return (
-    <details className="device-setup">
-      <summary>Connect a phone over a private network</summary>
-      <p>
-        On Android, restart the host with its own private IP and port. Apple Pi sets up encryption automatically.
-        Connect your phone to the same network or VPN, then pair here or run <code>apple-pi pair</code> in another
-        terminal.
-      </p>
-      <code>apple-pi --bind 10.8.0.1:4740</code>
-      <p>
-        For iPhone or existing HTTPS setups, use a dedicated address with a certificate your phone trusts. Forward HTTPS
-        to <code>http://127.0.0.1:{port}</code> with a reverse proxy that preserves the original Host header and streams
-        responses. Restart Apple Pi with the exact external origin, for example:
-      </p>
-      <code>APPLE_PI_PUBLIC_ORIGIN=https://work.example:8443</code>
-      <p>
-        Or use direct HTTPS with APPLE_PI_TLS_BIND, APPLE_PI_TLS_CERT and APPLE_PI_TLS_KEY. Desktop ports may change on
-        restart.
-      </p>
-      <p>
-        Using Tailscale? Check <strong>tailscale serve status</strong> first. If the address is unused, run this command
-        here, wait five seconds and choose Refresh. Never use Funnel. Stop Serve with Ctrl-C before stopping the host.
-      </p>
-      <code>tailscale serve http://127.0.0.1:{port}</code>
-    </details>
+    <form
+      className="device-setup"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!selected || model.busy || model.error) return;
+        const port = Number(new FormData(event.currentTarget).get("port"));
+        void model.access(`${host.includes(":") ? `[${host}]` : host}:${port}`, true);
+      }}
+    >
+      <strong>Pair an Android phone</strong>
+      <fieldset className="device-network" disabled={model.busy}>
+        <label>
+          Network
+          <select required value={selected ? host : ""} onChange={(event) => choose(event.target.value)}>
+            {!selected && <option value="">Choose a network</option>}
+            {mobile.addresses.map(({ host, label }) => (
+              <option key={host} value={host}>
+                {host} · {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Port
+          <input name="port" type="number" inputMode="numeric" min={1024} max={65535} required defaultValue={4740} />
+        </label>
+      </fieldset>
+      {selected && host.includes(":") && <span className="device-origin">{host}</span>}
+      <p id="device-consent">Allow paired phones on this network to connect. Private access stays on after restart.</p>
+      <button
+        type="submit"
+        className="btn primary"
+        aria-describedby="device-consent"
+        disabled={model.busy || !!model.error || !selected}
+      >
+        Enable &amp; pair
+      </button>
+    </form>
+  );
+}
+
+function AccessStatus({ model, mobile }: { model: Model; mobile: MobileAccess }) {
+  return (
+    <div className="device-head">
+      <div>
+        <strong className={mobile.active ? "device-online" : undefined}>
+          Private access {mobile.active ? "on" : "unavailable"}
+        </strong>
+        <span className="device-origin">{mobile.bind}</span>
+      </div>
+      <button type="button" className="btn small" disabled={model.busy} onClick={() => model.access(null)}>
+        Turn off
+      </button>
+    </div>
+  );
+}
+
+function Connection({ model, list }: { model: Model; list: DeviceList }) {
+  const { mobile, origin } = list;
+  const disabled = model.busy || !!model.error;
+  if (origin)
+    return (
+      <>
+        {mobile?.active ? <AccessStatus model={model} mobile={mobile} /> : <p className="device-origin">{origin}</p>}
+        <button type="button" className="btn primary" disabled={disabled} onClick={() => model.run("invite")}>
+          Pair phone
+        </button>
+      </>
+    );
+  if (!mobile) return <p role="status">Phone pairing is unavailable.</p>;
+  if (!mobile.bind) return <Setup model={model} mobile={mobile} />;
+  return (
+    <>
+      <AccessStatus model={model} mobile={mobile} />
+      <button type="button" className="btn" disabled={disabled} onClick={() => model.access(mobile.bind)}>
+        Retry
+      </button>
+    </>
   );
 }
 
@@ -81,11 +141,14 @@ function Pairing({ pairing, busy, run, error }: Model) {
   const panel = useRef<HTMLDivElement>(null);
   const scanning = pairing && "uri" in pairing;
   useLayoutEffect(() => {
-    if (scanning) panel.current?.scrollIntoView({ block: "nearest" });
+    if (scanning) {
+      panel.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView({ block: "nearest" });
+    }
   }, [scanning]);
   if (!pairing) return null;
   return (
-    <div className="device-pair" ref={panel}>
+    <div className="device-pair" ref={panel} tabIndex={-1} role="group" aria-label="Phone pairing">
       {"uri" in pairing ? (
         <>
           <p>Scan with Apple Pi on your phone. Keep this code private and Settings open.</p>
@@ -168,23 +231,9 @@ function PairedDevice({ device, busy, run }: Pick<Model, "busy" | "run"> & { dev
 function DeviceControls({ model, list }: { model: Model; list: DeviceList }) {
   return (
     <>
-      {list.origin ? <p className="device-origin">{list.origin}</p> : <Setup port={list.port} />}
-      {model.pairing ? (
-        <Pairing key={model.pairing.id} {...model} />
-      ) : (
-        list.origin && (
-          <button
-            type="button"
-            className="btn"
-            disabled={model.busy || !!model.error}
-            onClick={() => model.run("invite")}
-          >
-            Pair phone
-          </button>
-        )
-      )}
+      {model.pairing ? <Pairing key={model.pairing.id} {...model} /> : <Connection model={model} list={list} />}
       {list.devices.length ? (
-        <ul aria-label="Devices with access">
+        <ul aria-label="Paired devices">
           {list.devices.map((device) => (
             <PairedDevice key={device.id} device={device} busy={model.busy} run={model.run} />
           ))}
@@ -207,7 +256,11 @@ export function DeviceSettings() {
         </button>
       </div>
       {model.error && <p role="alert">{model.error} Choose Refresh to try again.</p>}
-      {model.notice && <p role="status">{model.notice}</p>}
+      {model.notice ? (
+        <p role="status">{model.notice}</p>
+      ) : (
+        model.list?.mobile?.error && <p role="alert">{model.list.mobile.error}</p>
+      )}
       {model.list ? (
         <DeviceControls model={model} list={model.list} />
       ) : (

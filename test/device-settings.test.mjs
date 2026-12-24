@@ -37,6 +37,8 @@ test("only a local owner can start, compare, approve and revoke a device", async
   const writes = [];
   let reads = 0;
   let ttl = 300000;
+  let refuseAccess = false;
+  let refuseInvite = false;
   let list = { origin: null, port: 9876, devices: [], pending: null };
   await page.route("**/*", (route) => {
     const request = route.request();
@@ -50,6 +52,13 @@ test("only a local owner can start, compare, approve and revoke a device", async
     if (path.startsWith("/api/devices/")) {
       const action = path.split("/").at(-1);
       writes.push([action, request.postDataJSON()]);
+      if (action === "access") {
+        if (refuseAccess) return route.fulfill({ status: 409, json: { error: "That port is in use." } });
+        const { bind } = request.postDataJSON();
+        list.origin = bind ? `https://${bind}` : null;
+        list.mobile = { addresses: list.mobile.addresses, bind, active: !!bind };
+      }
+      if (action === "invite" && refuseInvite) return route.fulfill({ status: 409, json: { error: "unavailable" } });
       if (action === "invite") return route.fulfill({ json: { id: "one", uri, expiresAt: Date.now() + ttl } });
       if (action === "approve" || action === "cancel") list.pending = null;
       if (action === "revoke") list.devices = [];
@@ -121,14 +130,71 @@ test("only a local owner can start, compare, approve and revoke a device", async
   assert.equal(await page.locator(".device-origin").textContent(), new URL(origin).host);
   assert.equal(reads, 0);
   await open(host);
-  await page.locator(".device-setup summary").click();
-  await page.getByText("apple-pi --bind 10.8.0.1:4740").waitFor();
-  await page.getByText("APPLE_PI_PUBLIC_ORIGIN=https://work.example:8443").waitFor();
-  await page.getByText(`tailscale serve ${host}`).waitFor();
+  await page.getByText("Phone pairing is unavailable.").waitFor();
+  list.mobile = { addresses: [], bind: null, active: false };
+  await click("Refresh");
+  await page.getByText(/Connect to a private network/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Enable & pair" }).count(), 0);
+  list.mobile.addresses = [
+    { host: "10.8.0.1", label: "VPN" },
+    { host: "fd00::1", label: "Wi-Fi" },
+  ];
+  await click("Refresh");
+  const network = page.getByRole("combobox", { name: "Network" });
+  const port = page.getByRole("spinbutton", { name: "Port" });
+  assert.equal(await network.inputValue(), "10.8.0.1");
+  assert.equal(await port.inputValue(), "4740");
+  await page.getByText(/stays on after restart/).waitFor();
+  assert.equal(await page.locator(".settings-body").evaluate((el) => el.scrollWidth > el.clientWidth), false);
+  assert.deepEqual(writes, []);
+  await click("Enable & pair");
+  const qr = page.locator(".device-pair svg");
+  await qr.waitFor();
+  assert.deepEqual(writes.splice(0), [
+    ["access", { bind: "10.8.0.1:4740" }],
+    ["invite", {}],
+  ]);
+  await click("Cancel pairing");
+  await page.getByText("Private access on").waitFor();
+  assert.deepEqual(writes.splice(0), [["cancel", { id: "one" }]]);
+  await click("Turn off");
+  await port.fill("1023");
+  await click("Enable & pair");
+  assert.deepEqual(writes.splice(0), [["access", { bind: null }]]);
+  await network.selectOption("fd00::1");
+  await port.fill("5555");
+  refuseAccess = true;
+  await port.press("Enter");
+  await page.getByText("That port is in use.").waitFor();
+  assert.deepEqual(writes.splice(0), [["access", { bind: "[fd00::1]:5555" }]]);
+  assert.equal(await qr.count(), 0);
+  refuseAccess = false;
+  refuseInvite = true;
+  await click("Enable & pair");
+  await page.getByText(/Choose Pair phone/).waitFor();
+  await page.getByText("[fd00::1]:5555").waitFor();
+  assert.deepEqual(writes.splice(0), [
+    ["access", { bind: "[fd00::1]:5555" }],
+    ["invite", {}],
+  ]);
+  refuseInvite = false;
+  list.origin = null;
+  list.mobile.active = false;
+  list.mobile.error = "Network not connected.";
+  await click("Refresh");
+  await page.getByText("Network not connected.").waitFor();
+  await click("Retry");
+  await page.getByText("Private access on").waitFor();
+  assert.deepEqual(writes.splice(0), [["access", { bind: "[fd00::1]:5555" }]]);
+  await click("Turn off");
+  await port.waitFor();
+  assert.deepEqual(writes.splice(0), [["access", { bind: null }]]);
   list.origin = origin;
   await click("Refresh");
+  await page.getByText(origin).waitFor();
+  assert.equal(await network.count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Turn off" }).count(), 0);
   await click("Pair phone");
-  const qr = page.locator(".device-pair svg");
   await qr.waitFor();
   assert.ok((await qr.boundingBox()).width >= 200);
   assert.equal(

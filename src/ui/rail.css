@@ -2760,6 +2760,8 @@ button.proc:active {
       box-shadow: none;
     }
     &[data-labels] {
+      /* Labels float above the roster or document, never directly over the desktop. */
+      background: var(--bg-float);
       position: relative;
       z-index: 9;
       width: 184px;

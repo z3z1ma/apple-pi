@@ -228,6 +228,20 @@
   grid-template-columns: 1fr minmax(7rem, 32%);
   align-items: center;
 }
+#settings .frame-opacity {
+  display: none;
+  grid-template-columns: auto minmax(0, 1fr) 4ch auto;
+  align-items: center;
+  gap: var(--s2);
+  font-variant-numeric: tabular-nums;
+}
+.frame-opacity input {
+  min-width: 0;
+  accent-color: var(--ink);
+}
+.frame-opacity span {
+  text-align: right;
+}
 .theme-gallery {
   grid-column: 1 / -1;
   display: grid;

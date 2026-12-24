@@ -18,7 +18,7 @@ import { eventEncoder } from "./event-encoder.ts";
 import { webScope } from "./device-binding.ts";
 import { deviceRegistry } from "./device-registry.ts";
 import { deviceApi, privateBody } from "./device-api.ts";
-import { createPublicOrigin } from "./tailscale.ts";
+import { deviceAccess } from "./device-access.ts";
 import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
 import type { DecisionHistoryFilter, HostEvent, HostState } from "./browser-contract.ts";
@@ -173,7 +173,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   let origin = "";
   // Never trust forwarded headers to establish the public authority.
   const explicit = readPublicOrigin();
-  let publicOrigin: ReturnType<typeof createPublicOrigin>;
   const devices = deviceRegistry(host, (address) =>
     listeners.managed?.origin === address ? listeners.managed.pin : undefined,
   );
@@ -1046,8 +1045,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   async function requestOrigin(name: string | undefined, direct: boolean) {
     // Only the loopback listener can ever issue a local session, regardless of Host.
     if (!direct && `http://${name}` === origin) return origin;
-    if (!direct && listeners.managed) return;
     const remote = await publicOrigin.refresh();
+    if (!direct && listeners.managed) return;
     if (!remote) return;
     // A discovered proxy is not an authority on the independent TLS listener.
     if (direct && remote !== (explicit ?? listeners.fallback)) return;
@@ -1089,7 +1088,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       const { session } = identify(request, response, source);
       return session && managers.has(session) ? session : undefined;
     };
-    const value = await deviceApi(devices, request, response, url, source, lookup, () => publicOrigin.refresh());
+    const value = await deviceApi(devices, request, response, url, source, lookup, publicOrigin);
     if (value !== undefined) sendJson(response, 200, value);
   }
 
@@ -1191,7 +1190,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   );
 
   origin = `http://127.0.0.1:${listeners.port}`;
-  publicOrigin = createPublicOrigin(explicit ?? listeners.managed?.origin, listeners.port, listeners.fallback);
+  const publicOrigin = deviceAccess(listeners, explicit, devices);
   metrics = hostPerformance(host);
   async function close() {
     await listeners.close();

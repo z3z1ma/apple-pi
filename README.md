@@ -87,7 +87,9 @@ Running `apple-pi` in another directory opens another view of the same host. The
 
 [Android](android/README.md) and [iPhone](ios/README.md) are native companions for a **running** Apple Pi host. The app handles pairing, saved computers and reconnection. The workspace itself comes from the host, so an update there updates the phone UI too. Agents, terminals and files stay on the computer. Keep it awake and connected.
 
-**Android over a private IP (v0.3.1 or later on both ends):** Start the host with its own reachable VPN or LAN address. No proxy, DNS or certificate setup needed.
+**Android on a private network:** In the local desktop or browser window, go to **Settings → Devices**, select the computer’s VPN or LAN address, and choose **Enable & pair**. Scan the QR code in the Android app. No terminal, proxy, DNS or certificate setup is needed. The address stays enabled across restarts until you choose **Turn off**. [Choosing an address and troubleshooting](android/README.md#private-ip-without-certificate-setup).
+
+**Headless host or v0.3.1 desktop without the new controls:** Start the host with its own reachable VPN or LAN address. Use v0.3.1 or later on both ends.
 
 ```sh
 apple-pi --headless --bind 10.8.0.1:4740  # replace the IP with the host’s private IP
@@ -99,7 +101,7 @@ Choose **Enter code** on Android, enter `10.8.0.1:4740` (your address) and the d
 
 **iPhone or existing HTTPS:** Use a dedicated private HTTPS address reachable from the phone. Tailscale Serve works automatically when a dedicated route is already active. Headscale, WireGuard, LAN and other private networks work too. [Configure a proxy or direct TLS](android/README.md#give-the-host-a-private-https-address) if needed. The VPN provides a route, not permission to use the workspace.
 
-- **At the computer:** In a local owner view, open **Settings → Devices → Pair phone**. Scan the QR in the app or use **Can’t scan?** to copy the private pairing link. Check the address and compare the six digits. Choose **Codes match · Approve** only for your phone.
+- **At the computer:** In a local owner view, open **Settings → Devices → Pair phone** if access is already configured. Scan the QR in the app or use **Can’t scan?** to copy the private pairing link. Check the address and compare the six digits. Choose **Codes match · Approve** only for your phone.
 - **Over SSH (Linux or macOS):** Run `ssh -t user@host 'apple-pi pair'` as the running host’s OS user. On Android choose **Enter code** and type the host address and all groups of the device code. Request pairing, then type the phone’s six digits in the terminal **only if they match**. No camera or desktop needed. [Headless setup](android/README.md#pair-over-ssh)
 - **On Android:** Use **Settings → Saved hosts** to switch computers or set a VPN shortcut. Enable **Settings → Background alerts** for generic *Needs you* notifications from reachable hosts, including on the lock screen if Android allows them. This optional service uses battery and data, not a cloud push provider. iPhone currently receives updates only while connected in the app.
 

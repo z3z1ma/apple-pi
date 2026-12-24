@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { BrowserSession } from "./browser-contract.ts";
+import type { deviceAccess } from "./device-access.ts";
 import type { deviceRegistry } from "./device-registry.ts";
 import { readJson, refuse } from "./server-http.ts";
 
@@ -69,20 +70,30 @@ export async function deviceApi(
   url: URL,
   origin: string,
   lookup: () => BrowserSession | undefined,
-  refresh: () => Promise<string | undefined>,
+  access: ReturnType<typeof deviceAccess>,
 ) {
   const path = url.pathname;
   if (request.method === "POST" && /^\/api\/devices\/(pair|claim|launch|forget|alerts)$/.test(path))
     return native(registry, request, path, origin, response);
   const owner = managementSession(request, origin, lookup);
-  if (request.method === "GET" && path === "/api/devices")
-    return registry.list(owner, await refresh(), Number(new URL(origin).port));
+  if (request.method === "GET") {
+    if (path !== "/api/devices") return refuse(404, "Not found.");
+    return { ...registry.list(owner, await access.refresh(), Number(new URL(origin).port)), mobile: access.mobile() };
+  }
   if (request.method !== "POST") return refuse(404, "Not found.");
   const input = await privateBody(request);
+  if (path === "/api/devices/access") {
+    const { bind } = validate(z.strictObject({ bind: z.string().min(1).max(64).nullable() }), input);
+    return access.configure(bind);
+  }
   if (path === "/api/devices/invite") {
     validate(z.strictObject({}), input);
-    return registry.invite(owner, await refresh());
+    return registry.invite(owner, await access.refresh());
   }
+  return manageExisting(registry, owner, path, input);
+}
+
+function manageExisting(registry: Registry, owner: BrowserSession, path: string, input: unknown) {
   const { id } = validate(target, input);
   if (path === "/api/devices/revoke") return registry.revoke(owner.person.id, id);
   if (path === "/api/devices/cancel" || path === "/api/devices/approve")

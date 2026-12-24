@@ -5,7 +5,7 @@ import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
 import { personalKey, session } from "./identity.ts";
 import { networkPeer } from "./network-scope.ts";
 import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
-import { paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
+import { frameOpacity, paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
 import { palettes, type PaletteId } from "./palettes.ts";
 import { decodePreference, savePreference, setSpellLanguage, useSpellLanguage } from "./preferences.ts";
 import { Kbd, quickBinding, openKeySheet } from "./keys.tsx";
@@ -31,6 +31,10 @@ import "./settings.css";
 
 const PALETTE = "apple-pi-palette";
 const palette = (): PaletteId => decodePreference(localStorage.getItem(personalKey(PALETTE)), paletteId, "apple-pi");
+const OPACITY = "apple-pi-frame-opacity";
+const DEFAULT_OPACITY = 78;
+const opacity = () => decodePreference(localStorage.getItem(personalKey(OPACITY)), frameOpacity, DEFAULT_OPACITY);
+const tintFrame = (value: number) => document.documentElement.style.setProperty("--frame-opacity", `${value}%`);
 const THEME = "apple-pi-theme";
 type Theme = "system" | "light" | "dark";
 const theme = (): Theme => {
@@ -39,6 +43,7 @@ const theme = (): Theme => {
 };
 export const applyTheme = () => {
   const root = document.documentElement;
+  tintFrame(opacity());
   const id = palette();
   if (root.dataset.palette !== id) {
     const previous = paletteId.safeParse(root.dataset.palette);
@@ -195,6 +200,50 @@ function PaletteSample({ id, mode }: { id: PaletteId; mode?: "light" | "dark" })
       <path d="M66 35h7" stroke="var(--fail)" strokeWidth="5" />
       <rect x="94" y="31" width="24" height="9" rx="2" fill="var(--ink)" />
     </svg>
+  );
+}
+
+// Native change commits once per drag; React onChange previews each step.
+function commitOpacity(input: HTMLInputElement | null) {
+  if (!input) return;
+  const commit = () => savePreference(OPACITY, input.valueAsNumber);
+  input.addEventListener("change", commit);
+  return () => input.removeEventListener("change", commit);
+}
+
+function FrameOpacity() {
+  const [value, setValue] = useState(opacity);
+  function preview(next: number) {
+    tintFrame(next);
+    setValue(next);
+  }
+  return (
+    <div className="frame-opacity">
+      <label htmlFor="frame-opacity">Window frame opacity</label>
+      <input
+        id="frame-opacity"
+        ref={commitOpacity}
+        type="range"
+        min={frameOpacity.minValue ?? 60}
+        max={frameOpacity.maxValue ?? 100}
+        value={value}
+        aria-valuetext={`${value}%`}
+        onChange={(event) => preview(event.currentTarget.valueAsNumber)}
+      />
+      <span>{value}%</span>
+      <button
+        type="button"
+        className="link"
+        aria-label="Reset window frame opacity"
+        disabled={value === DEFAULT_OPACITY}
+        onClick={() => {
+          preview(DEFAULT_OPACITY);
+          savePreference(OPACITY, DEFAULT_OPACITY);
+        }}
+      >
+        Reset
+      </button>
+    </div>
   );
 }
 
@@ -484,6 +533,7 @@ export function Settings() {
                 <option value="dark">Dark</option>
               </select>
             </label>
+            {open && document.documentElement.dataset.desktop === "macos" && <FrameOpacity />}
             <PalettePicker selected={selected} choose={choose} />
           </section>
           <SpellLanguagePicker />

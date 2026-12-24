@@ -117,5 +117,8 @@ export function deviceAlerts(host: Host) {
     epoch = undefined;
     refresh();
   }
-  return { open, close };
+  function clear() {
+    for (const id of active.keys()) close(id);
+  }
+  return { open, close, clear };
 }

@@ -126,7 +126,7 @@ function invitations(pinFor: (origin: string) => string | undefined) {
     active.delete(personId);
     return { status: "approved", id: item.id, credential };
   }
-  return { invite, pair, pending, decide, claim };
+  return { invite, pair, pending, decide, claim, clear: () => active.clear() };
 }
 
 type Launch = { code: string; origin: string; person: Person; expires: number };
@@ -176,7 +176,11 @@ function deviceSessions(people: Person[], cwd: string) {
       [...sessions.values()].some((s) => s.origin === scope)
     );
   }
-  return { close, launch, exchange, lookup, activeWeb };
+  function clear() {
+    grants.clear();
+    for (const id of sessions.keys()) close(id);
+  }
+  return { close, launch, exchange, lookup, activeWeb, clear };
 }
 
 export function deviceRegistry(host: Host, pinFor: (origin: string) => string | undefined) {
@@ -240,6 +244,13 @@ export function deviceRegistry(host: Host, pinFor: (origin: string) => string | 
     return sessions.launch(record, person, webPort);
   }
   return {
+    // A change of listener ends all in-flight pairings and short-lived sessions.
+    // Persisted device credentials survive and can reconnect at the same origin.
+    disconnect() {
+      invites.clear();
+      sessions.clear();
+      alerts.clear();
+    },
     list,
     terminal,
     invite: invites.invite,

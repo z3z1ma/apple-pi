@@ -13,9 +13,15 @@
       background:
         radial-gradient(ellipse 60vw 75vh at 0 0, color-mix(in srgb, var(--cyan) 9%, transparent), transparent),
         linear-gradient(145deg, transparent 50%, color-mix(in srgb, var(--ink) 5%, transparent)),
-        color-mix(in srgb, var(--gutter) 78%, transparent);
+        color-mix(in srgb, var(--gutter) var(--frame-opacity, 78%), transparent);
     }
-    & .app :is(.hostbar, .rail, .rail-spine, .rail-utilities) {
+    &[data-desktop="macos"] #settings .frame-opacity {
+      display: grid;
+      @media (prefers-reduced-transparency: reduce) {
+        display: none;
+      }
+    }
+    & .app :is(.hostbar, .rail, .rail-spine:not([data-labels]), .rail-utilities) {
       background: transparent;
     }
     /* Strengthen small labels where the material shows through most. */

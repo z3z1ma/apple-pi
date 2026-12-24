@@ -17,6 +17,7 @@ export const paletteId = z.enum([
   "one",
   "contrast",
 ]);
+export const frameOpacity = z.int().min(60).max(100);
 export const soundId = z.enum(["chime", "bubble", "arcade", "sparkle"]);
 export const layoutPreference = z.object({
   rail: z.number().optional(),
@@ -45,6 +46,7 @@ export const desktopPreferences = z
     "apple-pi-nucleus": nucleusPreference,
     "apple-pi-workspace-report": fingerprint,
     "apple-pi-palette": paletteId,
+    "apple-pi-frame-opacity": frameOpacity,
     "apple-pi-spell-language": spellLanguageId,
     "apple-pi-theme": z.enum(["system", "light", "dark"]),
     "apple-pi-notification-sound": z.strictObject({ muted: z.boolean(), sound: soundId }),

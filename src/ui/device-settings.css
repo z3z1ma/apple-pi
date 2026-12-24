@@ -2,6 +2,10 @@
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
+#device-settings p:not(.device-origin) {
+  font-family: var(--f-sans);
+  text-wrap: pretty;
+}
 #device-settings [role="alert"] {
   color: var(--fail);
 }
@@ -26,29 +30,55 @@
 .device-actions .btn {
   flex: auto;
 }
-.device-copy summary,
-.device-setup summary {
+.device-copy summary {
   cursor: pointer;
   color: var(--ink);
   font-weight: 500;
 }
-.device-copy :is(p, button),
-.device-setup :is(p, code) {
+.device-copy :is(p, button) {
   margin-top: var(--s2);
 }
-.device-setup code,
+.device-network {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  gap: var(--s2);
+}
+.device-network select {
+  text-overflow: ellipsis;
+}
+@media (pointer: coarse) {
+  #device-settings .device-network input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+.device-online::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: var(--s2);
+  border-radius: 50%;
+  background: var(--ok);
+  vertical-align: 1px;
+}
 .device-origin {
   display: block;
   font: var(--mono-s)/1.5 var(--f-mono);
   user-select: all;
 }
-.device-setup code,
+.device-setup,
 .device-pair {
   padding: var(--s3);
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--bg-2);
 }
+.device-setup,
 .device-pair,
 #device-settings li {
   display: grid;

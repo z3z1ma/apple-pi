@@ -5,7 +5,9 @@ import { request } from "node:http";
 import { request as secureRequest, Server as SecureServer } from "node:https";
 import { createServer } from "node:net";
 import { execFileSync, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openStore } from "../src/store.ts";
@@ -26,7 +28,7 @@ const secret = /^[\w-]{43}$/;
 
 // Real HTTP on an ephemeral loopback port. Simulate the TLS terminator's Host;
 // no Tailscale, filesystem profile, agent engines or live workspace required.
-async function fixture(t, store = {}, tls = {}, managedBind) {
+async function fixture(t, store = {}, tls = {}, managedBind, editable = false) {
   const dir = mkdtempSync(join(tmpdir(), "paired-"));
   const previous = {};
   for (const key of ["APPLE_PI_PUBLIC_ORIGIN", "APPLE_PI_TLS_BIND", "APPLE_PI_TLS_KEY", "APPLE_PI_TLS_CERT"]) {
@@ -82,8 +84,8 @@ async function fixture(t, store = {}, tls = {}, managedBind) {
   });
   async function restart(publicOrigin = origin) {
     await server?.close();
-    if (!managedBind) process.env.APPLE_PI_PUBLIC_ORIGIN = publicOrigin;
-    server = await serve(host, 0, () => {}, managedBind);
+    if (!managedBind && !editable) process.env.APPLE_PI_PUBLIC_ORIGIN = publicOrigin;
+    server = await serve(host, 0, () => {}, editable ? undefined : managedBind);
   }
   await restart();
   function http(path, body, headers) {
@@ -222,6 +224,12 @@ test("deny peer, forwarded, member, agent and remote management and wrong-origin
   const { login, local, token, api, server, dir, peer } = await fixture(t);
   await local(await login("three"))("", undefined, 403);
   await local("agent")("/invite", {}, 403);
+  const access = { bind: "10.20.30.40:4740" };
+  await local("agent")("/access", access, 403);
+  await local(await login("three"))("/access", access, 403);
+  await local(token)("/access", access, 409); // fixed public origin
+  await api("devices/access", access, { authorization: `Bearer ${token}`, ...remote }, 403);
+  await api("devices/access", access, { authorization: `Bearer ${token}`, forwarded: "for=localhost" }, 403);
   await api("devices", undefined, { authorization: `Bearer ${token}`, "x-forwarded-for": "127.0.0.1" }, 403);
   await api("devices/pair", {}, {}, 403);
   await api("devices/pair", {}, { ...remote, origin: "https://evil.example" }, 403);
@@ -669,4 +677,67 @@ test("managed TLS binds pairing to the leaf, isolates mobile loopback sessions, 
   await tls("session", undefined, { ...web, authorization: `Bearer ${fresh.token}` }, 401);
   await tls("session", unused, web, 401);
   await tls("devices/launch", { credential, webPort }, {}, 401);
+});
+
+test("Devices enables TLS and pairing live, remembers the selection and drops stale grants on Turn off", async (t) => {
+  // Simulate an assigned VPN, never probe a real installation or listen off loopback.
+  const ip = "100.77.1.2",
+    bind = `${ip}:4740`,
+    address = `https://${bind}`;
+  const exists = fs.existsSync;
+  const stub = t.mock.method(fs, "existsSync", (path) => (/tailscale/i.test(String(path)) ? false : exists(path)));
+  syncBuiltinESMExports();
+  t.after(() => {
+    stub.mock.restore();
+    syncBuiltinESMExports();
+  });
+  t.mock.method(os, "networkInterfaces", () => ({ utun1: [{ address: ip, internal: false }] }));
+  const { manage, login, local, api, dir, securePort, restart } = await fixture(t, {}, {}, bind, true);
+  const before = await manage();
+  assert.equal(before.origin, null);
+  assert.equal(before.mobile.active, false);
+  assert.equal(before.mobile.addresses[0].host, ip);
+  await manage("/access", {}, 400);
+  await manage("/access", { bind: "0.0.0.0:4740" }, 409);
+  await manage("/access", { bind: "10.0.0.1:4740" }, 409);
+  await manage("/access", { bind });
+  assert.equal((await manage()).origin, address);
+  const leaf = new X509Certificate(readFileSync(join(dir, `private-tls-${ip}.pem`)));
+  const pin = createHash("sha256").update(leaf.raw).digest("base64url");
+  const tls = tlsClient(bind, () => ({
+    port: securePort(),
+    ca: leaf.toString(),
+    checkServerIdentity: (_, peer) => checkServerIdentity(ip, peer),
+  }));
+  const { id, uri } = await manage("/invite", {});
+  const key = new URL(uri).searchParams.get("key");
+  assert.match(key, secret);
+  const code = createHmac("sha256", key).update(`apple-pi/request/v2:${address}:${pin}`).digest("base64url");
+  const { claim } = await tls("devices/pair", { code, name: "Android" });
+  await manage("/approve", { id });
+  const { credential } = await tls("devices/claim", { claim });
+  await restart();
+  const owner = local(await login());
+  assert.equal((await owner()).mobile.bind, bind);
+  const launch = () => tls("devices/launch", { credential, webPort: 12345 });
+  const web = { host: "127.0.0.1:12345" };
+  const { token } = await tls("session", await launch(), web);
+  const unused = await launch();
+  await tls("devices/access", { bind: null }, { ...web, authorization: `Bearer ${token}` }, 403);
+  const pending = await owner("/invite", {});
+  await owner("/access", { bind: null });
+  assert.equal((await owner()).origin, null);
+  await owner("/invite", {}, 409);
+  await api("devices/pair", { code, name: "Other" }, { host: bind }, 403);
+  await owner("/access", { bind });
+  await owner("/approve", { id: pending.id }, 404);
+  await tls("session", unused, web, 401);
+  await tls("session", undefined, { ...web, authorization: `Bearer ${token}` }, 401);
+  assert.equal((await tls("session", await launch(), web)).person.id, "solo");
+  await owner("/access", { bind: null });
+  await restart();
+  const after = await local(await login())();
+  assert.equal(after.mobile.bind, null);
+  assert.equal(after.origin, null);
+  assert.equal(after.devices[0].id, id);
 });

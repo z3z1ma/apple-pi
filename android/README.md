@@ -21,7 +21,19 @@ The checksum detects a corrupted download. To check publisher continuity indepen
 
 ## Private IP without certificate setup
 
-Use v0.3.1 or later on **both** Android and the host. For example, if the host’s WireGuard address is `10.8.0.1`, start it with:
+### Desktop or local browser
+
+1. Connect both devices to the same trusted network or VPN. In a local owner window, open **Settings → Devices**. Pick the computer’s address that the phone can reach. For Tailscale, use its `100.x.x.x` address; you don't need Serve. For WireGuard use the tunnel address. The interface name is a hint, not a guarantee of reachability. Keep port `4740` unless it's in use or your network requires another port (1024–65535).
+2. Choose **Enable & pair**. Apple Pi starts a separate encrypted listener on that address without interrupting the workspace. Scan in Apple Pi for Android, compare the six digits, then approve on the computer. For an already configured address use **Pair phone**. If replacing a Serve URL with a private IP, this is a new pairing. Revoke the obsolete pairing and remove its saved entry on the phone once you've verified the new one.
+3. **Turn off** closes the private listener and clears its startup setting, not saved pairings. Cancelling a QR code does not turn off access. Re-enable the same address and port to reconnect; to permanently remove a device use **Revoke…**. Switching addresses requires a new pairing.
+
+Apple Pi remembers the exact address and port in `mobile-access.json` in the host profile. At startup, if the address is unavailable, Apple Pi stays local rather than switching networks. Reconnect to the VPN and choose **Retry**, or turn it off and select a new address. **Refresh** rescans interfaces. If the host is listening but the phone cannot connect, check the route, VPN access rules and firewall. No public address or wildcard binding is offered. Use a stable private IP and restrict the port to trusted devices.
+
+Startup overrides (`--bind`, `APPLE_PI_PUBLIC_ORIGIN`, custom TLS) take precedence over the saved choice and are not edited from Settings. A saved private listener takes precedence over automatic Serve discovery. If Serve is already detected and you want direct IP instead, stop the dedicated Serve route and refresh after five seconds. Do not change unrelated proxy routes.
+
+### Terminal or older desktop
+
+Use v0.3.1 or later on **both** Android and the host. If **Enable & pair** isn't available in your build, use the CLI. For example, if the host’s WireGuard address is `10.8.0.1`, start it with:
 
 ```sh
 apple-pi --headless --bind 10.8.0.1:4740
@@ -36,7 +48,7 @@ In another terminal on that computer run `apple-pi pair`. On Android, choose **E
 
 ## Give the host a private HTTPS address
 
-Without `--bind`, Apple Pi advertises **one origin per host** for mobile pairing, in this order: `APPLE_PI_PUBLIC_ORIGIN` → an active, dedicated Tailscale Serve route to this host → an explicitly configured direct TLS listener. Set environment variables on the **host process at startup**, not just in the pairing terminal. Use a different address per host. Allow only trusted devices through your firewall or VPN policy. Never expose the host publicly or share its origin with another app.
+Without `--bind` or a saved private address, Apple Pi advertises **one origin per host** for mobile pairing, in this order: `APPLE_PI_PUBLIC_ORIGIN` → an active, dedicated Tailscale Serve route to this host → an explicitly configured direct TLS listener. Set environment variables on the **host process at startup**, not just in the pairing terminal. Use a different address per host. Allow only trusted devices through your firewall or VPN policy. Never expose the host publicly or share its origin with another app.
 
 Choose one setup:
 
