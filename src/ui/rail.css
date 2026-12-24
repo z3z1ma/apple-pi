@@ -1981,8 +1981,7 @@ button.proc:active {
       display: none;
     }
   }
-  .rail:not(.rail-strip) .rail-spine .row.go[aria-current="true"],
-  .rail:not(.rail-strip) .rail-spine .rail-jump > button[aria-expanded="true"] {
+  .rail:not(.rail-strip) .rail-spine .row.go[aria-current="true"] {
     background: var(--line);
     color: var(--fg);
   }
@@ -2706,7 +2705,7 @@ button.proc:active {
   }
 }
 
-/* A route and a panel can both be active. Only the route gets the edge mark. */
+/* Mark the current destination even with navigation labels hidden. */
 @media (width > 760px) {
   .rail:not(.rail-strip) .rail-spine {
     & .place-labels {
@@ -2726,10 +2725,6 @@ button.proc:active {
       width: 3px;
       border-radius: 0 2px 2px 0;
       background: var(--ink);
-    }
-    & .rail-jump > button[aria-expanded="true"] {
-      background: var(--bg-3);
-      box-shadow: none;
     }
     &[data-labels] {
       & :is(.row.go, .rail-jump > button) {

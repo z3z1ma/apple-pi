@@ -36,8 +36,8 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
           <button
             className="section-toggle"
             data-section="instruments"
-            aria-label="Hide local instruments"
-            title="Hide local instruments"
+            aria-label="Hide instruments"
+            title="Hide instruments"
             onClick={() => {
               dismiss();
               document.querySelector<HTMLButtonElement>(".browse-instruments")?.focus({ preventScroll: true });

@@ -126,7 +126,9 @@ import {bindViewer} from './src/ui/identity.ts';
 import {Live} from './src/ui/facts.ts';
 import {Rail} from './src/ui/rail.tsx';
 import {Layout,loadLayout} from './src/ui/layout.tsx';
-import {useRoute} from './src/ui/route.ts';
+import {useRoute,go} from './src/ui/route.ts';
+import {Workspace} from './src/ui/views/host.tsx';
+window.go=go;
 import {CatchUpSummary} from './src/ui/catch-up-mark.ts';
 import {connectPreferences} from './src/ui/preferences.ts';
 import './src/ui/frame.css';
@@ -135,8 +137,9 @@ bindViewer({person:{id:'solo',role:'owner'},people:[]});
 window.writes=[];
 connectPreferences(window.prefs,async patch=>window.writes.push(patch));
 loadLayout();
-const state={cwd:'/work',host:{hostname:'local'},commands:[],terminals:[],browsers:[],extensions:[],views:[],
- trajectories:[{id:'a',name:'Anna',state:'idle',cwd:'/work',written:6,pending:0,created_at:new Date().toISOString()}],
+const state={cwd:'/work',host:{hostname:'local'},commands:[],terminals:[],browsers:[],extensions:[],
+ views:['one','two'].map(name=>({agent:'Anna',path:'/work/'+name+'.json',revision:'rev',created:new Date().toISOString(),changed:new Date().toISOString()})),
+ trajectories:['Anna','Ben'].map((name,i)=>({id:name,name,state:'idle',cwd:'/work',written:i?0:6,pending:0,created_at:new Date().toISOString()})),
  tasks:['ready','draft','blocked','closed','draft'].map((status,id)=>({status,id,participants:[]})),
  taskRuns:[{id:0,count:2},{id:1,count:1}],elicitations:[{id:1,status:'pending'}],
  supervisorRunning:true};
@@ -144,7 +147,7 @@ function App(){
  const {place}=useRoute();
  return <Live.Provider value={true}><CatchUpSummary.Provider value={{count:125}}>
  <div className="app"><div className="hostbar"/><div className="body">
- <Rail state={state} place={place} needs={[]}/><main className="main" tabIndex={0}>{place.view}</main><Layout panel={false}/>
+ <Workspace.Provider value={{state}}><Rail state={state} place={place} needs={[]}/></Workspace.Provider><main className="main" tabIndex={0}>{place.view}</main><Layout panel={false}/>
  </div></div></CatchUpSummary.Provider></Live.Provider>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
@@ -214,4 +217,24 @@ test("Places docks across navigation and Cmd+B leaves the agent column alone", a
   await page.setViewportSize({ width: 1080, height: 820 });
   await places.waitFor();
   assert.equal(await width(".rail-spine"), 184);
+});
+
+test("Agents and Instruments navigate, remember selections and never toggle the current view", async (t) => {
+  const { page, launch } = await workspace(t, rail);
+  await launch();
+  async function visit(label, path) {
+    const button = page.locator(`.go-to button[title="${label}"]`);
+    await button.click();
+    assert.equal(new URL(page.url()).pathname, path);
+    assert.equal(await button.getAttribute("aria-current"), "true");
+    assert.equal(await button.getAttribute("aria-expanded"), null);
+    assert.ok(await page.locator(".rail-scroll").isVisible());
+  }
+  await visit("Agents", "/agent/Anna");
+  await page.evaluate(() => window.go("/agent/Ben"));
+  await visit("Instruments", "/view/Anna/one");
+  await page.evaluate(() => window.go("/view/Anna/two"));
+  await page.locator('[title="Tasks"]').click();
+  for (let i = 0; i < 2; i++) await visit("Agents", "/agent/Ben");
+  for (let i = 0; i < 2; i++) await visit("Instruments", "/view/Anna/two");
 });

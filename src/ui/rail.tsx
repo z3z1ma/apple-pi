@@ -98,6 +98,7 @@ import {
   Mark,
   PinGlyph,
 } from "./marks.tsx";
+import { openPlace } from "./instruments.tsx";
 import { PlacesNav } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -1970,14 +1971,14 @@ function Navigation({
   state,
   place,
   unread,
-  tool,
+  model,
 }: {
   state?: HostState | undefined;
   place: Place;
   unread: number;
-  tool: ReturnType<typeof useToolRail>;
+  model: RailModel | null;
 }) {
-  const shortcuts = useRailShortcuts(tool, state, unread);
+  const shortcuts = useRailShortcuts(place, model, unread);
   const count = useContext(CatchUpSummary)?.count;
   const root = projectDestination(useViewRoot());
   const mapPath = nucleusPath(state, place);
@@ -2183,51 +2184,70 @@ function defaultNavigator(view: Place["view"]): Navigator | undefined {
   return undefined;
 }
 
-// The desktop column has a single owner. Its instrument panel is independent
-// of the phone drawer's section folds. Keep both lists mounted for their filters.
-function useToolRail(place: Place, compact: boolean, hasViews: boolean) {
-  const [shown, show] = useState<Navigator>();
-  const home = defaultNavigator(place.view);
-  useLayoutEffect(() => show(undefined), [place.view]);
-  const selected = shown ?? home;
-  const panel = selected === "place" && !hasViews ? undefined : selected;
-  function dismiss() {
-    // Return a borrowed column (e.g. Time events) or fold the native one.
-    if (panel === home) toggleRail();
-    else show(undefined);
-  }
-  return { active: compact ? undefined : panel, panel, show, dismiss };
+function localDestination(last: Place | undefined, model: RailModel) {
+  const agents = model.state.trajectories;
+  const previous =
+    last?.view === "trajectory" ? agents.find((t) => t.name === last.name || t.id === last.name) : undefined;
+  return previous ?? model.tree.shown[0] ?? agents[0];
 }
 
-function useRailShortcuts(tool: ReturnType<typeof useToolRail>, state: HostState | undefined, unread: number) {
+function agentDestination(last: Place | undefined, model: RailModel, directory: ReturnType<typeof useDirectory>) {
+  const peers = directory.data?.peers.filter((peer) => peer.online) ?? [];
+  if (last?.view === "network") {
+    const [host, id] = last.address.split("/");
+    if (peers.find((peer) => peer.id === host)?.agents.some((agent) => agent.id === id))
+      return paths.remote(last.address);
+  }
+  const agent = localDestination(last, model);
+  if (agent) return paths.trajectory(agent.name);
+  const peer = peers.find((peer) => peer.agents.length);
+  return peer && paths.remote(`${peer.id}/${peer.agents[0]!.id}`);
+}
+
+function instrumentDestination(last: Place | undefined, views: HostState["views"]) {
+  const previous =
+    last?.view === "place"
+      ? views.find((v) => paths.place(v.agent, v.path) === paths.place(last.agent, last.name))
+      : undefined;
+  return previous ?? views.find((v) => v.pinned) ?? views[0];
+}
+
+// Remember selections in this window, including visits via links and Back.
+function useRailShortcuts(place: Place, model: RailModel | null, unread: number) {
+  const state = model?.state;
   const suggested = useViewRoot();
   const agents = useSection("agents");
-  const { active, show, dismiss } = tool;
-  function jump(section: "agents" | "place") {
-    const expand = section === "agents" && !agents.expanded;
-    if (active === section && !expand) return dismiss();
+  const directory = useDirectory();
+  const lastAgent = useRef<Place | undefined>(undefined);
+  const lastInstrument = useRef<Place | undefined>(undefined);
+  const current = defaultNavigator(place.view);
+  useLayoutEffect(() => {
+    if (current === "agents") lastAgent.current = place;
+    if (current === "place") lastInstrument.current = place;
+  }, [current, place]);
+  function createAgent() {
+    const start = () => startAgentIn({ suggested });
+    if (state?.network) chooseMachine(start);
+    else start();
+  }
+  function visitAgents() {
+    if (!model) return;
+    const target = agentDestination(lastAgent.current, model, directory);
+    if (!target) return createAgent();
     openRail();
-    show(section);
-    if (expand) agents.setExpanded(true);
-    requestAnimationFrame(() => {
-      const target = section === "agents" ? "agents" : "instruments";
-      const button = document.querySelector<HTMLButtonElement>(`.rail [data-section="${target}"]`);
-      button?.scrollIntoView({ block: "start" });
-      button?.focus({ preventScroll: true });
-    });
+    if (!agents.expanded) agents.setExpanded(true);
+    if (target !== location.pathname) go(target);
+  }
+  function visitInstruments() {
+    openRail();
+    const target = instrumentDestination(lastInstrument.current, state?.views ?? []);
+    if (target && paths.place(target.agent, target.path) !== location.pathname) openPlace(target.agent, target.path);
   }
   return {
     add: (
       <div className="rail-jump">
         {" "}
-        <button
-          className="spine-add"
-          title="New agent"
-          aria-label="Start an agent"
-          onClick={() =>
-            state?.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })
-          }
-        >
+        <button className="spine-add" title="New agent" aria-label="Start an agent" onClick={createAgent}>
           <svg viewBox="0 0 18 18">
             <path d="M9 3v12M3 9h12" />
           </svg>
@@ -2250,12 +2270,12 @@ function useRailShortcuts(tool: ReturnType<typeof useToolRail>, state: HostState
       <div className="rail-jump">
         {" "}
         <button
-          className="browse-agents"
-          title={active === "agents" && agents.expanded ? "Hide agents" : "Show agents"}
-          aria-label={active === "agents" && agents.expanded ? "Hide agents" : "Show agents"}
+          className="row go browse-agents"
+          title="Agents"
+          aria-label="Agents"
           aria-description={unread ? `${unread} unread messages` : undefined}
-          aria-expanded={active === "agents" && agents.expanded}
-          onClick={() => jump("agents")}
+          aria-current={current === "agents"}
+          onClick={visitAgents}
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M3 3.5h9v8H7L3 14zm12 4h2V17l-4-2H9" />
@@ -2269,11 +2289,11 @@ function useRailShortcuts(tool: ReturnType<typeof useToolRail>, state: HostState
         {" "}
         {Boolean(state?.views.length) && (
           <button
-            className="browse-instruments"
-            title={active === "place" ? "Hide instruments" : "Local instruments"}
-            aria-label="Local instruments"
-            aria-expanded={active === "place"}
-            onClick={() => jump("place")}
+            className="row go browse-instruments"
+            title="Instruments"
+            aria-label="Instruments"
+            aria-current={current === "place"}
+            onClick={visitInstruments}
           >
             <svg viewBox="0 0 18 18">
               <rect x="2" y="2" width="14" height="14" rx="2" />
@@ -2296,12 +2316,9 @@ type RailProps = {
   setFilter: (filter: string) => void;
   setOpen: (id: string, open: boolean) => void;
 };
-function railContent(
-  { compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps,
-  dismiss: () => void,
-) {
+function railContent({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
   return {
-    instruments: <PlacesNav dismiss={dismiss} />,
+    instruments: <PlacesNav dismiss={toggleRail} />,
     needs: state && <NeedsYou state={state} needs={needs} />,
     agents: (
       <section className="roster" data-busy-workspace={(model?.tree.shown.length ?? 0) > 9 || undefined}>
@@ -2385,23 +2402,24 @@ function PlacesSpine({ children }: { children: ReactNode }) {
 }
 function RailDrawer({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
   const sections = useSections(place.view);
-  const tool = useToolRail(place, compact, Boolean(state?.views.length));
+  const panel = defaultNavigator(place.view);
+  const active = compact ? undefined : panel;
   const unread = useUnreadMessages(model);
-  const navigation = <Navigation tool={tool} state={state} place={place} unread={unread} />;
-  const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen }, tool.dismiss);
+  const navigation = <Navigation model={model} state={state} place={place} unread={unread} />;
+  const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen });
   return (
     <div id="drawer" className="drawer" popover="auto">
       <nav
         className="rail"
-        data-solo={!tool.active || undefined}
-        data-context={tool.active === "agents" ? undefined : tool.active}
+        data-solo={!active || undefined}
+        data-context={active === "agents" ? undefined : active}
         aria-label="Places"
       >
         <PlacesSpine>
           {navigation}
-          {compact && tool.panel && <RailToggle compact />}
+          {compact && panel && <RailToggle compact />}
         </PlacesSpine>
-        <div className="rail-scroll" data-custom={tool.active === "agents" || undefined}>
+        <div className="rail-scroll" data-custom={active === "agents" || undefined}>
           {!compact && <ContextSlot place={place} />}
           <Sections.Provider value={sections}>
             {sections.rows.map((id) => (
