@@ -128,7 +128,7 @@ export function reviews(db: DatabaseSync) {
   const output = db.prepare(
     "SELECT 1 FROM supervisor_progress,supervisor_schedule WHERE enabled AND tokens>0 AND output>=tokens",
   );
-  const active = db.prepare("SELECT 1 FROM supervisor_reviews WHERE status='running'");
+  const active = db.prepare("SELECT id,supervisor,started FROM supervisor_reviews WHERE status='running'");
   const previous = db.prepare(`SELECT agent FROM supervisor_review_runs r JOIN supervisor_reviews q ON q.id=r.review_id
     ORDER BY run_id DESC LIMIT 1`);
   const workspace = db.prepare("INSERT INTO supervisor_reviews(trigger) VALUES (?) RETURNING *");
@@ -144,6 +144,12 @@ export function reviews(db: DatabaseSync) {
   return {
     workspaceReport: () => (latest.get()?.id as string | undefined) ?? null,
     supervisorRunning: () => !!active.get(),
+    activeReview: () => active.get() as { id: number; supervisor: string; started: string } | undefined,
+    interruptReview(id: number) {
+      db.prepare(
+        `UPDATE supervisor_reviews SET status='interrupted', ended=${now} WHERE id=? AND status='running'`,
+      ).run(id);
+    },
     supervisorRevision: () => String(revision.get()!.value),
     reviewed: (run: string) => !!reviewed.get(run),
     enqueueReview(agent?: string) {

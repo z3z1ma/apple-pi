@@ -3,6 +3,7 @@ import { installationId } from "./installation.ts";
 import { maintenanceReminders } from "./core/maintenance.ts";
 import { isDeepStrictEqual } from "node:util";
 import { estimateStackTokens } from "./stack-validation.ts";
+import { reviewClock, requireReviewTime } from "./review-clock.ts";
 import { supervisorPrompt } from "./supervisor.ts";
 import { hostRoster } from "./host-roster.ts";
 import { createProviderTransport } from "./provider-transport.ts";
@@ -116,7 +117,7 @@ interface Live {
   // The run's latest response, when it was a provider error.
   failure?: undefined | { inference: number; error: string; tokens: number; contextWindow: number; overflow: boolean };
   stopping?: undefined | Promise<{ running: boolean; ended: number[] }>;
-  stoppingTask?: boolean;
+  stoppingRun?: boolean;
   stops: number;
   runStarted?: number;
   finalReply?: boolean;
@@ -1041,6 +1042,8 @@ export async function createHost({
         }
         const live = await terminalCaller(caller);
         const params = network.watches ? await network.watches.prepare(input, signal) : input;
+        if (live.stopping) throw new Error("Run stopping.");
+        if (live.trajectory.id === supervisorId) requireReviewTime(store);
         if (!armSelect(store, live.trajectory.id, params)) {
           live.handoff = "yield";
           const text = "The human dismissed the question. Yielded without arming a wait.";
@@ -1578,6 +1581,22 @@ export async function createHost({
   function checkScriptMail(id: string) {
     for (const [wait, check] of store.scriptSelects) if (wait.trajectory_id === id) check(Date.now());
   }
+  const reviewDeadline = reviewClock(
+    store,
+    () => {
+      checkSupervisor();
+      emitState();
+    },
+    ({ id, supervisor }) => {
+      void interruptSupervisor(id, supervisor);
+    },
+  );
+  async function interruptSupervisor(id: number, supervisor: string) {
+    const live = await liveOf(supervisor);
+    if (closed || !live?.runId || live.stopping || store.activeReview()?.id !== id) return;
+    store.cancelSelect(supervisor);
+    await cancelRun(live, live.runId, `Review #${id} exceeded five minutes.`);
+  }
   const selectShutdown = new AbortController();
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   // State changes are coalesced by emitState; timeouts get their own timer. No idle session or tool is needed.
@@ -1587,7 +1606,7 @@ export async function createHost({
     network.connection?.watches.changed();
     const now = Date.now();
     if (store.expireClaims(now)) emitState();
-    let deadline = store.nextClaimExpiry();
+    let deadline = Math.min(store.nextClaimExpiry(), reviewDeadline(now));
     for (const check of store.scriptSelects.values()) deadline = Math.min(deadline, check(now));
     for (const wait of store.selectWaits()) {
       const trajectory = store.trajectoryById(wait.trajectory_id);
@@ -1997,10 +2016,10 @@ export async function createHost({
   async function stopLive(live: Live, reason: string): Promise<{ running: boolean; ended: number[] }> {
     live.stops++;
     if (live.stopping) {
-      const taskOnly = live.stoppingTask;
+      const runOnly = live.stoppingRun;
       await live.stopping;
-      // A concurrent trajectory Stop still owns all of its commands, not just those from the cancelled task.
-      return taskOnly ? stopLive(live, reason) : { running: false, ended: [] };
+      // A concurrent trajectory Stop still owns all of its commands, not just those from the cancelled run.
+      return runOnly ? stopLive(live, reason) : { running: false, ended: [] };
     }
     live.stopping = (async () => {
       const running = store.trajectoryById(live.trajectory.id)!.state === "running";
@@ -2016,20 +2035,24 @@ export async function createHost({
   async function cancelTaskRun(runId: string, trajectoryId: string) {
     const live = await liveOf(trajectoryId);
     if (!live || live.runId !== runId) return;
+    await cancelRun(live, runId, "Task execution cancelled.");
+  }
+
+  async function cancelRun(live: Live, runId: string, detail: string) {
     if (live.stopping) {
       await live.stopping;
       return;
     }
     live.stops++;
-    live.stoppingTask = true;
+    live.stoppingRun = true;
     live.stopping = (async () => {
       await live.session.abort();
       sync(live);
-      endUnsettledTurn(live, runId, { outcome: "cancelled", detail: "Task execution cancelled." });
+      endUnsettledTurn(live, runId, { outcome: "cancelled", detail });
       return { running: true, ended: [] };
     })().finally(() => {
       live.stopping = undefined;
-      live.stoppingTask = false;
+      live.stoppingRun = false;
     });
     await live.stopping;
     // If its prospective owner changed during this run, unrelated pending work may proceed.
