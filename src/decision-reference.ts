@@ -1,34 +1,26 @@
 // Installed alongside host.md and views.md. Examples are local to the reader's workspace.
 export const decisionReference = `# Decisions
 
-Use elicit to contact people. Ask with a title for a prose reply, or add options or fields for a structured answer. For a one-way update use elicit({notice:"The build is ready.",to:"person:alex"}). A notice accepts only notice, to, refs and task. It returns a message reference, not a decision to wait for. A view’s Choice control records in-place feedback only; it does not notify people, enter Needs you or answer a decision. No meeting, task or review is required. The host never starts a panel for you.
+## Contact people
 
-## Ask, read, wait
+- elicit({title:"Release name?"}) asks for text, e.g. {"answer":"Sol"}. Add options:["A","B"] for a choice, e.g. {"choice":"B"}, or fields for typed answers. Use to:"person:alex" for one decider (not private), otherwise attention is shared. task defaults to the current task if any; closing it cancels pending questions.
+- elicit({notice:"The build is ready.",to:"person:alex"}) is one-way. Only notice, to, refs and task are allowed. It returns a message reference. A view’s Choice control gives in-place feedback only; it neither notifies nor answers a decision.
+- Use the returned ID (HTTP JSON: elicitation.id). decision:42 and elicitation:42 are equivalent references. elicit({get:42}) reads status, spec, revision and room. For SQL see decisions by id and decision_revisions, decision_invitations, decision_contributions by decision_id.
+- select({events:[{elicitation:{id:42}}]}) waits for answer or cancellation, not silent dismissal. To include contributions use {elicitation:{id:42,after:0}}. Advance after to the last contribution ID, not the revision. Compare contributionRevision to the current revision.
 
-- elicit({title:"What should we call this release?"}) → text field answer.
-- elicit({title:"Which region?",options:["US","Europe","Both"],to:"person:alex"}) → choice field choice, e.g. {"choice":"Europe"}.
-- elicit({title:"Try the pilot?",fields:[{id:"pilot",kind:"boolean",label:"Enable for staff"}]}) → {"pilot":true} or {"pilot":false}.
-- Omit to for shared attention. A named target controls who can decide, not who can read or advise. Use task to associate an open task; otherwise the current task applies if any. Closing the task cancels its pending questions.
-- Substitute the returned id (elicitation.id in the structured HTTP response) for 42 below. decision:42 and elicitation:42 reference the same question. elicitation_get({id:42}) reads its status, spec, revision and room (revisions, contributions, invitations).
-- select({any:[{elicitation:{id:42}}]}) waits for answer or cancellation. Silent dismissal does not wake this wait. Check status and the current revision before relying on the result. Only an answered record's top-level answer is the human choice. Feedback is separate. Neither a draft, a contribution's answer, a recommendation nor silence counts. Execution is separate; stay within the human's authorization.
+Only the top-level answer of an answered decision is the human choice. Check status and revision. Feedback, drafts, advice, defaults and silence are not authorization. Execution is separate.
 
-To also wake on contributions use select({any:[{elicitation:{id:42,after:0}}],timeout_ms:60000}). Advance after to the last contribution ID seen, not the spec revision. A wake includes contributionRevision alongside the current revision; advice may be about an earlier question.
+## Contribute
 
-## Add perspectives when useful
+Invite peers via send with refs:["decision:42"]. Only UI invitations populate room.invitations. A person can answer immediately; gather any prerequisite advice before asking. To publish as yourself on the example below:
 
-Invite agents via peer mail. Example: send({to:["Kit"],message:"Check the peak load estimate in decision:42. Publish any objection there with evidence.",refs:["decision:42"],wake:true}). To point a person to the discussion without requiring a reply, use elicit({notice:"The rollout discussion is open.",to:"person:alex",refs:["decision:42"]}). Neither peer mail nor a notice publishes a contribution or populates room.invitations, which records invitations sent from the decision UI.
+    send({to:["decision:42"],revision:1,message:"On-call coverage ends in six hours.",answer:{percent:10,hours:6},refs:["observation:18"]})
 
-Read the question first. To publish as yourself on the rollout example below:
+Use only the local decision destination, current revision, message (1–12,000 nonblank characters) and optional refs, answer (valid field values, partial but nonempty), replyTo (contribution ID on this revision) or path (self-contained HTML relative to cwd). No wake, request or extra recipients. Preserve attribution and dissent. Use separate mail for handoffs.
 
-    send({to:["decision:42"],revision:1,message:"Start small: on-call coverage ends in six hours.",answer:{percent:10,hours:6},refs:["observation:18"]})
+## Interactive decisions
 
-Use only the local decision destination, revision, message (1–12,000 nonblank characters) and optional refs, answer, replyTo or path. No wake, request or extra recipients. Optional answer uses field IDs and valid values; partial but not empty is fine. Include replyTo with a contribution ID on this revision to reply, or path with a self-contained HTML file (relative to your cwd) to contribute another presentation. Cite real evidence; don't attribute your summary to someone else. A contribution is shared advice, not a request, vote or approval. Use separate mail for a handoff.
-
-If you want first impressions before discussion, spawn fresh agents with just the evidence and ask each to send you a written assessment before reading the others. Then ask them to publish in their own words. This is a convention, not enforced blindness or confidentiality. A fork inherits context. Bound expense and waits; missing responses aren't agreement. If advice must precede the question, gather it before elicit: a person can answer immediately.
-
-## Author an interactive decision
-
-Write decision.json and traffic.html side by side with Bash. Use elicit({path:"decision.json"}) if the files are in your trajectory cwd, otherwise pass an absolute path or one relative to that cwd. Do not combine path with inline title, description, refs, fields, visual or options. The host snapshots the resolved spec; later file edits don't change it.
+Write decision.json and traffic.html side by side. elicit({path:"decision.json"}) snapshots the resolved spec. Use an absolute path or one relative to your trajectory cwd; omit inline question properties.
 
 ~~~json
 {
@@ -62,7 +54,7 @@ Write decision.json and traffic.html side by side with Bash. Use elicit({path:"d
 </script>
 ~~~
 
-Presentations are untrusted, self-contained HTML with inline scripts and embedded data. No network, host operations, external libraries, file reads or credentials. No submission API. propose offers a nonempty answer (partial is fine) keyed by field ID for validation and review outside the frame. onDraft receives a snapshot of answer values each time the human chooses to share, not continuous edits; expect missing fields. It returns an unsubscribe function. Don't require sharing, imitate host controls, or auto-propose on draft changes. Keep the native form meaningful on its own. Label assumptions, units and estimates. Test keyboard, narrow widths and limits.
+Presentations are untrusted, self-contained HTML with inline scripts and data. No network, host operations, external libraries, file reads, credentials or submission API. propose offers a nonempty, possibly partial answer for validation and review outside the frame. onDraft returns an unsubscribe function and receives snapshots only when the human shares; expect missing fields. Don't require sharing, imitate host controls or auto-propose on draft changes. Keep the native form meaningful alone.
 
 ## Manifest contract
 
@@ -73,7 +65,7 @@ Presentations are untrusted, self-contained HTML with inline scripts and embedde
 
 ## Change course
 
-As requester, replace a pending spec with elicit({revise:42,revision:1,reason:"Capacity changed",path:"decision.json"}). Omit task and to when revising; the audience and task stay fixed. Use the revision you read, not the desired next number. Earlier specs and advice remain attributed to their revisions. On conflict, reread rather than blindly retry. To withdraw your pending request use elicitation_cancel({id:42,revision:2}).
+Replace your pending spec with elicit({revise:42,revision:1,reason:"Capacity changed",path:"decision.json"}). Omit task and to; they stay fixed. Use the current revision, rereading on conflict. Earlier specs and advice remain attributed. Withdraw with elicit({cancel:42,revision:2}).
 
-After an answer, report evidence with decision_update({decision:"decision:42",kind:"outcome",body:"The pilot stayed under budget.",refs:["observation:19"]}). Other kinds: implementation, concern, revisited. Only revisited accepts and requires a successor: ask a new question first, then name e.g. successor:"decision:43". Updates don't overwrite the answer, execute work or alert anyone. See host.md for script access and views.md for general-purpose views.
+After an answer, record({decision:"decision:42",kind:"outcome",body:"The pilot stayed under budget.",refs:["observation:19"]}) reports evidence without changing the answer, executing work or notifying anyone. Other kinds: implementation, concern, revisited. Only revisited requires and accepts successor:"decision:43" (ask the new question first). For script names and parameters see host.md.
 `;
