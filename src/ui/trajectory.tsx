@@ -1,3 +1,4 @@
+import { actionKey } from "./action-title.ts";
 import type { CommandIndex } from "./record-tail.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
@@ -310,6 +311,10 @@ const ACKNOWLEDGED = new Set([
   "task_join",
   "task_leave",
   "task_status",
+  "task_draft",
+  "task_ready",
+  "task_block",
+  "task_close",
   "task_rename",
 ]);
 
@@ -545,7 +550,13 @@ function Gists({ args }: { args: Record<string, unknown> }) {
       <span key={key} className="gist">
         {key}{" "}
         <Gist
-          value={typeof value === "string" ? value : Array.isArray(value) ? value.join(", ") : JSON.stringify(value)}
+          value={
+            typeof value === "string"
+              ? value
+              : Array.isArray(value) && value.every((v) => typeof v === "string")
+                ? value.join(", ")
+                : JSON.stringify(value)
+          }
         />
       </span>
     ));
@@ -565,7 +576,9 @@ function operationTarget(block: any, rest: Record<string, unknown>): string | nu
 }
 
 function acknowledged(block: any, outcome: Outcome | undefined) {
-  return Boolean(outcome && ACKNOWLEDGED.has(block.name) && !outcome.message.isError && !outcome.value.includes("\n"));
+  return Boolean(
+    outcome && ACKNOWLEDGED.has(actionKey(block)) && !outcome.message.isError && !outcome.value.includes("\n"),
+  );
 }
 
 function OperationTitle({

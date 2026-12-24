@@ -68,9 +68,19 @@ const tools: Record<string, string> = {
   stats: "Read usage",
   task_usage: "Check task cost",
   task_join: "Join task",
+  task_leave: "Leave task",
+  task_rename: "Rename task",
+  task_status: "Change task status",
+  task_results: "Read task results",
+  task_draft: "Return task to draft",
+  task_ready: "Mark task ready",
+  task_block: "Block task",
+  task_close: "Close task",
   task_create: "Create task",
   decision_update: "Update decision",
   elicit: "Contact person",
+  elicitation_get: "Read decision",
+  elicitation_cancel: "Cancel decision",
   exit: "Finish run",
   verify: "Verify file",
 };
@@ -131,9 +141,27 @@ function shellSummary(command: string) {
   if (ops.size > 1) ops.delete("Run Git");
   return { ops, partial };
 }
-export function actionTitle(call: { name: string; arguments?: Record<string, unknown> }) {
+type Call = { name: string; arguments?: Record<string, unknown> };
+
+// Presentation only: keep the actual tool name and arguments intact in the record.
+export function actionKey({ name, arguments: args }: Call) {
+  if (!args) return name;
+  if (name === "task" && typeof args.action === "string") return `task_${args.action.trim().toLowerCase()}`;
+  if (name === "record") {
+    if (args.decision !== undefined) return "decision_update";
+    if (args.from !== undefined) return "link";
+    return "observe";
+  }
+  if (name === "elicit") {
+    if (args.get !== undefined) return "elicitation_get";
+    if (args.cancel !== undefined) return "elicitation_cancel";
+  }
+  return name;
+}
+
+export function actionTitle(call: Call) {
   const command = call.arguments?.command;
-  if (typeof command !== "string") return label(tools, call.name) ?? call.name.replaceAll("_", " ");
+  if (typeof command !== "string") return label(tools, actionKey(call)) ?? call.name.replaceAll("_", " ");
   const { ops, partial } = shellSummary(command);
   const [one, two] = [...ops].sort((a, b) => importance(b) - importance(a));
   const tail = ops.size > 2 ? ` +${ops.size - 2}` : partial ? " …" : "";

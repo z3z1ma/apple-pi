@@ -1,4 +1,5 @@
 // A presentation-only projection: never change the recorded turns, items, or entry IDs.
+import { actionKey } from "./action-title.ts";
 import { bareName, isHumanName } from "../core/trajectory-name.ts";
 import type { CommandRecord, StoredEntry } from "./api.ts";
 import {
@@ -82,7 +83,7 @@ export const humanVisibleCalls = (item: Item) =>
   callsOf(assistantOf(item)).filter(
     (call) =>
       (call.name === "exit" && !emptyFinish(item, call)) ||
-      call.name === "elicit" ||
+      actionKey(call) === "elicit" ||
       (call.name === "send" && humanSend(item, call)),
   );
 export const humanFacing = (item: Item) =>

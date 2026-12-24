@@ -36,9 +36,16 @@ export function decisionAnchors(db: DatabaseSync, requester: string, from: numbe
             THEN CAST(substr(body,22) AS INTEGER) END)
         END AS id
       FROM receipts
-      -- A revised legacy question also has an elicit receipt. Only its creation belongs in the transcript.
-      WHERE name!='elicit' OR coalesce(json_extract(details,'$.elicitation.revision'),
-        CASE WHEN json_valid(body) THEN json_extract(body,'$.revision') END,1)=1
+      -- Only creation belongs here. Reads include a room, cancellation returns a settled
+      -- decision, and revisions increment revision. Older receipts can omit these fields.
+      WHERE name!='elicit' OR (
+        coalesce(json_extract(details,'$.elicitation.revision'),
+          CASE WHEN json_valid(body) THEN json_extract(body,'$.revision') END,1)=1
+        AND coalesce(json_extract(details,'$.elicitation.status'),
+          CASE WHEN json_valid(body) THEN json_extract(body,'$.status') END,'pending')='pending'
+        AND json_type(details,'$.elicitation.room') IS NULL
+        AND CASE WHEN json_valid(body) THEN json_type(body,'$.room') END IS NULL
+      )
     ), positions AS (
       SELECT 'elicitation' AS type, id, source_seq AS seq FROM elicitations
         WHERE requester_id=?1 AND source_seq BETWEEN ?2 AND ?3

@@ -156,14 +156,27 @@ function steps(db: DatabaseSync, id: string, first: number, last: number) {
 function cue(tool: string, args: Record<string, unknown>) {
   if (tool === "bash" || tool === "monitor") return args.command;
   if (tool === "introspect") return args.query;
-  if (tool === "send" && Array.isArray(args.to))
-    return `→ ${args.to.slice(0, 3).join(", ")}${args.to.length > 3 ? "…" : ""}`;
-  if (tool === "elicit" && typeof args.notice === "string") return noticeCue(args.to);
+  if (tool === "send") return mailCue(args);
+  if (tool === "elicit") return decisionCue(args);
+  if (tool === "task" && typeof args.action === "string") return `${args.action} ${args.id}`;
+  if (tool === "record") return recordCue(args);
   if (tool === "select") return waitCue(args);
   return argumentLabel(args);
 }
-function noticeCue(to: unknown) {
-  return `→ ${to ?? "human"}`;
+function mailCue(args: Record<string, unknown>) {
+  if (!Array.isArray(args.to)) return argumentLabel(args);
+  return `→ ${args.to.slice(0, 3).join(", ")}${args.to.length > 3 ? "…" : ""}`;
+}
+function decisionCue(args: Record<string, unknown>) {
+  if (typeof args.notice === "string") return `→ ${args.to ?? "human"}`;
+  if (typeof args.get === "number") return `get decision:${args.get}`;
+  if (typeof args.cancel === "number") return `cancel decision:${args.cancel}`;
+  return argumentLabel(args);
+}
+function recordCue(args: Record<string, unknown>) {
+  if (typeof args.decision === "string") return `${args.kind} ${args.decision}`;
+  if (typeof args.relation === "string") return `link · ${args.relation}`;
+  return args.subject ?? "observation";
 }
 function argumentLabel(args: Record<string, unknown>) {
   for (const key of [
@@ -188,12 +201,13 @@ function argumentLabel(args: Record<string, unknown>) {
   return undefined;
 }
 function waitCue(args: Record<string, unknown>) {
-  const group = args.any ?? args.all;
+  const group = args.events ?? args.any ?? args.all;
   if (!Array.isArray(group)) return typeof args.timeout_ms === "number" ? `${args.timeout_ms} ms` : undefined;
-  return group
+  const names = group
     .slice(0, 3)
     .map((item) => Object.keys(item ?? {})[0])
     .join(", ");
+  return args.mode === "all" || args.all ? `all: ${names}` : names;
 }
 function hint(tool: string, args: Record<string, unknown>) {
   const value = cue(tool, args);
