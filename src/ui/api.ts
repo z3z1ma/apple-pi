@@ -604,6 +604,8 @@ export const taskPreview = (task: number, path: string) =>
 export const taskFiles = (task: number, path: string, count: number) =>
   get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
+export const taskViews = (ids: number[], signal: AbortSignal) =>
+  get<Record<number, Instrument[]>>(`/api/tasks/instruments?ids=${ids.join(",")}`, { signal });
 export const instruments = (task: number, signal?: AbortSignal) =>
   get<Instrument[]>(`/api/tasks/${task}/instruments`, { signal: signal ?? null });
 export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);

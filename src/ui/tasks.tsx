@@ -17,7 +17,7 @@ import {
 import { GROUPS, taskLane } from "./task-lane.ts";
 import { matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
 import { TaskEditor } from "./task-editor.tsx";
-import { taskViewQueue } from "./task-view-queue.ts";
+import { movedAt, useTaskViews } from "./task-views.ts";
 import { paneGeneration } from "./pane.ts";
 import { session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
@@ -59,7 +59,7 @@ import {
 } from "./api.ts";
 import type { Need } from "./attention.ts";
 import { InstrumentView, openView, Path, taskHome, Workspace } from "./instruments.tsx";
-import { indexOf, Live, useMarkRoster } from "./facts.ts";
+import { Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
@@ -1169,47 +1169,6 @@ function groupDepths(tasks: TaskInfo[]) {
     depths.set(task.id, parentDepth === undefined ? 0 : parentDepth + 1);
   }
   return depths;
-}
-
-// When a task last moved: its creation, or the latest entry of an agent whose focus it is.
-function movedAt(state: HostState, task: TaskInfo) {
-  let latest = task.created_at;
-  const { byName } = indexOf(state);
-  for (const participant of task.participants) {
-    if (!participant.focused) continue;
-    const at = byName.get(participant.name)?.last_entry_at;
-    if (at && at > latest) latest = at;
-  }
-  return latest;
-}
-
-// Each task's views, read again when the task moves.
-function useTaskViews(state: HostState, tasks: TaskInfo[]) {
-  const [views, setViews] = useState(new Map<number, Instrument[]>());
-  const queue = useRef<ReturnType<typeof taskViewQueue<Instrument[]>> | null>(null);
-  useEffect(() => {
-    const reads = taskViewQueue(instruments, (updates) =>
-      setViews((prior) => {
-        // Missing and empty are the same in the register. Most directories
-        // have no instruments; don't commit a new map for each empty batch.
-        let next = prior;
-        for (const [id, list] of updates) {
-          if (!list.length && !prior.has(id)) continue;
-          if (next === prior) next = new Map(prior);
-          if (list.length) next.set(id, list);
-          else next.delete(id);
-        }
-        return next;
-      }),
-    );
-    queue.current = reads;
-    return () => reads.close();
-  }, []);
-  useEffect(() => {
-    if (!hostOwner()) return;
-    for (const task of tasks) queue.current!.request(task.id, movedAt(state, task));
-  }, [tasks, state.trajectories]);
-  return views;
 }
 
 // A running agent can finish while the owner types. Keep the form above the filtered rows,

@@ -347,6 +347,8 @@ export interface SupervisorSettings {
   effort: string;
 }
 
+export const taskViewBatchSize = 128;
+
 export interface HostState {
   supervisorSettings?: SupervisorSettings;
   workspaceReport?: string | null;
@@ -372,6 +374,8 @@ export interface HostState {
   tasks: TaskInfo[];
   /** Directly owned active runs, keyed by task ID. Older hosts omit this projection. */
   taskRuns?: { id: number; count: number }[];
+  /** Owner-only invalidations since host startup; an empty list also advertises batch discovery. */
+  taskViewChanges?: { id: number; revision: number }[];
   views: ViewInfo[];
   terminals: TerminalInfo[];
   browsers?: BrowserInfo[];

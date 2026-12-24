@@ -8,7 +8,7 @@ import { presenceRoom } from "./presence.ts";
 import { checkProject, viewRoot } from "./view-root.ts";
 import { browserAccess, checkMemberAccess } from "./browser-access.ts";
 import { currentPerson, currentSession, withSession } from "./people.ts";
-import { isCommandGeneration, type BrowserSession } from "./browser-contract.ts";
+import { isCommandGeneration, taskViewBatchSize, type BrowserSession } from "./browser-contract.ts";
 import { browseDirectories, directoryIdentity } from "./base-directory.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hostListeners } from "./host-listeners.ts";
@@ -27,6 +27,7 @@ import { discoverOperations, invokeOperation } from "./server-operations.ts";
 import {
   choose,
   listInstruments,
+  listTaskViews,
   pathFacts,
   readTaskFile,
   readViewSource,
@@ -796,6 +797,15 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       "GET",
       /^\/api\/tasks\/(\d+)\/links$/,
       ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1),
+    ],
+    [
+      "GET",
+      /^\/api\/tasks\/instruments$/,
+      ({ url }) => {
+        const ids = (url.searchParams.get("ids") ?? "").split(",");
+        if (ids.length > taskViewBatchSize) refuse(400, "Too many tasks.");
+        return listTaskViews(host, [...new Set(ids.map((id) => decisionInteger("task", id, 1)))]);
+      },
     ],
     ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
     [

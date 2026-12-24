@@ -1,3 +1,4 @@
+import { useTaskViews } from "./task-views.ts";
 import { useDesktopTabs } from "./desktop-driver.ts";
 import { localBrowser } from "./local-browser.tsx";
 import { personalKey, session, canReadUnderstanding } from "./identity.ts";
@@ -12,6 +13,7 @@ import {
   Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
   useContext,
+  useMemo,
   useEffect,
   useRef,
   useState,
@@ -1340,34 +1342,25 @@ function PaletteList({ state, mode, shown, at, setActive, run, query }: Navigati
     </ul>
   );
 }
-function useTaskViews(open: boolean, state: HostState | undefined) {
-  const [views, setViews] = useState<TaskView[]>([]);
+function usePaletteViews(open: boolean, state: HostState | undefined) {
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!open || !state) return;
-    const queue = state.tasks.filter((task) => task.status !== "closed");
-    const controller = new AbortController();
-    async function drain() {
-      while (queue.length && !controller.signal.aborted) {
-        const task = queue.shift()!;
-        const views = await api.instruments(task.id, controller.signal).catch(() => []);
-        if (!controller.signal.aborted && views.length)
-          setViews((prev) => [
-            ...prev.filter((v) => v.task !== task.id),
-            ...views.map((view) => ({ ...view, task: task.id })),
-          ]);
-      }
-    }
-    setViews([]);
-    const timer = setTimeout(() => {
-      for (let i = 0; i < 3; i++) void drain();
-    }, 240);
+    if (!open) return;
+    const timer = setTimeout(() => setReady(true), 240);
     return () => {
       clearTimeout(timer);
-      controller.abort();
+      setReady(false);
     };
   }, [open]);
-
-  return views;
+  const tasks = useMemo(
+    () => (open && ready ? state?.tasks.filter((task) => task.status !== "closed") : undefined),
+    [open, ready, state?.tasks],
+  );
+  const views = useTaskViews(state, tasks);
+  return useMemo(
+    () => tasks?.flatMap(({ id }) => (views.get(id) ?? []).map((view) => ({ ...view, task: id }))) ?? [],
+    [tasks, views],
+  );
 }
 function usePickedStack(open: boolean, picked: ChosenEntry | null) {
   const [stack, setStack] = useState<Stack>({});
@@ -1470,7 +1463,7 @@ function usePaletteLines(
   const stack = usePickedStack(open && !split, picked);
   const places = open && mode !== "search";
   const replies = useReplyDrafts(places && mode === "go");
-  const views = useTaskViews(places && filter === "Instruments", state);
+  const views = usePaletteViews(places && filter === "Instruments", state);
   const live = useContext(Live);
   const prompts = usePromptLines(open, mode, place);
   const workspace = useContext(Workspace);

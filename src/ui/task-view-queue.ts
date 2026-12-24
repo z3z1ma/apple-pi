@@ -1,49 +1,64 @@
-// One task can move again before its views arrive. Keep the newest revision per
-// task, limit simultaneous filesystem reads and commit at most once per frame.
+// Keep one batch in flight. A directory can change again before its listing
+// arrives: never publish an obsolete response, even while awaiting a frame.
 export function taskViewQueue<T>(
-  read: (id: number, signal: AbortSignal) => Promise<T>,
+  size: number,
+  read: (ids: number[], signal: AbortSignal) => Promise<Record<number, T>>,
   publish: (updates: Map<number, T>) => void,
 ) {
   const controller = new AbortController();
   const versions = new Map<number, string>();
   const waiting = new Set<number>();
   let updates = new Map<number, T>();
-  let active = 0;
+  let active = false;
   let frame: number | undefined;
   function flush() {
     frame = undefined;
     if (updates.size) publish(updates);
     updates = new Map();
   }
-  async function load(id: number) {
-    active++;
-    const version = versions.get(id);
+  function takeBatch() {
+    const batch = new Map<number, string>();
+    for (const id of waiting) {
+      waiting.delete(id);
+      batch.set(id, versions.get(id)!);
+      if (batch.size === size) break;
+    }
+    return batch;
+  }
+  async function pump() {
+    if (active || !waiting.size) return;
+    active = true;
+    const batch = takeBatch();
     try {
-      const result = await read(id, controller.signal);
-      if (controller.signal.aborted || version !== versions.get(id)) return;
-      updates.set(id, result);
+      const lists = await read([...batch.keys()], controller.signal);
+      if (controller.signal.aborted) return;
+      for (const [id, version] of batch) {
+        if (version === versions.get(id)) updates.set(id, lists[id]!);
+      }
       frame ??= requestAnimationFrame(flush);
     } catch {
-      // An unavailable instrument directory does not block the rest of the register.
+      // Retry on the next refresh, not in a tight loop while offline.
+      for (const [id, version] of batch) if (version === versions.get(id)) versions.delete(id);
     } finally {
-      active--;
-      pump();
-    }
-  }
-  function pump() {
-    while (active < 4 && waiting.size) {
-      const id = waiting.values().next().value!;
-      waiting.delete(id);
-      void load(id);
+      active = false;
+      void pump();
     }
   }
   return {
-    request(id: number, version: string) {
-      if (versions.get(id) === version) return;
-      versions.set(id, version);
-      updates.delete(id);
-      waiting.add(id);
-      pump();
+    request(wanted: Map<number, string>) {
+      for (const id of versions.keys()) {
+        if (wanted.has(id)) continue;
+        versions.delete(id);
+        waiting.delete(id);
+        updates.delete(id);
+      }
+      for (const [id, version] of wanted) {
+        if (versions.get(id) === version) continue;
+        versions.set(id, version);
+        updates.delete(id);
+        waiting.add(id);
+      }
+      void pump();
     },
     close() {
       waiting.clear();

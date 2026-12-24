@@ -386,6 +386,7 @@ export async function createHost({
       emitState();
     },
     directoryChanged: (id) => {
+      invalidateViews(id);
       watchInstruments(store.task(id));
       made?.tasksChanged(id);
     },
@@ -396,6 +397,14 @@ export async function createHost({
   // state change, so a view or the data it reads, rewritten by a script, reaches the interface without other host
   // activity. The watch covers the whole task directory: a watch started when a folder appears can go live after the
   // folder's first files are written, and then misses it.
+  // Keep immutable snapshots for stream deltas. Only a changed directory costs a new row;
+  // no paths, file reads or archive scan on ordinary state events.
+  const viewRevisions = new Map<number, { id: number; revision: number }>();
+  let taskViewChanges: NonNullable<HostState["taskViewChanges"]> | undefined;
+  function invalidateViews(id: number) {
+    viewRevisions.set(id, { id, revision: (viewRevisions.get(id)?.revision ?? 0) + 1 });
+    taskViewChanges = undefined;
+  }
   const instrumentWatches = new Map<number, ReturnType<typeof watchTree>>();
   const unwatch = (id: number) => {
     instrumentWatches.get(id)?.close();
@@ -404,6 +413,11 @@ export async function createHost({
   // Only retry failed watches on ordinary task events; never walk all tasks
   // (including the closed archive) on every send, observation or state write.
   const retryWatches = new Set<number>();
+  function changesListing(name: string | null) {
+    if (!name || name === "instruments") return true;
+    const parts = name.split(sep);
+    return parts.length === 2 && parts[0] === "instruments" && /\.(json|html)$/.test(parts[1]!);
+  }
   function watchInstruments({ id, dir, status }: ReturnType<Store["task"]>) {
     if (status === "closed") {
       unwatch(id);
@@ -416,6 +430,10 @@ export async function createHost({
         dir,
         (name) => {
           const [first, ...deeper] = (name ?? "").split(sep);
+          if (changesListing(name)) {
+            invalidateViews(id);
+            emitState();
+          }
           if (first === "task.md" && !deeper.length) tasks.refresh(id);
           if (first === "instruments" || (["operations", "services"].includes(first ?? "") && deeper.length <= 1)) {
             made?.taskChanged(id);
@@ -427,6 +445,7 @@ export async function createHost({
           retryWatches.add(id);
         },
       );
+      if (retryWatches.has(id)) invalidateViews(id);
       instrumentWatches.set(id, watcher);
       retryWatches.delete(id);
     } catch {
@@ -495,6 +514,7 @@ export async function createHost({
       bash: admission.reading(),
       commands: active,
       tasks: store.taskSummaries(),
+      taskViewChanges: (taskViewChanges ??= [...viewRevisions.values()]),
       taskRuns: store.taskExecution.activeCounts(),
       views: placed([
         ...views

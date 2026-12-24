@@ -18,6 +18,7 @@ export function eventEncoder(compact = false) {
           supervisorRunning: _running,
           supervisorSettings: _settings,
           workspaceReport: _report,
+          taskViewChanges: _taskViews,
           ...shared
         } = state;
         return { ...shared, browsers: [] };

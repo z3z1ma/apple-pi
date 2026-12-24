@@ -355,6 +355,18 @@ export async function listInstruments(host: Host, taskId: number) {
   return Promise.all(paths.map(async ({ name, path }) => ({ name, path, revision: revisionOf(await readFile(path)) })));
 }
 
+// Bound filesystem concurrency independently of the number of tasks in a request.
+// A missing task or a file disappearing mid-read affects only its own directory.
+export async function listTaskViews(host: Host, ids: number[]) {
+  const lists: Record<number, Awaited<ReturnType<typeof listInstruments>>> = {};
+  const pending = ids.values();
+  async function worker() {
+    for (const id of pending) lists[id] = await listInstruments(host, id).catch(() => []);
+  }
+  await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
+  return lists;
+}
+
 const viewName = /\.(json|html)$/i;
 const looseName = (path: string) =>
   basename(path)
