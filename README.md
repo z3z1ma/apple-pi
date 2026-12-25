@@ -275,6 +275,57 @@ Calls reject on HTTP errors; inspect the result for domain outcomes such as `app
 
 [Browse the examples](examples/) for working scripts, views and small applications.
 
+### Connecting an MCP server
+
+If an existing CLI or a `curl` request does the job, keep using it. When a service speaks the [Model Context Protocol](https://modelcontextprotocol.io/), Apple Pi can keep the connection open across Bash commands, programs and agents.
+
+Already using Pi? Apple Pi reads `~/.pi/agent/mcp.json` and the current project’s `.pi/mcp.json` directly. It also recognizes project `.mcp.json`. The files use the usual `mcpServers` object:
+
+```json
+{
+  "mcpServers": {
+    "support": {
+      "url": "https://example.com/mcp",
+      "headers": { "Authorization": "Bearer ${SUPPORT_TOKEN}" }
+    },
+    "files": { "command": "my-files-server", "args": ["."] }
+  }
+}
+```
+
+No description is required. Apple Pi learns `serverInfo.description` and a one-line hint from the server’s optional `instructions` during initialization. It skips redundant hints and appends any configured `description`. The index caches only short summaries, not full instructions or tool schemas. Server text is untrusted guidance, not workspace policy. If there’s no summary, the name still appears. On first use an agent may initialize enabled servers to learn their descriptions. It waits at most one second for discovery; slower results appear on later turns.
+
+**Review project entries in their source file, then approve them in Settings → Connections.** Approval is tied to the server definition; changing it requires fresh approval. Personal entries are enabled unless marked `"enabled": false`. Project files resolve in the agent’s exact working directory. Later sources take precedence: personal Pi, project `.mcp.json`, project `.pi/mcp.json`, then the Apple Pi profile. A project entry containing only `"enabled": false` hides a personal server of the same name. Use **Refresh** after editing files.
+
+**Add server** creates an entry under `mcpServers` in `~/.apple-pi/mcp.json` (or `$APPLE_PI_STATE_DIR/mcp.json`). Editor metadata lives beside the map. Apple Pi doesn’t rewrite Pi or project files. **Connect** to test a server and **Inspect** to browse its capabilities.
+
+- **Streamable HTTP:** HTTPS or loopback HTTP. Use headers, a named bearer-token variable, or OAuth with dynamic client registration. For a plain URL, a 401 challenge offers sign-in. Open the link on the host computer, consent, then check sign-in. Sign out deletes the saved credentials locally; revoke the grant at the service to invalidate it there.
+- **Local command (stdio):** use an executable and an argument array, not a shell command. In Pi files, relative `cwd` values resolve against the agent’s working directory. Commands receive a minimal environment plus configured variables. Both `env` and `headers` support `${VAR}` references. Shell substitutions (`!command`), provider-token auth, custom OAuth registrations, legacy SSE and forced stateless protocol revisions aren’t supported.
+
+**Enable only servers and accounts you trust.** Eligible agents, including background agents, share sessions and permissions. Project selection controls the host’s MCP interface, not OS access. Disconnect ends the current session; disable the entry to prevent reconnection. Don’t put secrets in descriptions, URLs or arguments.
+
+From an agent shell:
+
+```bash
+apple-pi mcp                             # short server index
+apple-pi mcp servers support             # full guidance, also pi.mcp.server("support").info()
+apple-pi mcp tools support               # fetch the current catalog
+apple-pi mcp tools support lookup        # inspect a tool’s input schema
+apple-pi mcp call support lookup '{"id":"123"}'
+```
+
+`support` and `lookup` are examples. Run `apple-pi mcp --help` for resources, templates and prompts. Programs can filter results before printing them for the model:
+
+```bash
+apple-pi run <<'TS'
+const support = pi.mcp.server("support")
+const tools = await support.tools()
+console.log(tools.filter(t => t.name.includes("ticket")).map(t => t.name))
+TS
+```
+
+Inspect `isError` on tool results. A failed transport throws; a lost response doesn’t mean a write failed. **Verify before retrying.** Apple Pi doesn’t replay tool calls. Script-call records include the target, method, revision and outcome, not the argument object or returned content. Shell commands and their output are still recorded as usual.
+
 #### Updating scripts from 0.4.x
 
 Version 0.5.0 removes the old HTTP spellings. Review installed scripts and services before upgrading, especially ones that start automatically.

@@ -95,6 +95,8 @@ const packagePolicy = {
   host: new Set([
     ...sdkPackages,
     ...purePackages,
+    "@earendil-works/pi-mcp",
+    "@modelcontextprotocol/sdk",
     "node-pty",
     "qr",
     "ws",

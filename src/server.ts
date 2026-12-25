@@ -23,7 +23,7 @@ import { readPublicOrigin } from "./startup-config.ts";
 import type { Host } from "./host.ts";
 import type { DecisionHistoryFilter, HostEvent, HostState } from "./browser-contract.ts";
 import { usageGroups, usagePeriods, type UsageGroup, type UsagePeriod } from "./core/usage-history.ts";
-import { discoverOperations, invokeOperation } from "./server-operations.ts";
+import { connected, discoverOperations, invokeOperation } from "./server-operations.ts";
 import {
   choose,
   listInstruments,
@@ -322,6 +322,40 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       },
     ],
     ["GET", /^\/api\/models$/, () => host.models],
+    [
+      "GET",
+      /^\/api\/mcp-settings$/,
+      () => {
+        const root = currentSession()!.cwd;
+        host.mcp.refresh(root);
+        return host.mcp.settings(root);
+      },
+    ],
+    ["POST", /^\/api\/mcp-settings$/, ({ body }) => host.mcp.change(body, currentSession()!.cwd)],
+    [
+      "GET",
+      /^\/api\/mcp$/,
+      async ({ caller, url }) => {
+        const cwd = caller === null ? viewRoot(host, url) : host.acting(caller).cwd;
+        if (caller !== null) await host.mcp.discover(cwd);
+        return { servers: host.mcp.servers(cwd) };
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/mcp\/([^/]+)$/,
+      ({ caller, body, params: [name], response, url }) =>
+        connected(response, (signal) =>
+          host.mcp.invoke(
+            caller === null ? null : host.acting(caller),
+            name!,
+            body,
+            signal,
+            url.searchParams.get("revision"),
+            currentSession()?.cwd,
+          ),
+        ),
+    ],
     ["GET", /^\/api\/providers$/, () => host.login.list()],
     ["POST", /^\/api\/provider-login$/, ({ body }) => host.login.request(currentSession()!.sessionId, body)],
     [
@@ -411,7 +445,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       "GET",
       /^\/api\/skills$/,
       async ({ caller, url }) => {
-        const root = caller === null ? viewRoot(host, url) : host.callerDirectory(caller);
+        const root = caller === null ? viewRoot(host, url) : host.acting(caller).cwd;
         const list = await skills(root, caller === null ? "human" : "agent");
         const word = url.searchParams.get("q")?.trim().toLowerCase();
         return { skills: word ? list.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(word)) : list };
@@ -1150,9 +1184,9 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       return;
     }
     const path = url.pathname;
-    if (["/api/session", "/api/presence", "/api/providers"].includes(path))
+    if (["/api/session", "/api/presence", "/api/providers", "/api/mcp-settings"].includes(path))
       refuse(403, "A browser session is required.");
-    if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|operations)\/|browser-agent$)/.test(path))
+    if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|operations|mcp)\/|browser-agent$)/.test(path))
       refuse(403, "Only the human can do this.");
     if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
   }
@@ -1160,6 +1194,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   function routeBody(request: IncomingMessage, path: string) {
     if (request.method !== "POST") return undefined;
     // JSON parser diagnostics may quote submitted credentials.
+    if (path === "/api/mcp-settings" || path.startsWith("/api/mcp/"))
+      return readJson(request, 4 * 1024 * 1024).catch((error: unknown) => {
+        if (error instanceof SyntaxError) return refuse(400, "Invalid MCP JSON.");
+        throw error;
+      });
     if (path === "/api/provider-login")
       return readJson(request, 32 * 1024).catch(() => refuse(400, "Invalid login request."));
     return readJson(request, bodyLimit(path));

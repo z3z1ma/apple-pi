@@ -56,6 +56,7 @@
 #settings:has(.settings-desktop:focus-within) .settings-jump [aria-controls="settings-desktop"],
 #settings:has(.settings-shortcut:focus-within) .settings-jump [aria-controls="settings-shortcut"],
 #settings:has(#device-settings:focus-within) .settings-jump [aria-controls="device-settings"],
+#settings:has(#mcp-settings:focus-within) .settings-jump [aria-controls="mcp-settings"],
 #settings:has(.provider-settings:focus-within) .settings-jump-provider {
   background: var(--select);
   color: var(--ink);
@@ -212,6 +213,12 @@
   .settings-jump button {
     padding: 0 var(--s1);
     flex: auto;
+  }
+}
+@media (max-width: 460px) {
+  /* Balance the two lines of owner shortcuts instead of orphaning Connections. */
+  .settings-jump:has([aria-controls="mcp-settings"]) button {
+    flex-basis: 22%;
   }
 }
 @media (max-width: 480px) {

@@ -42,6 +42,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { workingDirectory } from "./base-directory.ts";
 import { currentSession } from "./people.ts";
+import { createMcp, mcpIndex } from "./mcp.ts";
 import { readAmbient } from "./ambient.ts";
 import { createAdmission } from "./admission.ts";
 import { createCommands } from "./bash.ts";
@@ -286,6 +287,7 @@ export async function createHost({
   store.setBashReading(identity.id, admission.reading());
   // Each trajectory's token lives only in this host's memory; its scripts present it to act as that trajectory.
   const tokens = new Map<string, string>();
+  const mcp = createMcp({ stateDir, hostId: identity.id, store, position: scriptPosition });
   // Every process this host starts carries its id, so stopping the host can find each one, however it detached.
   const hostEnv = { ...process.env, [HOST_MARKER]: identity.id };
   const shellCommands = agentShell();
@@ -777,6 +779,7 @@ export async function createHost({
         const pending = Promise.withResolvers<void>();
         live.preparing = pending.promise;
         try {
+          await mcp.discover(live.trajectory.cwd);
           if (live.committing) await live.committing;
           sync(live);
           live.inference = undefined;
@@ -786,6 +789,8 @@ export async function createHost({
           checkScriptMail(live.trajectory.id);
           append(live, store.pendingDeliveries(live.trajectory.id));
           const ambient = readAmbient(live.trajectory.cwd);
+          const index = mcpIndex(mcp.servers(live.trajectory.cwd));
+          if (index) ambient.push({ file: "mcp", section: index });
           const { version, through, tokens, reading, messages, sha256, publish } = contexts.prepare(
             live.trajectory,
             ambient,
@@ -2163,6 +2168,7 @@ export async function createHost({
     for (const t of trajectories) {
       store.cancelSelect(t.id);
       browsers.local.stop(t.id);
+      mcp.cancel(t.id);
     }
     const fresh = trajectories.some((t) => !store.trajectoryById(t.id)!.held);
     store.hold(
@@ -2274,6 +2280,7 @@ export async function createHost({
     const live = lives.get(t.id);
     lives.delete(t.id);
     maintenance.forget(t.id);
+    mcp.cancel(t.id);
     browsers.local.stop(t.id);
     streams.finish(t.name);
     for (const [token, name] of tokens) if (name === t.name) tokens.delete(token);
@@ -2375,6 +2382,7 @@ export async function createHost({
     resetPatrol();
     consultations.suspendAll();
     const live = terminals.list().map((t) => `${t.id} (opened by ${t.opened_by})`);
+    mcp.cancel();
     await made!.pause();
     await commands.cancelOwned(WORKSPACE, "because the human stopped all work");
     await endMarked(TRAJECTORY_MARKER, WORKSPACE);
@@ -2386,6 +2394,7 @@ export async function createHost({
         ? `; ${live.length > 1 ? "terminals" : "terminal"} ${fewOf(live)} ${live.length > 1 ? "are" : "is"} still live`
         : "",
     );
+    await mcp.reset();
     consultations.cancelAll();
   }
 
@@ -2396,7 +2405,7 @@ export async function createHost({
       resetPatrol();
       login.cancel();
       selectShutdown.abort();
-      await network.connection?.close();
+      await Promise.all([network.connection?.close(), mcp.reset(true)]);
       consultations.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());
       clearTimeout(waitTimer);
@@ -2508,7 +2517,8 @@ export async function createHost({
     modelTools,
     // Operations of the human's route and agents' programs that are not model tools.
     controls,
-    callerDirectory: (by: string) => acting(by).cwd,
+    mcp,
+    acting,
     trajectoryOf: (token: string) => tokens.get(token),
     // The ids of the trajectories that hold a live session now.
     sessions: () => [...lives.keys()],

@@ -4,6 +4,7 @@ import { bindViewer, session } from "./identity.ts";
 // The page's one connection to its host: the human's token, every request, the event streams, and the shapes
 // of what the host sends.
 import { connectPreferences } from "./preferences.ts";
+import type { McpChange, McpConnection, McpSettings } from "../core/mcp.ts";
 import type { LoginAction, LoginState, ProviderOption } from "../core/provider-login.ts";
 import type { DesktopPreferences } from "../core/desktop-preferences.ts";
 import type { UsageGroup, UsageHistory, UsagePeriod } from "../core/usage-history.ts";
@@ -651,6 +652,34 @@ export const directories = (path: string, signal: AbortSignal, project = false) 
     { signal },
   );
 export const providers = () => get<ProviderOption[]>("/api/providers");
+export function mcpSettings(change?: McpChange) {
+  return get<McpSettings>(
+    "/api/mcp-settings",
+    change
+      ? {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(change),
+          signal: AbortSignal.timeout(60000),
+        }
+      : { cache: "no-store", signal: AbortSignal.timeout(15000) },
+  );
+}
+
+export async function inspectMcp(
+  { name, revision }: McpConnection,
+  action: "tools" | "resources" | "templates" | "prompts",
+  signal: AbortSignal,
+) {
+  const data = await get<Record<string, Record<string, unknown>[]>>(`/api/mcp/${enc(name)}?revision=${enc(revision)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action }),
+    signal,
+  });
+  return data[action === "templates" ? "resourceTemplates" : action] ?? [];
+}
+
 export async function providerLogin(action: LoginAction): Promise<LoginState> {
   const response = await request("/api/provider-login", {
     method: "POST",

@@ -93,11 +93,11 @@ ${inputs(agentControls)}
 }
 
 type Exact<I, Allowed> = Allowed extends unknown ? I extends Allowed ? Record<Exclude<keyof I, keyof Allowed>, never> : never : never;
-interface CallOptions { signal?: AbortSignal }
 interface Descriptor { name: string; description: string; parameters: Record<string, unknown>; callerScope: string }
 interface InstalledOperation { name: string; description: string; revision: string; parameters: Record<string, unknown>; owner?: string | null; task?: number | null; state?: string }
 export interface ApplePi {
 ${methods(tools, "Tool")}
+  mcp: McpClient;
   skills(options?: CallOptions): Promise<Skill[]>;
   tools(options?: CallOptions): Promise<Descriptor[]>;
   controls: {

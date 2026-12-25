@@ -1,5 +1,6 @@
 import { shareOrigin } from "./route.ts";
 import { showBackgroundAlerts, showSavedHosts } from "./mobile-shell.ts";
+import { McpSettings } from "./mcp-settings.tsx";
 import { DeviceSettings } from "./device-settings.tsx";
 import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
 import { personalKey, session } from "./identity.ts";
@@ -126,7 +127,10 @@ export function settingsSections() {
     ...(quickKey ? [{ id: "settings-shortcut", label: "Global shortcut", jump: "Keys" }] : []),
     ...(canManageDevices() ? [{ id: "device-settings", label: "Paired devices and QR pairing", jump: "Devices" }] : []),
     ...(!networkPeer && session()?.person.role === "owner"
-      ? [{ id: "provider-settings", label: "Model providers", jump: "Providers" }]
+      ? [
+          { id: "provider-settings", label: "Model providers", jump: "Providers" },
+          { id: "mcp-settings", label: "MCP server connections", jump: "Connections" },
+        ]
       : []),
   ];
 }
@@ -147,7 +151,7 @@ export function openSettings(id?: string | MouseEvent) {
   const destination = settingsSections().find((section) => section.id === id);
   dialog.showModal();
   dialog.querySelector(".settings-body")?.scrollTo(0, 0);
-  // Devices and providers mount only after the dialog's opening toggle.
+  // Host settings mount only after the dialog's opening toggle.
   if (destination && !document.getElementById(destination.id)) dialog.dataset.jump = destination.id;
   else {
     delete dialog.dataset.jump;
@@ -604,6 +608,7 @@ export const Settings = memo(function Settings() {
             <>
               {canManageDevices() && <DeviceSettings />}
               <ProviderSettings guard={guard} />
+              {!networkPeer && session()?.person.role === "owner" && <McpSettings />}
             </>
           )}
         </div>

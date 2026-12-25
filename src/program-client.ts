@@ -1,5 +1,7 @@
 import { Agent, request } from "node:http";
 import { text } from "node:stream/consumers";
+import { mcpName, type McpRequest } from "./core/mcp.ts";
+import type { McpClient } from "./core/tool-results.d.ts";
 import { agentControlNames, sharedToolNames } from "./core/operation-names.ts";
 import { hostPattern } from "./peer-address.ts";
 
@@ -57,7 +59,29 @@ export function hostClient() {
     });
     return decode(status, raw, token);
   };
+  const mcp: McpClient = {
+    async servers(options) {
+      return (await send(new URL("/api/mcp", origin), options?.signal)).value.servers;
+    },
+    server(server) {
+      if (typeof server !== "string" || !mcpName.test(server)) throw new Error("Expected an MCP server name.");
+      const url = new URL(`/api/mcp/${server}`, origin);
+      const invoke = async (body: McpRequest, options?: Options) =>
+        (await send(url, options?.signal, JSON.stringify(body))).value;
+      return {
+        info: (options) => invoke({ action: "info" }, options),
+        tools: async (options) => (await invoke({ action: "tools" }, options)).tools,
+        resources: async (options) => (await invoke({ action: "resources" }, options)).resources,
+        templates: async (options) => (await invoke({ action: "templates" }, options)).resourceTemplates,
+        prompts: async (options) => (await invoke({ action: "prompts" }, options)).prompts,
+        call: (name, args = {}, options) => invoke({ action: "call", name, arguments: args }, options),
+        read: (uri, options) => invoke({ action: "read", uri }, options),
+        get: (name, args = {}, options) => invoke({ action: "get", name, arguments: args }, options),
+      };
+    },
+  };
   return {
+    mcp,
     async list(namespace: Namespace | "skills", name?: string, { host, signal }: Options = {}) {
       const url = endpoint(origin, namespace, name, host);
       if (name) url.searchParams.set("q", name);
@@ -94,6 +118,7 @@ export function programClient() {
     );
   return {
     ...methods("tools", sharedToolNames),
+    mcp: client.mcp,
     skills: ({ signal }: Options = {}) => client.list("skills", undefined, { signal }),
     tools: ({ signal }: Options = {}) => client.list("tools", undefined, { signal }),
     controls: {

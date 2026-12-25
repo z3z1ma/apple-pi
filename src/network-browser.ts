@@ -50,7 +50,7 @@ function localPath(origin: string, path: string, method: string) {
     !["/api/network", "/api/network/share", "/api/network/live-local", "/api/network/code-room"].includes(url.pathname)
   )
     throw new Error("Nested network routing is disabled.");
-  if (/^\/api\/(devices|supervisor)/.test(url.pathname)) throw new Error("This API is local only.");
+  if (/^\/api\/(devices|supervisor|mcp)/.test(url.pathname)) throw new Error("This API is local only.");
   if (["/api/providers", "/api/provider-login"].includes(url.pathname))
     throw new Error("Provider login is local only.");
   if (method !== "GET" && url.pathname === "/api/session") throw new Error("Session exchange is local only.");

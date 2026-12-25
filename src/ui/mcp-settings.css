@@ -1,0 +1,103 @@
+#mcp-settings {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+#mcp-settings p {
+  font: var(--sans)/1.45 var(--f-sans);
+  text-wrap: pretty;
+}
+#mcp-settings [role="alert"],
+.mcp-head [data-status="error"] {
+  color: var(--fail);
+}
+.mcp-head [data-status="connected"] {
+  color: var(--ok);
+}
+.mcp-head,
+.mcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.mcp-head {
+  justify-content: space-between;
+}
+#mcp-settings :is(ul, fieldset) {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+#mcp-settings li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+#mcp-settings li:focus-visible {
+  outline-offset: var(--s1);
+}
+.mcp-path {
+  user-select: all;
+}
+.mcp-actions:empty {
+  display: none;
+}
+#mcp-settings li + li {
+  margin-top: var(--s3);
+}
+.mcp-head span,
+.mcp-target,
+.mcp-catalog span {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+}
+.mcp-target bdi {
+  font: var(--mono-s)/1.5 var(--f-mono);
+}
+.mcp-editor fieldset,
+.mcp-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+.mcp-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+}
+.mcp-editor .row button:first-child:nth-last-child(3) {
+  margin-right: auto;
+}
+.mcp-inspector .form {
+  max-height: calc(min(100dvh, var(--app-height, 100dvh)) - var(--s6) - 2 * var(--dialog-pad) - 2px);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.mcp-catalog {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mcp-catalog summary {
+  padding-block: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.mcp-catalog span {
+  display: block;
+  margin: var(--s1) 0 0 var(--s4);
+}
+.mcp-catalog pre {
+  margin: 0 0 var(--s2);
+  padding: var(--s2);
+  background: var(--bg-2);
+  font: var(--mono)/1.45 var(--f-mono);
+  white-space: pre-wrap;
+}
+@media (pointer: coarse) {
+  #mcp-settings :is(input[type="text"], textarea, select) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .mcp-catalog summary {
+    min-height: 44px;
+  }
+}

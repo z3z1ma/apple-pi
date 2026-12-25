@@ -10,7 +10,7 @@ type Layer = { file: (typeof files)[number]; path: string } & (
   | { status: "missing" }
   | { status: "rejected"; reason: string }
 );
-export type AmbientSnapshot = Array<Layer & { section?: string }>;
+export type AmbientSnapshot = Array<(Layer & { section?: string }) | { file: "mcp"; section: string }>;
 
 type LayerIdentity = Pick<Layer, "file" | "path">;
 
@@ -88,8 +88,8 @@ export function readAmbient(root: string): AmbientSnapshot {
   });
 }
 
-const sectionKey = (file: Layer["file"]) => `apple-pi:ambient:${file}`;
-const keys = new Set(files.map(sectionKey));
+const sectionKey = (file: AmbientSnapshot[number]["file"]) => `apple-pi:ambient:${file}`;
+const keys = new Set([...files.map(sectionKey), sectionKey("mcp")]);
 
 // Reserved sections are host-owned, not part of context.json. Strip any prior versions from
 // all editable system messages before injecting the current observations into the leading one.

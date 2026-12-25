@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { agentUsage } from "./agent-usage.ts";
 import { isNative, packageRoot } from "./layout.ts";
 
 const help = `Usage: apple-pi [--headless] [--bind <private-ip:port>]
@@ -16,13 +17,7 @@ const help = `Usage: apple-pi [--headless] [--bind <private-ip:port>]
 With an agent identity:
   apple-pi run [FILE|-] [args...]     Run TypeScript with the host client pi (default: stdin)
   apple-pi types                       Print the host’s TypeScript declarations ($APPLE_PI_TYPES)
-  apple-pi skills [NAME]
-  apple-pi tools [NAME]
-  apple-pi NAME ['JSON']
-  apple-pi controls [NAME]
-  apple-pi control NAME ['JSON']
-  apple-pi operations [NAME] [--host HOST]
-  apple-pi operation NAME [--host HOST] [--revision PIN] ['JSON']
+${agentUsage}
   Calls read JSON from an argument or stdin. Discovery and results are JSON.
 
 Environment: APPLE_PI_STATE_DIR, APPLE_PI_MODEL, APPLE_PI_USERS_FILE, APPLE_PI_NETWORK_FILE,

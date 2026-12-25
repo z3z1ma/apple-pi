@@ -2585,6 +2585,14 @@ export function openStore(path: string, writer?: DatabaseSync) {
           .run(trajectoryId, name, JSON.stringify(args), seq, now()).lastInsertRowid,
       ),
 
+    progressScriptCall: (id: number, progress: string) =>
+      db.prepare("UPDATE script_calls SET result=? WHERE id=? AND is_error IS NULL").run(progress, id),
+    interruptMcp: () =>
+      db
+        .prepare(
+          "UPDATE script_calls SET result='Host interrupted. Outcome unknown; verify before retrying.', is_error=1 WHERE name GLOB 'mcp/*/*' AND is_error IS NULL",
+        )
+        .run(),
     setScriptCallCommand: (id: number, commandId: number) =>
       db.prepare("UPDATE script_calls SET command_id = ? WHERE id = ?").run(commandId, id),
 

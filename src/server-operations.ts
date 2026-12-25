@@ -18,7 +18,7 @@ interface Call {
 }
 
 // Do not fire cancellation on the ordinary close event after a successful call.
-async function connected<T>(response: ServerResponse, run: (signal: AbortSignal) => Promise<T>) {
+export async function connected<T>(response: ServerResponse, run: (signal: AbortSignal) => Promise<T>) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (response.destroyed) abort();
