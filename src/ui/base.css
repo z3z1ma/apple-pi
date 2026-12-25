@@ -29,7 +29,7 @@ button {
   border-radius: 0;
 }
 button:where(.btn:not([role="tab"]), .link, .composer-attach) {
-  border-radius: 6px;
+  border-radius: var(--control-radius);
 }
 a {
   color: inherit;
@@ -141,7 +141,7 @@ button.proc[aria-current="true"]:focus-visible {
 
 /* ---------- controls ---------- */
 .btn {
-  height: 28px;
+  height: var(--control-height);
   padding: 0 var(--s3);
   border: 1px solid var(--line-2);
   background: transparent;
@@ -149,7 +149,7 @@ button.proc[aria-current="true"]:focus-visible {
   font: 500 var(--sans)/1 var(--f-sans);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--icon-label-gap);
 }
 .btn:hover {
   background: var(--select);
@@ -227,10 +227,10 @@ input:not([type]),
 input[type="text"],
 input[type="number"],
 select {
-  height: 28px;
+  height: var(--control-height);
   padding: 0 var(--s2);
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   background-color: var(--bg);
   min-width: 0;
   max-width: 100%;
@@ -440,7 +440,7 @@ dialog .form .row {
   padding: var(--s2);
   resize: vertical;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   background: var(--bg);
   font: 400 var(--sans)/1.5 var(--f-sans);
 }
@@ -594,7 +594,7 @@ dialog .form .row {
   display: inline-flex;
   align-items: center;
   justify-self: start;
-  gap: 6px;
+  gap: var(--icon-label-gap);
   width: fit-content;
   min-width: 0;
   max-width: 100%;

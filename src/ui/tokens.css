@@ -62,6 +62,11 @@
   --s5: 24px;
   --s6: 32px;
 
+  /* Standalone controls, not rows or tabs. Touch and dialog targets may grow. */
+  --control-height: 28px;
+  --control-radius: 6px;
+  --icon-label-gap: 6px;
+
   --spine: 48px;
   --rail: 294px;
   --panel: 440px;

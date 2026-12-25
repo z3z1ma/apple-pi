@@ -394,7 +394,7 @@ function Ranking({
 }: {
   data: UsageHistory;
   metric: UsageMetric;
-  state: HostState;
+  state: HostState | undefined;
   onInspect: InspectGroup;
 }) {
   const { total, top, remaining, rest } = distribution(data, metric);
@@ -453,7 +453,7 @@ export function UsageVisuals({
   onInspect,
 }: {
   data: UsageHistory;
-  state: HostState;
+  state: HostState | undefined;
   metric: UsageMetric;
   setMetric: (metric: UsageMetric) => void;
   onInspect: InspectGroup;

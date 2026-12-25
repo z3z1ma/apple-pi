@@ -1,0 +1,113 @@
+/* The HTML instrument kit sizes bare buttons as fields. Restore intrinsic sizing
+   for the specimen so that, e.g., a chart column stretches to its plot. */
+:where(button) {
+  height: auto;
+  padding: 0;
+}
+body {
+  overflow: auto;
+}
+main {
+  padding: clamp(var(--s2), 3vw, var(--s6));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+main > header,
+.tools,
+.tools label,
+.signals,
+.signals > *,
+.sheets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+main > header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--s3);
+}
+h1 {
+  font: 580 var(--sans-l)/1.4 var(--f-sans);
+}
+h1 span,
+main > p,
+summary,
+code {
+  color: var(--fg-2);
+}
+main > p {
+  max-width: var(--prose);
+}
+.tools label {
+  min-width: 0;
+}
+.tools input {
+  min-width: 0;
+  width: clamp(72px, 16vw, 240px);
+}
+.tools output {
+  font: 500 var(--mono)/1.45 var(--f-mono);
+  overflow-wrap: anywhere;
+}
+.tools label output {
+  width: 6ch;
+  text-align: end;
+}
+code i {
+  display: inline-block;
+  height: 1em;
+  background: var(--ink);
+  margin-right: var(--s1);
+  vertical-align: middle;
+}
+details .tools {
+  padding-block: var(--s2);
+  gap: var(--s4);
+}
+.sheets {
+  --study-3: var(--s2);
+  --study-4: var(--s3);
+  --study-5: var(--s4);
+  align-items: start;
+  gap: var(--s5);
+}
+.specimen {
+  max-width: 100%;
+  min-width: 0;
+  flex: none;
+  padding-block: var(--s2);
+  border-block: 1px solid var(--line);
+}
+.specimen[data-compact="true"] {
+  --s3: var(--study-3);
+  --s4: var(--study-4);
+  --s5: var(--study-5);
+}
+.signals {
+  gap: 0;
+  margin: var(--s3) 0 var(--s4);
+}
+.signals > * {
+  background: none;
+  border: none;
+  min-height: 40px;
+  padding: var(--s2) var(--s3);
+  font-weight: 500;
+}
+.signals button:hover {
+  background: var(--bg-2);
+}
+.specimen > .tools {
+  margin-top: var(--s3);
+}
+@media (pointer: coarse) {
+  header input,
+  header .btn,
+  main select,
+  summary {
+    min-height: 44px;
+  }
+}

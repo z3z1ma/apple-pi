@@ -1,0 +1,1 @@
+For Apple Pi UI changes, read DESIGN.md and follow .agents/skills/apple-pi-ui/SKILL.md before implementation and through rendered review. Keep the environment consistent; preserve the freedom of invented software.

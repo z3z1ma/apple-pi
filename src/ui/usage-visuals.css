@@ -82,8 +82,8 @@
   border-radius: 8px;
 }
 .usage-metric-switch .btn {
-  border-radius: 6px;
-  height: 28px;
+  border-radius: var(--control-radius);
+  height: var(--control-height);
   color: var(--fg-2);
   border-color: transparent;
 }

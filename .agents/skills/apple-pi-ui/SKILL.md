@@ -1,0 +1,11 @@
+---
+name: apple-pi-ui
+description: Design, modify or review Apple Pi frontend surfaces. Preserve the workspace grammar, render the actual change and check interactions and narrow panes.
+---
+
+1. Read `DESIGN.md` from the repository root. Name the human action and the fact that must be visible first. Identify the layer and inspect the closest existing surface in code and rendered form. For substantial inventions compare two genuinely different ways to do the work, not two decorations.
+2. Capture the starting state when changing an existing interaction. Use a disposable host or local render with synthetic data. Never move the human's panes, modify their preferences or publish private screenshots. Reuse components and semantic roles; leave special geometry local.
+3. Render **the changed surface** with current assets. For an instrument, `node src/instruments/preview.ts FILE NEW_DIRECTORY` captures an offline draft using built preview assets and Chrome. Inspect the PNGs and `report.json`; offline sources don't prove live behavior. For app changes use an isolated build and browser. A shell screenshot isn't a substitute for opening the affected popover, expanding the row or exercising the error path.
+4. Check a comfortable width, a narrow split inside a wide window, and a phone with touch. Drag across the actual reflow threshold. Try light and dark, real lengths, empty and excessive data. Inspect alignment, text hierarchy, wrapping, overflow and reachable actions. Check zoom, forced colors and reduced motion where relevant. Distinguish intentional local scroll from a page that leaks sideways.
+5. Perform the task with pointer and keyboard. Tab away from selection, return from detail, dismiss overlays and recover from failure. For live work, inject an update while scrolled back or editing: check focus, scroll anchor and target stability. Verify no misleading status or accidental action. Test on real hardware when device behavior matters; label emulation.
+6. Look at the captures, fix concrete regressions and repeat the failing case. Compare before and after at the same size and data. Run applicable project checks. Record what was seen, exercised and not verified; discard temporary probes. If rendering is blocked, report the gap rather than claiming visual verification.

@@ -10,6 +10,7 @@
     "src/network-hub.ts",
     "src/ui/main.tsx",
     "src/ui/preview.tsx",
+    "src/ui/design-reference.tsx",
     "src/ui/views/frame.tsx",
     "src/ui/drawing/*.ts",
     "extensions/apple-pi.ts",
