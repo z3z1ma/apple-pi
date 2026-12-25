@@ -1181,14 +1181,26 @@
   color: var(--fg);
   font: 600 var(--sans-l)/1.4 var(--f-sans);
 }
-.mentions [data-group="Spells"] .lead {
+.mentions :is([data-group="Spells"], [data-group="Skills"]) .lead {
   display: none;
 }
-.mentions [data-group="Spells"] .purpose {
+.mentions :is([data-group="Spells"], [data-group="Skills"]) .purpose {
   white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+.mentions [data-group="Skills"] .what {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mentions [data-group="Skills"] .hint {
+  white-space: normal;
+  line-height: 1.3;
+}
+.mentions .skill-status {
+  padding: var(--s3) var(--s2);
+  color: var(--fg-2);
 }
 .prompt-library {
   border-radius: 9px;

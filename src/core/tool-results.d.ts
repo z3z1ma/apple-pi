@@ -1,5 +1,13 @@
 // Standalone public shapes checked against the host, also embedded in program declarations.
 // List structured fields programs can depend on, not every implementation detail.
+export interface Skill {
+  name: string;
+  description: string;
+  path: string;
+  source: "project" | "personal";
+  manual: boolean;
+}
+
 type AgentAddress = { name: string; id: string; host: string; address: string };
 type PeerClaim = { text: string; at: string };
 type PeerAgent = {

@@ -16,6 +16,7 @@ const help = `Usage: apple-pi [--headless] [--bind <private-ip:port>]
 With an agent identity:
   apple-pi run [FILE|-] [args...]     Run TypeScript with the host client pi (default: stdin)
   apple-pi types                       Print the host’s TypeScript declarations ($APPLE_PI_TYPES)
+  apple-pi skills [NAME]
   apple-pi tools [NAME]
   apple-pi NAME ['JSON']
   apple-pi controls [NAME]

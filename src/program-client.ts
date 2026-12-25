@@ -15,9 +15,9 @@ export function redact(message: string) {
   return token ? message.replaceAll(token, "[redacted]") : message;
 }
 
-function endpoint(origin: string, namespace: Namespace, name: string | undefined, host: string | undefined) {
+function endpoint(origin: string, namespace: Namespace | "skills", name: string | undefined, host: string | undefined) {
   if (name !== undefined && (typeof name !== "string" || !/^[\w-]+$/.test(name)))
-    throw new Error("Expected a tool, control or operation name.");
+    throw new Error("Expected a tool, control, operation or skill name.");
   if (host !== undefined && (typeof host !== "string" || !new RegExp(hostPattern).test(host)))
     throw new Error("Use a peer ID or user@machine for the host.");
   return new URL(`/api/${namespace}`, origin);
@@ -58,7 +58,7 @@ export function hostClient() {
     return decode(status, raw, token);
   };
   return {
-    async list(namespace: Namespace, name?: string, { host, signal }: Options = {}) {
+    async list(namespace: Namespace | "skills", name?: string, { host, signal }: Options = {}) {
       const url = endpoint(origin, namespace, name, host);
       if (name) url.searchParams.set("q", name);
       if (host) url.searchParams.set("host", host);
@@ -94,6 +94,7 @@ export function programClient() {
     );
   return {
     ...methods("tools", sharedToolNames),
+    skills: ({ signal }: Options = {}) => client.list("skills", undefined, { signal }),
     tools: ({ signal }: Options = {}) => client.list("tools", undefined, { signal }),
     controls: {
       ...methods("controls", controls),

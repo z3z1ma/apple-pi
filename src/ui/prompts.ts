@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { PromptTemplate } from "../browser-contract.ts";
+import type { PromptTemplate, Skill } from "../browser-contract.ts";
 import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
 import { useSpellLanguage } from "./preferences.ts";
 import * as api from "./api.ts";
@@ -39,25 +39,33 @@ function spell(template: PromptTemplate, language: SpellLanguage) {
 export type Spell = ReturnType<typeof spell>;
 
 // Hide a previous directory's list during render, even before the old effect is cleaned up.
-export function usePrompts(open: boolean, root: string) {
-  const [catalog, setCatalog] = useState<{ root: string; list: PromptTemplate[] } | null>(null);
+function useCatalog<T>(open: boolean, root: string, load: (root: string) => Promise<T[]>) {
+  const [catalog, setCatalog] = useState<{ root: string; list?: T[] } | null>(null);
   useEffect(() => {
     setCatalog(null);
     if (!open || !root) return;
     let current = true;
-    api.prompts(root).then(
+    load(root).then(
       (list) => current && setCatalog({ root, list }),
-      () => current && setCatalog({ root, list: [] }),
+      () => current && setCatalog({ root }),
     );
     return () => void (current = false);
-  }, [open, root]);
+  }, [open, root, load]);
+  if (!root) return undefined;
+  return open && catalog?.root === root ? catalog.list : null;
+}
+
+export function useSkills(open: boolean, root: string) {
+  return useCatalog(open, root, api.skills);
+}
+
+export function usePrompts(open: boolean, root: string) {
+  const catalog = useCatalog(open, root, api.prompts);
   const language = useSpellLanguage();
   return useMemo(
     () =>
-      open && catalog?.root === root
-        ? catalog.list.map((item) => spell(item, language)).sort((a, b) => a.order - b.order)
-        : null,
-    [open, catalog, root, language],
+      catalog === null ? null : (catalog ?? []).map((item) => spell(item, language)).sort((a, b) => a.order - b.order),
+    [catalog, language],
   );
 }
 
@@ -81,16 +89,25 @@ function searchText(text: string) {
 }
 
 export function matchingPrompts(list: Spell[], query: string) {
-  const literal = query.trim().replace(/^\//, "").toLowerCase();
+  return matching(list, query.trim().replace(/^\//, ""));
+}
+
+export function matchingSkills(list: Skill[], query: string) {
+  return matching(list, query);
+}
+
+function matching<T extends Spell | Skill>(list: T[], query: string) {
+  const literal = query.toLowerCase();
   const text = searchText(literal);
   if (!text) return list;
-  function rank(item: Spell) {
-    if (item.names.some((name) => name.toLowerCase() === literal)) return 0;
-    const names = item.names.map(searchText);
+  function rank(item: T) {
+    const aliases = "names" in item ? item.names : [item.name];
+    if (aliases.some((name) => name.toLowerCase() === literal)) return 0;
+    const names = aliases.map(searchText);
     if (names.includes(text)) return 1;
     if (names.some((name) => name.startsWith(text))) return 2;
     if (names.some((name) => name.includes(text))) return 3;
-    if (searchText(`${item.description} ${item.shelf}`).includes(text)) return 4;
+    if (searchText("shelf" in item ? `${item.description} ${item.shelf}` : item.description).includes(text)) return 4;
     return -1;
   }
   return list

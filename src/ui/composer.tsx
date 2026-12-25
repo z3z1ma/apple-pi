@@ -73,7 +73,15 @@ import { revealCodebaseComposer, useCodebaseAudience } from "./codebase-compose-
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
 import { Path } from "./path.tsx";
-import { type Spell, matchingPrompts, slashAt, usePrompts, usePublishPromptRoot } from "./prompts.ts";
+import {
+  type Spell,
+  matchingPrompts,
+  matchingSkills,
+  slashAt,
+  usePrompts,
+  useSkills,
+  usePublishPromptRoot,
+} from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
 import { go, paths, codebaseAgent, setParam, place, revealMain } from "./route.ts";
 import { EFFORTS } from "./model-efforts.ts";
@@ -136,7 +144,24 @@ function mentionAt(text: string, caret: number) {
   return match?.[2] !== undefined ? { start: caret - match[2].length - 1, query: match[2] } : null;
 }
 
-function tokenAt(text: string, caret: number) {
+// Only a newly typed $ starts a lookup. Pasted text, stored drafts and
+// revisiting a literal in prose are not invitations to expand it on Enter.
+function skillAt(text: string, caret: number, start: number) {
+  if (start < 0 || caret <= start || text[start] !== "$" || (start && !/\s/.test(text[start - 1]!))) return null;
+  const query = text.slice(start + 1, caret);
+  if (!/^(?:[a-z][a-z0-9-]*)?$/.test(query) || !/^(?:\s|$|[.,;:!?])/.test(text.slice(caret))) return null;
+  return { kind: "skill" as const, start, query };
+}
+
+function editedSkillStart(text: string, at: number, previous: number, event?: InputEvent) {
+  if (!event || event.inputType === "insertFromPaste") return -1;
+  const start = event.inputType === "insertText" && event.data === "$" ? at - 1 : previous;
+  return skillAt(text, at, start)?.start ?? -1;
+}
+
+function tokenAt(text: string, caret: number, skillStart = -1) {
+  const skill = skillAt(text, caret, skillStart);
+  if (skill) return skill;
   const mention = mentionAt(text, caret);
   if (mention) return { ...mention, kind: "mention" as const };
   const slash = slashAt(text, caret);
@@ -466,7 +491,7 @@ function PromptLibrary({ disabled, root, spawn }: { disabled: boolean; root: str
         popoverTarget="prompt-library"
         disabled={disabled}
         aria-label="Open spellbook"
-        title="Open spellbook (/)"
+        title="Open spellbook (/) · Type $ for skills"
       >
         <svg
           viewBox="0 0 20 20"
@@ -780,6 +805,7 @@ export function Composer({
   const [recall, setRecall] = useState<{ index: number; original: Message; shown: Message } | null>(null);
   const [caret, setCaret] = useState(0);
   useDraftRange(draft, message.text, input, setCaret);
+  const [skillStart, setSkillStart] = useState(-1);
   const [closedAt, setClosedAt] = useState(-1);
   const [active, setActive] = useState(0);
   const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
@@ -850,6 +876,7 @@ export function Composer({
       ++promptRequest.current;
       caretNext.current = null;
       setFocused(false);
+      setSkillStart(-1);
       setUnderlay(null);
       setOffered(null);
       setPasteOffer(null);
@@ -860,7 +887,7 @@ export function Composer({
     addEventListener("paneactivate", reset);
     return () => removeEventListener("paneactivate", reset);
   }, []);
-  const token = tokenAt(message.text, caret);
+  const token = tokenAt(message.text, caret, skillStart);
   const { open, query, roots, folder, leaf, entriesOf } = mentionContext(
     live && focused,
     sending,
@@ -873,6 +900,8 @@ export function Composer({
 
   const promptOpen = pickerOpen(open, token, "prompt");
   const mentionOpen = pickerOpen(open, token, "mention");
+  const skillOpen = pickerOpen(open, token, "skill");
+  const skills = useSkills(skillOpen, project);
   const prompts = usePrompts(promptOpen, project);
   const entries = useMentionEntries(mentionOpen ? entriesOf : null, query);
   const searchingEntries = awaitingEntries(mentionOpen, entriesOf, entries);
@@ -947,7 +976,12 @@ export function Composer({
     );
   }
 
-  const rows = pickerRows(promptOpen, prompts, query, token, expandPrompt, () =>
+  function pickSkill(instruction: string) {
+    setSkillStart(-1);
+    update({ text: replaceToken(instruction + (caret === message.text.length ? " " : "")) });
+  }
+
+  const rows = pickerRows(open, prompts, skills, query, token, expandPrompt, pickSkill, () =>
     mentionRows({
       query,
       viewRoot,
@@ -972,6 +1006,7 @@ export function Composer({
       pickFresh,
     }),
   );
+  const skillStatus = skillMessage(skillOpen, rows, skills);
   const at = Math.min(active, rows.length - 1);
 
   useEffect(() => setActive(0), [query, open]);
@@ -979,7 +1014,7 @@ export function Composer({
   useLayoutEffect(() => {
     const layer = list.current;
     if (!layer) return;
-    if (!open || !rows.length) return void (layer.matches(":popover-open") && layer.hidePopover());
+    if (!open || (!rows.length && !skillStatus)) return void (layer.matches(":popover-open") && layer.hidePopover());
     const area = input.current!;
     const position = () => placePicker(layer, area, token!.start);
     position();
@@ -1523,12 +1558,13 @@ export function Composer({
   function mentionKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (!open) return false;
     if (chooseRow(event)) return true;
-    if (waitingForPicker(searchingEntries, promptOpen, prompts, event.key)) {
+    if (waitingForPicker(searchingEntries, promptOpen, prompts, skillStatus, skills, event.key)) {
       event.preventDefault();
       return true;
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      setSkillStart(-1);
       setClosedAt(token!.start);
       return true;
     }
@@ -1716,10 +1752,12 @@ export function Composer({
     setPasteOffer({ text: raw, start: selectionStart, value });
   }
 
-  function edit(text: string, at: number) {
+  function edit(text: string, at: number, event?: InputEvent) {
+    const nextStart = editedSkillStart(text, at, skillStart, event);
+    setSkillStart(nextStart);
     setCaret(at);
     if (pasteOffer && text !== pasteOffer.value) setPasteOffer(null);
-    if (closedAt >= 0 && tokenAt(text, at)?.start !== closedAt) setClosedAt(-1);
+    if (closedAt >= 0 && tokenAt(text, at, nextStart)?.start !== closedAt) setClosedAt(-1);
     setMessage((m) => pruneRecipients(m, text));
   }
 
@@ -2525,9 +2563,10 @@ export function Composer({
     return tapToSend ? "Enter for a new line" : "Enter to start · Shift + Enter for a new line";
   }
   function writingHint() {
-    if (tapToSend) return "Enter for a new line. Tap the send button to send.";
-    if (inlineReply) return `${label}. Enter to send, Shift+Enter for a new line. Type @ to mention or / for spells.`;
-    return undefined;
+    const shortcuts = "Type @ to mention, / for spells or $ for skills.";
+    if (tapToSend) return `Enter for a new line. Tap the send button to send. ${shortcuts}`;
+    if (inlineReply) return `${label}. Enter to send, Shift+Enter for a new line. ${shortcuts}`;
+    return shortcuts;
   }
   function renderWriting(toolbar: ReactNode) {
     const showOptions = open && rows.length;
@@ -2550,17 +2589,20 @@ export function Composer({
             aria-describedby={codebase && !addressed ? "codebase-no-recipient" : undefined}
             placeholder={placeholder()}
             aria-description={writingHint()}
-            onChange={(e) => edit(e.target.value, e.target.selectionStart)}
+            onChange={(e) => edit(e.target.value, e.target.selectionStart, e.nativeEvent as InputEvent)}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={onKey}
             onPaste={onPaste}
-            onBlur={() => (setFocused(false), setClosedAt(token?.start ?? -1))}
+            onBlur={() => (setFocused(false), setSkillStart(-1), setClosedAt(token?.start ?? -1))}
             onFocus={() => (setFocused(true), setClosedAt(-1), setEditing(true))}
           />
           {toolbar}
         </div>
       </>
     );
+  }
+  function pickerLabel() {
+    return skillOpen ? "Skills" : promptOpen ? "Spells" : "Mention";
   }
   function renderMentions() {
     return (
@@ -2570,16 +2612,22 @@ export function Composer({
           popover="manual"
           id="mention-list"
           className="mentions"
-          role="listbox"
-          aria-label={promptOpen ? "Spells" : "Mention"}
+          role={skillStatus ? "group" : "listbox"}
+          aria-label={pickerLabel()}
           onPointerDown={(e) => e.preventDefault()}
         >
           <ul role="presentation">
+            {skillStatus && (
+              <li className="skill-status" role="status">
+                {skillStatus}
+              </li>
+            )}
             {rows.map((row, i) => (
               <Fragment key={row.key}>
                 {row.group !== rows[i - 1]?.group && (
                   <li className="label group-h" role="presentation">
                     {row.group}
+                    {row.group === "Spells" && !query && " · Type $ for skills"}
                   </li>
                 )}
                 <li
@@ -2612,8 +2660,8 @@ export function Composer({
             ))}
           </ul>
           <p className="mention-keys">
-            <KeyHint of={KEYS.composer.choose} />
-            <KeyHint of={KEYS.composer.pick} />
+            {!skillStatus && <KeyHint of={KEYS.composer.choose} />}
+            {!skillStatus && <KeyHint of={KEYS.composer.pick} />}
             <KeyHint of={KEYS.composer.close} />
             {mentionOpen && !message.fresh && !query && <span>@new · Start an agent</span>}
           </p>
@@ -2935,24 +2983,46 @@ function waitingForPicker(
   searchingEntries: boolean,
   promptOpen: boolean,
   prompts: ReturnType<typeof usePrompts>,
+  skillStatus: string,
+  skills: ReturnType<typeof useSkills>,
   key: string,
 ) {
+  if (skillStatus) return key === "Enter" || (skills === null && key === "Tab");
   return (searchingEntries || (promptOpen && prompts === null)) && ["Enter", "Tab"].includes(key);
 }
 
-function pickerOpen(open: boolean, token: ReturnType<typeof tokenAt>, kind: "mention" | "prompt") {
+function pickerOpen(open: boolean, token: ReturnType<typeof tokenAt>, kind: "mention" | "prompt" | "skill") {
   return open && token?.kind === kind;
 }
 
+function skillMessage(open: boolean, rows: Row[], skills: ReturnType<typeof useSkills>) {
+  if (!open || rows.length) return "";
+  if (skills === null) return "Looking for skills…";
+  if (!skills) return "Couldn’t load skills. Type $ again to retry.";
+  return skills.length ? "No matching skills" : "No project or personal skills found";
+}
+
 function pickerRows(
-  promptOpen: boolean,
+  open: boolean,
   prompts: ReturnType<typeof usePrompts>,
+  skills: ReturnType<typeof useSkills>,
   query: string,
   token: ReturnType<typeof tokenAt>,
   expand: (id: string, start: number, end: number) => void,
+  pickSkill: (instruction: string) => void,
   mentions: () => Row[],
 ): Row[] {
-  if (!promptOpen || token?.kind !== "prompt") return mentions();
+  if (!open) return [];
+  if (token?.kind === "skill")
+    return matchingSkills(skills ?? [], query).map((skill) => ({
+      key: skill.path,
+      group: "Skills",
+      label: `$${skill.name}`,
+      purpose: skill.description,
+      hint: skill.manual ? `${skill.source} · manual` : skill.source,
+      pick: () => pickSkill(`$${skill.name} (read and follow ${JSON.stringify(skill.path)})`),
+    }));
+  if (token?.kind !== "prompt") return mentions();
   return matchingPrompts(prompts ?? [], query).map((prompt) => ({
     key: `prompt:${prompt.id}`,
     group: "Spells",

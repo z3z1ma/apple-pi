@@ -5,6 +5,7 @@ import { hostClient, redact } from "./program-client.ts";
 
 const usage = `Usage in an Apple Pi agent shell:
   apple-pi types
+  apple-pi skills [NAME]
   apple-pi tools [NAME]
   apple-pi NAME ['JSON']
   apple-pi controls [NAME]
@@ -43,6 +44,7 @@ function options(args: string[], discovery: boolean) {
 }
 
 function namespaceFor(command: string) {
+  if (command === "skills") return "skills";
   if (command === "operation" || command === "operations") return "operations";
   if (command === "control" || command === "controls") return "controls";
   return "tools";
@@ -51,12 +53,13 @@ function namespaceFor(command: string) {
 function parse(argv: string[]) {
   const command = argv[0]!;
   const namespace = namespaceFor(command);
-  const discovery = command === namespace;
+  const discovery = namespace === "skills" || command === namespace;
   const operands = namespace === "tools" && !discovery ? argv : argv.slice(1);
   const { host, revision, args } = namespace === "operations" ? options(operands, discovery) : { args: operands };
   const [name, arg] = args;
   if (args.length > (discovery ? 1 : 2) || (!discovery && !name)) throw new Error(usage);
-  return { namespace, discovery, host, revision, name, arg } as const;
+  if (discovery) return { namespace, discovery: true, host, name } as const;
+  return { namespace, discovery: false, host, revision, name: name!, arg } as const;
 }
 
 async function main(args: string[]) {
@@ -66,8 +69,12 @@ async function main(args: string[]) {
     return readFileSync(process.env.APPLE_PI_TYPES, "utf8").trimEnd();
   }
   const client = hostClient();
-  const { namespace, discovery, name, arg, host, revision } = parse(args);
-  if (!discovery) return (await client.call(namespace, name!, await parameters(arg), { host, revision })).raw.trim();
+  const command = parse(args);
+  if (!command.discovery) {
+    const { namespace, name, arg, host, revision } = command;
+    return (await client.call(namespace, name, await parameters(arg), { host, revision })).raw.trim();
+  }
+  const { namespace, name, host } = command;
   const list = await client.list(namespace, name, { host });
   if (!name) return JSON.stringify(list);
   const match = list.find((entry) => entry.name === name);

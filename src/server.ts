@@ -45,6 +45,7 @@ import { attachmentDisposition } from "./attachments.ts";
 import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
 import { acceptsJson, readJson, send, refuse } from "./server-http.ts";
 import { mentionEntries } from "./mention-entries.ts";
+import { skills } from "./skills.ts";
 import { getPrompt, listPrompts } from "./prompt-library.ts";
 import { captureWorkspacePatch, changeSource, listWorkspaceChanges, workspaceHistory } from "./workspace-changes.ts";
 import { mutateWorkspaceGit } from "./workspace-git-mutations.ts";
@@ -404,6 +405,16 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
           "cache-control": "private, no-store",
         });
         response.end(attachment.bytes);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/skills$/,
+      async ({ caller, url }) => {
+        const root = caller === null ? viewRoot(host, url) : host.callerDirectory(caller);
+        const list = await skills(root, caller === null ? "human" : "agent");
+        const word = url.searchParams.get("q")?.trim().toLowerCase();
+        return { skills: word ? list.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(word)) : list };
       },
     ],
     [

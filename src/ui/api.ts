@@ -28,6 +28,7 @@ import type {
   Inference,
   PromptTemplate,
   PromptContent,
+  Skill,
   Supervision,
   SupervisorInbox,
   SupervisorReview,
@@ -641,6 +642,7 @@ export type MessageWork = NonNullable<ReturnType<Store["messageWork"]>>;
 export const messageWork = (id: number, signal: AbortSignal) =>
   get<MessageWork>(`/api/messages/${id}/work`, { signal });
 export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
+export const skills = async (root: string) => (await get<{ skills: Skill[] }>(`/api/skills?root=${enc(root)}`)).skills;
 export const prompts = (root: string) => get<PromptTemplate[]>(`/api/prompts?root=${enc(root)}`);
 export const prompt = (id: string, root: string) => get<PromptContent>(`/api/prompts/${enc(id)}?root=${enc(root)}`);
 export const directories = (path: string, signal: AbortSignal, project = false) =>

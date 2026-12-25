@@ -35,6 +35,7 @@ In an agent shell, PATH selects this host’s full apple-pi CLI; "$APPLE_PI_CLI"
 
 Discovery prints an array, or one descriptor for an exact name:
 
+- apple-pi skills [NAME]: optional SKILL.md guides for your trajectory’s directory and personal library. Also await pi.skills() or GET /api/skills?q=word (JSON {skills}). Read a guide by its path; resolve its resources relative to the file. The human can explicitly select a guide omitted from discovery with disable-model-invocation: true. Discovery never runs code or grants permission.
 - apple-pi tools [NAME]: shared model tools. Invoke with apple-pi NAME ['JSON']. bash, pipe, terminal, checkpoint, yield and exit are model-only.
 - apple-pi controls [NAME]: built-in host controls. Invoke with apple-pi control NAME ['JSON']. network reports local connectivity and delivery health without probing peers. Only humans can change attentiveness or existing budgets, answer human decisions or publish operations.
 - apple-pi operations [NAME]: installed executables. Invoke with apple-pi operation NAME ['JSON']. They run as their owner, not their caller.

@@ -142,6 +142,26 @@ A spell is a little piece of language worth keeping. Sometimes it asks for a gre
 
 Open the **Spellbook** and browse spells by the situation you’re in. Selecting a spell puts the words in your draft. Change them, combine them, add the thing you’re working on. Only the message you send goes to the agent. The book can grow indefinitely without taking up another word of the model’s working context.
 
+### Using a Skill
+
+Type `$` in the composer, then search by name or description. Choose a Skill with **Enter**, **Tab** or a tap. Where a spell inserts its words, a Skill inserts a request to read a particular `SKILL.md`. You can see and edit the path before sending. It points to a live file on that computer, not a copy of the instructions. **Escape** leaves the text alone. Sending ordinary text containing `$` doesn’t expand it behind your back.
+
+For example, save this as `.agents/skills/release-notes/SKILL.md`:
+
+```markdown
+---
+name: release-notes
+description: Write release notes for people upgrading from the last tag.
+disable-model-invocation: true
+---
+
+Read the changes since the last release. Lead with anything the reader needs to do before upgrading.
+```
+
+`$release-notes` is available to you. Remove `disable-model-invocation: true` to also list it for agents via `apple-pi skills [NAME]` and `await pi.skills()`. This is a discovery preference, not file access control. No catalog or Skill body is added to every model request.
+
+Apple Pi looks in `.agents/skills` and `.pi/skills`, starting in the selected directory and working up to the Git root (just the selected directory outside Git), then in `~/.agents/skills` and `~/.pi/agent/skills`. The first match for a name wins, even when it’s manual. Agents discover from their own working directory. Keep related files beside `SKILL.md` so the agent can read them as needed.
+
 ## A model can write its next prompt
 
 Here’s a peculiar thing you can do in Apple Pi. Ask an agent to look at an image it just produced. It can write a little program that inserts the image into `context.json`. On the next inference, a vision-capable model can see it.

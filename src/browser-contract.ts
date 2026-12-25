@@ -401,6 +401,8 @@ export type BrowserChanges = StateChanges & {
 };
 export type HostStreamEvent = HostEvent | { type: "state"; changes: BrowserChanges };
 
+export type { Skill } from "./core/tool-results.d.ts";
+
 // Explicit, editable prompt library entries (never part of ambient agent context).
 export interface PromptTemplate {
   id: string;

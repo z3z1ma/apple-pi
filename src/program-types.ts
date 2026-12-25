@@ -98,6 +98,7 @@ interface Descriptor { name: string; description: string; parameters: Record<str
 interface InstalledOperation { name: string; description: string; revision: string; parameters: Record<string, unknown>; owner?: string | null; task?: number | null; state?: string }
 export interface ApplePi {
 ${methods(tools, "Tool")}
+  skills(options?: CallOptions): Promise<Skill[]>;
   tools(options?: CallOptions): Promise<Descriptor[]>;
   controls: {
     list(options?: CallOptions): Promise<Descriptor[]>;
