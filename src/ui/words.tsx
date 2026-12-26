@@ -3,7 +3,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { mathPlugins, MathCode, Raw } from "./math-prose.tsx";
 import * as api from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
 import { RefChip, WebLink, isRef, Saying } from "./ref-chip.tsx";
@@ -11,7 +11,7 @@ export { RefChip, RefName } from "./ref-chip.tsx";
 import { InlineViewNumber } from "./reading-place.ts";
 import { InlineRenderer, type Said } from "./render-context.ts";
 import { Output, type Selecting } from "./output.tsx";
-import { Diagram, InlineMath, MathBlock, Plot, Svg } from "./views/drawing.tsx";
+import { Diagram, MathBlock, Plot, Svg } from "./views/drawing.tsx";
 import { splitRefs } from "../references.ts";
 import "./words.css";
 
@@ -98,25 +98,10 @@ const components: Components = {
     </span>
   ),
   pre: ({ node, children }) => <Code node={node} children={children} />,
-  code: ({ node, className, children }) =>
-    className?.includes("math-inline") ? (
-      <Dollars node={node} value={String(children)} />
-    ) : (
-      <code className={className}>{children}</code>
-    ),
+  code: MathCode,
 };
 
-// The Markdown as written, for what its tree does not keep: whether a fence is closed yet, what follows a $.
-const Raw = createContext("");
 const slice = (text: string, node: any) => text.slice(node?.position?.start.offset, node?.position?.end.offset);
-
-// $…$ is math only as Pandoc reads it: no space inside either $ and no digit after the closing one, so prices stay words.
-function Dollars({ node, value }: { node?: any; value: string }) {
-  const text = useContext(Raw);
-  const written = slice(text, node);
-  if (/^\s|\s$/.test(value) || /^\d/.test(text.slice(node?.position?.end.offset))) return <>{written}</>;
-  return <InlineMath source={value} />;
-}
 
 // The entry a text was written in, the line it starts at in that entry's text, and the record's line picking.
 export type Source = { entry: string; line: number; selecting: Selecting };
@@ -249,7 +234,7 @@ function ViewBlock({
 const ParsedWords = memo(function ParsedWords({ words, caret }: { words: string; caret: boolean }) {
   return (
     <Markdown
-      remarkPlugins={[remarkGfm, remarkMath, remarkBreaks, remarkRefs]}
+      remarkPlugins={[remarkGfm, ...mathPlugins, remarkBreaks, remarkRefs]}
       rehypePlugins={caret ? [rehypeTypingCaret] : []}
       components={components}
       urlTransform={(url) => url}

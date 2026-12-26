@@ -55,6 +55,10 @@ span.math {
   overflow-x: auto;
   vertical-align: middle;
 }
+span.math[data-display] {
+  display: block;
+  padding-block: var(--s1);
+}
 math {
   font-size: 1.1em;
   color: var(--fg);

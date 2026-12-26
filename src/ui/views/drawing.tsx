@@ -219,22 +219,22 @@ export const MathBlock = ({ source, closed, fallback }: Block) => (
   />
 );
 
-export function InlineMath({ source }: { source: string }) {
+export function MathSpan({ source, display }: { source: string; display: boolean }) {
   const [made, setMade] = useState<{ source: string; markup?: string; error?: string }>();
   useEffect(() => {
     let gone = false;
     library("math")
       .then((math) => {
-        if (!gone) setMade({ source, markup: math.draw(source, false) });
+        if (!gone) setMade({ source, markup: math.draw(source, display) });
       })
       .catch((error: Error) => {
         if (!gone) setMade({ source, error: error.message });
       });
     return () => void (gone = true);
-  }, [source]);
+  }, [source, display]);
   const current = made?.source === source ? made : undefined;
   return current?.markup ? (
-    <span className="math" dangerouslySetInnerHTML={{ __html: current.markup }} />
+    <span className="math" data-display={display || undefined} dangerouslySetInnerHTML={{ __html: current.markup }} />
   ) : (
     <code title={current?.error}>{source}</code>
   );

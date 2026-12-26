@@ -131,7 +131,7 @@ A fenced block of language view holding a JSON view is drawn in place wherever t
 {"root": "q", "elements": {"q": {"type": "Choice", "props": {"question": "Which parser first?", "options": [{"id": "rewrite", "label": "Rewrite it"}, {"id": "patch", "label": "Patch it"}, {"id": "later", "label": "Neither yet"}]}, "on": {"select": {"action": "choose"}}}}}
 \`\`\`
 
-Fenced blocks of language mermaid, vega-lite (its values inline), svg and math, and $…$ math, are drawn wherever Markdown is read, task.md and a Markdown component included, as the drawing components draw them.
+Fenced blocks of language mermaid, vega-lite (its values inline), svg and math are drawn in Markdown, including task.md and the Markdown component. For LaTeX math (KaTeX), use \\(…\\) or $…$ inline and \\[…\\] or $$…$$ for display equations.
 
 ## Components
 

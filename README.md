@@ -375,6 +375,8 @@ If you’re working on a font, ask for a type specimen. If you’re tuning a lay
 
 A view can read files, run a query over the workspace and update as the answers change. It can be a handful of native components described in JSON, or an HTML page with its own JavaScript and canvas. A useful one can stay in the workspace as an instrument. An interesting one can become the subject of the next conversation.
 
+For equations, write LaTeX math directly in Markdown. Use `\(x^2\)` or `$x^2$` inline, and `\[\int_0^1 x^2\,dx\]` or `$$…$$` on its own line. A fenced `math` block also works for longer equations. Apple Pi uses KaTeX locally, not a full LaTeX document compiler. Use backticks to show the source instead.
+
 While we were working on this interface, we asked for a handful of widgets in chat. Here’s part of the reply: a comparison of how many elements the browser had to keep in the document, followed by a chart of the actual build times for this project.
 
 [![An inline reply comparing transcript rendering and showing the duration of six build checks](media/chat.png)](media/chat.png)

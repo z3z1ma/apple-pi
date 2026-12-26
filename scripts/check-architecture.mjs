@@ -107,6 +107,8 @@ const packagePolicy = {
   ]),
 };
 const nodeLayers = new Set(["native", "example", "host"]);
+// Markdown extensions use parser types without adding parser imports to the page.
+const browserTypes = new Set(["micromark-extension-math", "micromark-util-types", "remark-parse", "unified"]);
 const sdkTypeLayers = new Set(["browser", "pure"]);
 
 const filePackages = new Map([
@@ -120,6 +122,7 @@ function externalAllowed(file, specifier, typeOnly) {
   if (filePackages.get(file)?.includes(specifier)) return true;
   if (isBuiltin(specifier)) return nodeLayers.has(owner);
   const pkg = packageName(specifier);
+  if (typeOnly && owner === "browser" && browserTypes.has(pkg)) return true;
   return packagePolicy[owner].has(pkg) || (typeOnly && sdkTypeLayers.has(owner) && sdkPackages.has(pkg));
 }
 
