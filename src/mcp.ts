@@ -78,10 +78,15 @@ function slot(entry: McpEntry, stateDir: string, hostId: string, metadata: Retur
   let oauth: ReturnType<typeof createMcpOAuth> | undefined;
   function auth() {
     if (config.transport !== "http" || (config.auth !== "oauth" && !entry.settings?.autoOAuth) || !approved) return;
-    oauth ??= createMcpOAuth(stateDir, config, (problem) => {
-      error = problem;
-      challenge = !!problem;
-    });
+    oauth ??= createMcpOAuth(
+      stateDir,
+      config,
+      (problem) => {
+        error = problem;
+        challenge = !!problem;
+      },
+      entry.settings?.oauth,
+    );
     return oauth;
   }
   function status(signedIn: boolean | undefined): McpConnection["status"] {

@@ -19,7 +19,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import {
   type AuthorizationServerMetadata,
-  type OAuthClientInformationFull,
+  type OAuthClientInformation,
   type OAuthTokens,
   OAuthTokensSchema,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -27,22 +27,24 @@ import { checkResourceAllowed } from "@modelcontextprotocol/sdk/shared/auth-util
 import type { McpConfig } from "./core/mcp.ts";
 import { ensurePrivateDir, savePrivate } from "./network-files.ts";
 
+export type McpOAuthSettings = { clientId?: string; callbackUrl: string; port: number };
 type Target = McpConfig & { transport: "http" };
 type Grant = {
   issuer: string;
   metadata?: AuthorizationServerMetadata;
   resource?: string;
-  clientInformation: OAuthClientInformationFull;
+  clientInformation: OAuthClientInformation;
 };
 type Session = Grant & { tokens: OAuthTokens; saved: number };
 type Challenge = ReturnType<typeof extractWWWAuthenticateParams>;
 export type McpOAuth = ReturnType<typeof createMcpOAuth>;
 
 // Bind registration and tokens to the exact owner-selected server and visibility.
-function credentials(stateDir: string, { name, project, url }: Target) {
-  const key = createHash("sha256")
-    .update(JSON.stringify([name, project, url]))
-    .digest("hex");
+function credentials(stateDir: string, { name, project, url }: Target, settings?: McpOAuthSettings) {
+  // Keep the original key for servers using automatic registration and callback.
+  const identity = [name, project, url];
+  if (settings) identity.push(settings.clientId ?? null, settings.callbackUrl, String(settings.port));
+  const key = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
   const dir = join(stateDir, "mcp-oauth");
   const file = join(dir, key + ".json");
   ensurePrivateDir(dir);
@@ -126,19 +128,28 @@ async function discover(server: URL, signal: AbortSignal, challenge?: Challenge)
   return { issuer, options, ...(resource && { resource }), fetchFn };
 }
 
-async function begin(server: URL, signal: AbortSignal, redirectUrl: string, state: string, challenge?: Challenge) {
+async function begin(
+  server: URL,
+  signal: AbortSignal,
+  redirectUrl: string,
+  state: string,
+  clientId?: string,
+  challenge?: Challenge,
+) {
   const { issuer, options, resource, fetchFn } = await discover(server, signal, challenge);
-  const clientInformation = await registerClient(issuer, {
-    ...options,
-    fetchFn,
-    clientMetadata: {
-      client_name: "Apple Pi",
-      redirect_uris: [redirectUrl],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: "none",
-    },
-  });
+  const clientInformation = clientId
+    ? { client_id: clientId }
+    : await registerClient(issuer, {
+        ...options,
+        fetchFn,
+        clientMetadata: {
+          client_name: "Apple Pi",
+          redirect_uris: [redirectUrl],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+        },
+      });
   const grant: Grant = {
     issuer,
     clientInformation,
@@ -182,14 +193,22 @@ function callback(request: IncomingMessage, redirect: URL, state: string) {
 
 // One short-lived listener per explicit owner action. Only a state-matched
 // response consumes it. Never put the code or verifier on disk or in the page.
-async function listen(signal: AbortSignal, state: string, complete: (params: URLSearchParams) => Promise<boolean>) {
+async function listen(
+  signal: AbortSignal,
+  state: string,
+  settings: McpOAuthSettings | undefined,
+  complete: (params: URLSearchParams) => Promise<boolean>,
+) {
   const listener = createServer();
-  listener.listen({ host: "127.0.0.1", port: 0, signal });
+  const redirect = new URL(settings?.callbackUrl ?? "http://127.0.0.1/callback");
+  // Never resolve a configured name or listen on a wildcard interface.
+  const host = redirect.hostname === "[::1]" ? "::1" : "127.0.0.1";
+  listener.listen({ host, port: settings?.port ?? 0, signal });
   signal.addEventListener("abort", () => listener.closeAllConnections(), { once: true });
   await once(listener, "listening", { signal });
   const address = listener.address();
   if (!address || typeof address === "string") throw new Error("Cannot listen for sign-in.");
-  const redirect = new URL(`http://127.0.0.1:${address.port}/callback`);
+  redirect.port = String(address.port);
   let consumed = false;
   listener.on("request", async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -208,10 +227,15 @@ async function listen(signal: AbortSignal, state: string, complete: (params: URL
       .writeHead(ok ? 200 : 400)
       .end(ok ? "Signed in. Return to Apple Pi." : "Sign-in failed. Try again in Apple Pi.");
   });
-  return redirect.href;
+  return settings?.port ? settings.callbackUrl : redirect.href;
 }
 
-function signIn(server: URL, save: (value: Session) => void, changed: (error?: string) => void) {
+function signIn(
+  server: URL,
+  settings: McpOAuthSettings | undefined,
+  save: (value: Session) => void,
+  changed: (error?: string) => void,
+) {
   let current: AbortController | undefined;
   function stop() {
     current?.abort();
@@ -248,21 +272,29 @@ function signIn(server: URL, save: (value: Session) => void, changed: (error?: s
     }
     try {
       const state = randomBytes(32).toString("base64url");
-      const redirect = await listen(signal, state, complete);
-      flow = await begin(server, signal, redirect, state, challenge);
+      const redirect = await listen(signal, state, settings, complete);
+      flow = await begin(server, signal, redirect, state, settings?.clientId, challenge);
       signal.throwIfAborted();
       return flow.url;
-    } catch {
+    } catch (error) {
       if (controller === current) stop();
+      if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
+        throw new Error("The OAuth callback port is in use. Finish any other sign-in and retry.");
+      if (settings?.clientId) throw new Error("Could not start sign-in. Check OAuth discovery and callback settings.");
       throw new Error("Could not start sign-in. Check OAuth discovery and dynamic client registration.");
     }
   }
   return { stop, authorize, pending: () => !!current };
 }
 
-export function createMcpOAuth(stateDir: string, config: Target, changed: (error?: string) => void) {
+export function createMcpOAuth(
+  stateDir: string,
+  config: Target,
+  changed: (error?: string) => void,
+  settings?: McpOAuthSettings,
+) {
   const server = new URL(config.url);
-  const disk = credentials(stateDir, config);
+  const disk = credentials(stateDir, config, settings);
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let session = disk.load();
@@ -276,7 +308,7 @@ export function createMcpOAuth(stateDir: string, config: Target, changed: (error
     session = value;
     challenge = undefined;
   }
-  const interactive = signIn(server, save, changed);
+  const interactive = signIn(server, settings, save, changed);
   function forget(): never {
     session = undefined;
     disk.clear();

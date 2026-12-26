@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { validateMcpServerConfig, isMcpServerOverride } from "@earendil-works/pi-mcp";
+import { type McpOAuthConfig, validateMcpServerConfig, isMcpServerOverride } from "@earendil-works/pi-mcp";
 import { mcpName, mcpUrl, type McpConfig } from "./core/mcp.ts";
 import { refuse } from "./server-http.ts";
 import type { McpOptions } from "./mcp-session.ts";
@@ -80,6 +80,35 @@ function checked(name: string, raw: Fields) {
   if (parsed.kind === "invalid" || raw.auth !== undefined || raw.protocol === "2026-07-28") throw new Error();
   return parsed;
 }
+class UnsupportedOAuth extends Error {}
+
+// Pi validates the loopback address and port agreement but retains unknown fields.
+// Don't silently fall back to dynamic registration or ignore a client secret.
+function oauthSettings(oauth: McpOAuthConfig, authorization: boolean) {
+  if (authorization) throw new UnsupportedOAuth("Choose either OAuth or an Authorization header.");
+  if (Object.keys(oauth).some((key) => !["clientId", "callbackUrl", "callbackPort"].includes(key)))
+    throw new UnsupportedOAuth("Only oauth.clientId, callbackUrl and callbackPort are supported.");
+  const { clientId } = oauth;
+  if (clientId !== undefined && !clientId.trim()) throw new UnsupportedOAuth("Expected a nonempty oauth.clientId.");
+  return { ...(clientId && { clientId }), ...loopback(oauth) };
+}
+
+function loopback({ callbackUrl = "http://127.0.0.1/callback", callbackPort }: McpOAuthConfig) {
+  // Fixed redirect URIs must match the registration byte-for-byte. URL.port
+  // alone loses an explicit :80 and URL.href can add a trailing slash.
+  const match = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d+))?(?:\/[^?#\s]*)?$/i.exec(callbackUrl);
+  if (!match || Number(match[1]) === 0)
+    throw new UnsupportedOAuth("Expected an HTTP loopback callback URL without credentials, query or fragment.");
+  if (match[1]) {
+    const port = Number(match[1]);
+    if (callbackPort && callbackPort !== port) throw new UnsupportedOAuth("Conflicting OAuth callback ports.");
+    return { callbackUrl, port };
+  }
+  const redirect = new URL(callbackUrl);
+  if (callbackPort) redirect.port = String(callbackPort);
+  return { callbackUrl: redirect.href, port: callbackPort ?? 0 };
+}
+
 function imported(name: string, raw: Fields, path: string, project: string | null, cwd: string): McpEntry {
   const parsed = checked(name, raw);
   const base = {
@@ -97,10 +126,12 @@ function imported(name: string, raw: Fields, path: string, project: string | nul
     return { config, source: path, revision: digest([path, name, raw, settings.cwd]), settings };
   }
   const { url, headers, oauth } = parsed.config;
-  if (!mcpUrl(url) || (oauth && Object.keys(oauth).length)) throw new Error();
+  if (!mcpUrl(url)) throw new Error();
   settings.headers = headers;
-  settings.autoOAuth = !Object.keys(headers ?? {}).some((k) => k.toLowerCase() === "authorization");
-  const config: McpConfig = { ...base, transport: "http", url, auth: "none" };
+  const authorization = Object.keys(headers ?? {}).some((k) => k.toLowerCase() === "authorization");
+  if (oauth && Object.keys(oauth).length) settings.oauth = oauthSettings(oauth, authorization);
+  else settings.autoOAuth = !authorization;
+  const config: McpConfig = { ...base, transport: "http", url, auth: settings.oauth ? "oauth" : "none" };
   return { config, source: path, revision: digest([path, name, raw]), settings };
 }
 
@@ -122,6 +153,10 @@ function add(
   if (catalog.entries.size >= 64 && !catalog.entries.has(name)) throw new Error();
   catalog.entries.set(name, editor(name, raw, meta) ?? imported(name, raw, path, project, cwd));
 }
+function importProblem(path: string, name: string, error: unknown) {
+  const detail = error instanceof UnsupportedOAuth ? ` ${error.message}` : "";
+  return `${path}: invalid or unsupported MCP server ${name.slice(0, 64)}.${detail}`;
+}
 function overlay(catalog: Catalog, path: string, project: string | null, cwd: string, profile = false) {
   let doc: Fields;
   try {
@@ -135,9 +170,9 @@ function overlay(catalog: Catalog, path: string, project: string | null, cwd: st
   for (const [name, raw] of Object.entries(doc.mcpServers ?? {})) {
     try {
       add(catalog, path, project, cwd, name, raw, meta.get(name));
-    } catch {
+    } catch (error) {
       catalog.entries.delete(name);
-      catalog.problems.push(`${path}: invalid or unsupported MCP server ${name.slice(0, 64)}.`);
+      catalog.problems.push(importProblem(path, name, error));
     }
   }
 }

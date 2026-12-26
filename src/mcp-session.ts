@@ -8,7 +8,7 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontex
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import { ErrorCode, ListToolsResultSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { mcpEnv, type McpConfig, type McpRpc } from "./core/mcp.ts";
-import type { McpOAuth } from "./mcp-oauth.ts";
+import type { McpOAuth, McpOAuthSettings } from "./mcp-oauth.ts";
 import { endMarked } from "./shell.ts";
 
 type Progress = (progress: number, total?: number) => void;
@@ -20,6 +20,7 @@ export interface McpOptions {
   headers?: Record<string, string> | undefined;
   cwd?: string | undefined;
   timeout?: number | undefined;
+  oauth?: McpOAuthSettings;
   autoOAuth?: boolean | undefined;
 }
 interface Options {
