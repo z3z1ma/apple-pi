@@ -254,7 +254,7 @@ class StagePainter {
     ctx.save();
     pinch(ctx, b, this.poses);
     ctx.globalAlpha = b.alpha;
-    const phase = a.crystal.phase;
+    const phase = a.identity.phase;
     gem(
       ctx,
       a,
@@ -276,7 +276,7 @@ class StagePainter {
     pinch(ctx, b, this.poses);
     ctx.globalAlpha = b.alpha;
     this.core.draw(ctx, {
-      crystal: a.crystal,
+      identity: a.identity,
       x: b.x,
       y: b.y,
       radius: b.radius,
@@ -293,7 +293,7 @@ class StagePainter {
     });
     ctx.translate(b.x, b.y);
     if (a.commands.length) {
-      const tint = p.ink.lightMode ? a.crystal.day : a.crystal.night;
+      const tint = p.ink.lightMode ? a.identity.day : a.identity.night;
       companions(ctx, a.commands.length, b.radius, this.time, tint.rim, b.alpha);
     }
     ctx.restore();
@@ -330,7 +330,7 @@ class StagePainter {
   }
   private pruneTiles(crew: Body[]) {
     if (this.tiles.size > crew.length + 16) {
-      const visible = new Set(crew.map((b) => b.agent.crystal.seed));
+      const visible = new Set(crew.map((b) => b.agent.identity.seed));
       for (const seed of this.tiles.keys()) if (!visible.has(seed)) this.tiles.delete(seed);
     }
   }

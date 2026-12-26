@@ -1,4 +1,4 @@
-import { crystal } from "./crystal.ts";
+import { identity } from "./identity.ts";
 import { sql as routes } from "../handoff-sample.ts";
 import { useOwners } from "../owner-snapshots.tsx";
 import { useDirectory } from "../remote-directory.tsx";
@@ -81,7 +81,7 @@ function roster(state: HostState, now: number, needs: Need[], tiers: Tiers) {
       name: t.name,
       onLeave: isArchived(tiers, t),
       id: t.id,
-      crystal: crystal(t.id, creationById.get(t.id)),
+      identity: identity(t.id, creationById.get(t.id)),
       t,
       status,
       activity: headline(t, doing, now),

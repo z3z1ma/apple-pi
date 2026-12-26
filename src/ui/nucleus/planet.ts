@@ -1,5 +1,5 @@
 import { random } from "../profile-ink.ts";
-import type { Crystal } from "./crystal.ts";
+import type { Identity } from "./identity.ts";
 const turn = Math.PI * 2;
 
 type Pen = CanvasRenderingContext2D;
@@ -98,18 +98,19 @@ export function relief(seed: string, side: number) {
 export function planet(
   ctx: CanvasRenderingContext2D,
   r: number,
-  crystal: Crystal,
+  identity: Identity,
   alpha: number,
   tiles: Map<string, HTMLCanvasElement>,
+  day: boolean,
 ) {
-  const { day: tint, seed, phase } = crystal;
+  const { day: tint, seed, phase } = identity;
   let tile = tiles.get(seed);
   if (!tile) tiles.set(seed, (tile = relief(seed, 80).tile));
   const sun = ctx.createRadialGradient(-0.37 * r, -0.47 * r, 0, -0.18 * r, -0.22 * r, 1.28 * r);
   sun.addColorStop(0, tint.tone(0.96, 0.04));
-  sun.addColorStop(0.41, tint.tone(0.76, 0.125));
+  sun.addColorStop(0.41, day ? tint.tone(0.76, 0.125) : tint.tone(0.7, 0.15));
   sun.addColorStop(0.66, tint.rim);
-  sun.addColorStop(0.86, tint.tone(0.33, 0.1));
+  sun.addColorStop(0.86, day ? tint.tone(0.33, 0.1) : tint.tone(0.26, 0.1));
   sun.addColorStop(1, tint.tone(0.56, 0.12));
   ctx.globalAlpha = alpha;
   ctx.fillStyle = sun;
@@ -123,7 +124,7 @@ export function planet(
   ctx.restore();
   const dusk = ctx.createRadialGradient(-0.34 * r, -0.43 * r, 0.59 * r, -0.23 * r, -0.34 * r, 1.41 * r);
   dusk.addColorStop(0, "#07143b00");
-  dusk.addColorStop(0.78, "#07143b9e");
+  dusk.addColorStop(0.78, day ? "#07143b9e" : "#07143bba");
   dusk.addColorStop(1, tint.tone(0.81, 0.105, 0.63));
   ctx.fillStyle = dusk;
   ctx.fill();

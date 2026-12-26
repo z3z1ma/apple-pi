@@ -7,7 +7,7 @@
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  opacity: 0.14;
+  opacity: 0.1;
 }
 .chat-depth[data-day] {
   opacity: 0.12;

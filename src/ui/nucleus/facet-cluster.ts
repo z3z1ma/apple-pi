@@ -1,5 +1,5 @@
 import type { Ink } from "./stage-ink.ts";
-import { light } from "./core-mesh.ts";
+import { light } from "./lighting.ts";
 import type { AgentGroup } from "./model.ts";
 import { turn, type Point } from "./orbital.ts";
 

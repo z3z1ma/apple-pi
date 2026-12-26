@@ -1,5 +1,5 @@
 import type { Ink } from "./stage-ink.ts";
-import { light } from "./core-mesh.ts";
+import { light } from "./lighting.ts";
 import { unit, type Body } from "./orbital.ts";
 
 type Pen = CanvasRenderingContext2D;

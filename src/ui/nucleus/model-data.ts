@@ -1,4 +1,4 @@
-import type { Crystal } from "./crystal.ts";
+import type { Identity } from "./identity.ts";
 import { systems, workspaceEdges, type System } from "./workspace-map.ts";
 import type { Consultation } from "../../core/consultation.ts";
 import { orbit, type OrbitContext, type Tie } from "./orbit.ts";
@@ -18,7 +18,7 @@ export type Status =
   | "cancelled"
   | "done";
 export type Agent = {
-  crystal: Crystal;
+  identity: Identity;
   network?: { host: string; label: string; name: string; address: string; owned?: boolean };
   name: string;
   id: string;

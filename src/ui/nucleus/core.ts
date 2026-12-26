@@ -1,14 +1,14 @@
 import { activity, type Accent } from "./activity.ts";
 import { relief } from "./planet.ts";
-import type { Crystal } from "./crystal.ts";
+import type { Identity } from "./identity.ts";
 import { Gestures, type Cue } from "./core-gestures.ts";
-import { light, mesh, shell, type Pose, type Tint } from "./core-mesh.ts";
-import { lunar } from "./lunar-core.ts";
+import { light } from "./lighting.ts";
+import { lunar, type Pose } from "./lunar-core.ts";
 import type { Status } from "./model.ts";
 
 type Point = { x: number; y: number };
 type Frame = Point & {
-  crystal: Crystal;
+  identity: Identity;
   radius: number;
   /** Unscaled seconds, independent of the orbit's hover clock. */
   dt: number;
@@ -147,17 +147,16 @@ class Eyelids {
 }
 
 type Look = { open: number; tilt: number; smile: number; worry: number; intent: number; ask: number };
-function face(ctx: Context, tint: Tint, look: Look, alpha: number, day: boolean) {
+function face(ctx: Context, look: Look, alpha: number) {
   const { tilt, smile, worry, intent, ask } = look;
   ctx.rotate(tilt);
   ctx.save();
   ctx.scale(1, 0.82);
-  // A feathered well lets the face float in the lattice without a visible
-  // circular cut-out or wires crossing the eyes as the shell turns.
+  // Soften the terrain behind the eyes without masking the whole surface.
   const well = ctx.createRadialGradient(0, 0, 19, 0, 0, 63);
-  well.addColorStop(0, day ? "#f4fcffad" : "#06111afa");
-  well.addColorStop(0.42, day ? "#edfaff7a" : "#06111ae8");
-  well.addColorStop(1, day ? "#edfaff00" : "#06111a00");
+  well.addColorStop(0, "#f4fcffad");
+  well.addColorStop(0.42, "#edfaff7a");
+  well.addColorStop(1, "#edfaff00");
   ctx.globalAlpha = alpha;
   ctx.fillStyle = well;
   ctx.fillRect(-64, -64, 128, 128);
@@ -171,22 +170,22 @@ function face(ctx: Context, tint: Tint, look: Look, alpha: number, day: boolean)
     const arch = clamp(smile * 2 - 1);
     const w = 0.02 + arch * 8 + 6 * clamp(1 - open / 0.15) * (1 - arch);
     const width = lerp(4.5, 11, open) * (1 - 0.38 * smile);
-    light(ctx, x, 0, 32, day ? "#ffffff" : tint.rim, alpha * (0.21 + 0.31 * open));
+    light(ctx, x, 0, 32, "#ffffff", alpha * (0.21 + 0.31 * open));
     ctx.lineCap = "round";
     ctx.beginPath();
     // Let the tops tip in toward one another when concerned, out when focused.
     const slant = side * h * (0.39 * worry - 0.22 * intent);
     ctx.moveTo(x - w + slant, h + arch * 2);
     ctx.quadraticCurveTo(x, -arch * 12, x + w - slant, -h + arch * 2);
-    ctx.strokeStyle = day ? "#ffffff" : tint.rim;
+    ctx.strokeStyle = "#ffffff";
     ctx.globalAlpha = alpha * 0.22;
     ctx.lineWidth = width + 6;
     ctx.stroke();
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = day ? "#0a2949" : tint.light;
+    ctx.strokeStyle = "#0a2949";
     ctx.lineWidth = width;
     ctx.stroke();
-    ctx.strokeStyle = day ? "#123c62" : "#ffffff";
+    ctx.strokeStyle = "#123c62";
     ctx.lineWidth = width * 0.74;
     ctx.stroke();
   }
@@ -203,7 +202,6 @@ function ring(ctx: Context, r: number, color: string, alpha: number, aspect = 1)
 
 export class NucleusCore {
   private terrain?: ReturnType<typeof relief>;
-  private body?: ReturnType<typeof mesh>;
   private gaze = new Attention();
   private eyes = new Eyelids();
   private heat = new Spring();
@@ -234,7 +232,7 @@ export class NucleusCore {
       if (f.mood === "done") this.react("success");
     }
     this.previous = f.mood;
-    this.seed = f.crystal.seed;
+    this.seed = f.identity.seed;
     this.age += dt;
     const a = clamp(this.age / 0.47);
     return a * a * (3 - 2 * a);
@@ -247,7 +245,7 @@ export class NucleusCore {
     const still = !!f.reduced;
     const dt = still ? 0 : Math.min(0.06, Math.max(0, f.dt));
 
-    const snap = this.seed !== f.crystal.seed || still;
+    const snap = this.seed !== f.identity.seed || still;
     const entrance = this.enter(f, dt, snap);
     const held = this.held.step(+(f.mood === "held"), 10, dt, snap);
     this.gaze.look(f, dt, this.clock, snap);
@@ -288,22 +286,10 @@ export class NucleusCore {
     };
   }
 
-  private geometry(identity: Crystal) {
-    if (this.body?.seed !== identity.seed) this.body = mesh(identity);
-    return this.body;
-  }
-
-  private paintSurface(ctx: Context, f: Frame, tint: Tint, surface: Pose) {
-    const { alpha } = surface;
-    if (f.lightMode) {
-      if (this.terrain?.seed !== f.crystal.seed) this.terrain = relief(f.crystal.seed, 448);
-      lunar(ctx, tint, surface, this.terrain.tile, f.crystal.phase);
-      if (f.accent) activity(ctx, f.accent, 100, alpha);
-    } else {
-      const body = this.geometry(f.crystal);
-      shell(ctx, body, tint, surface, f.radius);
-      if (f.accent) activity(ctx, f.accent, 100, alpha, body.wires);
-    }
+  private paintSurface(ctx: Context, f: Frame, surface: Pose) {
+    if (this.terrain?.seed !== f.identity.seed) this.terrain = relief(f.identity.seed, 448);
+    lunar(ctx, f.identity.day, surface, this.terrain.tile, f.identity.phase, f.lightMode);
+    if (f.accent) activity(ctx, f.accent, 100, surface.alpha, f.lightMode);
   }
 
   draw(ctx: Context, f: Frame) {
@@ -333,7 +319,7 @@ export class NucleusCore {
     const ask = beacon * (1 - entrance);
     const stride = running * Math.sin(2.4 * t);
     const concern = Math.max(alarm, pose.error);
-    const tint = f.lightMode ? f.crystal.day : f.crystal.night;
+    const tint = f.lightMode ? f.identity.day : f.identity.night;
     const x = this.gaze.x.value,
       y = this.gaze.y.value;
     const wave = 0.5 + 0.5 * Math.sin(t * 2.65);
@@ -354,8 +340,7 @@ export class NucleusCore {
     if (fold > 0) ring(ctx, 130 - 124 * fold, tint.light, alpha * Math.sqrt(fold), 0.31);
     ctx.save();
     const size = (1 + 0.013 * Math.sin(t * 2) + 0.04 * spark + 0.06 * pose.focus) * (1 - 0.97 * fold);
-    const stretch = f.lightMode ? 0 : pose.stretch;
-    ctx.scale(size * (1 - stretch * 0.58), size * (1 + stretch));
+    ctx.scale(size, size);
     ctx.rotate(
       0.21 +
         0.055 * Math.sin(t * 0.47) +
@@ -368,8 +353,6 @@ export class NucleusCore {
         pose.sideways * 0.012,
     );
     const surface = {
-      time: t,
-      thought,
       yaw: this.yaw + 0.125 * x + tumble * 0.54,
       pitch: 0.27 + 0.32 * Math.sin(t * 0.31) + 0.16 * y + tumble * 0.74,
       detail: clamp(detail + smile * 0.49),
@@ -378,7 +361,7 @@ export class NucleusCore {
       spark,
       alpha,
     };
-    this.paintSurface(ctx, f, tint, surface);
+    this.paintSurface(ctx, f, surface);
     ctx.restore();
     ctx.translate(x * 20 + pose.sideways + stride * 2, y * 15 - 2 + pose.nod + tap * 3 - 3 * beacon);
     const tilt =
@@ -398,7 +381,6 @@ export class NucleusCore {
       0.09 * running;
     face(
       ctx,
-      tint,
       {
         open: open * Math.max(0, aperture) * (1 - held),
         tilt,
@@ -408,7 +390,6 @@ export class NucleusCore {
         ask: beacon,
       },
       alpha,
-      f.lightMode,
     );
     ctx.restore();
   }

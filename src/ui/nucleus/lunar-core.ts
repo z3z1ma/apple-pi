@@ -1,4 +1,14 @@
-import { light, type Pose, type Tint } from "./core-mesh.ts";
+import { light, type Tint } from "./lighting.ts";
+
+export type Pose = {
+  yaw: number;
+  pitch: number;
+  detail: number;
+  sweep: number;
+  waiting: number;
+  spark: number;
+  alpha: number;
+};
 
 type Pen = CanvasRenderingContext2D;
 const tau = Math.PI * 2;
@@ -41,14 +51,14 @@ function lens(ctx: Pen, alpha: number, spark: number, tint: Tint) {
   light(ctx, -64, -63, 29, "#ffffff", alpha);
 }
 
-export function lunar(ctx: Pen, tint: Tint, pose: Pose, mineral: HTMLCanvasElement, phase: number) {
+export function lunar(ctx: Pen, tint: Tint, pose: Pose, mineral: HTMLCanvasElement, phase: number, day: boolean) {
   const { tone } = tint;
   const { alpha, yaw, pitch, spark } = pose;
   const body = ctx.createRadialGradient(-29, -39, 3, -6, -10, 107);
-  body.addColorStop(0, "#ffffff");
-  body.addColorStop(0.44, tone(0.97, 0.025));
-  body.addColorStop(0.73, tone(0.86, 0.078));
-  body.addColorStop(0.95, tone(0.64, 0.13));
+  body.addColorStop(0, day ? "#ffffff" : tone(0.99, 0.012));
+  body.addColorStop(0.44, day ? tone(0.97, 0.025) : tone(0.91, 0.069));
+  body.addColorStop(0.73, day ? tone(0.86, 0.078) : tone(0.75, 0.134));
+  body.addColorStop(0.95, day ? tone(0.64, 0.13) : tone(0.44, 0.14));
   body.addColorStop(1, tint.rim);
   ctx.globalAlpha = alpha;
   disc(ctx, 100, body);

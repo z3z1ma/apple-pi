@@ -97,7 +97,6 @@ export class Gestures {
       nod: 8 * beat(peer, 0.21, 0.38, 0.7) - 4 * curious + 5 * doze - 4 * success,
       tilt: 0.11 * tumble + 0.27 * peek - 0.13 * doze + 0.24 * curious,
       sideways: 15 * peek,
-      stretch: 0.1 * stretch - 0.16 * tuck + 0.1 * pop - 0.04 * doze,
       squint: 0.96 * doze + 0.43 * stretch + 0.65 * tuck - 0.22 * curious - 0.18 * pop,
     };
   }

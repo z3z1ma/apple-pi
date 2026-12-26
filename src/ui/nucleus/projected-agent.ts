@@ -1,4 +1,4 @@
-import { crystal } from "./crystal.ts";
+import { identity } from "./identity.ts";
 import type { Agent } from "./model-data.ts";
 
 // Directory and shared Orbit nodes have no local transcript, billing, or
@@ -11,7 +11,7 @@ export function projectedAgent(
   const status = state === "running" ? "running" : "idle";
   return {
     id,
-    crystal: crystal(seed, creation),
+    identity: identity(seed, creation),
     name,
     status,
     activity: status === "running" ? "Running" : "Idle",

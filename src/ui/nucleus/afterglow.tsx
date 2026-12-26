@@ -1,5 +1,5 @@
 import { thumbGaze } from "./thumb.ts";
-import { crystal } from "./crystal.ts";
+import { identity } from "./identity.ts";
 import { memo, useLayoutEffect, useRef } from "react";
 import { useChatBackground } from "../preferences.ts";
 import { useTheme } from "../views/host.tsx";
@@ -50,7 +50,7 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
   const pen = canvas.getContext("2d");
   if (!pen) return;
   const core = acquireCore(id);
-  const identity = crystal(id, creation);
+  const subject = identity(id, creation);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const thumb = thumbGaze(canvas, canvas.closest(".conversation"), motion);
   let cursor: Point | null = null;
@@ -86,7 +86,7 @@ function illuminate(canvas: HTMLCanvasElement, id: string, creation: number | un
     const radius = center / 2.2;
     pen!.clearRect(0, 0, canvas.width, canvas.height);
     core.draw(pen!, {
-      crystal: identity,
+      identity: subject,
       x: center,
       y: center,
       radius,
