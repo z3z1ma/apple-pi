@@ -65,3 +65,29 @@
 .review-permission strong {
   font-size: var(--sans-s);
 }
+.view-check h2 {
+  font: 600 var(--display)/1.25 var(--f-sans);
+  letter-spacing: -0.02em;
+}
+.view-check > code {
+  color: var(--fg-3);
+}
+.view-check > [role="alert"] {
+  color: var(--fail);
+}
+.view-consent > .btn {
+  justify-self: start;
+}
+.view-info-layer.view-consent {
+  position-area: none;
+  inset: 0;
+  height: fit-content;
+  margin: auto;
+}
+@media (pointer: coarse) {
+  .view-check :is(.btn, summary),
+  .view-consent .btn,
+  .view-line > .view-direct.btn {
+    min-height: 44px;
+  }
+}

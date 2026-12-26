@@ -19,6 +19,11 @@ function visibleRows({ pinned, recent, here }: ReturnType<typeof usePlaceRows>, 
   return { pins, preview, count };
 }
 
+// Keep this outside the contextual rail panel: it can be hidden when the library is empty.
+export function RailPlaceLibrary() {
+  return <PlaceLibrary id="places-more" {...actions} />;
+}
+
 export function PlacesNav({ dismiss }: { dismiss: () => void }) {
   const desktop = useDesktopRail();
   const { expanded } = useSection("instruments");
@@ -28,7 +33,7 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
   const browsing = place.view === "place";
   const term = filter.trim();
   const { pins, preview, count } = visibleRows(directory, term, desktop ? PANEL_ROWS : DRAWER_ROWS);
-  if (!all.length) return null;
+
   return (
     <nav className="places" aria-label="Views" data-browsing={browsing}>
       <h3 className="label sec-h places-heading">
@@ -84,7 +89,7 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
           />
           {pins.map((v) => link(v))}
           <div className="places-list">{preview.map((v) => link(v))}</div>
-          {!count && <p className="fact-line">No matching views.</p>}
+          {!count && <p className="fact-line">{all.length ? "No matching views." : "No instruments."}</p>}
           {!term && count < all.length && (
             <button
               className="places-more"
@@ -98,10 +103,9 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
               </svg>
             </button>
           )}
-          {layer}
         </div>
       )}
-      <PlaceLibrary id="places-more" {...actions} />
+      {layer}
     </nav>
   );
 }

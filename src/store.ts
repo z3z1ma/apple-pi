@@ -24,6 +24,7 @@ import { messageWork } from "./message-work.ts";
 import { decisionRoomStore, installDecisionRoom } from "./decision-room.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
+import { instrumentHistory } from "./instruments/history.ts";
 import { canvasSchema, canvasStore } from "./canvas-store.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
 import { elicitationSchema, elicitationStore } from "./elicitation-store.ts";
@@ -636,6 +637,23 @@ CREATE INDEX IF NOT EXISTS participation_by_task ON participation (task_id);
 CREATE INDEX IF NOT EXISTS participation_active_by_trajectory ON participation (trajectory_id, task_id) WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS focus_by_trajectory ON focus (trajectory_id);
 CREATE INDEX IF NOT EXISTS focus_active_by_trajectory ON focus (trajectory_id) WHERE ended_at IS NULL;
+CREATE TABLE IF NOT EXISTS instrument_trust (
+  person TEXT NOT NULL,
+  path TEXT NOT NULL,
+  id TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  direct INTEGER NOT NULL,
+  PRIMARY KEY(person, path)
+);
+CREATE TABLE IF NOT EXISTS deleted_instruments (
+  undo TEXT PRIMARY KEY,
+  trajectory TEXT NOT NULL REFERENCES trajectories(id),
+  name TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  pinned INTEGER NOT NULL,
+  deleted TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS terminal_events (
   id INTEGER PRIMARY KEY,
   terminal_id TEXT NOT NULL REFERENCES terminals(id),
@@ -1120,6 +1138,16 @@ const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM inferen
   WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq BETWEEN ? AND ?
     AND (i.through_seq != ? OR i.stack_version_id >= ?) ORDER BY i.through_seq, i.id`;
 
+type TrustedInstrument = { id: string; path: string; owner: string; revision: string; direct: number };
+type DeletedInstrument = {
+  undo: string;
+  trajectory: string;
+  name: string;
+  revision: string;
+  pinned: number;
+  deleted: string;
+};
+
 export function openStore(path: string, writer?: DatabaseSync) {
   const people = readPeople();
   const db = writer ?? openDatabase(path);
@@ -1135,6 +1163,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const replayReadings = db.prepare(retainedReadingsSql);
   const mail = personMail(db, people);
   const networkMail = networkMailStore(db);
+  const history = instrumentHistory(path);
   const supervisor = progress(db);
 
   // The host appends entries, and accepts messages with their entire audience atomically.
@@ -2546,6 +2575,40 @@ export function openStore(path: string, writer?: DatabaseSync) {
       return rows.map((row) => ({ ...row, refs: JSON.parse(row.refs) as string[] }));
     },
 
+    instrumentHistory: history,
+    instrumentTrust: {
+      list: (person: string) =>
+        db
+          .prepare("SELECT id,path,owner,revision,direct FROM instrument_trust WHERE person=?")
+          .all(person) as TrustedInstrument[],
+      clear: (path: string) => db.prepare("DELETE FROM instrument_trust WHERE path=?").run(path),
+      replace(person: string, path: string, expected: string | null, next: TrustedInstrument | null) {
+        if (!next)
+          return !!db
+            .prepare("DELETE FROM instrument_trust WHERE person=? AND path=? AND id=?")
+            .run(person, path, expected).changes;
+        const { id, owner, revision, direct } = next;
+        if (expected)
+          return !!db
+            .prepare("UPDATE instrument_trust SET id=?,owner=?,revision=?,direct=? WHERE person=? AND path=? AND id=?")
+            .run(id, owner, revision, direct, person, path, expected).changes;
+        return !!db
+          .prepare("INSERT OR IGNORE INTO instrument_trust (person,path,id,owner,revision,direct) VALUES (?,?,?,?,?,?)")
+          .run(person, path, id, owner, revision, direct).changes;
+      },
+    },
+    instrumentTrash: {
+      add({ undo, trajectory, name, revision, pinned, deleted }: DeletedInstrument) {
+        db.prepare(
+          "INSERT INTO deleted_instruments (undo, trajectory, name, revision, pinned, deleted) VALUES (?,?,?,?,?,?)",
+        ).run(undo, trajectory, name, revision, pinned, deleted);
+      },
+      list: () => db.prepare("SELECT * FROM deleted_instruments ORDER BY deleted DESC").all() as DeletedInstrument[],
+      get: (undo: string) =>
+        db.prepare("SELECT * FROM deleted_instruments WHERE undo=?").get(undo) as DeletedInstrument | undefined,
+      remove: (undo: string) => db.prepare("DELETE FROM deleted_instruments WHERE undo=?").run(undo),
+    },
+
     // Of these files, those the human keeps pinned, each with the id of its pin: their latest pinned or unpinned link to it.
     pinnedFiles(paths: string[]) {
       const pins = new Map<string, number>();
@@ -3078,6 +3141,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     timeline: () => inspection.timeline(db),
 
     close: () => {
+      history.close();
       db.exec("PRAGMA optimize");
       db.close();
     },

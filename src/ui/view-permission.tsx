@@ -1,45 +1,67 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { validateInstrument } from "../instruments/validate.ts";
 import * as api from "./api.ts";
+import { session } from "./identity.ts";
+import { ViewComparison } from "./view-comparison.tsx";
+import { useViewTrust } from "./view-trust.ts";
 import { fileName, isHtml, short } from "./views/file-facts.ts";
 import "./view-permission.css";
 
-export function DirectControl({
-  path,
-  revision,
-  allowed,
-  pause,
-  verified = true,
-  refresh,
-}: {
+type Access = {
   path: string;
   revision: string;
-  allowed: boolean;
-  verified?: boolean;
+  file: api.TaskFile | undefined;
+  maker: string | undefined;
+  home: { agent: string | null; task: api.TaskInfo | null };
+  state: api.HostState | undefined;
+  tabs: ReactNode;
+  granted: boolean;
+  verified: boolean;
+  paused: boolean;
+  unavailable: boolean;
   pause: () => void;
   refresh: () => void;
-}) {
+  retry: () => void;
+};
+type Trust = ReturnType<typeof useViewTrust>;
+
+function usePermissionChange({ access, trust, manage }: { access: Access; trust: Trust; manage: boolean }) {
+  const { path, revision, granted, pause, refresh } = access;
   const id = useId();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const disabled = busy || !verified;
+
+  const trusted = manage && !!trust.current;
+  async function remember() {
+    setBusy(true);
+    setError("");
+    try {
+      await (trusted ? trust.forget() : trust.save(granted));
+      document.getElementById(id)?.hidePopover();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function change() {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
     setError("");
-    if (allowed) pause();
+    pause();
     try {
       const result = await api.operation("record", {
         from: "human",
-        relation: allowed ? "revokes-acts" : "allows-acts",
+        relation: granted ? "revokes-acts" : "allows-acts",
         to: `file:${path}@${revision}`,
       });
       if (!result) {
         setError("Permission not confirmed. Check the host record.");
         return;
       }
+      if (trusted) await trust.save(!granted);
       document.getElementById(id)?.hidePopover();
     } catch {
       setError("No confirmation. Check the host record before trying again.");
@@ -49,36 +71,95 @@ export function DirectControl({
       refresh();
     }
   }
+  return { id, busy, trusted, remember, change, error };
+}
+function TrustOption({
+  trusted,
+  busy,
+  verified,
+  remember,
+}: {
+  trusted: boolean;
+  busy: boolean;
+  verified: boolean;
+  remember: () => void;
+}) {
+  return (
+    <>
+      <p>
+        {trusted
+          ? "This revision opens automatically for your account on this host. Forgetting trust stops automatic opening, not direct actions."
+          : "Trust this revision to skip review for your account on this host. Owner commands can change files on open."}
+      </p>
+      <button type="button" className="btn small" disabled={busy || (!trusted && !verified)} onClick={remember}>
+        {trusted ? "Forget trust" : "Trust this revision"}
+      </button>
+    </>
+  );
+}
+function ActionNotice({ granted }: { granted: boolean }) {
+  return (
+    <>
+      <p>
+        {granted ? (
+          "This revision can act as you without stopping in the composer. Revoking won’t undo earlier actions."
+        ) : (
+          <>
+            Allow this revision to act as <strong>{session()?.person.name ?? "you"}</strong>, including sending
+            messages, without composer review?
+          </>
+        )}
+      </p>
+      <p>This choice applies to your account on this host. Owner commands run separately.</p>
+    </>
+  );
+}
+function actionLabel(access: Access) {
+  if (!access.verified) return "Unverified";
+  return access.granted ? "Act as me" : "Review in composer";
+}
+function verifiedRevision({ verified, paused, file, revision }: Access) {
+  return verified && !paused && file?.revision === revision;
+}
+function DirectControl(props: { access: Access; trust: Trust; manage: boolean }) {
+  const { access, trust, manage } = props;
+  const { path, revision, granted, verified } = access;
+  const { id, busy, trusted, remember, change, error } = usePermissionChange(props);
+  const disabled = busy || !verified;
   return (
     <>
       <button
         className="btn small view-direct"
         type="button"
-        aria-pressed={verified ? allowed : "mixed"}
-        disabled={disabled}
+        aria-pressed={verified ? granted : "mixed"}
+        disabled={busy}
         popoverTarget={id}
-        title={`Review direct actions · ${short(revision)}`}
+        title={`Review permissions · ${short(revision)}`}
       >
-        Act directly <span>{verified ? (allowed ? "On" : "Off") : "Unverified"}</span>
+        {trusted ? "Trusted" : "Actions"} <span>{actionLabel(access)}</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" />
+        </svg>
       </button>
-      <div id={id} popover="auto" className="view-info-layer view-consent">
-        <strong>{allowed ? "Direct actions are enabled" : "Allow actions without review?"}</strong>
-        <code>
-          {path} · {short(revision)}
-        </code>
-        <p>
-          {allowed
-            ? "This revision can act as you without stopping in the composer. Revoking won’t undo earlier actions."
-            : "This revision can run permitted operations as you, including sending messages, without asking in the composer. A changed file needs a new grant."}
-        </p>
-        <p>Owner commands are separate. They can run even with this permission off.</p>
+      <div
+        id={id}
+        popover="auto"
+        className="view-info-layer view-consent"
+        role="dialog"
+        aria-label="Instrument permissions"
+      >
+        <strong>
+          {fileName(path)} · {short(revision)}
+        </strong>
+        {manage && trust.available && <TrustOption {...{ trusted, busy, verified, remember }} />}
+        <ActionNotice granted={granted} />
         {error && <p role="alert">{error}</p>}
         <div>
           <button type="button" className="btn small" popoverTarget={id} popoverTargetAction="hide">
             Cancel
           </button>
           <button type="button" disabled={disabled} className="btn small" onClick={change}>
-            {allowed ? "Revoke permission" : "Allow this revision"}
+            {granted ? "Revoke permission" : "Allow direct actions"}
           </button>
         </div>
       </div>
@@ -86,23 +167,105 @@ export function DirectControl({
   );
 }
 
-export function useSourceReview(
-  path: string,
-  file: api.TaskFile | undefined,
-  owner: string | undefined,
-  tabs: ReactNode,
-) {
-  const [approved, setApproved] = useState("");
+function commandSources(file: api.TaskFile | undefined, html: boolean) {
+  if (!file?.ok || html) return [];
+  const checked = validateInstrument(file.text);
+  if (!checked.ok) return [];
+  return Object.entries(checked.spec.data ?? {}).filter(([, source]) => "run" in source);
+}
+
+function ChangeNotice({ trust, verified }: { trust: Trust; verified: boolean }) {
+  if (trust.unavailable)
+    return (
+      <p role="alert">
+        Couldn’t check saved trust.{" "}
+        <button type="button" className="link" onClick={trust.retry}>
+          Retry
+        </button>
+      </p>
+    );
+  if (!trust.prior) return null;
+  if (!trust.current) return <strong>The source or owner changed. Review before opening.</strong>;
+  return verified && <strong>Check the action setting before opening.</strong>;
+}
+function ActionStatus({ access, children }: { access: Access; children: ReactNode }) {
+  const { granted, verified, unavailable } = access;
+  return (
+    <div className="review-permission">
+      {children}
+      {granted && verified && <strong>Direct actions bypass the composer.</strong>}
+      {!verified && <span>{unavailable ? "Cannot verify direct actions." : "Checking direct actions…"}</span>}
+    </div>
+  );
+}
+function ReviewActions({
+  access,
+  trust,
+  permission,
+  open,
+}: {
+  access: Access;
+  trust: Trust;
+  permission: ReactNode;
+  open: () => void;
+}) {
+  const { revision, file, granted } = access;
+  const [failure, setFailure] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function remember() {
+    setSaving(true);
+    try {
+      await trust.save(granted);
+      open();
+    } catch (e) {
+      setFailure((e as Error).message);
+      setSaving(false);
+    }
+  }
+  const current = revision === file?.revision;
+  const ready = verifiedRevision(access) && !saving;
+  return (
+    <>
+      <ActionStatus access={access}>{permission}</ActionStatus>
+      {trust.available && (
+        <p>
+          Trust skips this screen on your devices for this revision and action setting. It doesn’t freeze external files
+          or commands.
+        </p>
+      )}
+      {failure && <p role="alert">Trust not confirmed. {failure}</p>}
+      {!current && <p role="alert">This file changed while loading. Waiting for the latest revision.</p>}
+      <div className="review-permission">
+        <button type="button" className="btn" disabled={!ready} onClick={open}>
+          Open once
+        </button>
+        {trust.available && (
+          <button type="button" className="btn primary" disabled={!ready} onClick={remember}>
+            {saving ? "Saving…" : "Trust & open"}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function SourceReview({
+  access,
+  trust,
+  commands,
+  permission,
+  open,
+}: {
+  access: Access;
+  trust: Trust;
+  commands: ReturnType<typeof commandSources>;
+  permission: ReactNode;
+  open: () => void;
+}) {
+  const { path, file, maker, tabs, verified } = access;
+  if (!file) return null;
   const html = isHtml(path);
-  const commands = useMemo(() => {
-    if (!file?.ok || html) return [];
-    const checked = validateInstrument(file.text);
-    if (!checked.ok) return [];
-    return Object.entries(checked.spec.data ?? {}).filter(([, source]) => "run" in source);
-  }, [file, html]);
-  const identity = JSON.stringify([path, file?.revision, owner]);
-  if (!file?.ok || (!html && !commands.length) || approved === identity) return null;
-  return (permission: ReactNode, ready: boolean) => (
+  return (
     <div className="view-page instrument">
       {tabs && <header className="view-line">{tabs}</header>}
       <div className="view-check-wrap">
@@ -112,15 +275,10 @@ export function useSourceReview(
           </div>
           <h2>{fileName(path)}</h2>
           <code>{path}</code>
-          {html && (
-            <p>
-              The page runs in a sandbox, separate from the workspace interface. It can still read workspace data and
-              request commands through the host.
-            </p>
-          )}
+          <ChangeNotice trust={trust} verified={verified} />
           <p>
-            Opening this revision can run commands as <strong>{owner ?? "the workspace"}</strong>. Commands can change
-            files without a composer review, even with <b>Act directly</b> off.
+            {html && "This sandboxed page can read workspace data. "}Opening this instrument can run commands as{" "}
+            <strong>{maker ?? "the workspace"}</strong> and change files without asking you.
           </p>
           {commands.map(([name, source]) => (
             <div key={name}>
@@ -132,12 +290,67 @@ export function useSourceReview(
             <summary>Review source</summary>
             <pre>{file.text}</pre>
           </details>
-          {permission}
-          <button type="button" className="btn" disabled={!ready} onClick={() => setApproved(identity)}>
-            Open this revision
-          </button>
+          <div className="review-permission">
+            <ViewComparison path={path} file={file} home={access.home} state={access.state} />
+          </div>
+          <ReviewActions {...{ access, trust, permission, open }} />
         </section>
       </div>
     </div>
   );
+}
+
+function Permission({ access, trust, manage }: { access: Access; trust: Trust; manage: boolean }) {
+  return (
+    <>
+      <DirectControl access={access} trust={trust} manage={manage} />
+      {access.unavailable && (
+        <button type="button" className="btn small" onClick={access.retry}>
+          Retry permission check
+        </button>
+      )}
+    </>
+  );
+}
+
+// Decide once per mount. A changed grant or a trust edit in a second tab must never start
+// code behind a review in progress, or remount a running page and repeat its commands.
+function useAdmission(access: Access, trust: Trust, ready: boolean) {
+  const [decision, setDecision] = useState<"open" | "review">();
+  useEffect(() => {
+    if (decision || !access.file || trust.pending) return;
+    if (access.unavailable || !trust.current || access.file.revision !== access.revision) setDecision("review");
+    else if (ready) setDecision(Boolean(trust.current.direct) === access.granted ? "open" : "review");
+  }, [decision, access.file, access.revision, access.unavailable, trust.pending, trust.current, ready, access.granted]);
+  const pending = !decision;
+  return { opened: decision === "open", pending, open: () => setDecision("open") };
+}
+function needsControl(access: Access, guarded: boolean) {
+  const { file, granted, revision } = access;
+  return file?.ok && file.revision === revision && (guarded || granted || /propose/.test(file.text));
+}
+function requiresReview(file: api.TaskFile | undefined, html: boolean, count: number) {
+  return !!file?.ok && (html || count > 0);
+}
+export function useSourceReview(access: Access) {
+  const { path, revision, home, state, file, granted } = access;
+  const trust = useViewTrust(state, path, revision, home.agent, home.task);
+  const html = isHtml(path);
+  const commands = useMemo(() => commandSources(file, html), [file, html]);
+  const guarded = requiresReview(file, html, commands.length);
+  const ready = verifiedRevision(access);
+  const { opened, pending, open } = useAdmission(access, trust, ready);
+  const permission = needsControl(access, guarded) && (
+    <Permission access={access} trust={trust} manage={guarded && opened} />
+  );
+  const direct = ready && granted;
+  if (!guarded || opened) return { permission, direct, review: null };
+  const review = pending ? (
+    <div className="view-page instrument empty" role="status">
+      Checking permissions…
+    </div>
+  ) : (
+    <SourceReview {...{ access, trust, commands, permission, open }} />
+  );
+  return { permission, direct, review };
 }

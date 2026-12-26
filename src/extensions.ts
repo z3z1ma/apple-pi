@@ -40,7 +40,7 @@ export function createExtensions({
 
   function scanTasks(id?: number) {
     for (const task of id === undefined ? store.tasks() : [store.task(id)]) {
-      const files = task.status === "closed" ? [] : homeFiles(task.dir, taskFiles.get(task.id)?.files);
+      const files = task.status === "closed" ? [] : homeFiles(store, task, task.dir, taskFiles.get(task.id)?.files);
       if (files.length) taskFiles.set(task.id, { id: task.id, creator: task.created_by ?? WORKSPACE, files });
       else taskFiles.delete(task.id);
     }

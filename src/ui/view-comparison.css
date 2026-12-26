@@ -39,18 +39,15 @@
 }
 .view-comparison > .comparison-actions:first-child strong {
   font-size: var(--sans-l);
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .view-comparison .comparison-actions > span {
   flex: 1 1 28ch;
   color: var(--fg-2);
-}
-.view-comparison .comparison-actions select {
-  max-width: 100%;
-  min-width: 0;
-  border: 1px solid var(--line-2);
-  color: var(--fg);
-  background: var(--bg);
-  text-overflow: ellipsis;
 }
 .view-comparison .comparison-revisions,
 .view-comparison .comparison-sources {
@@ -153,5 +150,81 @@
   }
   .view-comparison summary {
     padding-block: var(--s3);
+  }
+}
+.view-comparison .draft-compose {
+  display: grid;
+  gap: var(--s1);
+  font-weight: 500;
+}
+.view-comparison textarea {
+  width: 100%;
+  min-height: 5em;
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+  padding: var(--s2);
+  resize: vertical;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--control-radius);
+}
+
+.view-comparison .draft-note {
+  color: var(--fg-2);
+}
+.view-comparison .draft-words {
+  white-space: pre-wrap;
+  user-select: text;
+  max-height: 8em;
+  overflow: auto;
+}
+.view-comparison .draft-images > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--s2);
+}
+.view-comparison figure {
+  margin: 0;
+}
+.view-comparison img {
+  width: 100%;
+  border: 1px solid var(--line);
+}
+.view-comparison .comparison-baseline {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s1);
+}
+.view-comparison .comparison-path {
+  display: block;
+}
+.view-comparison .comparison-actions [role="alert"] {
+  color: var(--fail);
+}
+
+.view-comparison .draft-image {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: zoom-in;
+  overflow: auto;
+  max-height: 55vh;
+}
+.view-comparison .draft-image[aria-pressed="true"] {
+  cursor: zoom-out;
+}
+.view-comparison .draft-image[aria-pressed="true"] img {
+  width: auto;
+  max-width: none;
+}
+.view-comparison .draft-images figure:has([aria-pressed="true"]) {
+  grid-column: 1/-1;
+}
+.view-comparison .draft-images figure {
+  min-width: 0;
+}
+@container (width < 560px) {
+  .view-line > .view-direct[aria-pressed="false"] span {
+    display: none;
   }
 }

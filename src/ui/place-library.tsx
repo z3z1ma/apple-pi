@@ -1,6 +1,9 @@
 // The rail and the title switcher browse the same host listing, without opening any files.
-import { useContext, useRef, useState, type KeyboardEvent } from "react";
-import type { HostState } from "./api.ts";
+import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { session } from "./identity.ts";
+import { useLibraryTrust } from "./view-trust.ts";
+import { DeleteInstrument, DeletedInstruments } from "./place-trash.tsx";
+import { showRefusal, type HostState } from "./api.ts";
 import { Workspace } from "./views/host.tsx";
 import { short } from "./views/file-facts.ts";
 import { useFileMenu } from "./file-menu.tsx";
@@ -115,7 +118,10 @@ export function FindView({
 }
 
 export function usePlaceRows({ open, pin }: Actions, close: () => void) {
-  const all = useContext(Workspace).state?.views ?? [];
+  const { state } = useContext(Workspace);
+  const all = state?.views ?? [];
+  const trust = useLibraryTrust(state);
+  const [removing, setRemoving] = useState<{ view: Place; row: HTMLElement }>();
   const menu = useFileMenu();
   const pinned = useRailList(
     "pinned",
@@ -136,21 +142,55 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
     else if (!here(v)) open(v.agent, v.path);
     else document.querySelector<HTMLElement>("#drawer:popover-open")?.hidePopover();
   }
+  function source(v: Place, library: boolean, saved: string | undefined) {
+    return (
+      <span className="place-source rail-label">
+        {saved && `${saved} · `}
+        <bdi>{ownerLabel(v)}</bdi> · {formatLabel(v)}
+        {library && ` · ${short(v.revision)}`}
+      </span>
+    );
+  }
   function link(v: Place, library = false) {
+    const saved = trust.saved(v);
     const title = viewTitle(v.path);
-    const toggle = () => void pin(v);
+    const toggle = () => pin(v);
     const pinLabel = v.pinned ? "Unpin" : "Pin";
+    function actions(event: MouseEvent<HTMLElement>) {
+      const row = event.currentTarget.closest<HTMLElement>(".place-row")!;
+      const extra = [
+        {
+          label: pinLabel,
+          detail: v.pinned ? "Remove from pinned views" : "Keep in pinned views",
+          run: toggle,
+          keepLibrary: true,
+        },
+      ];
+      if (saved)
+        extra.push({
+          label: "Forget trust",
+          detail: "Review before opening here again. Direct action permissions stay unchanged.",
+          keepLibrary: false,
+          run: () => {
+            void trust.forget(v).catch((e: Error) => showRefusal(e.message));
+          },
+        });
+      if (session()?.person.role === "owner")
+        extra.push({
+          label: "Delete instrument…",
+          detail: "Move this file to Deleted for everyone",
+          keepLibrary: true,
+          run: () => setRemoving({ view: v, row }),
+        });
+      menu.view(event, v.path, v.revision, () => visit(v), extra);
+    }
     return (
       <div
         key={v.path}
         className="place-row"
         data-old={old(v)}
         onKeyDown={(event) => rowKey(event, toggle)}
-        onContextMenu={(event) =>
-          menu.view(event, v.path, v.revision, () => visit(v), [
-            { label: pinLabel, detail: v.pinned ? "Remove from pinned views" : "Keep in pinned views", run: toggle },
-          ])
-        }
+        onContextMenu={actions}
       >
         <a
           className="place"
@@ -169,10 +209,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
           <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M2.5 3h11v10h-11zM2.5 6h11m-7 0v7" />
           </svg>
-          <span className="place-source rail-label">
-            <bdi>{ownerLabel(v)}</bdi> · {formatLabel(v)}
-            {library && ` · ${short(v.revision)}`}
-          </span>
+          {source(v, library, saved)}
           {(!v.pinned || library) && <When at={v.changed} />}
         </a>
         {library && (
@@ -195,23 +232,58 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
         >
           <PinGlyph on={v.pinned} />
         </button>
+        <button
+          className="place-actions"
+          title="Instrument actions"
+          aria-label={`Actions for ${title}`}
+          aria-haspopup="menu"
+          onClick={actions}
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <circle cx="3" cy="8" r="1.4" />
+            <circle cx="8" cy="8" r="1.4" />
+            <circle cx="13" cy="8" r="1.4" />
+          </svg>
+        </button>
       </div>
     );
   }
-  return { all, pinned: pinned.rows, recent: recent.rows, here, visit, link, layer: menu.layer, place };
+  const layer = (
+    <>
+      {menu.layer}
+      {removing && (
+        <DeleteInstrument
+          view={removing.view}
+          row={removing.row}
+          current={all.some(
+            (v) =>
+              v.path === removing.view.path && v.revision === removing.view.revision && v.agent === removing.view.agent,
+          )}
+          close={() => setRemoving(undefined)}
+        />
+      )}
+    </>
+  );
+  return { all, pinned: pinned.rows, recent: recent.rows, here, visit, link, layer, place };
+}
+
+function sortRows(rows: Place[], order: string) {
+  if (order === "name") rows.sort((a, b) => viewTitle(a.path).localeCompare(viewTitle(b.path)));
+  if (order === "changed") rows.sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed));
+  if (order === "owner") rows.sort((a, b) => ownerLabel(a).localeCompare(ownerLabel(b)));
 }
 
 function LibraryContents({ actions, close }: { actions: Actions; close: () => void }) {
   const { all, pinned, recent, visit, link, layer } = usePlaceRows(actions, close);
+  const [deleted, setDeleted] = useState(false);
   const [query, setQuery] = useState("");
   const [pinsOnly, setPinsOnly] = useState(false);
   const [order, setOrder] = useState("rail");
   const list = useRef<HTMLDivElement>(null);
   const rows = matching(pinsOnly ? [...pinned] : [...pinned, ...recent], query);
-  if (order === "name") rows.sort((a, b) => viewTitle(a.path).localeCompare(viewTitle(b.path)));
-  if (order === "changed") rows.sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed));
-  if (order === "owner") rows.sort((a, b) => ownerLabel(a).localeCompare(ownerLabel(b)));
+  sortRows(rows, order);
   const reset = () => list.current?.scrollTo(0, 0);
+  if (deleted) return <DeletedInstruments back={() => setDeleted(false)} />;
   return (
     <>
       <div className="places-options">
@@ -256,7 +328,8 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
       />
       <div className="places-overflow-list" ref={list}>
         {rows.map((v) => link(v, true))}
-        {!rows.length && (
+        {!all.length && <p className="fact-line">No agent or shared instruments. Task instruments live in Tasks.</p>}
+        {!!all.length && !rows.length && (
           <p className="fact-line">
             {pinsOnly
               ? "No matching pinned views."
@@ -273,7 +346,14 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
           </p>
         )}
       </div>
-      <div className="places-hints fact-line">Agent & shared · ↑ ↓ Move · Enter Open · ⇧ Enter Split · P Pin</div>
+      <div className="places-footer">
+        <span className="places-hints fact-line">↑ ↓ Move · Enter Open · ⇧ Enter Split · P Pin</span>
+        {session()?.person.role === "owner" && (
+          <button className="btn small" onClick={() => setDeleted(true)}>
+            Deleted
+          </button>
+        )}
+      </div>
       {layer}
     </>
   );
@@ -296,7 +376,7 @@ export function PlaceLibrary({ id, ...actions }: Actions & { id: string }) {
         if ((event.target as Element).closest('[role="menuitem"]')) event.currentTarget.hidePopover();
       }}
       onToggle={(event) => {
-        setShown(event.newState === "open");
+        if (event.target === event.currentTarget) setShown(event.newState === "open");
       }}
     >
       {shown && <LibraryContents actions={actions} close={() => layer.current?.hidePopover()} />}

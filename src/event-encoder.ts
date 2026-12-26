@@ -19,6 +19,7 @@ export function eventEncoder(compact = false) {
           supervisorSettings: _settings,
           workspaceReport: _report,
           taskViewChanges: _taskViews,
+          trustRevision: _trust,
           ...shared
         } = state;
         return { ...shared, browsers: [] };

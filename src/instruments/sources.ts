@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Host } from "../host.ts";
 import {
+  commandHome,
   pathIn,
   readFiles,
   readFileValue,
@@ -23,6 +24,8 @@ const failed = (error: unknown): Outcome => ({ error: (error as Error).message }
 type Shown = {
   host: Host;
   path: string;
+  revision: string;
+  task: number | undefined;
   home: Home & { real: string };
   spec: View;
   keys: Map<string, string>;
@@ -49,6 +52,7 @@ const keyOf = (view: Shown, name: string): string => {
   const identity = JSON.stringify([
     view.home.real,
     view.home.task?.id,
+    "run" in source ? [view.path, view.task, view.revision] : null,
     name,
     bind(source, view.state),
     ("from" in source ? (source.from ?? []) : []).map((input) => keyOf(view, input)),
@@ -188,11 +192,11 @@ function filesSource(
 }
 
 function commandSource(
-  { view: { host, home, path }, name, ends, signal, tell, evaluating }: Evaluation,
+  { view: { host, path, task, revision }, name, ends, signal, tell, evaluating }: Evaluation,
   source: Extract<Source, { run: string }>,
 ) {
   const command = {
-    home,
+    home: () => commandHome(host, path, task, revision),
     key: `view:${path}#${name}`,
     command: source.run,
     args: (source.args ?? []).map(argument),
@@ -242,7 +246,17 @@ export async function showViews(
       if (revisionOf(bytes) !== revision) continue;
       const result = validateInstrument(bytes.toString("utf8"));
       if (result.ok)
-        shown.push({ view, host, path, home, spec: result.spec, keys: new Map(), state: (pointer) => state[pointer] });
+        shown.push({
+          view,
+          host,
+          path,
+          task,
+          revision,
+          home,
+          spec: result.spec,
+          keys: new Map(),
+          state: (pointer) => state[pointer],
+        });
     } catch {
       // Not a view the page can show.
     }

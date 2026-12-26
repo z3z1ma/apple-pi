@@ -356,6 +356,7 @@ export interface HostState {
   supervisorPaused?: boolean;
   supervisorRunning?: boolean;
   workspaceCreatedAt?: string;
+  trustRevision?: number;
   network?: boolean;
   host: HostIdentity;
   home?: string;

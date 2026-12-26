@@ -111,7 +111,7 @@ import {
   PinGlyph,
 } from "./marks.tsx";
 import { openPlace } from "./instruments.tsx";
-import { PlacesNav } from "./places.tsx";
+import { PlacesNav, RailPlaceLibrary } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { go, chooseSplit, mainCovered, openSplit, paths, type Place } from "./route.ts";
@@ -2407,13 +2407,14 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number)
     instruments: (
       <div className="rail-jump">
         {" "}
-        {Boolean(state?.views.length) && (
+        {state && (state.views.length > 0 || viewer()?.person.role === "owner") && (
           <button
             className="row go browse-instruments"
             title="Instruments"
             aria-label="Instruments"
             aria-current={current === "place"}
-            onClick={visitInstruments}
+            popoverTarget={state.views.length ? undefined : "places-more"}
+            onClick={state.views.length ? visitInstruments : undefined}
           >
             <svg viewBox="0 0 18 18">
               <rect x="2" y="2" width="14" height="14" rx="2" />
@@ -2529,6 +2530,7 @@ function RailDrawer({ compact, state, place, needs, model, filter, setFilter, se
   const content = railContent({ model, compact: false, state, place, needs, filter, setFilter, setOpen });
   return (
     <div id="drawer" className="drawer" popover="auto">
+      <RailPlaceLibrary />
       <nav
         className="rail"
         data-solo={!active || undefined}

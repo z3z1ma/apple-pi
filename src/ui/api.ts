@@ -630,6 +630,39 @@ export const taskPreview = (task: number, path: string) =>
 export const taskFiles = (task: number, path: string, count: number) =>
   get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
+export type InstrumentChange = import("../instruments/improve.ts").InstrumentChange;
+export const changeInstrument = (view: InstrumentChange["view"], action: InstrumentChange["action"]) =>
+  get<Awaited<ReturnType<typeof import("../instruments/improve.ts").changeInstrument>>>("/api/instruments/change", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ view, action }),
+  });
+export const instrumentTrust = () =>
+  get<ReturnType<Store["instrumentTrust"]["list"]>>("/api/instruments/trust", { cache: "no-store" });
+export const changeTrust = (input: import("../instruments/trust.ts").TrustDecision) =>
+  get<Awaited<ReturnType<typeof import("../instruments/trust.ts").changeTrust>>>("/api/instruments/trust", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+export const deletedInstruments = () =>
+  get<ReturnType<typeof import("../instruments/trash.ts").deletedInstruments>>("/api/instruments/deleted");
+export const deleteInstrument = ({
+  path,
+  revision,
+  agent,
+}: Pick<HostState["views"][number], "path" | "revision" | "agent">) =>
+  get<ReturnType<typeof import("../instruments/trash.ts").deleteInstrument>>("/api/instruments/delete", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ path, revision, agent }),
+  });
+export const restoreInstrument = (undo: string) =>
+  get<ReturnType<typeof import("../instruments/trash.ts").restoreInstrument>>("/api/instruments/restore", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ undo }),
+  });
 export const taskViews = (ids: number[], signal: AbortSignal) =>
   get<Record<number, Instrument[]>>(`/api/tasks/instruments?ids=${ids.join(",")}`, { signal });
 export const instruments = (task: number, signal?: AbortSignal) =>
@@ -885,6 +918,7 @@ export const PAGE = 50;
 // the value, or the error the page gets.
 export async function readViewSource(read: {
   path: string;
+  revision: string;
   task?: number;
   source: unknown;
 }): Promise<{ value: unknown } | { error: string }> {

@@ -38,6 +38,9 @@ import {
   viewNamed,
   watchPaths,
 } from "./instruments/files.ts";
+import { changeInstrument } from "./instruments/improve.ts";
+import { changeTrust } from "./instruments/trust.ts";
+import { deleteInstrument, deletedInstruments, restoreInstrument } from "./instruments/trash.ts";
 import { showViews } from "./instruments/sources.ts";
 
 import { serveStatic } from "./server-assets.ts";
@@ -885,6 +888,49 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       },
     ],
 
+    [
+      "POST",
+      /^\/api\/instruments\/change$/,
+      ({ caller, body }) => {
+        const person = currentPerson();
+        if (caller !== null || person?.role !== "owner") return refuse(403, "Owner required.");
+        return changeInstrument(host, person.id, body);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/instruments\/trust$/,
+      ({ caller }) => {
+        const person = currentPerson();
+        if (caller !== null || person?.role !== "owner") return refuse(403, "Owner required.");
+        return host.store.instrumentTrust.list(person.id);
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/instruments\/trust$/,
+      ({ caller, body }) => {
+        const person = currentPerson();
+        if (caller !== null || person?.role !== "owner") return refuse(403, "Owner required.");
+        return changeTrust(host, person.id, body);
+      },
+    ],
+    [
+      "GET",
+      /^\/api\/instruments\/deleted$/,
+      ({ caller }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        return deletedInstruments(host);
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/instruments\/(delete|restore)$/,
+      ({ caller, params: [action], body }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        return action === "delete" ? deleteInstrument(host, body) : restoreInstrument(host, body);
+      },
+    ],
     // A view reference as read where it was written; an agent's own reference is read from its own directory.
     [
       "GET",
@@ -1237,6 +1283,10 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/presence", 2048],
     ["/api/returns/read", 2048],
     ["/api/desktop-preferences", maxPreferenceBytes],
+    ["/api/instruments/trust", 32768],
+    ["/api/instruments/change", 65536],
+    ["/api/instruments/delete", 32768],
+    ["/api/instruments/restore", 1024],
     ["/api/attachments", Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096],
     ["/api/workspace/git/mutate", 128 * 1024],
     ["/api/codebase/file", MAX_CODEBASE_SAVE_BODY],

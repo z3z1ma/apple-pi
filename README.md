@@ -375,6 +375,14 @@ If you’re working on a font, ask for a type specimen. If you’re tuning a lay
 
 A view can read files, run a query over the workspace and update as the answers change. It can be a handful of native components described in JSON, or an HTML page with its own JavaScript and canvas. A useful one can stay in the workspace as an instrument. An interesting one can become the subject of the next conversation.
 
+For an HTML instrument or a JSON instrument with commands, choose **Open once** or **Trust & open**. Trust remembers that revision, its owner and your action setting on this host. Commands can change files as the instrument’s owner either way. **Actions** separately controls whether proposals wait in the composer or can run as you. The header lets you change either choice.
+
+Choose **Improve** to describe a change and ask an agent to prepare a draft. The agent gets a separate copy, not a separate security boundary: it still has its usual workspace access. Keep using the instrument, then return to **Improve** to compare the source and any offline screenshots. **Apply draft** replaces the file for everyone. You can discard it instead. A changed original or a changed proposal blocks applying the old comparison.
+
+**History** lets an owner compare and restore saved source without running it. Applying or restoring clears saved trust, not earlier actions, permissions or external data. The host keeps up to 30 distinct versions or 32 MiB per path and owner (8 MiB per file), starting with the first version it observes. Fast external edits can be missed. Back up the stopped host’s state directory, including `workspace.db.instruments` and any outstanding draft directories. The browser baseline is separate.
+
+In **Instruments**, use **…** to forget trust without opening the file, or to move an agent or shared instrument to **Deleted** for everyone. Undo now or restore it later without overwriting a replacement. Restoring brings the file back, not automatic opening. Task instruments stay with their tasks.
+
 For equations, write LaTeX math directly in Markdown. Use `\(x^2\)` or `$x^2$` inline, and `\[\int_0^1 x^2\,dx\]` or `$$…$$` on its own line. A fenced `math` block also works for longer equations. Apple Pi uses KaTeX locally, not a full LaTeX document compiler. Use backticks to show the source instead.
 
 While we were working on this interface, we asked for a handful of widgets in chat. Here’s part of the reply: a comparison of how many elements the browser had to keep in the document, followed by a chart of the actual build times for this project.

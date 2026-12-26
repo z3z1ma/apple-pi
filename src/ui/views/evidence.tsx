@@ -229,6 +229,7 @@ function ActiveFrame({ html, title, view }: FrameProps) {
         id,
         ...(await api.readViewSource({
           path: view.path,
+          revision: view.revision,
           ...(view.task === undefined ? {} : { task: view.task }),
           source,
         })),

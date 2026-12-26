@@ -1,10 +1,10 @@
 import { useContext, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
-import { clearMenuPoint, showMenu } from "./context-menu.ts";
+import { clearMenuPoint, onMenuKeys, showMenu } from "./context-menu.ts";
 import { Workspace } from "./views/host.tsx";
 import { openSide, openSplit, paths } from "./route.ts";
 
-type Action = { label: string; detail: string; run: () => void };
+type Action = { label: string; detail: string; run: () => void; keepLibrary?: boolean };
 
 // One menu per list, outside its measured rows. Each invocation captures the exact
 // row and its revision, rather than looking up the selected row when clicked.
@@ -18,7 +18,12 @@ export function useFileMenu() {
     event.stopPropagation();
     const source = event.currentTarget;
     flushSync(() => setItems(actions));
-    if (menu.current) showMenu(menu.current, source, { x: event.clientX, y: event.clientY });
+    if (!menu.current) return;
+    if (event.type === "click") {
+      const box = source.getBoundingClientRect();
+      showMenu(menu.current, source, { x: box.right, y: box.bottom });
+      menu.current.querySelector("button")?.focus();
+    } else showMenu(menu.current, source, { x: event.clientX, y: event.clientY });
   };
   const file = (event: MouseEvent<HTMLElement>, path: string, open: () => void, dir: boolean) =>
     show(event, [
@@ -72,19 +77,24 @@ export function useFileMenu() {
         ref={menu}
         className="row-menu file-menu"
         role="menu"
+        onKeyDown={onMenuKeys}
         popover="auto"
         onContextMenu={(event) => event.stopPropagation()}
         onToggle={(event) => {
           if (event.newState === "closed") clearMenuPoint(event.currentTarget);
         }}
       >
-        {items.map(({ label, detail, run }) => (
+        {items.map(({ label, detail, run, keepLibrary }) => (
           <button
             key={label}
             role="menuitem"
             aria-label={label}
             aria-description={detail}
-            onClick={() => (menu.current?.hidePopover(), run())}
+            onClick={(event) => {
+              if (keepLibrary) event.stopPropagation();
+              menu.current?.hidePopover();
+              run();
+            }}
           >
             <span>
               {label} <small>{detail}</small>

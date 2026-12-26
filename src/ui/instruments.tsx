@@ -1,6 +1,6 @@
-import { DirectControl, useSourceReview } from "./view-permission.tsx";
+import { useSourceReview } from "./view-permission.tsx";
 import { pauseViews, safeViews, ViewSource } from "./views/safe.tsx";
-import { namedViewer, humanAuthor, recipientLabel } from "./identity.ts";
+import { session, namedViewer, humanAuthor, recipientLabel } from "./identity.ts";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { JSONUIProvider, Renderer, useStateStore } from "@json-render/react";
 import { resolvePropValue, type Spec, type UIElement } from "@json-render/core";
@@ -43,6 +43,7 @@ export { Path } from "./path.tsx";
 import { RefChip, refPattern, Words as Linked } from "./words.tsx";
 import { useFileMenu } from "./file-menu.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
+import { ImprovementText } from "./view-changes.tsx";
 import { ViewComparison } from "./view-comparison.tsx";
 import { formatLabel, ownerLabel, PlaceLibrary } from "./place-library.tsx";
 import { When, fullTime } from "./time.tsx";
@@ -1017,6 +1018,7 @@ function allowed(mentions: Mentions, revision: string) {
     .filter(
       (l) =>
         l.author === null &&
+        l.person_id === session()?.person.id &&
         l.from_ref === "human" &&
         l.to_ref === revision &&
         /^(allows|revokes)-acts$/.test(l.relation),
@@ -1084,8 +1086,6 @@ function viewOwner(home: Home, state: HostState | undefined) {
   return { maker, owner };
 }
 
-const offersActs = (file: TaskFile) => file.ok && /propose/.test(file.text);
-
 function useInstrumentPermissions(path: string, state: HostState | undefined) {
   const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   const [reload, setReload] = useState(0);
@@ -1123,52 +1123,21 @@ function useInstrumentPermissions(path: string, state: HostState | undefined) {
   return { mentions, verified, paused, unavailable, pause, refresh, retry };
 }
 
-type InstrumentPermissions = ReturnType<typeof useInstrumentPermissions>;
-function permissionControls(
-  path: string,
-  revision: string,
-  file: TaskFile,
-  review: boolean,
-  { mentions, verified, paused, unavailable, pause, refresh, retry }: InstrumentPermissions,
-) {
-  const granted = allowed(mentions, `file:${path}@${file.revision}`);
-  const current = revision === file.revision;
-  const ready = verified && !paused && current;
-  const show = offersActs(file) || granted || review;
-  const permission = (
-    <>
-      {show && current && (
-        <DirectControl
-          key={file.revision}
-          path={path}
-          revision={file.revision}
-          allowed={granted}
-          verified={verified}
-          pause={pause}
-          refresh={refresh}
-        />
-      )}
-      {unavailable && show && (
-        <button type="button" className="btn small" onClick={retry}>
-          Retry permission check
-        </button>
-      )}
-    </>
-  );
-  return { permission, direct: ready && granted, ready };
-}
-
-function reviewPermission(permission: ReactNode, direct: boolean, { verified, unavailable }: InstrumentPermissions) {
+// Never carry approval, loaded bytes or verified grants across a revision or task change.
+export function InstrumentView(props: Parameters<typeof InstrumentRevision>[0]) {
+  const { path, revision, home } = props;
+  const scratch = useMemo(() => ({ text: "" }), [path, home.agent, home.task?.id, home.task?.created_by]);
   return (
-    <div className="review-permission">
-      {permission}
-      {direct && <strong>Opens with direct actions enabled.</strong>}
-      {!verified && <span>{unavailable ? "Cannot verify direct actions." : "Checking direct actions…"}</span>}
-    </div>
+    <ImprovementText.Provider value={scratch}>
+      <InstrumentRevision
+        key={JSON.stringify([path, revision, home.agent, home.task?.id, home.task?.created_by])}
+        {...props}
+      />
+    </ImprovementText.Provider>
   );
 }
 
-export function InstrumentView({
+function InstrumentRevision({
   path,
   revision,
   home,
@@ -1206,8 +1175,20 @@ export function InstrumentView({
       current = false;
     };
   }, [path, revision]);
-  const review = useSourceReview(path, file, maker, tabs);
   const permissions = useInstrumentPermissions(path, state);
+  const { mentions } = permissions;
+  const granted = allowed(mentions, `file:${path}@${revision}`);
+  const { review, permission, direct } = useSourceReview({
+    path,
+    revision,
+    file,
+    maker,
+    home,
+    state,
+    tabs,
+    granted,
+    ...permissions,
+  });
   useEffect(() => {
     if (!paged) return;
     document.documentElement.toggleAttribute("data-view-page", true);
@@ -1234,7 +1215,7 @@ export function InstrumentView({
       </div>
     );
 
-  const comparison = file.ok && <ViewComparison key={path} path={path} file={file} />;
+  const comparison = file.ok && <ViewComparison key={path} path={path} file={file} home={home} state={state} />;
   if (safeViews)
     return (
       <div className="view-page instrument">
@@ -1248,10 +1229,8 @@ export function InstrumentView({
         </div>
       </div>
     );
-  const { mentions } = permissions;
+  if (review) return review;
   const { positions, asked } = recordsOf(path, mentions);
-  const { permission, direct, ready } = permissionControls(path, revision, file, !!review, permissions);
-  if (review) return review(reviewPermission(permission, direct, permissions), ready);
   const control = (
     <>
       {permission}
@@ -1466,11 +1445,24 @@ export function AgentPlace({
   const menu = useFileMenu();
   const library = useId();
   const view = state.views.find((v) => v.agent === agent && paths.place(agent, v.path) === paths.place(agent, name));
+  const browser = !onClose && <PlaceLibrary id={library} open={openPlace} pin={pinPlace} />;
   if (!view)
     return (
-      <p className="empty">
-        No view {name} of {agent}
-      </p>
+      <>
+        {browser}
+        <p className="empty">
+          No view {name} of {agent}{" "}
+          {onClose ? (
+            <button className="btn" onClick={onClose}>
+              Close
+            </button>
+          ) : (
+            <button className="btn" popoverTarget={library}>
+              Browse instruments
+            </button>
+          )}
+        </p>
+      </>
     );
   const title = (
     <>
@@ -1482,7 +1474,6 @@ export function AgentPlace({
       >
         {onClose ? viewTitle(view.path) : <PlaceHeading view={view} library={library} />}
       </h1>
-      {!onClose && <PlaceLibrary id={library} open={openPlace} pin={pinPlace} />}
       {menu.layer}
       <button
         className="btn small view-pin"
@@ -1505,16 +1496,19 @@ export function AgentPlace({
     ? agentHome(agent, view.path)
     : { ...agentHome(agent, view.path), agent: null };
   return (
-    <InstrumentView
-      key={view.path}
-      path={view.path}
-      revision={view.revision}
-      home={home}
-      state={state}
-      finished={false}
-      tabs={title}
-      beside={Boolean(onClose)}
-    />
+    <>
+      {browser}
+      <InstrumentView
+        key={view.path}
+        path={view.path}
+        revision={view.revision}
+        home={home}
+        state={state}
+        finished={false}
+        tabs={title}
+        beside={Boolean(onClose)}
+      />
+    </>
   );
 }
 

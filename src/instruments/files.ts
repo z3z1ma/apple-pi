@@ -1,18 +1,31 @@
 import { currentSession } from "../people.ts";
-import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
-import { glob, lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  watch,
+  type FSWatcher,
+  type Stats,
+} from "node:fs";
+import { glob, lstat, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Host } from "../host.ts";
-import { fewOf, nearestOf, WORKSPACE, type Task, type Trajectory } from "../store.ts";
+import { fewOf, nearestOf, WORKSPACE, type Store, type Task, type Trajectory } from "../store.ts";
 import { getByPath } from "@json-render/core";
 import { z } from "zod";
+import { revisionOf, taskOwner, versionLimitBytes } from "./history.ts";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
 import { runView } from "./run.ts";
 import { argument, bind, query } from "./source-values.ts";
 import { validateInstrument, viewBlocks, type Option, type Source, type View } from "./validate.ts";
 
-export const revisionOf = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+export { revisionOf };
 
 const imageTypes: Record<string, string> = {
   ".png": "image/png",
@@ -63,6 +76,36 @@ export async function viewHome(host: Host, path: string, taskId?: number) {
   if (agent) return { task: null, agent, dir, real };
   const owner = await viewOwner(host, path, taskId);
   return { task: owner.task, agent: null, dir: owner.task.dir, real };
+}
+
+async function commandDirectory(host: Host, home: Home) {
+  if (home.task) return home.task.dir;
+  if (home.agent!.id === WORKSPACE) return host.sharedRoot;
+  if (!(await lstat(host.agentsRoot)).isDirectory()) throw new Error("Commands require a local agent directory.");
+  return join(host.agentsRoot, home.agent!.id);
+}
+
+// Recheck after waiting for an earlier command, including on every scheduled run. The page
+// reviewed a particular path and owner, not another instrument reached through a link.
+export async function commandHome(host: Host, path: string, task: number | undefined, revision: string) {
+  const home = await viewHome(host, path, task);
+  const dir = await commandDirectory(host, home);
+  const name = basename(path);
+  if (
+    home.task?.id !== task ||
+    path !== join(dir, "instruments", name) ||
+    !(await lstat(dir)).isDirectory() ||
+    home.real !== join(await realpath(dir), "instruments", name)
+  )
+    throw new Error("Commands require an instrument in the displayed owner's directory; nothing ran.");
+  const file = await open(home.real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!(await file.stat()).isFile() || revisionOf(await file.readFile()) !== revision)
+      throw new Error("The instrument changed. Open the current revision; nothing ran.");
+  } finally {
+    await file.close();
+  }
+  return { ...home, dir: dirname(dirname(home.real)) };
 }
 
 // The text of an agent's entry or message, and its author.
@@ -149,26 +192,69 @@ const isFolder = (folder: string | undefined): folder is Folder =>
 // A missing path or a confirmed non-extension is gone; other observation failures are unknown.
 const absent = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 
-function homeFile(dir: string, folder: Folder, name: string): HomeFile | null | undefined {
+function localOwner(store: Store, path: string, owner: string | Task) {
+  const folder = dirname(path);
+  const home = dirname(folder);
+  if (!lstatSync(folder).isDirectory() || !store.instrumentHistory.localDirectory(home)) return;
+  if (typeof owner !== "string") return taskOwner(owner);
+  if (owner === WORKSPACE) return owner;
+  if (basename(home) !== owner || store.isSupervisor(owner)) return;
+  return store.trajectoryById(owner)?.retired_at === null ? owner : undefined;
+}
+
+// Only archive the exact bytes observed in a stable, single-link file in its own
+// home. A broken history store must not break discovery. Explicit pre-mutation
+// capture, in contrast, fails closed.
+function observeVersion(
+  store: Store,
+  path: string,
+  owner: string | Task,
+  before: Stats,
+  bytes: Buffer,
+  revision: string,
+) {
+  if (bytes.length > versionLimitBytes || before.size !== bytes.length || before.nlink !== 1) return;
+  try {
+    const key = localOwner(store, path, owner);
+    if (!key) return;
+    const after = lstatSync(path);
+    if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino || before.ctimeMs !== after.ctimeMs)
+      return;
+    store.instrumentHistory.capture(path, key, revision, bytes);
+  } catch {
+    // An external edit may already have removed the file.
+  }
+}
+
+function homeFile(
+  store: Store,
+  owner: string | Task,
+  dir: string,
+  folder: Folder,
+  name: string,
+): HomeFile | null | undefined {
   const path = join(dir, folder, name);
   try {
     const info = statSync(path);
-    return info.isFile() && folders[folder](name, info.mode)
-      ? {
-          folder,
-          path,
-          revision: revisionOf(readFileSync(path)),
-          created: info.birthtime.toISOString(),
-          changed: info.mtime.toISOString(),
-        }
-      : null;
+    if (!info.isFile() || !folders[folder](name, info.mode)) return null;
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const before = fstatSync(fd);
+      if (!before.isFile()) return null;
+      const bytes = readFileSync(fd);
+      const revision = revisionOf(bytes);
+      if (folder === "instruments") observeVersion(store, path, owner, before, bytes, revision);
+      return { folder, path, revision, created: before.birthtime.toISOString(), changed: before.mtime.toISOString() };
+    } finally {
+      closeSync(fd);
+    }
   } catch (error) {
     return absent(error) ? null : undefined;
   }
 }
 
 // Retain last observed metadata only for paths whose current state could not be determined.
-export function homeFiles(dir: string, known: HomeFile[] = []) {
+export function homeFiles(store: Store, owner: string | Task, dir: string, known: HomeFile[] = []) {
   return (Object.keys(folders) as Folder[]).flatMap((folder) => {
     const previous = new Map(known.filter((file) => file.folder === folder).map((file) => [file.path, file]));
     let names: string[];
@@ -178,7 +264,7 @@ export function homeFiles(dir: string, known: HomeFile[] = []) {
       return absent(error) ? [] : [...previous.values()];
     }
     return names.flatMap((name) => {
-      const file = homeFile(dir, folder, name);
+      const file = homeFile(store, owner, dir, folder, name);
       return (file === undefined ? previous.get(join(dir, folder, name)) : file) ?? [];
     });
   });
@@ -228,17 +314,18 @@ export function watchTree(root: string, changed: (name: string | null) => void, 
 }
 
 // Read once at start, then update just the affected agent or file.
-export function agentViews(root: string, changed: () => void) {
+export function agentViews(store: Store, root: string, changed: () => void) {
   const files = new Map<string, HomeFile & { trajectory: string }>();
   const read = (trajectory: string, folder: Folder, name: string) => {
-    const file = homeFile(join(root, trajectory), folder, name);
+    const file = homeFile(store, trajectory, join(root, trajectory), folder, name);
     if (file) files.set(file.path, { ...file, trajectory });
     else if (file === null) files.delete(join(root, trajectory, folder, name));
   };
   const scan = (trajectory: string) => {
     const known = [...files.values()].filter((file) => file.trajectory === trajectory);
     for (const file of known) files.delete(file.path);
-    for (const file of homeFiles(join(root, trajectory), known)) files.set(file.path, { ...file, trajectory });
+    for (const file of homeFiles(store, trajectory, join(root, trajectory), known))
+      files.set(file.path, { ...file, trajectory });
   };
   const watcher = watchTree(root, (file) => {
     const [trajectory, folder, name, ...deeper] = (file ?? "").split(sep);
@@ -253,16 +340,20 @@ export function agentViews(root: string, changed: () => void) {
   return {
     list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])),
     all,
+    refresh: (trajectory: string, name: string) => read(trajectory, "instruments", name),
     close: () => watcher.close(),
   };
 }
 
 // The files of one directory, read again whenever anything under it changes.
-export function homeViews(dir: string, changed: () => void) {
+export function homeViews(store: Store, dir: string, changed: () => void) {
   mkdirSync(dir, { recursive: true });
-  let files = homeFiles(dir);
-  const watcher = watchTree(dir, () => ((files = homeFiles(dir, files)), changed()));
-  return { all: () => files, close: () => watcher.close() };
+  let files = homeFiles(store, WORKSPACE, dir);
+  const refresh = () => {
+    files = homeFiles(store, WORKSPACE, dir, files);
+  };
+  const watcher = watchTree(dir, () => (refresh(), changed()));
+  return { all: () => files, refresh, close: () => watcher.close() };
 }
 
 // A path under a retired agent's directory went away with it.
@@ -311,14 +402,37 @@ async function served(host: Host, path: string, allowed?: (real: string) => bool
   return real;
 }
 
+// File previews do not carry an owner. Recognize only exact files in known homes;
+// a source, an attachment or an alias into an instruments folder is not a snapshot.
+function instrumentOwner(host: Host, path: string) {
+  const dir = dirname(dirname(path));
+  if (path !== join(dir, "instruments", basename(path)) || !folders.instruments(path)) return;
+  if (dir === host.sharedRoot) return WORKSPACE;
+  if (dirname(dir) === host.agentsRoot) return basename(dir);
+  return host.store.tasks().findLast((task) => task.dir === dir);
+}
+
+async function readInstrument(host: Host, path: string, real: string, owner: string | Task) {
+  const file = await open(real, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const before = await file.stat();
+    if (!before.isFile()) throw new Error(`${path} is not a regular file.`);
+    const bytes = await file.readFile();
+    const revision = revisionOf(bytes);
+    if (folders.instruments(path)) observeVersion(host.store, path, owner, before, bytes, revision);
+    return { bytes, revision };
+  } finally {
+    await file.close();
+  }
+}
+
 export async function readTaskFile(host: Host, path: string) {
   const real = await served(host, path);
+  const type = imageTypes[extname(real).toLowerCase()] ?? "text/plain; charset=utf-8";
+  const owner = instrumentOwner(host, path);
+  if (owner) return { ...(await readInstrument(host, path, real, owner)), type };
   const bytes = await readFile(real);
-  return {
-    bytes,
-    revision: revisionOf(bytes),
-    type: imageTypes[extname(real).toLowerCase()] ?? "text/plain; charset=utf-8",
-  };
+  return { bytes, revision: revisionOf(bytes), type };
 }
 
 // What is at a path in a task directory or the working directory: a directory's entries, or a file's revision.
@@ -351,8 +465,15 @@ async function instrumentPaths(task: Task) {
 }
 
 export async function listInstruments(host: Host, taskId: number) {
-  const paths = await instrumentPaths(host.store.task(taskId));
-  return Promise.all(paths.map(async ({ name, path }) => ({ name, path, revision: revisionOf(await readFile(path)) })));
+  const task = host.store.task(taskId);
+  const paths = await instrumentPaths(task);
+  return Promise.all(
+    paths.map(async ({ name, path }) => ({
+      name,
+      path,
+      revision: (await readInstrument(host, path, path, task)).revision,
+    })),
+  );
 }
 
 // Bound filesystem concurrency independently of the number of tasks in a request.
@@ -608,24 +729,28 @@ export async function readViewSource(
   {
     path,
     task,
+    revision,
     source,
   }: {
     path: string;
     task?: number;
+    revision: string;
     source: { file?: unknown; files?: unknown; run?: unknown; args?: unknown; as?: Format };
   },
   signal: AbortSignal,
 ) {
-  const home = await viewHome(host, path, task);
   try {
     if (source.as !== undefined && !formats.includes(source.as))
       throw new Error(`as is ${JSON.stringify(source.as)}; it is one of ${formats.join(", ")}`);
+    if (!("file" in source) && !("files" in source)) {
+      if (!/\.html$/i.test(path)) throw new Error("Only an HTML instrument requests commands directly.");
+      return await readCommandSource(host, () => commandHome(host, path, task, revision), path, source, signal);
+    }
+    const home = await viewHome(host, path, task);
     if ("file" in source) return { value: await readFileValue(host, pathIn(home.dir, source.file), source.as) };
-    if ("files" in source)
-      return {
-        value: [...(await readFiles(host, pathIn(home.dir, source.files), source.as)).values()].map((file) => file.row),
-      };
-    return await readCommandSource(host, home, path, source, signal);
+    return {
+      value: [...(await readFiles(host, pathIn(home.dir, source.files), source.as)).values()].map((file) => file.row),
+    };
   } catch (error) {
     return { error: (error as Error).message };
   }
@@ -633,7 +758,7 @@ export async function readViewSource(
 
 async function readCommandSource(
   host: Host,
-  home: Home,
+  home: () => Promise<Home>,
   path: string,
   source: { run?: unknown; args?: unknown; as?: Format },
   signal: AbortSignal,

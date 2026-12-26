@@ -267,13 +267,14 @@ export async function createHost({
   mkdirSync(agentsRoot, { recursive: true });
   let made: ReturnType<typeof createExtensions> | undefined;
   const maintenance = maintenanceReminders();
-  const views = agentViews(agentsRoot, () => (made?.reconcile(), emitState()));
+  const views = agentViews(store, agentsRoot, () => (made?.reconcile(), emitState()));
   // What the workspace keeps, owned by no agent; with the ignore file, the one part of the state directory Git keeps.
   const sharedRoot = join(stateDir, "shared");
-  const shared = homeViews(sharedRoot, () => (made?.reconcile(), emitState()));
+  const shared = homeViews(store, sharedRoot, () => (made?.reconcile(), emitState()));
   if (!existsSync(join(stateDir, ".gitignore")))
     writeFileSync(join(stateDir, ".gitignore"), "/*\n!/.gitignore\n!/shared/\n");
   store.addWorkspace(cwd);
+  let trustRevision = 0;
   const workspaceCreatedAt = store.trajectoryById(WORKSPACE)!.created_at;
   let closed = false;
   const consultations = createConsultations({
@@ -518,6 +519,7 @@ export async function createHost({
     return {
       host: identity,
       workspaceCreatedAt,
+      trustRevision,
       supervisorPaused: paused,
       supervisorRunning: store.supervisorRunning(),
       supervisorSettings: supervisorSettings(),
@@ -2526,6 +2528,16 @@ export async function createHost({
     sessions: () => [...lives.keys()],
     agentsRoot,
     sharedRoot,
+    trustRevision: () => trustRevision,
+    trustChanged() {
+      trustRevision++;
+      emitState();
+    },
+    refreshInstrument(trajectory: string, name: string) {
+      if (trajectory === WORKSPACE) shared.refresh();
+      else views.refresh(trajectory, name);
+      emitState();
+    },
     // The views of agents' own directories and of the shared home, whose agent is the workspace.
     views: () => [
       ...views.list(),

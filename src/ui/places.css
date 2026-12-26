@@ -22,6 +22,7 @@
 }
 .places-browse,
 .places-clear,
+.place-actions,
 .place-split {
   display: grid;
   place-items: center;
@@ -44,6 +45,7 @@
 }
 .places-browse:hover,
 .places-clear:hover,
+.place-actions:hover,
 .place-split:hover {
   color: var(--fg);
   background: var(--select);
@@ -190,6 +192,26 @@
   padding-right: var(--s6);
 }
 
+.places-preview .place-actions {
+  display: none;
+}
+.rail:not(.rail-strip) .places[data-browsing="true"] .place-row {
+  --actions-width: 28px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  & .place-actions {
+    width: var(--actions-width);
+    display: grid;
+    grid-column: 2;
+    grid-row: 1;
+  }
+  & > .pin {
+    right: var(--actions-width);
+  }
+  @media (pointer: coarse) {
+    --actions-width: 44px;
+  }
+}
+
 /* Use the visual viewport, not the height behind the phone keyboard. */
 .places-more-layer[popover][data-view-list] {
   position-area: none;
@@ -221,6 +243,9 @@
   margin-right: auto;
   font-weight: 600;
 }
+.places-options button + strong {
+  margin-left: var(--s2);
+}
 .places-options select {
   height: 28px;
   font: 500 var(--sans-s)/1.2 var(--f-sans);
@@ -250,9 +275,10 @@
   outline-offset: -1px;
 }
 .places-overflow-list .place-row {
-  grid-template-columns: minmax(0, 1fr) 34px 34px;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 34px);
   align-items: stretch;
 }
+.places-overflow-list .place-actions,
 .places-overflow-list .place-split,
 .places-overflow-list .pin {
   width: 100%;
@@ -266,12 +292,56 @@
   height: 15px;
 }
 .places-overflow-list > p,
-.places-hints {
+.places-recovery {
   padding: var(--s2);
 }
-.places-hints {
+.places-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   flex: none;
+  padding: var(--s2) var(--s2) 0;
   border-top: 1px solid var(--line);
+}
+.places-footer button {
+  margin-left: auto;
+}
+.place-deleted {
+  display: flex;
+  gap: var(--s3);
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: var(--s3) var(--s2);
+}
+.place-deleted > div {
+  min-width: 0;
+}
+.place-deleted button {
+  flex: none;
+}
+.place-deleted code,
+.place-delete-details code {
+  display: block;
+  color: var(--fg-2);
+  font: 400 var(--mono)/1.5 var(--f-mono);
+  margin-block: var(--s2);
+}
+.place-delete-details {
+  overflow: auto;
+  padding-inline: var(--dialog-pad);
+}
+.place-delete-details .fail-fact {
+  margin-top: var(--s2);
+}
+@media (max-width: 360px) {
+  .places-options:has(.places-clear) strong {
+    width: calc(100% - 40px);
+    order: -2;
+  }
+  .places-options .places-clear {
+    order: -1;
+  }
 }
 @media (max-width: 760px), (max-height: 460px) {
   .places-more-layer[popover][data-view-list] {
@@ -280,15 +350,24 @@
     max-height: calc(var(--app-height, 100dvh) - var(--s4));
     overflow: auto;
   }
-  .places-hints {
+  .places-hints,
+  .places-footer:not(:has(button)) {
     display: none;
+  }
+  .places-footer button.btn.small,
+  .place-deleted button.btn.small,
+  .place-delete .form .row button.btn {
+    min-height: 40px;
   }
   .places-find input[type="text"] {
     font-size: 16px;
     height: 40px;
   }
   .places-overflow-list .place-row {
-    grid-template-columns: minmax(0, 1fr) 40px 40px;
+    grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
+  }
+  .places-overflow-list .place-split {
+    display: none;
   }
   .places-overflow-list {
     min-height: 54px;
@@ -296,7 +375,10 @@
   .places-options :is(button.btn.small, select, .places-clear) {
     height: 36px;
   }
-  .places-browse,
+  .places-browse {
+    width: 44px;
+    min-height: 44px;
+  }
   .places-clear {
     min-height: 36px;
   }
