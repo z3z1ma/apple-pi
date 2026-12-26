@@ -240,6 +240,41 @@ function Disclosure({ repository }: { repository: boolean }) {
 
 const publicAccess = "Anyone on the network can join without an invitation, including machines that connect later.";
 
+export function StartAudience({
+  directory,
+  scope,
+  start,
+}: {
+  directory: NetworkDirectory;
+  scope: string;
+  start: (open: boolean, peers: Peer[]) => Promise<void>;
+}) {
+  const [open, publish] = useState(false);
+  return (
+    <>
+      <h3>Who can join</h3>
+      <Choice label="Who can join" options={["Invite only", "Everyone on network"]} second={open} choose={publish} />
+      {open && (
+        <>
+          <p>{publicAccess}</p>
+          {!directory.online && <p>You’re offline. Sharing begins if you reconnect before the session expires.</p>}
+          <div className="room-commit">
+            <p>
+              <strong>{scope}</strong> · Everyone on network
+            </p>
+            <button className="btn primary" onClick={() => start(true, [])}>
+              Start open session
+            </button>
+          </div>
+        </>
+      )}
+      <div hidden={open}>
+        <Invitations directory={directory} scope={scope} start={(peers) => start(false, peers)} />
+      </div>
+    </>
+  );
+}
+
 export function Start({
   active,
   available,
@@ -248,9 +283,8 @@ export function Start({
   act,
 }: Sharing & { active: string | null; available: string[]; root: string }) {
   const [repository, share] = useState(!active);
-  const [open, publish] = useState(false);
   const canShare = active && available.includes(active);
-  const start = (peers: Peer[]) =>
+  const start = (open: boolean, peers: Peer[]) =>
     act({ type: "create", repository, open, peers, ...(!repository && active ? { path: active } : {}) });
   return (
     <section>
@@ -277,34 +311,11 @@ export function Start({
       ) : (
         <>
           <Disclosure repository={repository} />
-          <h3>Who can join</h3>
-          <Choice
-            label="Who can join"
-            options={["Invite only", "Everyone on network"]}
-            second={open}
-            choose={publish}
+          <StartAudience
+            directory={directory}
+            start={start}
+            scope={repository ? "Entire repository" : "Current file"}
           />
-          {open && (
-            <>
-              <p>{publicAccess}</p>
-              {!directory.online && <p>You’re offline. Sharing begins if you reconnect before the session expires.</p>}
-              <div className="room-commit">
-                <p>
-                  <strong>{repository ? "Entire repository" : "Current file"}</strong> · Everyone on network
-                </p>
-                <button className="btn primary" onClick={() => start([])}>
-                  Start open session
-                </button>
-              </div>
-            </>
-          )}
-          <div hidden={open}>
-            <Invitations
-              directory={directory}
-              scope={repository ? "Entire repository" : "Current file"}
-              start={start}
-            />
-          </div>
         </>
       )}
     </section>
@@ -312,19 +323,45 @@ export function Start({
 }
 
 export function HostAccess({ directory, current, act }: Sharing & { current: RoomEntry }) {
+  return (
+    <ManageAudience
+      directory={directory}
+      current={current}
+      act={act}
+      scope={current.repository ? "Entire repository" : "Shared files"}
+      access="They and their authorized agents can read and edit all shared drafts."
+      revocation="Revoking an invite cuts off the machine and its agents immediately. Their edits remain in the draft."
+      disclosure={<Disclosure repository={!!current.repository} />}
+    />
+  );
+}
+
+export function ManageAudience({
+  directory,
+  current,
+  act,
+  scope,
+  disclosure,
+  access,
+  revocation,
+}: {
+  directory: NetworkDirectory;
+  current: RoomEntry;
+  act: (action: Extract<RoomAction, { type: "invite" | "visibility" | "revoke" }>) => Promise<void>;
+  scope: string;
+  disclosure: React.ReactNode;
+  access: string;
+  revocation: string;
+}) {
   const { open, invited } = current;
   async function change() {
     const allowed = open
       ? await ask(
           "Make this session invite-only?",
-          "Only machines you explicitly invited will keep access. Other participants and their agents will lose access immediately.",
+          "Only machines you explicitly invited will keep access. Everyone else will lose access immediately.",
           "Restrict access",
         )
-      : await ask(
-          "Open this session to everyone?",
-          publicAccess + " They and their authorized agents can read and edit all shared drafts.",
-          "Allow everyone",
-        );
+      : await ask("Open this session to everyone?", `${publicAccess} ${access}`, "Allow everyone");
     if (allowed) await act({ type: "visibility", open: !open });
   }
   return (
@@ -336,16 +373,14 @@ export function HostAccess({ directory, current, act }: Sharing & { current: Roo
         </button>
       </div>
       {open && <p>{publicAccess} Make the session invite-only before revoking individual invites.</p>}
-      <Disclosure repository={!!current.repository} />
+      {disclosure}
       {invited.length > 0 && (
         <>
           <h3>
             {open ? "Still invited if you restrict access" : "Invited machines"}{" "}
             <span className="count">{invited.length}</span>
           </h3>
-          {!open && (
-            <p>Revoking an invite cuts off the machine and its agents immediately. Their edits remain in the draft.</p>
-          )}
+          {!open && <p>{revocation}</p>}
           <div className="room-access-list">
             {invited.map((peer) => (
               <div key={peer.id} className="room-control-row" role="group" aria-label={machineName(peer)}>
@@ -364,7 +399,7 @@ export function HostAccess({ directory, current, act }: Sharing & { current: Roo
         <>
           <h3>Invite machines</h3>
           <Invitations
-            scope={current.repository ? "Entire repository" : "Shared files"}
+            scope={scope}
             key={JSON.stringify(invited)}
             directory={directory}
             invited={invited}

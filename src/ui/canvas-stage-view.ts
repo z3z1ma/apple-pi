@@ -23,6 +23,7 @@ export function useCamera(root: RefObject<SVGSVGElement | null>, stage: CanvasSt
   const focusKey = JSON.stringify(focus);
   const awaitingSeed = useRef(!focus && !items.length);
   const [view, render] = useState<View>({ x: 0, y: 0, z: 1 });
+  const [size, resize] = useState({ w: 0, h: 0 });
   const current = useRef(view);
   const previous = useRef<Point | null>(null);
   const fitted = useRef<Box | null>(null);
@@ -66,6 +67,7 @@ export function useCamera(root: RefObject<SVGSVGElement | null>, stage: CanvasSt
     previous.current = null;
     function measure() {
       if (!el.clientWidth || !el.clientHeight) return;
+      resize({ w: el.clientWidth, h: el.clientHeight });
       const old = previous.current;
       if (!old) fit(focus?.box ?? canvasBounds(items));
       else if (fitted.current) fit(fitted.current);
@@ -88,5 +90,22 @@ export function useCamera(root: RefObject<SVGSVGElement | null>, stage: CanvasSt
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
   }, []);
-  return { view, live: () => current.current, zoom, fit, pan, pinch, center: () => world(current.current, middle()) };
+  // A jump is a one-shot camera move, not a new selection or a continuing follow.
+  useLayoutEffect(() => {
+    const box = stage.jump;
+    if (!box) return;
+    const m = middle();
+    awaitingSeed.current = false;
+    change(frame(center(box), m, clamp(Math.min((2 * m.x) / box.w, (2 * m.y) / box.h))));
+  }, [stage.jump]);
+  return {
+    view,
+    size,
+    live: () => current.current,
+    zoom,
+    fit,
+    pan,
+    pinch,
+    center: () => world(current.current, middle()),
+  };
 }

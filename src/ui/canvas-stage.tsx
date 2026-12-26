@@ -6,6 +6,7 @@ import type { Style, Tool } from "./canvas-editor-model.ts";
 import { begin, distance, type Drag, type Draft, type Sample } from "./canvas-stage-drag.ts";
 import { InlineLabel, Overlay, type Editing } from "./canvas-stage-overlay.tsx";
 import { local, useCamera, world } from "./canvas-stage-view.ts";
+import { type Collaboration, Collaborators, usePresence } from "./canvas-presence.tsx";
 import "./canvas-stage.css";
 
 export type CanvasStageHandle = {
@@ -16,7 +17,7 @@ export type CanvasStageHandle = {
   center(): Point;
   cancel(): boolean;
 };
-export type CanvasStageProps = {
+export type CanvasStageProps = Collaboration & {
   items: Item[];
   selection: string[];
   select(ids: string[]): void;
@@ -83,7 +84,8 @@ export function CanvasStage(s: CanvasStageProps) {
   const press = useRef<Press | null>(null);
   const tap = useRef<{ at: number; target: string | null; pos: Point } | null>(null);
   const camera = useCamera(root, s);
-  const { view } = camera;
+  const { view, size } = camera;
+  usePresence(root, view, size, s);
   const focus = () => root.current?.focus({ preventScroll: true });
   const scene = () => ({ ...s, map: itemMap(s.items), zoom: camera.live().z });
   function reset() {
@@ -265,6 +267,7 @@ export function CanvasStage(s: CanvasStageProps) {
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${view.z})`}>
           <CanvasArt items={items} zoom={view.z} editing={edit?.item.id} />
+          <Collaborators presence={s.presence} items={items} view={view} size={size} />
           {!edit && (
             <Overlay
               view={view}

@@ -404,6 +404,8 @@ In a shared Codebase session, **Chat** is for the people in the session. Choosin
 
 Open **Canvas** from the rail or command palette. Start blank, use a template or import a canvas JSON file. Double-click to write, drag between shapes with **Connector**, and hold Space to pan. Select objects or press **C** and drag around a region. **Attach to chat** puts a PNG of that area and a link to the exact revision in a draft. Review the crop before sending: everything inside the rectangle is visible. Right-click → **Copy link** shares just the link. Open it to inspect the snapshot beside the conversation, then choose **Open live** to keep editing.
 
+On a networked host, choose **Share** on a live canvas to invite specific machines or open it to the whole network. Others join from **Canvas → Sessions**. Participants can edit the entire live board, not its history or your other canvases. Changes save on the host. **Session** shows who’s present and lets you jump to their view, change access or end sharing. Leaving the board doesn’t end a hosted session. If two edits conflict, save your version as a copy or discard your unsaved edits.
+
 Ask an agent to “draw this in Canvas” or “add a cache to the selected service.” Agents can discover the JSON workflow with `apple-pi controls canvas`, preview a checkout with `apple-pi preview-canvas board.json new.png` (Google Chrome), and explicitly publish against the checked-out revision. The host rejects invalid or stale writes. Canvas is shared across the workspace: a region is not a permission boundary. The title menu lets you browse earlier versions, make an editable copy, download JSON or archive the canvas. Archiving doesn't erase history.
 
 ### Who has the keyboard?

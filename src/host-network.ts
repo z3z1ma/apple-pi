@@ -1,5 +1,6 @@
 // Everything about Apple Pi operations and authorization lives on the peers.
 // The hub cannot create agents, store messages, manage tasks or serve a workspace.
+import { canvasRooms } from "./canvas-rooms.ts";
 import { codeRooms } from "./code-rooms.ts";
 import { z } from "zod";
 import type { NetworkDecision, Peer } from "./core/network.ts";
@@ -37,7 +38,17 @@ type OwnerRequest = (
   from: Peer,
 ) => AsyncIterable<string | Buffer>;
 const envelope = z.strictObject({
-  kind: z.enum(["code-room", "mail", "directory-stream", "spawn", "decisions", "owner", "runs", "operations"]),
+  kind: z.enum([
+    "canvas-room",
+    "code-room",
+    "mail",
+    "directory-stream",
+    "spawn",
+    "decisions",
+    "owner",
+    "runs",
+    "operations",
+  ]),
   body: z.unknown(),
 });
 function parseEnvelope(request: unknown) {
@@ -108,6 +119,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     return link;
   }
   const mail = createNetworkMail({ config, installation, store, localSend, network, changed, deliver });
+  const canvases = canvasRooms(network, store.canvases);
   const rooms = codeRooms(network, store, hooks.stateDir);
   const watches = networkSelect(store, config, installation, network, changed, mail.routes);
   const published = networkOperations(store, network, hooks.extensions, mail.routes);
@@ -140,6 +152,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       return;
     }
     const handlers = {
+      "canvas-room": () => canvases.receive(from, body),
       "code-room": () => rooms.receive(from, body),
       mail: () => mail.receive(from, body),
       spawn: () => remote.receive(from, body),
@@ -153,6 +166,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   }
   const connection = {
     rooms,
+    canvases,
     published,
     mail,
     watches,
@@ -171,6 +185,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       link = connectNetwork(config, receive, () => {
         mail.subscriber.reconcile();
         rooms.reconcile();
+        canvases.reconcile();
         mail.startOutbox();
         changed();
       });
@@ -180,6 +195,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     async close() {
       ownerApi = undefined;
       rooms.close();
+      canvases.close();
       mail.closeCollaboration();
       mail.subscriber.close();
       watches.close();

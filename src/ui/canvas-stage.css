@@ -62,3 +62,20 @@
     display: none;
   }
 }
+.canvas-participant > rect {
+  stroke: light-dark(currentColor, color-mix(in srgb, currentColor 65%, white));
+}
+.canvas-peer {
+  max-width: 100%;
+  background: color-mix(in srgb, currentColor 90%, black);
+  padding: 2px var(--s2);
+  font: 550 var(--sans-s)/1.5 var(--f-sans);
+  border-radius: var(--control-radius);
+}
+.canvas-peer bdi {
+  display: block;
+  color: white;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

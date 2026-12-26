@@ -1,5 +1,3 @@
-import { CodeIcon } from "./codebase-tools.tsx";
-import { useId, useRef, useState } from "react";
 import type { RoomAction, RoomEntry } from "../core/code-room.ts";
 import type { NetworkDirectory } from "../core/network.ts";
 import { networkPeer } from "./network-scope.ts";
@@ -7,7 +5,7 @@ import { ask } from "./controls.tsx";
 import { SessionAgents } from "./code-room-loop.tsx";
 import { AddFile } from "./code-room-add.tsx";
 import { Start, Machine, HostAccess } from "./code-room-share.tsx";
-import "./code-room-controls.css";
+import { RoomDialog } from "./room-dialog.tsx";
 
 type Props = {
   directory: NetworkDirectory;
@@ -197,107 +195,41 @@ function Manage(props: Props & { current: RoomEntry }) {
   );
 }
 
-const actionNotices: Partial<Record<RoomAction["type"], string>> = {
-  remove: "Agent access removed.",
-  revoke: "Machine invite revoked.",
-  invite: "Invitations sent.",
-  add: "File shared with the session.",
-};
-
 export function RoomControls(props: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const title = useId();
-  const [open, show] = useState(false);
-  const [pending, wait] = useState(false);
-  const [error, fail] = useState("");
-  const [notice, notify] = useState("");
   const { current, rooms } = props;
-
-  function close() {
-    dialog.current?.close();
-  }
-  function launch() {
-    fail("");
-    notify("");
-    show(true);
-    dialog.current?.showModal();
-  }
-  async function act(action: RoomAction) {
-    wait(true);
-    notify("");
-    fail("");
-    try {
-      await props.act(action);
-      const message = actionNotices[action.type];
-      if (message) notify(message);
-      if (action.type === "create" || (action.type === "end" && current)) close();
-    } catch (reason) {
-      fail(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      wait(false);
-    }
-  }
   return (
-    <>
-      <button
-        className="btn small room-control-trigger"
-        aria-label="Sessions"
-        aria-description={current ? "Manage session" : `${rooms.length} available sessions`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={current ? "Manage session" : `Code sessions · ${rooms.length} available`}
-        onClick={launch}
-      >
-        <CodeIcon name="sessions" />
-        <span>Sessions</span>
-        {!current && rooms.length > 0 && (
-          <span className="count" aria-hidden="true">
-            {rooms.length}
-          </span>
-        )}
-      </button>
-      <dialog
-        className="room-controls room-sessions"
-        ref={dialog}
-        aria-labelledby={title}
-        onClose={() => show(false)}
-        onCancel={(event) => {
-          if (pending) event.preventDefault();
-        }}
-        onKeyDown={(event) => event.stopPropagation()}
-      >
-        <header>
-          <h2 id={title}>Code sessions</h2>
-          <button className="btn small" disabled={pending} onClick={close}>
-            Close
-          </button>
-        </header>
-        {open && (
-          <>
-            <div className="room-control-body" key={current?.id}>
-              <fieldset disabled={pending}>
-                {current ? (
-                  <Manage {...props} key={current.id} close={close} current={current} act={act} />
-                ) : (
-                  <Lobby
-                    {...props}
-                    act={act}
-                    join={(room) => {
-                      close();
-                      props.join(room);
-                    }}
-                  />
-                )}
-              </fieldset>
-            </div>
-            <footer>
-              {error && <p role="alert">{error}</p>}
-              <p role="status">{pending ? "Updating session…" : notice}</p>
-              <p>Only the host can save a synced draft to disk. Sessions expire after an hour of inactivity.</p>
-            </footer>
-          </>
-        )}
-      </dialog>
-    </>
+    <RoomDialog
+      label="Sessions"
+      description={current ? "Manage session" : `Code sessions · ${rooms.length} available`}
+      heading="Code sessions"
+      trigger={
+        <>
+          <span>Sessions</span>
+          {!current && rooms.length > 0 && (
+            <span className="count" aria-hidden="true">
+              {rooms.length}
+            </span>
+          )}
+        </>
+      }
+      current={current?.id}
+      act={props.act}
+      footer="Only the host can save a synced draft to disk. Sessions expire after an hour of inactivity."
+    >
+      {(act, close) =>
+        current ? (
+          <Manage {...props} key={current.id} close={close} current={current} act={act} />
+        ) : (
+          <Lobby
+            {...props}
+            act={act}
+            join={(room) => {
+              close();
+              props.join(room);
+            }}
+          />
+        )
+      }
+    </RoomDialog>
   );
 }

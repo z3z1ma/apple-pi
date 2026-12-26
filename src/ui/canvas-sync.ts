@@ -5,6 +5,7 @@ import {
   type CanvasSummary,
   type Diagram,
 } from "../core/canvas.ts";
+import type { CanvasConnection } from "./canvas-room-client.ts";
 import { request } from "./api.ts";
 import { personalKey } from "./identity.ts";
 import { networkSplit, pane } from "./pane.ts";
@@ -38,10 +39,30 @@ function rebase(base: Diagram, local: Diagram, remote: Diagram): Diagram | null 
   const order = (d: Diagram) => d.items.map((it) => it.id);
   const title = local.title === base.title ? remote.title : local.title;
   if (remote.title !== base.title && local.title !== base.title && local.title !== remote.title) return null;
-  const sequence = same(order(base), order(local)) ? remote : local;
-  if (sequence === local && !same(order(base), order(remote)) && !same(order(local), order(remote))) return null;
   const items = mergeItems(base, local, remote);
-  return items ? parseDiagram({ title, items: order(sequence).map((id) => items.get(id)) }) : null;
+  if (!items) return null;
+  const sequence = mergeOrder(order(base), order(local), order(remote), new Set(items.keys()));
+  if (!sequence) return null;
+  try {
+    return parseDiagram({ title, items: sequence.map((id) => items.get(id)) });
+  } catch {
+    return null;
+  }
+}
+// Preserve the other writer's layer order when our only structural edits
+// were deletions and appends. Concurrent additions stack in commit order.
+function mergeOrder(base: string[], local: string[], remote: string[], live: Set<string>) {
+  const keep = (id: string) => live.has(id);
+  const prior = base.filter(keep),
+    left = local.filter(keep),
+    right = remote.filter(keep);
+  if (same(left, right)) return left;
+  function append(source: string[], target: string[]) {
+    if (!same(prior, source.slice(0, prior.length))) return null;
+    const present = new Set(target);
+    return [...target, ...source.slice(prior.length).filter((id) => !present.has(id))];
+  }
+  return append(left, right) ?? append(right, left);
 }
 function mergeItems(base: Diagram, local: Diagram, remote: Diagram) {
   const map = (d: Diagram) => new Map(d.items.map((it) => [it.id, it]));
@@ -60,6 +81,27 @@ function mergeItems(base: Diagram, local: Diagram, remote: Diagram) {
   }
   return merged;
 }
+
+// A guest can navigate away via the shell while a write is in flight.
+// Keep only unconfirmed work in this window, never the ticket or a disk draft.
+const drafts = new Map<string, Diagram>();
+const observers = new Set<() => void>();
+function recover(tab: string, doc?: Diagram) {
+  if (doc) drafts.set(tab, doc);
+  else if (!drafts.delete(tab)) return;
+  observers.forEach((fn) => fn());
+}
+export const unconfirmed = {
+  subscribe: (fn: () => void) => {
+    observers.add(fn);
+    return () => {
+      observers.delete(fn);
+    };
+  },
+  size: () => drafts.size,
+  entries: () => drafts.entries(),
+  discard: (tab: string) => recover(tab),
+};
 
 type Draft = { expected: number; document: Diagram };
 const draftKey = (id: string) => personalKey(`canvas:${networkSplit || pane ? "side" : "main"}:${id}`);
@@ -93,11 +135,14 @@ export class CanvasSession {
   #draft: string | null = null;
   #key: string;
   #timer: number | undefined;
-  constructor(snapshot: CanvasSnapshot, live: boolean) {
+  readonly guest: CanvasConnection | undefined;
+  room: CanvasConnection | undefined;
+  constructor(snapshot: CanvasSnapshot, live: boolean, guest?: CanvasConnection) {
+    this.guest = guest;
     this.base = snapshot;
     this.document = snapshot.document;
     this.#key = draftKey(snapshot.id);
-    if (live) this.#recover();
+    if (live && !guest) this.#recover();
   }
   #recover() {
     this.#draft = sessionStorage.getItem(this.#key);
@@ -107,6 +152,9 @@ export class CanvasSession {
     if (same(this.document, this.base.document)) this.document = this.base.document;
     else if (this.base.revision !== saved.expected) this.conflict = this.base;
     else this.error = "Unsaved edits recovered in this tab.";
+  }
+  get sharing() {
+    return this.guest ?? this.room;
   }
   get dirty() {
     return this.base.document !== this.document;
@@ -123,6 +171,10 @@ export class CanvasSession {
     this.#listeners.forEach((fn) => fn());
   }
   #cache() {
+    if (this.guest) {
+      if (!this.dirty) recover(this.guest.scope.tab);
+      return;
+    }
     try {
       if (sessionStorage.getItem(this.#key) !== this.#draft) return;
       const next = this.dirty ? JSON.stringify({ expected: this.base.revision, document: this.document }) : null;
@@ -137,14 +189,37 @@ export class CanvasSession {
     this.#editing = active;
     if (!active) queueMicrotask(() => this.#adopt());
   };
+  share(room: CanvasConnection) {
+    this.room = room;
+    this.#update();
+    const stop = room.start(
+      () => this.#pending ?? this.conflict ?? this.base,
+      (next) => {
+        if (next && next.revision > this.base.revision) this.#pending = next;
+        this.#adopt();
+        this.#update();
+      },
+    );
+    return () => {
+      stop();
+      this.room = undefined;
+      this.#update();
+    };
+  }
   #adopt() {
     const next = this.#pending;
-    if (!next || this.#editing || this.#options || this.dirty || this.saving) return;
+    if (!next || this.#editing || this.#options || this.saving || this.conflict) return;
     this.#pending = null;
     if (next.revision <= this.base.revision) return;
-    this.#highlight(next);
-    this.base = next;
-    this.document = next.document;
+    if (this.dirty) {
+      this.#merge(next);
+      this.#cache();
+      if (!this.error && !this.conflict) void this.save();
+    } else {
+      this.#highlight(next);
+      this.base = next;
+      this.document = next.document;
+    }
     this.#update();
   }
   #highlight(next: CanvasSnapshot) {
@@ -183,23 +258,33 @@ export class CanvasSession {
     }
     const next = result.current;
     if (!next || next.revision === this.base.revision) throw new Error(result.error);
+    if (this.#editing || this.#options) {
+      this.#pending = next;
+      return;
+    }
+    this.#merge(next);
+  }
+  #merge(next: CanvasSnapshot) {
     this.conflict = next;
-    if (this.#editing || this.#options || next.archived) return;
+    if (next.archived) return;
     const merged = rebase(this.base.document, this.document, next.document);
     if (!merged) return;
     this.#highlight(next);
     this.base = next;
     this.document = same(merged, next.document) ? next.document : merged;
     this.conflict = null;
+    if (!this.dirty) this.error = "";
   }
   save = async () => {
-    if (this.saving || !this.dirty || this.conflict) return;
+    if (this.saving || !this.dirty || this.conflict || this.#pending) return;
     this.saving = true;
     this.error = "";
     this.#update();
     const sent = this.document;
     try {
-      const result = await api<CanvasSave>("", { id: this.base.id, expected: this.base.revision, document: sent });
+      const result = this.guest
+        ? await this.guest.save(this.base, sent)
+        : await api<CanvasSave>("", { id: this.base.id, expected: this.base.revision, document: sent });
       this.#accept(result, sent);
     } catch (error) {
       this.error = (error as Error).message;
@@ -215,6 +300,7 @@ export class CanvasSession {
     this.document = this.base.document;
     this.error = "";
     this.conflict = null;
+    this.#adopt();
     this.#cache();
     this.#update();
   };
@@ -223,7 +309,7 @@ export class CanvasSession {
     let alive = true;
     let timer: number;
     const poll = async () => {
-      if (!document.hidden) await this.refresh();
+      if (!document.hidden && !this.guest && !this.room) await this.refresh();
       if (alive) timer = window.setTimeout(poll, 2000);
     };
     timer = window.setTimeout(poll, 2000);
@@ -236,6 +322,7 @@ export class CanvasSession {
       clearTimeout(timer);
       window.removeEventListener("beforeunload", warn);
       clearTimeout(this.#timer);
+      if (this.guest && this.dirty) recover(this.guest.scope.tab, this.document);
       if (!this.error) void this.save();
     };
   };

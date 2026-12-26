@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Box, CanvasRef, Diagram } from "../core/canvas.ts";
 import { canvasBounds, expand, itemMap } from "../core/canvas-geometry.ts";
 import type { HostState } from "./api.ts";
+import type { CanvasRoomEntry, CanvasRoomAction } from "../core/canvas-room.ts";
+import { CanvasShare } from "./canvas-room-controls.tsx";
+import { manageCanvas, CanvasConnection } from "./canvas-room-client.ts";
+import { useDirectory } from "./remote-directory.tsx";
 import { CanvasEditor } from "./canvas-editor.tsx";
 import { CanvasLibrary } from "./canvas-library.tsx";
 import { CanvasChat } from "./canvas-chat.tsx";
@@ -13,7 +17,7 @@ import { showMenu } from "./context-menu.ts";
 import { fullTime } from "./time.tsx";
 import "./canvas.css";
 
-type Target = { id?: string; revision?: number; box?: Box; ids: string[]; state: HostState };
+type Target = { room?: string; id?: string; revision?: number; box?: Box; ids: string[]; state: HostState };
 type Open = Target & { session: CanvasSession };
 type Attachment = { reference: CanvasRef; title: string; png: Blob };
 const home = () => go(paths.canvas());
@@ -91,7 +95,12 @@ function useShare(session: CanvasSession) {
   return { share, notice, manual, setManual, attachment, attach, report };
 }
 
-type HeaderProps = Open & { report: (text: string) => void; fork: () => void; blocked: boolean };
+type HeaderProps = Open & {
+  collaboration: ReturnType<typeof useCollaboration>;
+  report: (text: string) => void;
+  fork: () => void;
+  blocked: boolean;
+};
 function Revision({ session, revision, box, ids }: Open) {
   const { id } = session.base;
   if (!revision) return null;
@@ -123,6 +132,82 @@ function CanvasStatus(props: Open) {
       <span>{status(props)}</span>
       {revision && <b>v{revision}</b>}
     </span>
+  );
+}
+function currentRoom(session: CanvasSession, rooms?: CanvasRoomEntry[]) {
+  const guest = session.guest?.entry;
+  if (guest)
+    return rooms?.find((r) => r.id === guest.id && r.host.id === guest.host.id && r.access === guest.access) ?? guest;
+  return rooms?.find((r) => r.canvas === session.base.id);
+}
+function useCollaboration({ session, revision }: Open) {
+  const { data, refresh } = useDirectory();
+  const [jump, setJump] = useState<Box>();
+  const guest = session.guest;
+  const current = currentRoom(session, data?.canvasRooms);
+  const reviewed = session.document;
+  useEffect(() => {
+    return !revision && current ? session.share(guest ?? new CanvasConnection(current)) : undefined;
+  }, [session, revision, current?.id, guest]);
+  async function act(action: CanvasRoomAction) {
+    if (action.type === "create") {
+      await saved(session);
+      if (session.document !== reviewed) throw new Error("Canvas changed. Review the latest version before sharing.");
+    }
+    await manageCanvas(action, refresh, current, session.base.revision);
+  }
+  const room = session.room;
+  const presence = room?.presence;
+  const button = !revision && !session.base.archived && (
+    <CanvasShare
+      revision={session.base.revision}
+      canvas={session.base.id}
+      title={session.document.title}
+      current={current}
+      act={act}
+      members={room?.members}
+      jump={setJump}
+      leave={guest ? () => leave(session) : undefined}
+    />
+  );
+  return { button, presence, jump };
+}
+function leave(session: CanvasSession) {
+  if (session.guest && session.dirty) {
+    void saved(session).then(home, () => {});
+    return;
+  }
+  home();
+}
+function History({
+  session,
+  latest,
+  revision,
+}: {
+  session: CanvasSession;
+  latest: number;
+  revision: number | undefined;
+}) {
+  const { base, dirty } = session;
+  if (session.guest) return null;
+  return (
+    <div className="cv-history">
+      <button
+        className="btn"
+        disabled={dirty || base.revision === 1}
+        onClick={() => go(paths.canvas(base.id, base.revision - 1))}
+      >
+        Previous
+      </button>
+      <span>v{base.revision}</span>
+      <button
+        className="btn"
+        disabled={!revision || base.revision >= latest}
+        onClick={() => go(paths.canvas(base.id, base.revision + 1))}
+      >
+        Next
+      </button>
+    </div>
   );
 }
 function BoardHeader(props: HeaderProps) {
@@ -160,7 +245,7 @@ function BoardHeader(props: HeaderProps) {
   }
   return (
     <div className="cv-header">
-      <button className="cv-back" title="All canvases" aria-label="All canvases" onClick={home}>
+      <button className="cv-back" title="All canvases" aria-label="All canvases" onClick={() => leave(session)}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
           <path d="M7 3 2 8l5 5M2 8h12" />
         </svg>
@@ -178,6 +263,7 @@ function BoardHeader(props: HeaderProps) {
       </button>
       <CanvasStatus {...props} />
       <Revision {...props} />
+      {props.collaboration.button}
       <div ref={menu} className="cv-menu" popover="auto" onToggle={(e) => session.options(e.newState === "open")}>
         {!readOnly && (
           <form
@@ -197,30 +283,14 @@ function BoardHeader(props: HeaderProps) {
         <p>
           {base.author} · {fullTime(base.updatedAt)}
         </p>
-        <div className="cv-history">
-          <button
-            className="btn"
-            disabled={dirty || base.revision === 1}
-            onClick={() => go(paths.canvas(base.id, base.revision - 1))}
-          >
-            Previous
-          </button>
-          <span>v{base.revision}</span>
-          <button
-            className="btn"
-            disabled={!revision || base.revision >= latest}
-            onClick={() => go(paths.canvas(base.id, base.revision + 1))}
-          >
-            Next
-          </button>
-        </div>
+        <History session={session} latest={latest} revision={revision} />
         <button className="btn" disabled={blocked} onClick={fork}>
           {revision ? "Edit a copy" : "Duplicate canvas"}
         </button>
         <button className="btn" onClick={() => saveFile(doc)}>
           Download JSON
         </button>
-        {!revision && (
+        {!revision && !session.sharing && (
           <button className="btn" disabled={dirty || working} onClick={() => void archive()}>
             {base.archived ? "Restore canvas" : "Archive canvas"}
           </button>
@@ -261,7 +331,7 @@ function Problems({ session, blocked, fork }: HeaderProps) {
         </button>
       </div>
     );
-  if (session.offline)
+  if (session.offline || session.room?.offline)
     return (
       <div className="cv-message" role="status">
         Unable to check for updates. Reconnecting…
@@ -334,13 +404,38 @@ function Board(props: Open) {
       block(false);
     }
   }
-  const controls = { ...props, report, blocked, fork };
+  const collaboration = useCollaboration(props);
+  const controls = { ...props, report, blocked, fork, collaboration };
+  if (session.guest?.ended)
+    return (
+      <div className="cv-loading" role="status">
+        Session ended or access removed.
+        {session.dirty && (
+          <>
+            <span>Your edits were not confirmed.</span>
+            <button className="btn" onClick={() => saveFile(session.document)}>
+              Download JSON
+            </button>
+            <button disabled={blocked} className="btn" onClick={fork}>
+              Save as copy
+            </button>
+          </>
+        )}
+        <button className="link" onClick={home}>
+          All canvases
+        </button>
+        {notice}
+      </div>
+    );
   return (
     <div className="cv-board">
       <Problems {...controls} />
-      <Incoming session={session} show={(ids) => setFocus(initialFocus({ session, ids, state }))} />
+      {!session.room && <Incoming session={session} show={(ids) => setFocus(initialFocus({ session, ids, state }))} />}
       <div className="cv-work">
         <CanvasEditor
+          guest={!!session.guest}
+          jump={collaboration.jump}
+          presence={collaboration.presence}
           document={session.document}
           change={session.change}
           busy={session.busy}
@@ -367,16 +462,18 @@ function Board(props: Open) {
     </div>
   );
 }
-function Load(props: Target & { id: string }) {
+function Load(props: Target & { id: string; entry?: CanvasRoomEntry }) {
   const [session, set] = useState<CanvasSession>();
   const [error, fail] = useState("");
   const [attempt, retry] = useState(0);
-  const { id, revision } = props;
+  const { id, revision, entry } = props;
   useEffect(() => {
     let alive = true;
-    readCanvas(id, revision)
+    const guest = entry ? new CanvasConnection(entry) : undefined;
+    (guest ? guest.join() : readCanvas(id, revision))
       .then((snapshot) => {
-        if (alive) set(new CanvasSession(snapshot, !revision));
+        if (alive) set(new CanvasSession(snapshot, !revision, guest));
+        else guest?.leave();
       })
       .catch((e) => {
         if (alive) fail(e.message);
@@ -384,7 +481,7 @@ function Load(props: Target & { id: string }) {
     return () => {
       alive = false;
     };
-  }, [id, revision, attempt]);
+  }, [id, revision, attempt, entry]);
   if (session) return <Board {...props} session={session} />;
   return (
     <div className="cv-loading">
@@ -410,7 +507,26 @@ function Load(props: Target & { id: string }) {
     </div>
   );
 }
+function Join(props: Target & { room: string }) {
+  const { data, error } = useDirectory();
+  const [entry, set] = useState<CanvasRoomEntry>();
+  useEffect(() => {
+    if (entry) return;
+    const invite = data?.canvasRooms?.find((r) => r.access && `${r.host.id}/${r.id}` === props.room);
+    if (invite) set(invite);
+  }, [data, props.room, entry]);
+  if (entry) return <Load {...props} id={entry.id} entry={entry} />;
+  return (
+    <div className="cv-loading" role="status">
+      <button className="link" onClick={home}>
+        All canvases
+      </button>
+      {data || error ? "Session unavailable. Waiting for an active invitation…" : "Checking invitation…"}
+    </div>
+  );
+}
 export function CanvasPane(props: Target) {
+  if (props.room) return <Join key={props.room} {...props} room={props.room} />;
   const { id, revision, box, ids } = props;
   return id ? <Load key={JSON.stringify([id, revision, box, ids])} {...props} id={id} /> : <CanvasLibrary />;
 }

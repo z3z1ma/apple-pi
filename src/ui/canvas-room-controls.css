@@ -1,0 +1,70 @@
+.cv-session {
+  margin-left: auto;
+  flex: none;
+}
+.cv-participants {
+  max-height: 24dvh;
+  overflow: auto;
+}
+.cv-participants .room-control-row {
+  padding-block: var(--s1);
+}
+.cv-participants i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.cv-participants code {
+  color: var(--fg-3);
+}
+.cv-rooms {
+  margin-bottom: var(--s6);
+  overflow-wrap: anywhere;
+}
+.cv-rooms fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.cv-rooms header {
+  flex-wrap: wrap;
+}
+.cv-offer {
+  padding: var(--s3) var(--s2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.cv-offer strong {
+  font-weight: 500;
+}
+.cv-offer p {
+  padding-block: 0;
+  font-size: var(--sans-s);
+}
+.cv-offer .room-machine {
+  margin-top: var(--s1);
+}
+.cv-offer code {
+  font-size: var(--mono-s);
+}
+.cv-offer .room-machine code:last-child {
+  margin-left: 0;
+}
+.cv-offer .room-actions {
+  margin-left: auto;
+}
+.cv-offer .room-control-end {
+  color: var(--fail);
+}
+@container (width<500px) {
+  .cv-session span:first-of-type {
+    display: none;
+  }
+  .cv-offer .room-control-item {
+    flex-basis: 100%;
+  }
+}

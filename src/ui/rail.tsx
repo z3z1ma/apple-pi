@@ -2237,6 +2237,7 @@ function Navigation({
       >
         <CanvasGlyph />
         <span className="rail-label">Canvas</span>
+        <AvailableSessions canvas />
       </Destination>
     ),
     terminals: (
@@ -2592,8 +2593,6 @@ function WorkspaceRail({ state, place, needs }: RailInputs) {
 
 function SessionCount() {
   const status = useRoomStatus();
-  const { data } = useDirectory();
-  const count = data?.codeRooms?.filter((room) => room.host.id !== data.self.id).length;
   if (status)
     return (
       <span
@@ -2605,11 +2604,16 @@ function SessionCount() {
         {status}
       </span>
     );
-  return count ? (
-    <span aria-hidden="true" className="count" title="Available code sessions">
-      {count}
-    </span>
-  ) : null;
+  return <AvailableSessions />;
+}
+
+function AvailableSessions({ canvas }: { canvas?: boolean }) {
+  const { data, error } = useDirectory();
+  const rooms = canvas ? data?.canvasRooms : data?.codeRooms;
+  const count = rooms?.filter((room) => room.host.id !== data?.self.id).length;
+  return error ? null : (
+    <PlaceBadge count={count} label={canvas ? "available canvas sessions" : "available code sessions"} />
+  );
 }
 
 function useUnreadMessages(model: RailModel | null) {

@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { canvasBounds, expand } from "../core/canvas-geometry.ts";
 import { parseDiagram, type CanvasSummary, type Diagram } from "../core/canvas.ts";
 import { CanvasArt } from "./canvas-art.tsx";
-import { createCanvas, hasCanvasDraft, listCanvases } from "./canvas-sync.ts";
+import { createCanvas, hasCanvasDraft, listCanvases, unconfirmed } from "./canvas-sync.ts";
 import { starters } from "./canvas-starters.ts";
 import { go, paths } from "./route.ts";
+import { CanvasRooms } from "./canvas-room-controls.tsx";
+import { manageCanvas } from "./canvas-room-client.ts";
+import { useDirectory } from "./remote-directory.tsx";
+import { ask } from "./controls.tsx";
 import { When } from "./time.tsx";
 
 function Miniature({ diagram }: { diagram: Diagram }) {
@@ -82,7 +86,36 @@ function Catalog({ archived }: { archived: boolean }) {
   );
 }
 
+function Recovery({ restore, creating }: { restore: (document: Diagram, tab: string) => void; creating: boolean }) {
+  const count = useSyncExternalStore(unconfirmed.subscribe, unconfirmed.size);
+  if (!count) return null;
+  async function discard(tab: string) {
+    if (await ask("Discard unconfirmed edits?", "This copy is only in this window.", "Discard")) {
+      unconfirmed.discard(tab);
+    }
+  }
+  return (
+    <section className="cv-rooms">
+      <h2>Unconfirmed session edits</h2>
+      <p>Check the host’s canvas before saving a local copy. These edits won’t survive a reload.</p>
+      {Array.from(unconfirmed.entries(), ([tab, doc]) => (
+        <div key={tab} className="cv-offer">
+          <strong>{doc.title}</strong>
+          <div className="room-actions">
+            <button className="btn" disabled={creating} onClick={() => restore(doc, tab)}>
+              Save as copy
+            </button>
+            <button className="link" disabled={creating} onClick={() => discard(tab)}>
+              Discard
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
 export function CanvasLibrary() {
+  const { refresh } = useDirectory();
   const [archived, archive] = useState(false);
   const [error, fail] = useState("");
   const [creating, set] = useState(false);
@@ -94,13 +127,14 @@ export function CanvasLibrary() {
       alive.current = false;
     };
   }, []);
-  async function create(source: Diagram | File) {
+  async function create(source: Diagram | File, tab?: string) {
     set(true);
     fail("");
     try {
       if (source instanceof File && source.size > 16 * 1024 * 1024) throw new Error("Choose a JSON file under 16 MiB.");
       const diagram = source instanceof File ? parseDiagram(JSON.parse(await source.text())) : source;
       const result = await createCanvas(diagram);
+      if (tab) unconfirmed.discard(tab);
       if (alive.current) go(paths.canvas(result.id));
     } catch (e) {
       fail((e as Error).message);
@@ -139,6 +173,11 @@ export function CanvasLibrary() {
           ))}
         </div>
         {error && <p role="alert">{error}</p>}
+        <Recovery restore={create} creating={creating} />
+        <CanvasRooms
+          act={(action) => manageCanvas(action, refresh)}
+          join={(room) => go(room.canvas ? paths.canvas(room.canvas) : `/canvas?session=${room.host.id}/${room.id}`)}
+        />
         <div className="cv-recents">
           <header>
             <h2>{archived ? "Archived" : "Recent canvases"}</h2>

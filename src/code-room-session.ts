@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { RoomSession, token, type Invitation } from "./room-session.ts";
 import { basename } from "node:path";
 import { directoryIdentity } from "./base-directory.ts";
 import { codebaseFile, saveCodebaseFile } from "./codebase-files.ts";
@@ -17,9 +17,6 @@ import { codeLimit } from "./core/shared-edit.ts";
 import { SharedEdit } from "./shared-edit.ts";
 import { refuse } from "./server-http.ts";
 
-export const samePeer = (a: Peer, b: Peer) =>
-  a.id === b.id && a.owner === b.owner && a.user === b.user && a.host === b.host;
-type Invitation = { peer: Peer; access: string; chatSince: number; since: Map<string, number> };
 type Seed = { root: string; identity: string; path?: string; revision?: string };
 type Document = { editor: SharedEdit; revision: string; base: string; ending: string };
 type Member = {
@@ -32,31 +29,20 @@ type Member = {
   color: string;
   expires: number;
 };
-const colors = ["#087fa5", "#bc5291", "#248555", "#b26510", "#8356d6", "#c74c4c", "#12877f", "#5476db"];
-const token = (peer: Peer, tab: string) => `${peer.id}:${tab}`;
-
 // Only the owner selects scope: explicit pins or an immutable set of Git names.
 // Guests may open those names, but never update bases or save to disk.
-export class CodeSession {
-  readonly id = randomUUID();
-  readonly host: Peer;
+export class CodeSession extends RoomSession<Member> {
   readonly seed: Seed;
   readonly title: string;
-  publicAccess = false;
-  announced = new WeakSet<Peer>();
-  readonly visitors = new Map<string, Invitation>();
   readonly stateDir: string;
-  readonly invited = new Map<string, Invitation>();
   readonly documents = new Map<string, Document>();
-  readonly members = new Map<string, Member>();
   readonly tracked: ReadonlySet<string> | undefined;
   private catalog?: { needle: string; matches: string[] };
   readonly nextRevision = new Map<string, number>();
   private readonly chat = new Map<string, RoomMessage>();
   private lastMessage = 0;
-  touched = Date.now();
   constructor(host: Peer, seed: Seed, stateDir: string, tracked?: ReadonlySet<string>) {
-    this.host = host;
+    super(host);
     this.seed = seed;
     this.stateDir = stateDir;
     this.tracked = tracked;
@@ -142,43 +128,16 @@ export class CodeSession {
     doc.revision = result.revision;
     doc.base = doc.editor.text;
   }
-  remove(key: string) {
+  override remove(key: string) {
     const m = this.members.get(key);
     if (!m) return;
     this.documents.get(m.path)?.editor.remove(m.key);
     this.members.delete(key);
   }
-  // A retained explicit grant outlives public access. A network visitor gets
-  // a separate ticket pinned to the identity on the authenticated channel.
-  ticket(live: Peer) {
-    const visitor = this.visitors.get(live.id);
-    if (visitor && !samePeer(visitor.peer, live)) this.revoke(visitor.peer, this.visitors);
-    const direct = this.invited.get(live.id);
-    if (direct && samePeer(direct.peer, live)) return direct.access;
-    if (!this.publicAccess) return;
-    if (!this.visitors.has(live.id)) this.invite(live, randomUUID(), this.visitors);
-    return this.visitors.get(live.id)!.access;
-  }
-  invite(peer: Peer, access: string, grants = this.invited) {
+  protected override history() {
     // History may contain deleted source from before this invitation.
     const since = new Map(Array.from(this.documents, ([path, d]) => [path, d.editor.revision] as const));
-    grants.set(peer.id, { peer, access, since, chatSince: this.lastMessage });
-  }
-  revoke(peer: Peer, grants = this.invited) {
-    const invitation = grants.get(peer.id);
-    if (!invitation || !samePeer(invitation.peer, peer)) return;
-    grants.delete(peer.id);
-    for (const [key, m] of this.members) if (samePeer(m.from, peer)) this.remove(key);
-    return invitation.access;
-  }
-  leave(from: Peer, tab: string) {
-    this.remove(token(from, tab));
-  }
-  authorize(from: Peer, access?: string) {
-    if (samePeer(from, this.host)) return;
-    const grant = this.visitors.get(from.id) ?? this.invited.get(from.id);
-    if (!grant || grant.access !== access || !samePeer(from, grant.peer)) throw new Error("Session unavailable.");
-    return grant;
+    return { since, chatSince: this.lastMessage };
   }
   private attachment(member: Member, { path, line }: RoomPost) {
     if (path === undefined && line === undefined) return {};
@@ -219,25 +178,7 @@ export class CodeSession {
     return { chat: [...this.chat.values()].filter((m) => m.id > after) };
   }
   join(from: Peer, body: RoomSync, path: string): Member {
-    const key = token(from, body.tab);
-    const existing = this.members.get(key);
-    if (existing) return existing;
-    if (this.members.size >= 48) throw new Error("Session full.");
-    const used = new Set(Array.from(this.members.values(), (m) => m.color));
-    const member = {
-      // Stable across presence expiry, so retries of acknowledged edits still deduplicate.
-      key: createHash("sha256")
-        .update(JSON.stringify([this.id, key, body.access]))
-        .digest("hex"),
-      from,
-      name: body.agent ? `${body.agent} · ${from.owner}` : from.owner,
-      agent: !!body.agent,
-      path,
-      color: colors.find((c) => !used.has(c)) ?? colors[this.members.size % colors.length]!,
-      expires: 0,
-    };
-    this.members.set(key, member);
-    return member;
+    return this.member(from, body, { path, agent: !!body.agent });
   }
   roster() {
     return Array.from(this.members.values(), ({ key, name, color, path, agent, from, viewport }) => {

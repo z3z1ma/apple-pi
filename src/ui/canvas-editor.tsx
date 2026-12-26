@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Box, CanvasRef, Diagram, Item } from "../core/canvas.ts";
 import { canvasBounds, expand, itemMap } from "../core/canvas-geometry.ts";
+import type { Collaboration } from "./canvas-presence.tsx";
 import { CanvasStage, type CanvasStageHandle } from "./canvas-stage.tsx";
 import { clearMenuPoint, menuItems, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
 import { useCommands } from "./canvas-editor-commands.ts";
@@ -9,7 +10,8 @@ import { type Style, type Tool } from "./canvas-editor-model.ts";
 import "./canvas-editor.css";
 
 type Action = "attach" | "link" | "png";
-type Props = {
+type Props = Collaboration & {
+  guest?: boolean | undefined;
   document: Diagram;
   change: (doc: Diagram) => void;
   focus?: CanvasRef | undefined;
@@ -41,6 +43,22 @@ function hint(tool: Tool, readOnly: boolean) {
   return "Click to place · Drag to size";
 }
 
+type Sharing = { guest: boolean; scope: string; canShare: boolean; attach: (action: Action) => void };
+function AttachButton({ guest, scope, canShare, attach }: Sharing) {
+  if (guest) return null;
+  return (
+    <button
+      className="btn primary ce-attach"
+      aria-label="Attach to chat"
+      title={`Attach to chat: ${scope}`}
+      disabled={!canShare}
+      onClick={() => attach("attach")}
+    >
+      Attach<span>to chat</span>
+    </button>
+  );
+}
+
 type Commands = ReturnType<typeof useCommands>;
 function CommandList({
   commands,
@@ -50,15 +68,13 @@ function CommandList({
   fit,
   attach,
   canShare,
+  guest,
   all,
-}: {
+}: Sharing & {
   commands: Commands;
   readOnly: boolean;
   clear: () => void;
-  scope: string;
   fit: () => void;
-  attach: (action: Action) => void;
-  canShare: boolean;
   all: () => void;
 }) {
   const { selected, edit, clone, remove, layer, undo, redo } = commands;
@@ -66,12 +82,16 @@ function CommandList({
   return (
     <>
       <strong>{scope}</strong>
-      <button role="menuitem" disabled={!canShare} onClick={() => attach("attach")}>
-        Attach to chat
-      </button>
-      <button role="menuitem" disabled={!canShare} onClick={() => attach("link")}>
-        Copy link
-      </button>
+      {!guest && (
+        <>
+          <button role="menuitem" disabled={!canShare} onClick={() => attach("attach")}>
+            Attach to chat
+          </button>
+          <button role="menuitem" disabled={!canShare} onClick={() => attach("link")}>
+            Copy link
+          </button>
+        </>
+      )}
       <button role="menuitem" disabled={!canShare} onClick={() => attach("png")}>
         Download PNG
       </button>
@@ -156,6 +176,9 @@ export function CanvasEditor(props: Props) {
     focus,
     readOnly,
     header,
+    presence,
+    jump,
+    guest,
     share,
     busy,
   } = props;
@@ -182,6 +205,7 @@ export function CanvasEditor(props: Props) {
   const scope = target(items, commands.selected, crop);
   const canShare = !!items.length;
   const attach = (action: Action) => share(action, scope.box, scope.ids);
+  const sharing = { guest: !!guest, scope: scope.label, canShare, attach };
   const [point, context] = useState<MenuPoint | null>(null);
   const menu = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null);
@@ -200,21 +224,13 @@ export function CanvasEditor(props: Props) {
     <div className="canvas-editor" {...commands.events}>
       <div className="ce-head">
         <div className="ce-board">{header}</div>
-        <button
-          className="btn primary ce-attach"
-          aria-label="Attach to chat"
-          title={`Attach to chat: ${scope.label}`}
-          disabled={!canShare}
-          onClick={() => attach("attach")}
-        >
-          Attach<span>to chat</span>
-        </button>
+        <AttachButton {...sharing} />
         <IconButton icon="more" label="Canvas actions" aria-haspopup="menu" ref={trigger} popoverTarget={menuId} />
       </div>
       <Tools {...{ tool, choose, readOnly, commands, grid, snap }} />
       <CanvasStage
         {...selection}
-        {...{ ref: stage, items, tool, setTool, style, onZoom, readOnly, busy, focus }}
+        {...{ ref: stage, items, tool, setTool, style, onZoom, readOnly, busy, focus, presence, jump }}
         baseline={commands.baseline}
         grid={grid[0]}
         snap={snap[0]}
@@ -259,8 +275,7 @@ export function CanvasEditor(props: Props) {
         }}
       >
         <CommandList
-          {...{ commands, readOnly, fit, attach, canShare }}
-          scope={scope.label}
+          {...{ commands, readOnly, fit, ...sharing }}
           clear={() => select([])}
           all={() => select(items.map((item) => item.id))}
         />

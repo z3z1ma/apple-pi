@@ -4,6 +4,7 @@
 import { once } from "node:events";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { z } from "zod";
+import { maxCanvasBody } from "./canvas-store.ts";
 import { browserMediaType } from "./browser-contract.ts";
 import { liveRequest } from "./core/collaboration.ts";
 import { visibilityModes, type Peer } from "./core/network.ts";
@@ -47,7 +48,13 @@ function localPath(origin: string, path: string, method: string) {
   // No further tunnels. Code-room participation is bound to the authenticated caller below.
   if (
     url.pathname.startsWith("/api/network") &&
-    !["/api/network", "/api/network/share", "/api/network/live-local", "/api/network/code-room"].includes(url.pathname)
+    ![
+      "/api/network",
+      "/api/network/share",
+      "/api/network/live-local",
+      "/api/network/code-room",
+      "/api/network/canvas-room",
+    ].includes(url.pathname)
   )
     throw new Error("Nested network routing is disabled.");
   if (/^\/api\/(devices|supervisor|mcp)/.test(url.pathname)) throw new Error("This API is local only.");
@@ -213,10 +220,13 @@ async function live(connection: HostNetwork, request: IncomingMessage, local: bo
 // The owner tunnel constructs its own headers; no client-selected onward target.
 async function directory(connection: HostNetwork, url: URL, source: string | undefined) {
   const local = url.searchParams.has("local");
-  const rooms = connection.rooms.list();
+  function visible<T extends { host: Peer }>(rooms: T[]) {
+    return source ? rooms.filter((room) => room.host.id === source && "access" in room) : local ? [] : rooms;
+  }
   return {
     ...(await connection.mail.browserDirectory(local)),
-    codeRooms: source ? rooms.filter((room) => room.host.id === source && "access" in room) : local ? [] : rooms,
+    codeRooms: visible(connection.rooms.list()),
+    canvasRooms: visible(connection.canvases.list()),
     ...(source && { codeRoomSource: source }),
     sharing: connection.mail.sharing(),
     relayIssue: offlineHint(connection.network()),
@@ -229,6 +239,8 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
   if (!connection) return refuse(404, "Standalone Apple Pi.");
   if (route === "POST /api/network/live-local") return live(connection, request, true);
   if (route === "POST /api/network/live") return live(connection, request, false);
+  if (route === "POST /api/network/canvas-room")
+    return connection.canvases.browser(await readJson(request, maxCanvasBody), source);
   if (route === "POST /api/network/code-room")
     return connection.rooms.browser(await readJson(request, 1024 * 1024), source);
   if (route === "POST /api/network/share") {

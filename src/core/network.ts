@@ -44,6 +44,7 @@ export interface NetworkDirectory {
   /** A tunneled workspace can only join sessions offered by this machine. */
   codeRoomSource?: string;
   codeRooms?: import("./code-room.ts").RoomEntry[];
+  canvasRooms?: import("./canvas-room.ts").CanvasRoomEntry[];
   relayIssue?: string;
   self: Peer;
   /** Only in the human's own workspace, not sent to remote directories. */

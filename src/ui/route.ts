@@ -151,13 +151,22 @@ function canvasFocus(params: URLSearchParams) {
   return { ...(revision && { revision }), ...(box && { box }) };
 }
 
+function sessionTarget(id: string | undefined, params: URLSearchParams, ids: string[]) {
+  const room = params.get("session")!;
+  if (id || params.getAll("session").length !== 1 || !/^[-\w]{1,64}\/[0-9a-f-]{36}$/.test(room)) return null;
+  return { room, ids };
+}
 // Never turn an invalid historical reference into an editable live canvas.
-export function canvasTarget(id: string | undefined, params: URLSearchParams) {
+export function canvasTarget(
+  id: string | undefined,
+  params: URLSearchParams,
+): { id?: string; room?: string; revision?: number; box?: Box; ids: string[] } | null {
   const focus = canvasFocus(params);
   const ids = params.getAll("item");
   if (!focus || !ids.every((item) => canvasIdPattern.test(item))) return null;
   if (id !== undefined && !canvasIdPattern.test(id)) return null;
-  if (!id && (focus.revision || focus.box || ids.length)) return null;
+  if (!id && (Object.keys(focus).length || ids.length)) return null;
+  if (params.has("session")) return sessionTarget(id, params, ids);
   return { ...(id && { id }), ...focus, ids };
 }
 

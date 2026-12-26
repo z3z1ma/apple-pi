@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS canvas_revisions (
   actor TEXT NOT NULL, author TEXT NOT NULL, archived INTEGER NOT NULL, drawing BLOB NOT NULL,
   PRIMARY KEY(id, revision)
 );
+CREATE INDEX IF NOT EXISTS canvas_archive_boundary ON canvas_revisions(id,revision) WHERE archived=1;
 CREATE TABLE IF NOT EXISTS canvas_heads (
   id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
   FOREIGN KEY (id, revision) REFERENCES canvas_revisions(id, revision)
@@ -105,6 +106,14 @@ export function canvasStore(db: DatabaseSync, transaction: <T>(work: () => T) =>
   }
   return {
     list,
+    // An archive ends all invitations, even if restored between two polls.
+    sharedHead(id: string, since: number) {
+      const row = db
+        .prepare(`SELECT revision,title FROM canvas_heads JOIN canvas_revisions USING(id,revision)
+      WHERE id=? AND archived=0 AND NOT EXISTS(SELECT 1 FROM canvas_revisions WHERE id=? AND archived=1 AND revision>=?)`)
+        .get(id, id, since) as { revision: number; title: string } | undefined;
+      return row;
+    },
     get,
     save,
     checkout(agent: string, checkout: string, { id, revision }: CanvasSnapshot) {
