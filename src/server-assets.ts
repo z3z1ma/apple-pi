@@ -10,7 +10,7 @@ import { readBody, send } from "./server-http.ts";
 
 type Asset = [path: string, type: string, packed?: boolean];
 const unpack = promisify(gunzip);
-function ui(name: string, type: string): Asset {
+export function ui(name: string, type: string): Asset {
   const packed = packedUI(name);
   return packed ? [packed, type, true] : [resourceFile(`dist/ui/${name}`), type];
 }
@@ -36,7 +36,7 @@ const files: Record<string, Asset> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 export const staticFile = (path: string): Asset | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|changes|files)$/.test(
+  (/^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|changes|files|canvas(?:\/[^/]+)?)$/.test(
     path,
   )
     ? page

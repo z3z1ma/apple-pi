@@ -1,0 +1,238 @@
+.canvas-editor {
+  container: ce / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  overflow: hidden;
+  background: var(--bg);
+  --ce-hit: 32px;
+}
+.ce-head,
+.ce-bottom,
+.ce-tools,
+.ce-pens,
+.ce-extended,
+.ce-snaps,
+.ce-history,
+.ce-zoom {
+  display: flex;
+  align-items: center;
+}
+.ce-head,
+.ce-bottom,
+.ce-tools {
+  padding: var(--s1) var(--s2);
+  gap: var(--s1);
+  min-width: 0;
+}
+.ce-head {
+  min-height: 42px;
+  border-bottom: 1px solid var(--line);
+}
+.ce-board {
+  min-width: 0;
+  flex: 1;
+}
+.ce-tools {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.ce-pens {
+  margin-inline: auto;
+}
+.ce-pens,
+.ce-snaps,
+.ce-history,
+.ce-zoom {
+  flex: none;
+}
+.ce-pens > .ce-extended,
+.ce-compact {
+  padding-left: var(--s1);
+  margin-left: var(--s1);
+  border-left: 1px solid var(--line);
+}
+.ce-icon.btn,
+.ce-zoom .btn,
+.ce-colors .btn {
+  border-color: transparent;
+  justify-content: center;
+  min-width: var(--ce-hit);
+  height: var(--ce-hit);
+  padding: 0;
+}
+.ce-compact,
+.ce-narrow {
+  display: none;
+}
+.ce-extra {
+  padding: var(--s1);
+  width: max-content;
+  position-area: bottom;
+}
+.ce-bottom {
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.ce-zoom .btn:not(.ce-icon) {
+  font: 500 var(--mono)/1 var(--f-mono);
+  width: 52px;
+}
+.ce-status {
+  font-size: var(--sans-s);
+  color: var(--fg-2);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ce-style-toggle i,
+.ce-colors i {
+  display: block;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  forced-color-adjust: none;
+}
+.ce-style {
+  position-area: top span-left;
+  padding: var(--s3);
+  width: min(318px, calc(100vw - var(--s3)));
+  margin: 0 0 var(--s1);
+}
+.ce-colors {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+}
+.ce-colors .btn {
+  min-width: 0;
+}
+.ce-style label,
+.ce-size,
+.ce-style span {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.ce-style label,
+.ce-size {
+  justify-content: space-between;
+  margin-top: var(--s2);
+}
+.ce-style label > select {
+  width: 130px;
+}
+.ce-menu {
+  width: 276px;
+  padding: var(--s1);
+}
+.ce-menu strong {
+  display: block;
+  padding: var(--s2);
+  font-weight: 550;
+  color: var(--fg-2);
+}
+.ce-menu button:not(.btn) {
+  display: block;
+  padding: var(--s1) var(--s2);
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  min-height: var(--ce-hit);
+}
+.ce-menu button:not(.btn):hover {
+  background: var(--select);
+}
+.ce-menu hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: var(--s1);
+}
+.ce-delete {
+  color: var(--fail);
+}
+.ce-arrange > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s1);
+  margin: var(--s1);
+}
+.ce-arrange .btn {
+  padding: 0;
+  justify-content: center;
+  font-size: var(--sans-s);
+}
+.ce-error {
+  position: absolute;
+  inset: auto var(--s3) 56px;
+  max-height: 60%;
+  overflow: auto;
+  gap: var(--s2);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--bg-float);
+  padding: var(--s2);
+  box-shadow: var(--shadow);
+  color: var(--fail);
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .canvas-editor {
+    --ce-hit: 40px;
+  }
+  .ce-style-toggle,
+  .ce-attach {
+    min-height: 36px;
+  }
+}
+@container ce (width < 750px) {
+  .ce-history,
+  .ce-snaps {
+    display: none;
+  }
+  .ce-narrow {
+    display: block;
+  }
+}
+@container ce (width < 570px) {
+  .ce-extended,
+  .ce-attach span {
+    display: none;
+  }
+  .ce-compact {
+    display: flex;
+  }
+}
+@container ce (width < 380px) {
+  .ce-status {
+    display: none;
+  }
+  .ce-tools {
+    --ce-hit: clamp(32px, calc((100cqw - 12px) / 8), 40px);
+    padding-inline: var(--s1);
+  }
+  .ce-compact {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: none;
+  }
+}
+
+.ce-snaps {
+  gap: var(--s1);
+}
+.ce-attach {
+  gap: 0.25em;
+}
+.ce-pens > button:last-child {
+  margin-left: var(--s1);
+}

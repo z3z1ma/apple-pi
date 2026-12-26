@@ -1,0 +1,51 @@
+.canvas-chat figure {
+  margin: 0 0 var(--s1);
+  min-width: 0;
+}
+.canvas-chat img {
+  display: block;
+  width: 100%;
+  min-height: 80px;
+  max-height: min(32dvh, 270px);
+  object-fit: contain;
+  background: var(--bg-2);
+  border-radius: var(--control-radius);
+  border: 1px solid var(--line);
+}
+.canvas-chat figcaption {
+  display: flex;
+  gap: var(--s3);
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: var(--s2);
+  font-weight: 540;
+}
+.canvas-chat bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-chat figcaption span {
+  flex: none;
+  color: var(--fg-2);
+  font: 400 var(--mono)/1.45 var(--f-mono);
+}
+.canvas-chat .agent-picker-trigger {
+  height: var(--s6);
+  font-size: var(--sans);
+}
+.canvas-chat-note {
+  color: var(--fg-2);
+}
+.canvas-chat [role="alert"] {
+  color: var(--fail);
+}
+@media (pointer: coarse) {
+  .canvas-chat .form .btn {
+    min-height: 44px;
+  }
+}
+.canvas-chat .form .row {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-pad));
+}

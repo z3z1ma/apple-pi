@@ -39,6 +39,13 @@ function checkFiles(files: File[], attached: Attachment[]) {
     throw new Error(`Attachments must total at most ${MAX_TOTAL_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
 }
 
+// Dialogs can stage one file before atomically placing it with its caption.
+// The composer itself validates the entire batch before the first upload.
+export async function uploadDraftFile(file: File, attached?: Attachment[]) {
+  if (attached) checkFiles([file], attached);
+  return uploadAttachment(file.name, file.type || "application/octet-stream", await dataOf(file));
+}
+
 type DraftStore = ReturnType<typeof draftStore>;
 type Writer = (fn: (m: Message) => Message) => void;
 // A rail drop can address a draft before its editor has mounted.
@@ -50,7 +57,7 @@ async function upload(draft: DraftStore, files: File[], update?: Writer) {
   try {
     checkFiles(files, draft.snapshot().message.attachments);
     for (const file of files) {
-      const attachment = await uploadAttachment(file.name, file.type || "application/octet-stream", await dataOf(file));
+      const attachment = await uploadDraftFile(file);
       if (attempt.token !== draft.snapshot().uploading) return false;
       const append = (m: Message) => ({ ...m, attachments: [...m.attachments, attachment] });
       const write = update ?? writers.get(draft);

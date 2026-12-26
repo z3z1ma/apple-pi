@@ -13,6 +13,7 @@ import { agentShell } from "./agent-shell.ts";
 import { hostNetwork } from "./host-network.ts";
 import type { PeerConfig } from "./network-transport.ts";
 import { createConsultations } from "./consultation.ts";
+import { canvasControl } from "./canvas-control.ts";
 import { decisionControls } from "./decision-controls.ts";
 import { elicitationAnswerOperation, elicitationOperation } from "./elicitation-operations.ts";
 import { taskBudgetText } from "./task-accounting.ts";
@@ -2290,6 +2291,7 @@ export async function createHost({
   }
 
   const controls = [
+    canvasControl(store, agentsRoot, join(stateDir, "reference", "canvas.md")),
     attentivenessOperation(store, emitState),
     defineOperation({
       name: "side_thread",

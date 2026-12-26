@@ -56,7 +56,7 @@ await rm(join(root, outdir), { recursive: true, force: true });
 for (const options of [
   {
     // Application: shared ESM chunks and on-demand drawing imports.
-    entryPoints: { app: "src/ui/main.tsx", preview: "src/ui/preview.tsx" },
+    entryPoints: { app: "src/ui/main.tsx", preview: "src/ui/preview.tsx", "canvas-art": "src/ui/canvas-art.tsx" },
     format: "esm",
     splitting: true,
     metafile: true,

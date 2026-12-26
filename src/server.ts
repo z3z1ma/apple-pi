@@ -59,6 +59,7 @@ import {
   MAX_CODEBASE_SAVE_BODY,
 } from "./codebase-files.ts";
 import { maxPreferenceBytes, readDesktopPreferences, saveDesktopPreferences } from "./desktop-preferences.ts";
+import { maxCanvasBody } from "./canvas-store.ts";
 import { codebaseGrep } from "./codebase-grep.ts";
 
 const bearer = (request: IncomingMessage) => /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
@@ -449,6 +450,28 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         const list = await skills(root, caller === null ? "human" : "agent");
         const word = url.searchParams.get("q")?.trim().toLowerCase();
         return { skills: word ? list.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(word)) : list };
+      },
+    ],
+    ["GET", /^\/api\/canvases$/, ({ url }) => host.store.canvases.list(url.searchParams.get("archived") === "true")],
+    [
+      "GET",
+      /^\/api\/canvases\/([a-zA-Z0-9_-]{1,80})$/,
+      ({ params: [id], url }) => {
+        const revision = url.searchParams.get("revision");
+        if (revision !== null && (!/^[1-9]\d*$/.test(revision) || !Number.isSafeInteger(Number(revision))))
+          refuse(400, "Invalid canvas revision.");
+        return (
+          host.store.canvases.get(id!, revision === null ? undefined : Number(revision)) ??
+          refuse(404, "Canvas or revision not found.")
+        );
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/canvases$/,
+      ({ body }) => {
+        const person = currentPerson() ?? refuse(403, "A browser session is required.");
+        return host.store.canvases.save(body, { actor: `person:${person.id}`, author: person.name });
       },
     ],
     [
@@ -1208,13 +1231,18 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     if (path.startsWith("/api/local-browser/"))
       return path.endsWith("/reply") ? 12 * 1024 * 1024 : path.endsWith("/update") ? 128 * 1024 : 4096;
     if (path.startsWith("/api/browser")) return 512 * 1024;
-    if (["/api/presence", "/api/returns/read"].includes(path)) return 2048;
-    if (path === "/api/desktop-preferences") return maxPreferenceBytes;
-    if (path === "/api/attachments") return Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096;
-    if (path === "/api/workspace/git/mutate") return 128 * 1024;
-    if (path === "/api/codebase/file") return MAX_CODEBASE_SAVE_BODY;
-    return undefined;
+    return bodyLimits.get(path);
   }
+  const bodyLimits = new Map([
+    ["/api/presence", 2048],
+    ["/api/returns/read", 2048],
+    ["/api/desktop-preferences", maxPreferenceBytes],
+    ["/api/attachments", Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096],
+    ["/api/workspace/git/mutate", 128 * 1024],
+    ["/api/codebase/file", MAX_CODEBASE_SAVE_BODY],
+    ["/api/canvases", maxCanvasBody],
+    ["/api/controls/canvas", 4096],
+  ]);
 
   const ownerSession = (session: BrowserSession | undefined) => session?.person.id === "solo";
   async function dispatchRoute(

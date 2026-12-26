@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { recoverCrashedHosts } from "./host-recovery.ts";
+import { canvasReference } from "./canvas-reference.ts";
 import { decisionReference } from "./decision-reference.ts";
 import { viewReference } from "./instruments/reference.ts";
 import { mcpUsage } from "./agent-usage.ts";
@@ -45,7 +46,7 @@ apple-pi agent_control '{"action":"stop","names":["Scout"]}' stops Scout and its
 
 Use apple-pi control deadline with {task,deadline} or {name,deadline} for an advisory ISO 8601 deadline with timezone (null clears). Agents may update any task, themselves or their descendants. Deadlines never wake or stop work.
 
-For decisions see ${join(stateDir, "reference", "decisions.md")}.
+For decisions see ${join(stateDir, "reference", "decisions.md")}. For shared editable diagrams see ${join(stateDir, "reference", "canvas.md")} (apple-pi controls canvas).
 
 A script's select blocks only that call. For example, apple-pi select '{"events":[{"agent_idle":"Ada"}],"timeout_ms":30000}' returns {text,reason}. Check reason for timeout or interruption. It neither consumes mail nor installs or replaces a durable model wait.
 
@@ -172,6 +173,7 @@ export function writeReferences(stateDir: string, peer?: string) {
   writeFileSync(hostFile, hostReference(stateDir) + (peer ? peerReference(peer) : ""));
   if (existsSync(join(stateDir, "views")) && !readdirSync(join(stateDir, "views")).length)
     rmSync(join(stateDir, "views"), { recursive: true });
+  writeFileSync(join(stateDir, "reference", "canvas.md"), canvasReference);
   const decisionsFile = join(stateDir, "reference", "decisions.md");
   writeFileSync(decisionsFile, decisionReference);
   return { viewsFile, hostFile, decisionsFile };

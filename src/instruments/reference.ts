@@ -76,6 +76,8 @@ const index = (stateDir: string, part: (family: string) => string) => `# Views
 
 For substantial replies, use inline views by default. Put each in its own fenced view block among the words it illustrates. One reply can have several views. No file is needed. See “In a reply or message” below.
 
+For diagrams the human can edit with you, use Canvas instead: apple-pi controls canvas. JSON format and PNG preview: ${join(stateDir, "reference", "canvas.md")}.
+
 Create an instrument only when it is useful outside the reply. An instrument is a direct-child file in <open task directory>/instruments/, <your stack's directory>/instruments/ or ${join(stateDir, "shared", "instruments")}, which outlives you: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Changing the file contents makes a new revision. Closing a task hides its views; retiring its creator leaves its task views but refuses their run commands.
 
 Check a JSON view before a human sees it: ${runtimeCommand("instruments/check")} <file> checks the spec and exits non-zero on errors. With host URL and token it also checks written-out view: open targets. It does not run data commands or prove rendering will succeed; for .html it only reports that the page is shown as written.

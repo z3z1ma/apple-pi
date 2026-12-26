@@ -24,6 +24,7 @@ import { messageWork } from "./message-work.ts";
 import { decisionRoomStore, installDecisionRoom } from "./decision-room.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
+import { canvasSchema, canvasStore } from "./canvas-store.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
 import { elicitationSchema, elicitationStore } from "./elicitation-store.ts";
 import { usageHistory } from "./usage-history.ts";
@@ -644,7 +645,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}
+${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}${canvasSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -1821,6 +1822,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     networkSpawn: spawnReceipts(db),
     taskExecution: taskExecutionStore(db),
     elicitations,
+    canvases: canvasStore(db, transaction),
     consultations: consultationStore(db),
     decisions: decisionHistoryStore(db),
     rooms: decisionRoomStore(db, transaction),

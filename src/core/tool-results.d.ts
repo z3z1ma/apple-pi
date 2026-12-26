@@ -345,6 +345,21 @@ export interface ControlResults {
     peers: NetworkSession[];
     deliveries: DeliverySummary | null;
   };
+  canvas: { text: string } & (
+    | {
+        canvases: {
+          id: string;
+          revision: number;
+          title: string;
+          updatedAt: string;
+          author: string;
+          archived: boolean;
+        }[];
+      }
+    | { id: string; revision: number; checkout: string; path: string }
+    | { id: string; revision: number; applied: true }
+    | { id: string; revision: number; applied: false; error: string }
+  );
   code_room: { text: string } & (
     | { rooms: { grant: string; host: string; expires: string }[] }
     | {
@@ -437,4 +452,10 @@ export type ControlResult<Name extends keyof ControlResults, Input> = Name exten
   ? ByField<Input, "grant", ControlResults["code_room"], { content: string }>
   : Name extends "deadline"
     ? ByField<Input, "name", ControlResults["deadline"], { address: string }>
-    : ControlResults[Name];
+    : Name extends "canvas"
+      ? Input extends { publish: string }
+        ? Extract<ControlResults["canvas"], { applied: boolean }>
+        : Input extends { id: string } | { create: string }
+          ? Extract<ControlResults["canvas"], { path: string }>
+          : Extract<ControlResults["canvas"], { canvases: unknown }>
+      : ControlResults[Name];

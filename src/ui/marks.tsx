@@ -151,6 +151,15 @@ export function SupervisorGlyph() {
   );
 }
 
+export function CanvasGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="1.5" y="2" width="6" height="5" rx="1" />
+      <path d="M7.5 4.5H12v4M12 8.5l3 3-3 3-3-3z" />
+    </svg>
+  );
+}
+
 export function CodebaseGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

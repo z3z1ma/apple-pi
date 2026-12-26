@@ -1,3 +1,4 @@
+import { canvasIdPattern, canvasRegion, type Box, type CanvasRef } from "../core/canvas.ts";
 import { newSlot, sideState, slotHistory, refreshSide, writeSlots, type SideSlot } from "./side-slots.ts";
 import { networkPeer } from "./network-scope.ts";
 import { personalKey, session } from "./identity.ts";
@@ -27,6 +28,7 @@ export type Place =
   | { view: "timeline" }
   | { view: "tasks" }
   | { view: "network"; address: string }
+  | { view: "canvas"; id?: string }
   | { view: "changes" }
   | { view: "codebase" }
   | { view: "decisions"; decision?: { type: "elicitation" | "consultation"; id: number; revision?: number } }
@@ -77,6 +79,7 @@ export const paths = {
   timeline: () => "/timeline",
   tasks: "/tasks",
   remote: (address: string, path?: string) => `/network/${enc(address)}${path ? `?remote=${enc(path)}` : ""}`,
+  canvas: canvasPath,
   changes: "/changes",
   codebase: "/files",
   decisions: "/decisions",
@@ -107,6 +110,81 @@ export function place(path = location.pathname): Place {
   if (detail) return detail;
   if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };
   return decisionPlace(path) ?? sharedPlace(path);
+}
+
+function canvasPath(id?: string, revision?: number, box?: Box, ids?: readonly string[]) {
+  if (!id) return "/canvas";
+  const params = new URLSearchParams();
+  if (revision !== undefined) params.set("revision", String(revision));
+  if (box) params.set("box", [box.x, box.y, box.w, box.h].join(","));
+  // The complete crop remains reproducible even when naming thousands of
+  // shapes would exceed HTTP limits on reload (especially inside panel=).
+  if (ids && (!box || ids.reduce((size, item) => size + 6 + item.length, 0) <= 4000))
+    for (const item of ids) params.append("item", item);
+  return `/canvas/${enc(id)}${params.size ? `?${params}` : ""}`;
+}
+
+export function canvasLink({ id, revision, box, ids }: CanvasRef) {
+  return shareOrigin() + workspaceHref(canvasPath(id, revision, box, ids));
+}
+
+function canvasBox(value = "") {
+  const parts = value.split(",");
+  if (parts.length !== 4 || parts.some((part) => !part.trim())) return;
+  const [x, y, w, h] = parts.map(Number);
+  return canvasRegion.safeParse({ x, y, w, h }).data;
+}
+
+function canvasRevision(value = "") {
+  const revision = Number(value);
+  if (Number.isSafeInteger(revision) && revision > 0 && String(revision) === value) return revision;
+  return undefined;
+}
+
+function canvasFocus(params: URLSearchParams) {
+  const revisions = params.getAll("revision");
+  const boxes = params.getAll("box");
+  if (revisions.length > 1 || boxes.length > 1) return null;
+  const revision = canvasRevision(revisions[0]);
+  const box = canvasBox(boxes[0]);
+  if ((revisions.length && !revision) || (boxes.length && !box)) return null;
+  return { ...(revision && { revision }), ...(box && { box }) };
+}
+
+// Never turn an invalid historical reference into an editable live canvas.
+export function canvasTarget(id: string | undefined, params: URLSearchParams) {
+  const focus = canvasFocus(params);
+  const ids = params.getAll("item");
+  if (!focus || !ids.every((item) => canvasIdPattern.test(item))) return null;
+  if (id !== undefined && !canvasIdPattern.test(id)) return null;
+  if (!id && (focus.revision || focus.box || ids.length)) return null;
+  return { ...(id && { id }), ...focus, ids };
+}
+
+function canvasURL(value: string) {
+  const url = URL.parse(value, location.origin);
+  if (!url || ![location.origin, shareOrigin()].includes(url.origin)) return null;
+  if (url.hash || url.username || url.password) return null;
+  const params = url.searchParams;
+  // A relative link in the record belongs to its authoring workspace,
+  // whether read locally or through an owned peer.
+  const peer = value.startsWith("/canvas/") && !params.has("network") ? networkPeer : params.get("network");
+  if (peer !== networkPeer || params.getAll("network").length > 1) return null;
+  return url;
+}
+
+// Only intercept links to this workspace. Rebuild from known fields rather
+// than carrying arbitrary shell parameters from a message into the split.
+export function canvasReferencePath(value: string) {
+  const url = canvasURL(value);
+  if (!url) return null;
+  const params = url.searchParams;
+  if ([...params.keys()].some((key) => !["network", "revision", "box", "item"].includes(key))) return null;
+  const id = /^\/canvas\/([^/]+)$/.exec(url.pathname)?.[1];
+  const target = canvasTarget(id, params);
+  if (!target?.id) return null;
+  if (!target.revision && (target.box || target.ids.length)) return null;
+  return canvasPath(target.id, target.revision, target.box, target.ids);
 }
 
 export function decisionPath(ref: string) {
@@ -154,6 +232,7 @@ function sharedPlace(path: string): Place {
   if (remote) return { view: "network", address: decodeURIComponent(remote) };
   if (path === "/tasks") return { view: "tasks" };
   if (path === paths.codebase) return { view: "codebase" };
+  if (path === paths.canvas()) return { view: "canvas" };
   if (path === paths.changes) return { view: "changes" };
   return { view: "nucleus" };
 }
@@ -161,7 +240,7 @@ function sharedPlace(path: string): Place {
 function matchDetail(path: string): Place | undefined {
   const [, agent, name] = /^\/view\/([^/]+)\/([^/]+)$/.exec(path) ?? [];
   if (agent && name) return { view: "place", agent: decodeURIComponent(agent), name: decodeURIComponent(name) };
-  const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus)\/([^/]+)$/.exec(path) ?? [];
+  const [, kind, value] = /^\/(agent|t|task|terminal|browser|nucleus|canvas)\/([^/]+)$/.exec(path) ?? [];
   return value ? detailPlace(kind, value) : undefined;
 }
 
@@ -174,6 +253,8 @@ function detailPlace(kind: string | undefined, value: string): Place {
       return { view: "trajectory", name: decodeURIComponent(value) };
     case "task":
       return { view: "task", id: Number(value) };
+    case "canvas":
+      return { view: kind, id: value };
     case "browser":
     case "terminal":
       return { view: kind, id: decodeURIComponent(value) };

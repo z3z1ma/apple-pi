@@ -105,6 +105,7 @@ import {
   DecisionsGlyph,
   SupervisorGlyph,
   GitGlyph,
+  CanvasGlyph,
   HumanMark,
   Mark,
   PinGlyph,
@@ -2087,6 +2088,7 @@ function Navigation({
   const root = projectDestination(useViewRoot());
   const mapPath = nucleusPath(state, place);
   useEffect(() => {
+    if (place.view === "canvas") return;
     function onKey(event: KeyboardEvent) {
       if (
         !["t", "b"].includes(event.key) ||
@@ -2102,7 +2104,7 @@ function Navigation({
     }
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [place.view]);
   const nav = useRailList(
     "navigation",
     [
@@ -2114,6 +2116,7 @@ function Navigation({
       "supervisor",
       "codebase",
       "changes",
+      "canvas",
       "terminals",
       "browsers",
       "split",
@@ -2223,6 +2226,17 @@ function Navigation({
       >
         <GitGlyph />
         <span className="rail-label">Git changes</span>
+      </Destination>
+    ),
+    canvas: (
+      <Destination
+        drag={nav.drag("canvas", paths.canvas())}
+        title="Canvas"
+        path={paths.canvas()}
+        current={place.view === "canvas"}
+      >
+        <CanvasGlyph />
+        <span className="rail-label">Canvas</span>
       </Destination>
     ),
     terminals: (

@@ -88,6 +88,7 @@ import { NeedsSheet } from "./sheet.tsx";
 import {
   workspaceHref,
   isAgentId,
+  canvasTarget,
   codebaseAgent,
   codebaseOnly,
   mainCovered,
@@ -116,9 +117,11 @@ import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 import { provideLibraries } from "./views/drawing.tsx";
 import { Contained } from "./views/host.tsx";
 
+const CanvasPane = lazy(async () => ({ default: (await import("./canvas.tsx")).CanvasPane }));
+const Codebase = lazy(() => import("./codebase.tsx"));
+
 // Mobile browsers may resize only the visual viewport when their keyboard opens.
 // Keep the application shell inside that visible rectangle, not under browser chrome.
-const Codebase = lazy(() => import("./codebase.tsx"));
 const visual = window.visualViewport;
 function fitViewport() {
   const root = document.documentElement;
@@ -340,6 +343,32 @@ function renderTrajectory({
     />
   );
 }
+function CanvasView({ place, state }: { place: Extract<Place, { view: "canvas" }>; state: HostState }) {
+  const search = location.search;
+  const target = useMemo(() => canvasTarget(place.id, new URLSearchParams(search)), [place.id, search]);
+  if (!target)
+    return (
+      <p className="view-error" role="alert">
+        Invalid canvas link.{" "}
+        <button className="btn" onClick={() => go(paths.canvas())}>
+          Browse canvases
+        </button>
+      </p>
+    );
+  return (
+    <Contained
+      fallback={(error) => (
+        <p className="view-error" role="alert">
+          Canvas: {error.message}
+        </p>
+      )}
+    >
+      <Suspense fallback={<p className="empty">Opening canvas…</p>}>
+        <CanvasPane {...target} state={state} />
+      </Suspense>
+    </Contained>
+  );
+}
 function renderSharedPlace(
   place: Place,
   state: HostState,
@@ -360,6 +389,7 @@ function renderSharedPlace(
     );
   if (place.view === "nucleus")
     return <Nucleus needs={needs} state={state} partials={partials} {...place} onRecipient={onRecipient} />;
+  if (place.view === "canvas") return <CanvasView place={place} state={state} />;
   if (place.view === "changes") return <GitWorkspace key={rootFor(place, state)} state={state} />;
   if (place.view === "codebase")
     return (
@@ -633,9 +663,17 @@ function renderStatus(
   );
 }
 const hasComposer = (place: Place) =>
-  !["decisions", "supervisor", "terminal", "browser", "terminals", "browsers", "commands", "network"].includes(
-    place.view,
-  );
+  ![
+    "canvas",
+    "decisions",
+    "supervisor",
+    "terminal",
+    "browser",
+    "terminals",
+    "browsers",
+    "commands",
+    "network",
+  ].includes(place.view);
 
 function codebaseDraftAgent(owner: string | null) {
   const selected = codebaseAgent();

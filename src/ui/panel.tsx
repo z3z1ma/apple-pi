@@ -17,6 +17,7 @@ import { sideTabKey, typing } from "./keys.tsx";
 import { taskRegisterLabel } from "./task-register-scopes.tsx";
 import { focusSplitWriting, WorkspacePane } from "./workspace-pane.tsx";
 import {
+  canvasTarget,
   chooseSplit,
   closeSide,
   go,
@@ -760,9 +761,19 @@ function taskTabLabel(id: number, state?: HostState) {
   return state?.tasks.find((t) => t.id === id)?.title ?? `Task ${id}`;
 }
 
+function canvasTabLabel(path: string, id?: string) {
+  if (!id) return "Canvas";
+  const target = canvasTarget(id, new URL(path, location.origin).searchParams);
+  if (!target) return "Invalid canvas link";
+  const version = target.revision ? ` v${target.revision}` : "";
+  return `Canvas${version} · ${id.slice(0, 8)}`;
+}
+
 function routeTab(path: string, state?: HostState, directory?: NetworkDirectory) {
   const target = readPlace(path.split("?")[0]);
   switch (target.view) {
+    case "canvas":
+      return canvasTabLabel(path, target.id);
     case "tasks":
       return taskRegisterLabel(new URL(path, location.origin).searchParams);
     case "observation":

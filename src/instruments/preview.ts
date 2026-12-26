@@ -5,11 +5,10 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { chromium, type Browser, type Page, type Request } from "playwright-core";
+import { offlineBrowser, openPreview, type Diagnostic, type Browser, type Page, type Request } from "./offline.ts";
 import { resourceFile, runtimeCommand } from "../layout.ts";
-import { decodedAsset, frameHeaders, staticFile } from "../server-assets.ts";
+import { frameHeaders } from "../server-assets.ts";
 
-type Diagnostic = (message: string) => void;
 const { positionals, values } = parseArgs({
   args: process.argv.slice(2),
   allowPositionals: true,
@@ -41,7 +40,6 @@ const html = /\.html$/i.test(input);
 const fixture: { data?: Record<string, unknown>; files?: Record<string, unknown> } = values.fixture
   ? JSON.parse(await readFile(values.fixture, "utf8"))
   : {};
-const origin = "https://preview.invalid";
 const shell = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><div id="root"></div><script>sessionStorage.setItem("apple-pi-token", "offline")</script><script type="module" src="/preview.js"></script>`;
 
 // Use the real JSON source protocol. Missing samples surface beside the component, not as successful empty reads.
@@ -103,39 +101,15 @@ function offline(path: string, request: Request, error: Diagnostic) {
   return { status: 403, json: { error: message } };
 }
 
-function response(request: Request, error: Diagnostic) {
-  const { origin: from, pathname } = new URL(request.url());
-  if (from !== origin) return null;
-  if (pathname === "/frame" && request.method() === "POST")
-    return { headers: frameHeaders, body: new URLSearchParams(request.postData() ?? "").get("doc") ?? "" };
-  if (pathname.startsWith("/api/")) return offline(pathname, request, error);
-  return asset(pathname);
-}
-
-async function asset(pathname: string) {
-  if (pathname === "/") return { contentType: "text/html", body: shell };
-  if (pathname === "/input") return { json: view };
-  if (pathname === "/preview.js") return { contentType: "text/javascript", path: bundle };
-  const file = staticFile(pathname);
-  return file && { contentType: file[1], body: await decodedAsset(file) };
-}
-
 async function prepare(page: Page, error: Diagnostic) {
-  page.on("pageerror", (reason) => error(reason.message));
-  page.on("console", (msg) => {
-    if (msg.type() === "error") error(msg.text());
+  await openPreview(page, shell, error, (pathname, request) => {
+    if (pathname === "/frame" && request.method() === "POST")
+      return { headers: frameHeaders, body: new URLSearchParams(request.postData() ?? "").get("doc") ?? "" };
+    if (pathname.startsWith("/api/")) return offline(pathname, request, error);
+    if (pathname === "/input") return { json: view };
+    if (pathname === "/preview.js") return { contentType: "text/javascript", path: bundle };
+    return undefined;
   });
-  await page.context().route("**/*", async (route) => {
-    try {
-      const reply = await response(route.request(), error);
-      if (reply) await route.fulfill(reply);
-      else await route.abort();
-    } catch (reason) {
-      error(reason instanceof Error ? reason.message : String(reason));
-      await route.abort().catch(() => {});
-    }
-  });
-  await page.goto(origin);
   await page.locator(".authored").waitFor({ state: "attached" });
   if (html) await page.frameLocator("iframe").locator("html").waitFor({ state: "attached" });
   else await page.locator(".authored > :not(.reading)").first().waitFor({ state: "attached" });
@@ -167,7 +141,7 @@ async function capture(browser: Browser, width: number, theme: string) {
   }, 15000);
   try {
     await prepare(page, error);
-    const frame = html ? page.frame({ url: `${origin}/frame` }) : page.mainFrame();
+    const frame = html ? page.frame({ url: new URL("/frame", page.url()).href }) : page.mainFrame();
     if (!frame) throw new Error("Preview frame did not load");
     Object.assign(
       result,
@@ -193,20 +167,7 @@ async function capture(browser: Browser, width: number, theme: string) {
   return { ...result, errors: [...errors] };
 }
 
-const browser = await chromium
-  .launch({
-    channel: "chrome",
-    timeout: 15000,
-    chromiumSandbox: true,
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("APPLE_PI_"))),
-  })
-  .catch((reason: unknown) => {
-    console.error(
-      "Offline preview needs Google Chrome installed in its standard location. Could not start Chrome:",
-      reason instanceof Error ? reason.message : reason,
-    );
-    process.exit(1);
-  });
+const browser = await offlineBrowser();
 const captures = [];
 try {
   await mkdir(output, { mode: 0o700 });

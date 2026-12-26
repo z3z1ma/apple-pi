@@ -1,3 +1,4 @@
+import { tools as canvasTools } from "./canvas-editor-tools.ts";
 import { tapToSend } from "./mobile-writing.ts";
 // Every key the interface answers, by place. The help sheet lists them all; each place prints its own hints from
 // the same entries, so a hint and the sheet cannot disagree.
@@ -83,6 +84,24 @@ export const KEYS = {
     open: { keys: [["Enter"]], does: "open the task" },
     filter: { keys: [["f"]], does: "filter tasks" },
     back: { keys: [["Esc"]], does: "back to the list, from a task" },
+  },
+  canvas: {
+    title: "Canvas",
+    ...Object.fromEntries(
+      Object.entries(canvasTools).map(([tool, [key, label]]) => [tool, { keys: [[key]], does: label }]),
+    ),
+    move: { keys: [["←", "↑", "↓", "→"]], does: "nudge the selection; hold Shift for ten units" },
+    label: { keys: [["Enter"]], does: "edit or finish a label; Shift + Enter adds a line" },
+    pan: { keys: [["Space", "drag"]], does: "pan the canvas" },
+    zoom: { keys: [[`${mod}wheel`]], does: "zoom around the pointer" },
+    fit: { keys: [["0"], ["1"]], does: "fit the selection or the entire canvas" },
+    undo: { keys: [[`${mod}Z`], [`⇧${mod}Z`]], does: "undo or redo a local edit" },
+    selectAll: { keys: [[`${mod}A`]], does: "select all objects" },
+    duplicate: { keys: [[`${mod}D`]], does: "duplicate the selection" },
+    stack: { keys: [["[", "]"]], does: "send to back or bring to front" },
+    copy: { keys: [[`${mod}C`], [`${mod}X`], [`${mod}V`]], does: "copy, cut or paste objects as canvas JSON" },
+    remove: { keys: [["Delete"], ["Backspace"]], does: "delete objects and attached connectors" },
+    cancel: { keys: [["Esc"]], does: "cancel a gesture, exit a tool or clear the selection" },
   },
   nucleus: {
     title: "Nucleus",

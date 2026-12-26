@@ -35,6 +35,7 @@ const humanControls: readonly string[] = [
   "publish_operation",
 ] satisfies (keyof ControlResults)[];
 export const agentControlNames: readonly string[] = [
+  "canvas",
   "code_room",
   "deadline",
   "network",
@@ -50,7 +51,7 @@ export const reservedOperationNames = [...sharedToolNames, ...modelOnlyNames, ..
 
 // Coarse documentation only. Dispatch checks identity and action-specific permissions.
 export function callerScope(name: string) {
-  if (name === "code_room") return "Trajectory HTTP only";
+  if (name === "canvas" || name === "code_room") return "Trajectory HTTP only";
   if (humanControls.includes(name)) return "Human HTTP only";
   if (controlNames.includes(name)) return "HTTP (human or scoped trajectory)";
   if (name === "select") return "Model or trajectory script";

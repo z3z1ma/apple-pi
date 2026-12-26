@@ -57,7 +57,7 @@
   min-width: 0;
 }
 
-.main:is([data-place="changes"], [data-place="codebase"]) > .view {
+.main:is([data-place="changes"], [data-place="codebase"], [data-place="canvas"]) > .view {
   display: flex;
   flex-direction: column;
   container-type: inline-size;

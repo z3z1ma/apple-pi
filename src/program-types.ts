@@ -33,6 +33,13 @@ function input({ name, parameters }: Described) {
       .map((target) => variant(properties, { required: [target, "deadline"], optional: [] }))
       .join(" | ");
   if (name === "network") return "Record<string, never>";
+  if (name === "canvas")
+    return [
+      "Record<string, never>",
+      variant(properties, { required: ["id"], optional: ["revision"] }),
+      variant(properties, { required: ["create"], optional: [] }),
+      variant(properties, { required: ["publish"], optional: [] }),
+    ].join(" | ");
   if (name === "code_room")
     return [
       "Record<string, never>",
@@ -72,7 +79,7 @@ function methods(definitions: Described[], kind: "Tool" | "Control") {
       const key = JSON.stringify(name);
       const args = `${kind}Inputs[${key}]`;
       const empty =
-        name === "peers" || name === "network" || name === "code_room"
+        name === "canvas" || name === "peers" || name === "network" || name === "code_room"
           ? `${indent}${name}(args?: undefined, options?: CallOptions): Promise<${kind}Result<${key}, {}>>;\n`
           : "";
       return `${indent}/** ${description.replaceAll("*/", "* /")} */

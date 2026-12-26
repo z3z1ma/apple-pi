@@ -1,0 +1,64 @@
+.canvas-stage {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+}
+.canvas-stage > svg {
+  display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: contain;
+}
+.canvas-stage > svg[data-grid="true"] {
+  background-image: radial-gradient(circle, var(--line-2) 0.8px, transparent 1px);
+}
+.canvas-stage svg[data-select="true"] [data-item] {
+  cursor: move;
+}
+.canvas-stage .canvas-inline-label {
+  position: absolute;
+  max-width: calc(100% - var(--s4));
+  max-height: min(50%, 16em);
+  field-sizing: content;
+  border: none;
+  outline: 1.5px solid var(--cyan);
+  outline-offset: 0;
+  background: var(--bg-float);
+  border-radius: var(--s1);
+  padding: var(--s1);
+  line-height: 1.25;
+  resize: none;
+}
+@media (pointer: coarse) {
+  .canvas-stage .canvas-grip-hit {
+    r: 15px;
+  }
+}
+@media (forced-colors: active) {
+  .canvas-overlay {
+    stroke: Highlight;
+  }
+}
+.canvas-ports > g {
+  opacity: 0.72;
+}
+.canvas-ports > g:hover {
+  opacity: 1;
+}
+.canvas-ports > g:hover circle {
+  fill: var(--cyan);
+}
+.canvas-ports > g:hover path {
+  stroke: var(--bg);
+}
+@media (pointer: coarse) {
+  .canvas-ports {
+    display: none;
+  }
+}

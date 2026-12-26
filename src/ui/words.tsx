@@ -8,6 +8,8 @@ import * as api from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
 import { RefChip, WebLink, isRef, Saying } from "./ref-chip.tsx";
 export { RefChip, RefName } from "./ref-chip.tsx";
+import { canvasReferencePath, openSplit, workspaceHref } from "./route.ts";
+import { RefFace } from "./ref-face.tsx";
 import { InlineViewNumber } from "./reading-place.ts";
 import { InlineRenderer, type Said } from "./render-context.ts";
 import { Output, type Selecting } from "./output.tsx";
@@ -85,6 +87,26 @@ function rehypeTypingCaret() {
 const components: Components = {
   a: ({ href = "", children }) => {
     if (isRef(href)) return <RefChip value={href} />;
+    const canvas = href.includes("/canvas/") && canvasReferencePath(href);
+    if (canvas)
+      return (
+        <a
+          className="ref external-ref"
+          href={workspaceHref(canvas)}
+          title={canvas}
+          onPointerDown={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            openSplit(canvas);
+          }}
+        >
+          <RefFace value="view:">{children === href ? "Canvas region" : children}</RefFace>
+        </a>
+      );
     if (/^https?:\/\//i.test(href)) return <WebLink href={href}>{children}</WebLink>;
     return (
       <span>

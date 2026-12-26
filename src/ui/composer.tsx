@@ -668,6 +668,36 @@ function noLaunchAudience(draft: Message) {
     !draft.fixedTo?.length
   );
 }
+function chatDraftBlocked(message: Message, agent: api.TrajectoryInfo | undefined) {
+  if (!noLaunchAudience(message) || message.launchCheck || message.deliveryCheck) return true;
+  if (agent) return !!message.fresh || stalePage(message, agent.name, agent.id);
+  return Boolean(message.fresh?.partial || message.fresh?.additionalModels?.length);
+}
+
+// Captions and images added outside the composer must land together, only in
+// the chosen agent's own draft. Never adopt an old page or a retry's audience.
+export function prepareChatDraft(agent: api.TrajectoryInfo | undefined, root: string) {
+  const context = agent ? `agent:${agent.name}` : LAUNCH;
+  const store = draftStore(context);
+  const snapshot = store.snapshot();
+  if (snapshot.sending || snapshot.uploading) throw new Error("That draft is busy. Try again in a moment.");
+  const message = draftFor(context, root, snapshot.message);
+  if (chatDraftBlocked(message, agent))
+    throw new Error("That draft has other recipients or a pending action. Finish or park it first.");
+  return {
+    attached: message.attachments,
+    append(file: Message["attachments"][number], caption: string) {
+      if (store.snapshot() !== snapshot) throw new Error("The draft changed. Review it before trying again.");
+      // Leave the cursor in the human's words, above the reference. Delivery
+      // trims the blank writing line if they choose to send only the image.
+      const text = `${message.text}\n\n${caption}`;
+      const { end, top } = store.range ?? { end: message.text.length, top: 0 };
+      const next = { ...message, text, attachments: [...message.attachments, file] };
+      store.save(pinPage(next, agent?.name ?? null, agent?.id));
+      store.range = { start: end, end, direction: "none", top };
+    },
+  };
+}
 function openLaunch(cwd: string | undefined, fallback: string) {
   const root = cwd ?? fallback;
   const draft = draftFor(LAUNCH, root);

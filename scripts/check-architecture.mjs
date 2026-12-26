@@ -114,7 +114,7 @@ const sdkTypeLayers = new Set(["browser", "pure"]);
 const filePackages = new Map([
   ["src/private-tls.ts", ["reflect-metadata", "@peculiar/x509"]],
   ["src/sql-regex.ts", ["re2js"]],
-  ["src/instruments/preview.ts", ["playwright-core"]],
+  ["src/instruments/offline.ts", ["playwright-core"]],
 ]);
 
 function externalAllowed(file, specifier, typeOnly) {
