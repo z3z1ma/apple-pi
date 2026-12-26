@@ -1,3 +1,5 @@
+import { contextAccounting, contextAccountingSchema } from "./context-accounting.ts";
+import { contextRecoveries, recoverySchema } from "./context-recoveries.ts";
 import { installTaskSummaries, taskSummaryReader } from "./task-summary-read.ts";
 import { installSystemStates, systemStates } from "./session-system.ts";
 import { installRecordHeaders, recordHeaders } from "./record-headers.ts";
@@ -331,6 +333,8 @@ CREATE TABLE IF NOT EXISTS inferences (
   error TEXT,
   created_at TEXT NOT NULL
 );
+${contextAccountingSchema}
+${recoverySchema}
 -- New host readings become part of the editable stack after dispatch. Older inference rows remain transient.
 CREATE TABLE IF NOT EXISTS retained_readings (
   inference_id INTEGER PRIMARY KEY REFERENCES inferences(id)
@@ -759,7 +763,8 @@ SELECT i.id AS inference_id, i.trajectory_id, CAST(m.key AS INTEGER) AS position
 FROM inferences i JOIN stack_versions v ON v.id = i.stack_version_id JOIN json_each(v.messages) m
 UNION ALL
 SELECT i.id, i.trajectory_id, NULL, t.seq, t.role, t.entry
-FROM inferences i JOIN stack_versions v ON v.id = i.stack_version_id JOIN transcript t ON t.trajectory_id = i.trajectory_id AND t.seq > v.base_seq AND t.seq <= i.through_seq;
+FROM inferences i JOIN stack_versions v ON v.id = i.stack_version_id JOIN transcript t ON t.trajectory_id = i.trajectory_id AND t.seq > v.base_seq AND t.seq <= i.through_seq
+  WHERE t.stack_version_id=i.stack_version_id OR t.stack_version_id NOT IN (SELECT repair_version FROM context_recoveries);
 -- Each trajectory's own model usage and cost, summed over its assistant entries (not its ancestors').
 CREATE VIEW usage AS
 SELECT t.id AS trajectory_id, t.name, u.responses, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens, u.cost
@@ -1165,6 +1170,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const networkMail = networkMailStore(db);
   const history = instrumentHistory(path);
   const supervisor = progress(db);
+  const contextGauge = contextAccounting(db);
+  const recoveries = contextRecoveries(db);
 
   // The host appends entries, and accepts messages with their entire audience atomically.
   // Revisit only the tail since the last snapshot, never publishing an uncommitted cursor.
@@ -1443,7 +1450,9 @@ export function openStore(path: string, writer?: DatabaseSync) {
 
   const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
 
-  const latestStack = db.prepare("SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ?");
+  const latestStack = db.prepare(
+    "SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ? AND id NOT IN (SELECT repair_version FROM context_recoveries)",
+  );
   const latestStackVersionId = (trajectoryId: string) => latestStack.get(trajectoryId)!.id as number;
 
   function stackVersion(id: number): StackVersion {
@@ -2066,6 +2075,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
 
     stackVersion,
 
+    recoveries,
     latestStackVersionId,
     latestStackVersion: (trajectoryId: string) => stackVersion(latestStackVersionId(trajectoryId)),
 
@@ -2076,7 +2086,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
         (
           db
             .prepare(
-              `SELECT max(v.id) AS id FROM stack_versions v WHERE v.trajectory_id = ? AND (v.origin != 'edit' OR v.note LIKE 'context_rewind %' OR EXISTS
+              `SELECT max(v.id) AS id FROM stack_versions v WHERE v.trajectory_id = ? AND v.id NOT IN (SELECT repair_version FROM context_recoveries) AND (v.origin != 'edit' OR v.note LIKE 'context_rewind %' OR EXISTS
                  (SELECT 1 FROM inferences i WHERE i.stack_version_id = v.id AND i.stop_reason IN ('stop', 'toolUse', 'length')))`,
             )
             .get(trajectoryId) as { id: number }
@@ -2088,7 +2098,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
         if (seq <= (recorded.get(trajectoryId)?.seq ?? -1)) recorded.delete(trajectoryId);
         const source = sourceOf(entry);
         const role = entry.type === "message" ? entry.message.role : null;
-        const versionId = latestStackVersionId(trajectoryId);
+        const versionId = recoveries.branch(trajectoryId, role) ?? latestStackVersionId(trajectoryId);
         db.prepare(
           "INSERT INTO entries (trajectory_id, seq, id, parent_id, type, role, source, entry, stack_version_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(trajectoryId, seq, entry.id, entry.parentId, entry.type, role, source, JSON.stringify(entry), versionId);
@@ -2103,6 +2113,9 @@ export function openStore(path: string, writer?: DatabaseSync) {
       });
     },
 
+    contextBaseline: contextGauge.baseline,
+    linkContext: contextGauge.link,
+
     addInference(inference: {
       created_at?: string;
       trajectory_id: string;
@@ -2115,6 +2128,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
       readings: string;
       request_sha256: string;
       context_tokens: number;
+      calibration?: { raw: number; baseline: number } | undefined;
       ambient?: AmbientSnapshot;
       retainReadings?: boolean;
     }) {
@@ -2138,6 +2152,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
           );
         const id = Number(result.lastInsertRowid);
         accounting.captureInference(inference.trajectory_id, id);
+        if (inference.calibration) contextGauge.record(id, inference.calibration);
         if (inference.retainReadings) db.prepare("INSERT INTO retained_readings VALUES (?)").run(id);
         if (inference.ambient)
           db.prepare("INSERT INTO ambient_contexts (inference_id, snapshot) VALUES (?, ?)").run(
@@ -3095,7 +3110,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
         .prepare(
           `SELECT d.debtor_id, b.name AS debtor, d.creditor_id FROM debts d CROSS JOIN trajectories b ON b.id = d.debtor_id
            WHERE b.state = 'idle' AND NOT b.held
-             AND (SELECT i.stop_reason FROM inferences i WHERE i.trajectory_id = b.id ORDER BY i.id DESC LIMIT 1) IN ('stop', 'length')
+             AND (SELECT i.stop_reason IN ('stop','length') AND i.stack_version_id NOT IN (SELECT repair_version FROM context_recoveries)
+                  FROM inferences i WHERE i.trajectory_id = b.id ORDER BY i.id DESC LIMIT 1)
              AND NOT EXISTS (SELECT 1 FROM deliveries p JOIN messages m ON m.id = p.message_id WHERE p.trajectory_id = b.id AND p.entry_id IS NULL AND (p.wake OR m.kind = 'interruption'))
              AND b.id NOT IN (SELECT trajectory_id FROM commands WHERE state IN ('queued', 'running') AND background)
              AND NOT EXISTS (SELECT 1 FROM extension_files f WHERE f.owner_id = b.id AND f.kind = 'service' AND f.state = 'running')

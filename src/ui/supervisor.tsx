@@ -98,7 +98,8 @@ function NewReview({ state, refresh }: { state: HostState; refresh: () => void }
           <h2>{title}</h2>
           {resume ? (
             <p>
-              Lift the Stop All pause and request a workspace review. This won’t change your automatic review setting.
+              Resume automatic checks if enabled and request a workspace review. This won’t change your automatic review
+              setting.
             </p>
           ) : (
             <AgentPicker
@@ -233,7 +234,7 @@ const filters = {
   past: "Past publications",
 };
 // Stable slots keep the scrollbar and day headings in place while a row is
-// unmounted. Only authored reports reserve a second line.
+// unmounted. Reports and failure reasons reserve a second line.
 const heading = 24;
 const overscan = 300;
 function historyLayout(reviews: Browse["reviews"]) {
@@ -243,7 +244,7 @@ function historyLayout(reviews: Browse["reviews"]) {
     const date = day.format(at(review));
     if (date !== group.date) group = { date, top: group.top + group.height, height: heading };
     const top = group.top + group.height;
-    const height = review.hasReport ? 50 : 32;
+    const height = review.hasReport || review.reason ? 50 : 32;
     group.height += height;
     positions.set(review.id, i);
     return { review, group, top, height };
@@ -273,6 +274,9 @@ function visibleDays({ rows, positions }: Layout, top: number, bottom: number, c
     .filter((slot) => slot !== undefined);
   return Map.groupBy(slots, (slot) => slot.group);
 }
+function excerpt(r: SupervisorSummary) {
+  return r.reason ?? (r.hasReport ? summary(r.excerpt ?? "") || "Open report" : undefined);
+}
 function HistoryRow({
   state,
   slot,
@@ -280,6 +284,7 @@ function HistoryRow({
   open,
 }: { state: HostState; slot: Slot } & Pick<Browse, "open" | "current">) {
   const { review: r, top, height, group } = slot;
+  const preview = excerpt(r);
   return (
     <button
       className="sv-row"
@@ -301,7 +306,7 @@ function HistoryRow({
       <time dateTime={r.requested} title={fullTime(r.requested)}>
         {minute.format(at(r))}
       </time>
-      {r.hasReport && <span className="sv-excerpt">{summary(r.excerpt ?? "") || "Open report"}</span>}
+      {preview && <span className="sv-excerpt">{preview}</span>}
     </button>
   );
 }
@@ -441,17 +446,96 @@ const Prose = memo(function Prose({ text }: { text: string }) {
   // Read-only native views. A report isn't an invitation to answer a worker.
   return <Words text={text} />;
 });
-function Report({ review: r, dismiss }: { review: Review; dismiss: Dismiss }) {
-  if (r.status === "queued" || r.status === "running") return <PendingReview review={r} dismiss={dismiss} />;
+type Issue = NonNullable<Review["contextIssues"]>[number];
+function repairStatus(issue: Issue, running: boolean) {
+  if (issue.failure) return issue.failure;
+  if (issue.replacementVersion) return `Supervisor replaced the context with version ${issue.replacementVersion}.`;
+  return running ? "Supervisor is repairing its context…" : "Context repair ended without a replacement.";
+}
+function IssueDetails({ issue, running }: { issue: Issue; running: boolean }) {
+  const { overflow } = issue;
   return (
-    <>
-      {r.body ? (
-        <Prose text={r.body} />
-      ) : (
-        <p className="sv-note">
-          {r.ended && r.status === "finished" ? "Supervisor did not return a report." : status[r.status]}
+    <div className="sv-issue">
+      {overflow && (
+        <p>
+          The provider counted <strong>{overflow.prompt.toLocaleString()}</strong> prompt tokens, above its{" "}
+          {overflow.limit.toLocaleString()} limit.
         </p>
       )}
+      <p className="sv-estimate">Host estimate: {issue.estimate.toLocaleString()} tokens</p>
+      {issue.repairSteps !== undefined && <p>{repairStatus(issue, running)}</p>}
+      <div className="sv-sources">
+        <time dateTime={issue.at} title={fullTime(issue.at)}>
+          {day.format(new Date(issue.at))} · {clock(issue.at)}
+        </time>
+        {issue.rejectedReview && (
+          <button className="link" onClick={() => go(paths.supervisor(`review-${issue.rejectedReview}`))}>
+            Review #{issue.rejectedReview} ↗
+          </button>
+        )}
+        <span>Inference #{issue.inference}</span>
+        <span>{issue.model}</span>
+        {issue.repairSteps !== undefined && <span>{count(issue.repairSteps, "repair inference")}</span>}
+      </div>
+      {issue.error && (
+        <details>
+          <summary>Inference error</summary>
+          {issue.error}
+        </details>
+      )}
+    </div>
+  );
+}
+function Deadline({ review: r }: { review: Review }) {
+  if (!r.started || !r.ended || !r.limitMinutes) return null;
+  return (
+    <span className="sv-sources">
+      {elapsed(r.started, Date.parse(r.ended))} elapsed · {r.limitMinutes} min limit
+    </span>
+  );
+}
+function Failure({ review: r }: { review: Review }) {
+  const last = r.contextIssues?.at(-1);
+  const overflow = last?.overflow && last.error === r.reason;
+  const repairFailure = r.contextIssues?.some((issue) => issue.failure && issue.failure === r.reason);
+  return (
+    <>
+      <strong>
+        {status[r.status]}
+        {overflow && " · Prompt too long"}
+      </strong>
+      {!overflow && !repairFailure && <p>{r.reason || "No cause was recorded."}</p>}
+      <Deadline review={r} />
+    </>
+  );
+}
+function Diagnostics({ review: r }: { review: Review }) {
+  const failed = r.status === "failed" || r.status === "interrupted";
+  if (!failed && !r.reason && !r.contextIssues?.length) return null;
+  return (
+    <section className="sv-diagnostics" aria-label="Review diagnostics">
+      {failed ? <Failure review={r} /> : r.reason && <p>{r.reason}</p>}
+      {r.contextIssues?.map((issue) => (
+        <IssueDetails key={issue.inference} issue={issue} running={r.status === "running"} />
+      ))}
+    </section>
+  );
+}
+function Report({ review: r, dismiss }: { review: Review; dismiss: Dismiss }) {
+  if (!r.body)
+    return (
+      <>
+        {(r.status === "queued" || r.status === "running") && <PendingReview review={r} dismiss={dismiss} />}
+        {(r.status === "finished" || r.status === "reported") && (
+          <p className="sv-note">Supervisor did not return a report.</p>
+        )}
+        {r.status === "dismissed" && <p className="sv-note">Dismissed</p>}
+        <Diagnostics review={r} />
+      </>
+    );
+  return (
+    <>
+      <Prose text={r.body} />
       {!!r.refs?.length && (
         <div className="sv-sources">
           <span className="label">Sources</span>
@@ -555,6 +639,7 @@ function Record({ review: r }: { review: Review }) {
               </li>
             ))}
           </ol>
+          <Diagnostics review={r} />
           {r.tools.length > 0 && <Tools review={r} />}
           {r.shell.length > 0 && (
             <section className="sv-commands">

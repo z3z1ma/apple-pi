@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Supervision, SupervisorReview, SupervisorInbox, SupervisorSummary } from "./browser-contract.ts";
+import { overflowTokens } from "./context-overflow.ts";
 import { historyReader, type Key, type Search } from "./supervision-page.ts";
 
 function totalsReader(db: DatabaseSync) {
@@ -42,13 +43,46 @@ function activityReader(db: DatabaseSync) {
   };
 }
 
+// One review can span several runs. Keep earlier repairs, but only associate a
+// final inference error with the run that actually ended the review.
+function contextReader(db: DatabaseSync) {
+  const issues = db.prepare(`WITH runs(id) AS (SELECT value FROM json_each(?)), repairs AS (
+      SELECT * FROM context_recoveries WHERE recovery_run IN runs
+    ), rejected(id) AS (
+      SELECT rejected_id FROM repairs UNION
+      SELECT id FROM inferences WHERE id=(SELECT max(inference_id) FROM inference_run_owners WHERE run_id=?)
+        AND stop_reason='error'
+    )
+    SELECT i.id AS inference,i.created_at AS at,i.model,i.context_tokens AS estimate,
+      substr(i.error,1,4096) AS error,
+      CASE WHEN c.repair_version IS NOT NULL THEN (SELECT count(*) FROM inferences
+        WHERE trajectory_id=i.trajectory_id AND stack_version_id=c.repair_version) END AS repairSteps,
+      (SELECT review_id FROM inference_run_owners o JOIN supervisor_review_runs r USING(run_id)
+        WHERE o.inference_id=i.id AND o.run_id NOT IN runs) AS rejectedReview,
+      c.replacement_version AS replacementVersion,substr(c.failure,1,4096) AS failure
+    FROM rejected r JOIN inferences i ON i.id=r.id LEFT JOIN repairs c ON c.rejected_id=i.id ORDER BY i.id`);
+  return (runs: string, terminal: number | null) => {
+    const rows = issues.all(runs, terminal);
+    if (!rows.length) return {};
+    const contextIssues = rows.map((row) => ({
+      ...Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)),
+      overflow: overflowTokens(String(row.error)),
+    }));
+    return { contextIssues };
+  };
+}
+
 function rowReader(db: DatabaseSync, brief: boolean) {
   const body = (column: string) => (brief ? `substr(${column},1,481) AS excerpt` : `${column} AS body`);
   const review =
     db.prepare(`SELECT q.agent,t.name AS agentName,o.task_id AS task,q.trigger,q.requested,q.started,q.ended,
     CASE WHEN q.started IS NOT NULL THEN q.limit_minutes END AS limitMinutes,
     CASE WHEN q.dismissed_by IS NOT NULL THEN 'dismissed' ELSE q.status END AS status,
-    q.supervisor,${body("q.body")},${brief ? "" : "q.entry,q.reply,"}(SELECT json_group_array(run_id) FROM supervisor_review_runs WHERE review_id=q.id) AS runs
+    CASE WHEN q.status IN ('failed','interrupted','running') THEN substr(coalesce(q.expiry_detail,
+      nullif((SELECT detail FROM run_completions WHERE run_id=q.report_run),''),
+      (SELECT error FROM inferences WHERE id=(SELECT max(inference_id) FROM inference_run_owners WHERE run_id=q.report_run))
+    ),1,${brief ? 160 : 4096}) END AS reason,
+    q.supervisor,${body("q.body")},${brief ? "" : "q.entry,q.reply,q.report_run,"}(SELECT json_group_array(run_id) FROM supervisor_review_runs WHERE review_id=q.id) AS runs
     FROM supervisor_reviews q LEFT JOIN trajectories t ON t.id=q.agent LEFT JOIN run_task_owners o ON o.run_id=q.subject_run WHERE q.id=?`);
   const publication =
     db.prepare(`SELECT id AS publication,at AS requested,at AS ended,'legacy' AS trigger,'reported' AS status,
@@ -65,10 +99,11 @@ function rowReader(db: DatabaseSync, brief: boolean) {
 }
 function reviewReader(db: DatabaseSync) {
   const activity = activityReader(db);
+  const context = contextReader(db);
   const read = rowReader(db, false);
   return (key: Key): SupervisorReview => {
     const { id } = key;
-    const { runs, refs, subjects, ...row } = read(key);
+    const { runs, refs, subjects, report_run, ...row } = read(key);
     const details = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null));
     const evidence = row.started
       ? activity(String(runs), String(row.supervisor), String(row.started), row.ended as string | null)
@@ -77,6 +112,9 @@ function reviewReader(db: DatabaseSync) {
       id,
       ...details,
       ...evidence,
+      ...(row.started &&
+        row.trigger !== "legacy" &&
+        context(String(runs), row.status === "failed" ? Number(report_run) : null)),
       ...(refs && { refs: JSON.parse(String(refs)), subjects: JSON.parse(String(subjects)) }),
     } as SupervisorReview;
   };

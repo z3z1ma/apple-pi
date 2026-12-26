@@ -54,12 +54,21 @@ function fullSession(store: Store, trajectory: Trajectory) {
   return { history, entries, manager: managerFor(trajectory, entries) };
 }
 
+function inheritedRepair(store: Store, parent: Trajectory | undefined, cut: number) {
+  if (!parent) return false;
+  const row = store.entries(parent.id, cut - 1, cut)[0];
+  return row && store.recoveries.detached(row.stack_version_id);
+}
+
 function restoreSession(store: Store, trajectory: Trajectory, full: boolean, seed?: Row[]) {
   const { history, entries, manager } = restore(store, trajectory, full, seed);
   const last = history.at(-1)?.seq ?? -1;
   const cut = trajectory.parent_seq ?? -1;
   const parent = trajectory.parent_id && last <= cut ? store.trajectoryById(trajectory.parent_id) : undefined;
   const cutIndex = parent ? -1 : history.findLastIndex((row) => row.seq <= cut);
+  // A fork cut inside recovery inherits the ordinary working history. A
+  // detached call is absent there, so do not invent a result for it.
+  if (inheritedRepair(store, parent, cut)) return { manager, synced: entries.length, nextSeq: last + 1 };
   // Never rerun a call inherited at a fresh fork cut or interrupted on a prior host.
   const text = parent
     ? `No result in this fork: ${trajectory.name} was forked from ${parent.name} at this call, before its result. It was not run here; whatever it did happened in ${parent.name}.`

@@ -1,9 +1,10 @@
+import { contextRepair, contextRefusal, type RepairSession } from "./context-repair.ts";
 import { providerLogin } from "./provider-login.ts";
 import { installationId } from "./installation.ts";
-import { maintenanceReminders } from "./core/maintenance.ts";
+import { contextReading, maintenanceReminders, type ContextEstimate } from "./core/maintenance.ts";
 import { isDeepStrictEqual } from "node:util";
 import { estimateStackTokens } from "./stack-validation.ts";
-import { reviewClock, requireReviewTime } from "./review-clock.ts";
+import { patrolClock, reviewClock, requireReviewTime } from "./review-clock.ts";
 import { supervisorPrompt } from "./supervisor.ts";
 import { hostRoster } from "./host-roster.ts";
 import { createProviderTransport } from "./provider-transport.ts";
@@ -23,20 +24,13 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { Type, type Static } from "typebox";
-import {
-  isContextOverflow,
-  isRetryableAssistantError,
-  type Api,
-  type AssistantMessage,
-  type Model,
-} from "@earendil-works/pi-ai";
+import { isRetryableAssistantError, type Api, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import {
   createAgentSession,
   DefaultResourceLoader,
   type SessionManager,
   SettingsManager,
   truncateHead,
-  type AgentSession,
   type AgentSessionEvent,
   type ExtensionFactory,
   type ModelRuntime,
@@ -116,9 +110,7 @@ interface HostOptions {
 export type { HostEvent, HostState } from "./browser-contract.ts";
 export type Host = Awaited<ReturnType<typeof createHost>>;
 
-interface Live {
-  trajectory: Trajectory;
-  session: AgentSession;
+interface Live extends RepairSession {
   manager: SessionManager;
   synced: number;
   // SDK entries are a dense array. Durable sequence numbers may have gaps after an older host's failed commit.
@@ -135,7 +127,6 @@ interface Live {
   runStarted?: number;
   finalReply?: boolean;
   replyText?: string | undefined;
-  runId?: string | undefined;
   completion?: CompletionInput | undefined;
   handoff?: "select" | "yield" | "finish" | undefined;
 }
@@ -264,6 +255,7 @@ export async function createHost({
     defaultModel: `${model.provider}/${model.id}`,
     defaultEffort,
   });
+  const repairs = contextRepair(store, contexts);
   mkdirSync(agentsRoot, { recursive: true });
   let made: ReturnType<typeof createExtensions> | undefined;
   const maintenance = maintenanceReminders();
@@ -344,11 +336,11 @@ export async function createHost({
     checkSupervisor();
   }
   // Unlike a settlement, a missed patrol only matters while work is still active.
-  let patrolDue = false;
+  let patrol: ReturnType<typeof patrolClock> | undefined;
   function checkSupervisor() {
     if (closed || paused) return;
     const automatic = automaticEnabled();
-    if (patrolDue && !store.workerRunning()) patrolDue = false;
+    const patrolDue = patrol?.due();
     if (!patrolDue && !store.reviewDue(automatic)) return;
     const peer = supervisor();
     if (!availableForReview(peer)) return;
@@ -361,22 +353,17 @@ export async function createHost({
       return assignment;
     });
     if (!dispatched) return;
-    if (dispatched.workspace) patrolDue = false;
+    if (dispatched.workspace) patrol?.covered();
     emitState();
   }
   // One clock across overlapping runs. A foreground command keeps its worker running even in complete silence.
-  let patrol: ReturnType<typeof setInterval> | undefined;
   function resetPatrol() {
-    clearInterval(patrol);
+    patrol?.stop();
     patrol = undefined;
-    patrolDue = false;
   }
   function trackWork() {
     if (!closed && !paused && automaticEnabled() && schedule.intervalMinutes && store.workerRunning()) {
-      patrol ??= setInterval(() => {
-        patrolDue = true;
-        checkSupervisor();
-      }, schedule.intervalMinutes * 60_000);
+      patrol ??= patrolClock(schedule.intervalMinutes, store.workerRunning, checkSupervisor);
     } else resetPatrol();
   }
   const writer = createWriter(store, identity.id, hostEnv);
@@ -675,8 +662,52 @@ export async function createHost({
     if (event.type === "agent_settled") settleSession(live, event.aborted);
   }
 
+  function prepareRecovery(live: Live) {
+    const model = live.session.model!;
+    // A background edit can land after publication but before the provider
+    // responds. Respect its original cursor instead of pinning over it.
+    const adopted = contexts.reconcile(live.trajectory, "found after a context refusal", model.contextWindow);
+    if (adopted) return true;
+    repairs.open(live, `${model.provider}/${model.id}`, model.contextWindow);
+    return !!live.repair;
+  }
+
+  function recoverOverflow(live: Live) {
+    if (!live.failure?.overflow || live.repair || live.replacementFor || live.stopping || closed) return false;
+    const run = live.runId!;
+    try {
+      if (!prepareRecovery(live)) return false;
+      live.failure = undefined;
+      retryInference(live.session, run).catch((error: Error) => failTurn(live, run, error));
+      return true;
+    } catch (error) {
+      live.failure!.error = `Could not open context recovery: ${(error as Error).message}`;
+      return false;
+    }
+  }
+
+  function finishRecovery(live: Live, reason?: string) {
+    const error = repairs.stop(live, reason);
+    if (!error) return;
+    live.completion = { outcome: "failure", detail: error };
+    if (live.failure) live.failure.error = error;
+    else if (!live.stopping && !closed) notifyStarter(live.trajectory, error);
+    if (live.trajectory.id === supervisorId && !closed && !store.manualReviewQueued()) {
+      paused = true;
+      store.pauseSupervisor(true);
+      resetPatrol();
+    }
+  }
+
+  function continueSession(live: Live, aborted: boolean) {
+    if (!aborted && recoverOverflow(live)) return true;
+    finishRecovery(live, aborted ? "Interrupted." : live.failure?.error);
+    return false;
+  }
+
   function settleSession(live: Live, aborted: boolean) {
     inFlight.delete(live.trajectory.id);
+    if (continueSession(live, aborted)) return;
     store.transaction(() => {
       store.setTrajectoryState(live.trajectory.id, "idle");
       if (live.runId) {
@@ -689,7 +720,7 @@ export async function createHost({
                 detail: live.replyText ?? null,
                 ...(live.replyText === undefined ? {} : { message: live.replyText }),
               });
-        coordination.end(live.runId, completion, aborted || live.failure !== undefined);
+        coordination.end(live.runId, completion, aborted || completion.outcome === "failure");
         live.runId = undefined;
         live.completion = undefined;
       }
@@ -709,44 +740,50 @@ export async function createHost({
     emitState();
   }
 
+  function providerFailure(live: Live, message: AssistantMessage, inference: NonNullable<Live["inference"]>) {
+    const error = message.errorMessage ?? "error";
+    const overflow = contextRefusal(error);
+    // Never roll back the recovery branch or wake the same rejected stack
+    // recursively. Ordinary unproven edits retain their rollback semantics.
+    if (!overflow && !live.repair && !live.replacementFor && !isRetryableAssistantError(message))
+      contexts.rollback(live.trajectory, inference.stackVersionId, error);
+    return {
+      inference: inference.id,
+      error,
+      tokens: inference.tokens,
+      contextWindow: inference.contextWindow,
+      overflow,
+    };
+  }
+
   function recordSessionOutcome(live: Live, event: AgentSessionEvent) {
-    if (event.type === "message_end" && event.message.role === "assistant" && live.inference) {
-      const { stopReason, errorMessage } = event.message;
-      live.finalReply = isFinalReply(event.message);
-      live.replyText = replyText(event.message);
-      live.outcome = [live.inference.id, stopReason, errorMessage ?? null];
-      // Pi retries a rate limit, overload or server error itself; only a refusal of the request rolls back an edit.
-      if (stopReason === "error" && !isRetryableAssistantError(event.message))
-        contexts.rollback(live.trajectory, live.inference.stackVersionId, errorMessage ?? "error");
-      const { id, tokens, contextWindow } = live.inference;
-      live.failure =
-        stopReason === "error"
-          ? {
-              inference: id,
-              error: errorMessage ?? "error",
-              tokens,
-              contextWindow,
-              overflow: isContextOverflow(event.message, contextWindow),
-            }
-          : undefined;
-      live.inference = undefined;
-    }
+    if (event.type !== "message_end" || event.message.role !== "assistant" || !live.inference) return;
+    const { stopReason, errorMessage } = event.message;
+    live.finalReply = !live.repair && isFinalReply(event.message);
+    live.replyText = live.repair ? undefined : replyText(event.message);
+    live.outcome = [live.inference.id, stopReason, errorMessage ?? null];
+    if (stopReason !== "error" && stopReason !== "aborted") live.replacementFor = undefined;
+    live.failure = stopReason === "error" ? providerFailure(live, event.message, live.inference) : undefined;
+    live.inference = undefined;
   }
 
   // A run that settles on a provider error has failed for good, Pi's own retries included. Whoever started the
   // trajectory is told; the human, who sees the failed state, is not.
   function reportFailure(trajectory: Trajectory, failure: NonNullable<Live["failure"]>) {
-    const starter = trajectory.started_by && store.trajectoryById(trajectory.started_by);
-    if (!starter || starter.retired_at) return;
     const size =
       failure.overflow && failure.contextWindow
         ? ` at a stack of about ${failure.tokens} tokens for a context window of ${failure.contextWindow} tokens`
         : "";
-    store.addFact(
-      starter.id,
-      `${trajectory.name}'s inference ${failure.inference} failed${size} with this provider error: ${failure.error}`,
-      { wake: true },
+    notifyStarter(
+      trajectory,
+      `inference ${failure.inference} failed${size} with this provider error: ${failure.error}`,
     );
+  }
+
+  function notifyStarter(trajectory: Trajectory, reason: string) {
+    const starter = trajectory.started_by && store.trajectoryById(trajectory.started_by);
+    if (!starter || starter.retired_at) return;
+    store.addFact(starter.id, `${trajectory.name}: ${reason}`, { wake: true });
     deliver(starter).catch(() => {});
   }
 
@@ -774,6 +811,18 @@ export async function createHost({
     }
   }
 
+  function prepareInputs(live: Live, model: string, window: number) {
+    if (live.repair) return;
+    reconcile(live.trajectory, "found before an inference");
+    if (!live.checked) {
+      live.checked = true;
+      repairs.open(live, model, window);
+      if (live.repair) return;
+    }
+    checkScriptMail(live.trajectory.id);
+    append(live, store.pendingDeliveries(live.trajectory.id));
+  }
+
   const recorder =
     (live: Live): ExtensionFactory =>
     (pi) => {
@@ -788,33 +837,35 @@ export async function createHost({
           live.inference = undefined;
           inFlight.delete(live.trajectory.id);
           if (ctx.signal?.aborted) return;
-          reconcile(live.trajectory, "found before an inference");
-          checkScriptMail(live.trajectory.id);
-          append(live, store.pendingDeliveries(live.trajectory.id));
+          const model = `${ctx.model!.provider}/${ctx.model!.id}`;
+          prepareInputs(live, model, ctx.model!.contextWindow);
           const ambient = readAmbient(live.trajectory.cwd);
           const index = mcpIndex(mcp.servers(live.trajectory.cwd));
           if (index) ambient.push({ file: "mcp", section: index });
-          const { version, through, tokens, reading, messages, sha256, publish } = contexts.prepare(
+          const { version, through, tokens, raw, baseline, reading, messages, sha256, publish } = contexts.prepare(
             live.trajectory,
             ambient,
-            (size) => readings(live, size, ctx.model!),
+            model,
+            (estimate) => readings(live, estimate, ctx.model!),
+            live.repair?.version,
           );
           const id = await writer.inference({
             trajectory_id: live.trajectory.id,
             host_id: identity.id,
             leaf_entry_id: ctx.sessionManager.getLeafId(),
-            model: `${ctx.model!.provider}/${ctx.model!.id}`,
+            model,
             effort: pi.getThinkingLevel(),
             stack_version_id: version.id,
             through_seq: through,
             readings: reading,
             request_sha256: sha256,
             context_tokens: tokens,
+            calibration: baseline && { raw, baseline: baseline.id },
             ambient,
-            retainReadings: true,
+            retainReadings: !live.repair,
           });
           live.inference = { id, stackVersionId: version.id, tokens, contextWindow: ctx.model!.contextWindow };
-          await publish(id);
+          if (!live.repair) await publish(id);
           inFlight.add(live.trajectory.id);
           emitState();
           return { messages };
@@ -847,7 +898,7 @@ export async function createHost({
   // Facts about the present, put first in the last message of every request: real models answered a separate
   // trailing message as if the human had written it, and echoed readings placed after the message's text. They
   // become historical snapshots in the editable stack; only the newest reading describes the present.
-  function readings(live: Live, tokens: number, current: Model<Api>) {
+  function readings(live: Live, estimate: ContextEstimate, current: Model<Api>) {
     const { trajectory } = live;
     const now = Date.now();
     const ownDeadline = store.trajectoryDeadline(trajectory.id);
@@ -862,8 +913,8 @@ export async function createHost({
     const line = [
       `[host] inference ${usage.responses + 1}`,
       `${current.provider}/${current.id}`,
-      `context ${tokens} of ${current.contextWindow} tokens`,
-      `total in ${usage.input_tokens} (cached ${usage.cache_read_tokens}, written ${usage.cache_write_tokens}) out ${usage.output_tokens}`,
+      contextReading(estimate, current.contextWindow),
+      `total in ${usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens} (cached ${usage.cache_read_tokens}, written ${usage.cache_write_tokens}) out ${usage.output_tokens}`,
       `$${usage.cost.toFixed(4)}`,
       `UTC now ${new Date(now).toISOString()}`,
       `${elapsed} min elapsed since ${trajectory.created_at}`,
@@ -889,7 +940,8 @@ export async function createHost({
         ? [`advisory shared budget (not reserved; provider-reported cost): ${scopes.map(budgetText).join(" | ")}`]
         : []),
     ].join(" | ");
-    return line + maintenance.reading(trajectory.id, { tokens, window: current.contextWindow });
+    if (live.repair) return line + repairs.reading(live.repair, live.session);
+    return line + maintenance.reading(trajectory.id, { tokens: estimate.tokens, window: current.contextWindow });
   }
 
   // Adopts or rejects an edit of the trajectory's context.json, judged against its model's context window.
@@ -915,17 +967,29 @@ export async function createHost({
     const own = commands.tools(live.trajectory).map((tool) => {
       const execute: typeof tool.execute = async (id, ...rest) => {
         sync(live);
-        reconcile(live.trajectory, `found before ${tool.name} call ${id}`);
+        if (live.repair && tool.name !== "bash") throw new Error("Only bash and introspect during context recovery.");
+        if (!live.repair) reconcile(live.trajectory, `found before ${tool.name} call ${id}`);
         try {
           return await tool.execute(id, ...rest);
         } finally {
           sync(live);
-          reconcile(live.trajectory, `made during ${tool.name} call ${id}`);
+          if (!live.repair) reconcile(live.trajectory, `made during ${tool.name} call ${id}`);
         }
       };
       return { ...tool, execute };
     });
-    return [...own, ...modelTools.map((operation) => toTool(operation, caller))];
+    return [
+      ...own,
+      ...modelTools.map((operation) => {
+        const tool = toTool(operation, caller);
+        const execute: typeof tool.execute = (...args) => {
+          if (live.repair && operation.name !== "introspect")
+            throw new Error("Only bash and introspect during context recovery.");
+          return tool.execute(...args);
+        };
+        return { ...tool, execute };
+      }),
+    ];
   }
 
   const localHostId = () => networkConfig?.id ?? "local";
@@ -1388,6 +1452,7 @@ export async function createHost({
       const decision = await finishTurn?.(turn, signal);
       if (live.handoff) return { action: "end" };
       if (turn.toolResults.length && !signal?.aborted) {
+        if (live.repair && !repairs.advance(live, session.model!.contextWindow)) return { action: "end" };
         const error = directoryFailure(trajectory);
         if (error) {
           store.addFact(trajectory.id, `Run paused after tool execution. ${error}`, { wake: true });
@@ -1496,6 +1561,7 @@ export async function createHost({
   function endUnsettledTurn(live: Live, runId: string, completion: CompletionInput) {
     if (live.runId !== runId) return;
     streams.finish(live.trajectory.name);
+    finishRecovery(live, completion.detail ?? "Interrupted.");
     store.transaction(() => {
       coordination.end(runId, completion);
       store.setTrajectoryState(live.trajectory.id, "idle");
@@ -1556,6 +1622,8 @@ export async function createHost({
     trackWork();
     live.completion = undefined;
     live.replyText = undefined;
+    live.checked = false;
+    live.replacementFor = undefined;
     live.runStarted = performance.now();
     live.finalReply = false;
     const stops = live.stops;
@@ -1666,15 +1734,16 @@ export async function createHost({
       checkSupervisor();
       emitState();
     },
-    ({ id, supervisor, limitMinutes }) => {
-      void interruptSupervisor(id, supervisor, limitMinutes);
+    ({ id, supervisor }, detail) => {
+      void interruptSupervisor(id, supervisor, detail);
     },
   );
-  async function interruptSupervisor(id: number, supervisor: string, limitMinutes: number) {
+  async function interruptSupervisor(id: number, supervisor: string, detail: string) {
     const live = await liveOf(supervisor);
     if (closed || !live?.runId || live.stopping || store.activeReview()?.id !== id) return;
     store.cancelSelect(supervisor);
-    await cancelRun(live, live.runId, `Review #${id} exceeded ${limitMinutes} minutes.`);
+    store.recordReviewExpiry(id, detail);
+    await cancelRun(live, live.runId, detail);
   }
   const selectShutdown = new AbortController();
   let waitTimer: ReturnType<typeof setTimeout> | undefined;

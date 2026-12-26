@@ -287,6 +287,19 @@ export type BrowserEvent =
   | { type: "closed" };
 
 export interface SupervisorReview {
+  reason?: string;
+  contextIssues?: {
+    inference: number;
+    at: string;
+    model: string;
+    estimate: number;
+    error?: string;
+    overflow?: { prompt: number; limit: number };
+    repairSteps?: number;
+    rejectedReview?: number;
+    replacementVersion?: number;
+    failure?: string;
+  }[];
   limitMinutes?: number;
   id: string;
   agent?: string;
@@ -314,7 +327,17 @@ export interface SupervisorReview {
 
 export type SupervisorSummary = Omit<
   SupervisorReview,
-  "body" | "refs" | "subjects" | "tools" | "shell" | "steering" | "commands" | "supervisor" | "entry" | "reply"
+  | "body"
+  | "refs"
+  | "subjects"
+  | "tools"
+  | "shell"
+  | "steering"
+  | "commands"
+  | "supervisor"
+  | "entry"
+  | "reply"
+  | "contextIssues"
 > & {
   excerpt?: string;
   hasReport: boolean;

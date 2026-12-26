@@ -74,7 +74,7 @@ function ReviewTriggers({ settings, state }: Props) {
             ? "Supervisor can run commands, wake agents and start billable work."
             : "Current reviews continue. You can still request reviews. Work done while off won’t trigger a review later."}
         </p>
-        {state.supervisorPaused && <p className="attn-fact">Stop All is in effect. Saving won’t resume Supervisor.</p>}
+        {state.supervisorPaused && <p className="attn-fact">Supervisor is paused. Saving won’t resume reviews.</p>}
       </div>
       <div className="sv-thresholds">
         <label>

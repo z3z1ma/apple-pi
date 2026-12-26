@@ -16,6 +16,8 @@ Use a project you trust and can share with your model provider. **Agents run wit
 
 In **Supervisor → Settings**, owners can turn off automatic reviews, adjust the active-work interval and worker output threshold, choose whether to review completed human requests, and select a model and effort. Turning automation off leaves current and manually requested reviews running.
 
+After a long gap in host activity, periodic reviews wait for sustained activity before starting. Missed intervals don’t pile up. Existing review deadlines still count wall time. Review details show interruptions, provider rejections and context repairs. If Supervisor pauses after an unsuccessful repair, request a review to resume it.
+
 From the root of this checkout, with Node.js 26+, npm, Bash and a browser:
 
 ```sh
@@ -171,6 +173,10 @@ The same mechanism lets it remove the image.
 That second operation gets more interesting the longer you work. Imagine iterating on a UI for an afternoon. At the end you have forty screenshots. Perhaps the only two worth keeping in front of you are the first one, which shows what you were trying to fix, and the most recent one. Perhaps screenshot seventeen captured a glitch you haven’t been able to reproduce since. How would a general-purpose compaction algorithm know?
 
 Apple Pi keeps two accounts of a conversation. The **record** tells you what happened. The **working context** is what an agent wants to carry into its next inference. The host never automatically shortens it. An agent can edit the file directly, write a program to transform it, or leave a checkpoint with a summary and outstanding commitments.
+
+The agent sees how much room it probably has left. When possible, Apple Pi starts with the last compatible input count from the provider, including cached tokens, and estimates what changed. An edit or model change can make that measurement inapplicable. The estimate is a guide, not a cutoff.
+
+What if the provider refuses the entire context before the agent gets a chance to edit it? Apple Pi gives the same agent a small, separate context and up to eight billable inferences to repair `context.json` using Bash and `introspect`. The agent decides what to keep. A valid edit resumes the work with subsequent events and new mail, without replaying earlier tool calls. The rejected request and the repair are both inspectable. If repair fails or the replacement is rejected, the run stops rather than retrying indefinitely.
 
 You can go back to an inference, inspect **What the model saw**, and compare it with the next one. If an agent forgot a constraint, you can find out whether it was still in the request. If it claims a shorter context saved money, you can look at the cache reads, writes and cost on either side of the edit. Sometimes throwing information away is surprisingly expensive: a shorter prompt can lose a long cached prefix.
 

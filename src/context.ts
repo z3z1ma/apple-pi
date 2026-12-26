@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync }
 import { open } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
+import { estimateContext, type ContextEstimate } from "./core/maintenance.ts";
 import { droppedEntries } from "./context-drops.ts";
 import { withAmbient, type AmbientSnapshot } from "./ambient.ts";
 import { estimateStackTokens } from "./stack-validation.ts";
@@ -181,12 +182,19 @@ export function createContexts({
     return size;
   }
 
-  function project(entries: StoredEntry[]): Projection[] {
-    return entries.map(({ seq, entry }) => ({
-      seq,
-      messages: entryMessages(entry),
-      retry: entry.type === "custom" && entry.customType === INFERENCE_RETRY,
-    }));
+  function project(entries: StoredEntry[], version: number): Projection[] {
+    // Repair exchanges live only on their detached branch, even on replay,
+    // rollback, or a cold start after an interrupted repair. Keep the cursor.
+    const visible = new Map<number, boolean>([[version, true]]);
+    return entries.map(({ seq, entry, stack_version_id: id }) => {
+      if (!visible.has(id)) visible.set(id, !store.recoveries.detached(id));
+      if (!visible.get(id)) return { seq, messages: [], retry: false };
+      return {
+        seq,
+        messages: entryMessages(entry),
+        retry: entry.type === "custom" && entry.customType === INFERENCE_RETRY,
+      };
+    });
   }
 
   // A fork, rewind or edit can put most of the context into the version itself.
@@ -207,11 +215,11 @@ export function createContexts({
   }
 
   function currentRows(version: StackVersion) {
-    if (store.inTransaction()) return project(store.entries(version.trajectory_id, version.base_seq));
+    if (store.inTransaction()) return project(store.entries(version.trajectory_id, version.base_seq), version.id);
     const prefix: Prefix = prefixes.get(version.id) ?? { rows: [], weight: 0 };
     const after = prefix.rows.at(-1)?.seq ?? version.base_seq;
     const entries = store.entries(version.trajectory_id, after);
-    const tail = project(entries);
+    const tail = project(entries, version.id);
     if (!prefixes.has(version.id)) cacheBase(prefix, version);
     prefixes.delete(version.id);
     prefixes.set(version.id, prefix);
@@ -248,7 +256,7 @@ export function createContexts({
     const entries =
       throughSeq === undefined
         ? currentRows(version)
-        : project(store.entries(trajectoryId, version.base_seq, throughSeq));
+        : project(store.entries(trajectoryId, version.base_seq, throughSeq), version.id);
     const through = entries.at(-1)?.seq ?? version.base_seq;
     const snapshots = store.retainedReadings(version, atEntry ? through - 1 : through, beforeId);
     const stack = [...version.messages];
@@ -270,7 +278,9 @@ export function createContexts({
   function stackAt(trajectoryId: string, seq: number) {
     const [entry] = store.entries(trajectoryId, seq - 1, seq);
     if (!entry) throw new Error(`No entry at sequence ${seq} for trajectory ${trajectoryId}`);
-    return stackFrom(store.stackVersion(entry.stack_version_id), trajectoryId, seq, undefined, true).stack;
+    // Fork and rewind cut the working history, not a temporary repair shell.
+    const head = store.recoveries.head(entry.stack_version_id);
+    return stackFrom(store.stackVersion(head), trajectoryId, seq, undefined, true).stack;
   }
 
   // The stack an inference dispatched, rebuilt from its records, with the sha256 of the rebuilt request and the one recorded at dispatch.
@@ -336,8 +346,22 @@ export function createContexts({
     return prior.inference === result.snapshots.at(-1)?.id ? prior : undefined;
   }
 
-  function prepare(trajectory: Trajectory, ambient: AmbientSnapshot, readings: (tokens: number) => string) {
-    const version = latest(trajectory.id);
+  // The last carrier changes when we add this reading. Cache the raw prefix,
+  // never a calibrated token count, so hot and cold projections agree.
+  function measure(dispatched: Message[], prefix: Published | undefined) {
+    const start = prefix?.length ?? 0;
+    const beforeLast = (prefix?.tokens ?? 0) + estimateStackTokens(dispatched.slice(start, -1));
+    return { start, beforeLast, raw: beforeLast + estimateStackTokens(dispatched.slice(-1)) };
+  }
+
+  function prepare(
+    trajectory: Trajectory,
+    ambient: AmbientSnapshot,
+    model: string,
+    readings: (estimate: ContextEstimate) => string,
+    repair?: number,
+  ) {
+    const version = repair ? store.stackVersion(repair) : latest(trajectory.id);
     const result = stackFrom(version, trajectory.id);
     const { stack, through, snapshots } = result;
     const cacheable = result.contiguous && !store.inTransaction();
@@ -345,11 +369,10 @@ export function createContexts({
     const last = written.get(trajectory.id);
     const saved = hotData(last);
     const prefix = cacheable ? reusable(saved?.prefix, version.id, key, result) : undefined;
-    const start = prefix?.length ?? 0;
     const dispatched = withAmbient(stack, ambient);
-    const beforeLast = (prefix?.tokens ?? 0) + estimateStackTokens(dispatched.slice(start, -1));
-    const tokens = beforeLast + estimateStackTokens(dispatched.slice(-1));
-    const reading = readings(tokens);
+    const { start, beforeLast, raw } = measure(dispatched, prefix);
+    const estimate = estimateContext(raw, store.contextBaseline(trajectory.id, version.id, model));
+    const reading = readings(estimate);
     const messages = withReadings(dispatched, reading);
     const hash = prefix ? prefix.hash.copy().update(",") : createHash("sha256").update("[");
     hash.update(JSON.stringify(messages.slice(start)).slice(1, -1));
@@ -400,14 +423,14 @@ export function createContexts({
         }),
       });
     }
-    return { version, through, tokens, reading, messages, sha256, publish };
+    return { version, through, ...estimate, reading, messages, sha256, publish };
   }
 
   const dropped = droppedEntries(store);
 
   // Adopts or rejects a changed context.json. An adopted edit stands for the stack through the entry the
   // file showed; every later entry stays in the stack after it.
-  function reconcile(trajectory: Trajectory, cause: string, contextWindow: number) {
+  function readEdit(trajectory: Trajectory, contextWindow: number) {
     const last = written.get(trajectory.id);
     if (!last) return;
     let text = "";
@@ -425,8 +448,31 @@ export function createContexts({
     } catch (parseError) {
       error = `context.json is not valid JSON (${(parseError as Error).message})`;
     }
-    const tail = store.entries(trajectory.id, last.through).flatMap(({ entry }) => entryMessages(entry));
+    const tail = project(store.entries(trajectory.id, last.through), store.latestStackVersionId(trajectory.id)).flatMap(
+      (row) => row.messages,
+    );
     error ??= stackError(Array.isArray(candidate) ? [...candidate, ...tail] : candidate, contextWindow);
+    return { last, candidate: candidate as Message[], error };
+  }
+
+  // The rejected assistant response is the receipt of a failed dispatch,
+  // never an input to the resumed work. Consume only that direct successor,
+  // not even one later mail item or SDK declaration (including after upgrade).
+  function recoveryBase(id: string, through: number) {
+    const row = store.entries(id, through, through + 1)[0]?.entry;
+    return row?.type === "message" && row.message.role === "assistant" && row.message.stopReason === "error"
+      ? through + 1
+      : through;
+  }
+
+  function reconcile(trajectory: Trajectory, cause: string, contextWindow: number, rejected?: number) {
+    const edit = readEdit(trajectory, contextWindow);
+    if (!edit) return;
+    const { last, candidate, error } = edit;
+    if (rejected && error) {
+      pin(trajectory, last.through);
+      return error;
+    }
     if (error) {
       store.addFact(
         trajectory.id,
@@ -434,20 +480,31 @@ export function createContexts({
       );
     } else {
       const previous = stackFrom(latest(trajectory.id), trajectory.id, last.through).stack;
-      const id = store.addStackVersion({
-        trajectory_id: trajectory.id,
-        base_seq: last.through,
-        messages: candidate as any[],
-        origin: "edit",
-        note: cause,
+      const removed = dropped(trajectory.id, previous, candidate, last.through);
+      const id = store.transaction(() => {
+        const version = store.addStackVersion({
+          trajectory_id: trajectory.id,
+          base_seq: rejected ? recoveryBase(trajectory.id, last.through) : last.through,
+          messages: candidate,
+          origin: "edit",
+          note: cause,
+        });
+        store.addDroppedEntries(version, removed);
+        if (rejected) store.recoveries.end(rejected, version);
+        return version;
       });
-      store.addDroppedEntries(id, dropped(trajectory.id, previous, candidate as Message[], last.through));
       store.addFact(
         trajectory.id,
         `Adopted the context.json edit ${cause} as stack version ${id}. Events after it stay in the stack; context.json shows the result.`,
       );
     }
     materialize(trajectory);
+    return !error ? store.latestStackVersionId(trajectory.id) : undefined;
+  }
+
+  function pin(trajectory: Trajectory, through: number) {
+    const { stack } = stackFrom(latest(trajectory.id), trajectory.id, through);
+    publish(trajectory, stack, through);
   }
 
   // A checkpoint is an ordinary versioned edit rather than a rewrite of transcript history. Retain the entire
@@ -457,7 +514,7 @@ export function createContexts({
     options: { memory: string; commitments: string[]; reset: boolean },
     contextWindow: number,
   ) {
-    const { stack: previous, through } = current(trajectory);
+    const { version, stack: previous, through } = current(trajectory);
     const assistant = store.lastAssistantSeq(trajectory.id);
     if (assistant === undefined) throw new Error("A checkpoint requires a current assistant tool call.");
     const batch = options.reset
@@ -480,6 +537,7 @@ export function createContexts({
         origin: "edit",
         note: `checkpoint ${JSON.stringify(options)}`,
       });
+      if (!options.reset) store.linkContext(id, version.id);
       store.addDroppedEntries(id, removed);
       return id;
     });
@@ -572,6 +630,7 @@ export function createContexts({
 
   return {
     paths,
+    pin,
     stackAt,
     dispatched,
     writeMissing,

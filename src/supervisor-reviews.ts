@@ -40,7 +40,8 @@ export function installReviews(db: DatabaseSync) {
     CREATE TRIGGER IF NOT EXISTS supervisor_queued AFTER INSERT ON supervisor_reviews BEGIN
       UPDATE supervisor_epoch SET revision=revision+1;
     END;
-    CREATE TRIGGER IF NOT EXISTS supervisor_changed AFTER UPDATE OF status ON supervisor_reviews BEGIN
+    DROP TRIGGER IF EXISTS supervisor_changed;
+    CREATE TRIGGER supervisor_changed AFTER UPDATE OF status,expiry_detail ON supervisor_reviews BEGIN
       UPDATE supervisor_epoch SET revision=revision+1;
     END;
     CREATE TRIGGER IF NOT EXISTS supervisor_delivered AFTER UPDATE OF entry_id ON deliveries
@@ -74,7 +75,8 @@ export function installReviews(db: DatabaseSync) {
 
     -- Selection deliberately spans runs. A yield or exit ends this review
     -- without a report; a later unsolicited wake can't inherit its scope.
-    CREATE TRIGGER IF NOT EXISTS supervisor_result AFTER INSERT ON run_completions
+    DROP TRIGGER IF EXISTS supervisor_result;
+    CREATE TRIGGER supervisor_result AFTER INSERT ON run_completions
     WHEN EXISTS (SELECT 1 FROM supervisor_review_runs WHERE run_id=NEW.run_id) BEGIN
       UPDATE supervisor_reviews SET ended=r.ended_at, report_run=r.id,
         status=CASE WHEN NEW.outcome IN ('interrupted','cancelled') THEN 'interrupted'
@@ -88,6 +90,12 @@ export function installReviews(db: DatabaseSync) {
           AND (NEW.outcome NOT IN ('interrupted','cancelled') OR NOT EXISTS (
             SELECT 1 FROM json_each(r.wake_ids) w JOIN deliveries d ON d.message_id=w.value
               WHERE d.trajectory_id=r.trajectory_id AND d.entry_id IS NULL));
+      -- A provider callback can beat an overdue timer after resume. Keep
+      -- its transcript, but don't publish a late reply as a valid report.
+      UPDATE supervisor_reviews SET status='interrupted',
+        expiry_detail=coalesce(expiry_detail,'Reply did not arrive before the '||limit_minutes||'-minute review deadline.')
+        WHERE report_run=NEW.run_id AND status='reported'
+          AND ended>=strftime('%Y-%m-%dT%H:%M:%fZ',started,'+'||limit_minutes||' minutes');
       UPDATE supervisor_reviews SET body=json_extract(NEW.metadata,'$.message'), entry=${reply}
         FROM coordination_runs r WHERE r.id=NEW.run_id AND report_run=r.id AND status='reported';
     END;
@@ -103,17 +111,19 @@ export function installReviews(db: DatabaseSync) {
   // other interruptions (including disabling automatic settlement reviews).
   if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='dismissed_by'").get())
     db.exec("ALTER TABLE supervisor_reviews ADD COLUMN dismissed_by TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='expiry_detail'").get())
+    db.exec("ALTER TABLE supervisor_reviews ADD COLUMN expiry_detail TEXT");
 }
 
 type Review = { id: number; agent: string | null; trigger: string; subject_run: number | null; reply: string | null };
 
 type Clock = { warningMinutes: number; limitMinutes: number };
 
-function instruction(row: Review, periodic: boolean, clock: Clock) {
+function instruction(row: Review, clock: Clock) {
   const focus = row.agent ? `trajectory:${row.agent}` : "workspace";
   const run = row.subject_run ? ` · run ${row.subject_run}` : "";
   const target = row.reply ? ` · entry:${row.agent}/${row.reply}` : "";
-  const reason = !row.agent && periodic ? "active work check" : row.trigger;
+  const reason = row.trigger === "periodic" ? "active work check" : row.trigger;
   const timing = `Report warning at ${clock.warningMinutes} min; hard stop at ${clock.limitMinutes} min from assignment, including waits.`;
   return `Supervisor review: ${focus}${run}${target} · ${reason} · review #${row.id}\n${timing}\n${reviewBrief(row.agent ? "trajectory" : "workspace")}`;
 }
@@ -155,10 +165,17 @@ export function reviews(db: DatabaseSync) {
     workspaceReport: () => (latest.get()?.id as string | undefined) ?? null,
     supervisorRunning: () => !!active.get(),
     activeReview: () => active.get() as (Clock & { id: number; supervisor: string; started: string }) | undefined,
-    interruptReview(id: number) {
+    // SDK settlement can replace the abort reason with a generic cancellation.
+    // Record it on the assignment without ending a still-running invocation.
+    recordReviewExpiry(id: number, detail: string) {
       db.prepare(
-        `UPDATE supervisor_reviews SET status='interrupted', ended=${now} WHERE id=? AND status='running'`,
-      ).run(id);
+        "UPDATE supervisor_reviews SET expiry_detail=? WHERE id=? AND status='running' AND expiry_detail IS NULL",
+      ).run(detail, id);
+    },
+    interruptReview(id: number, detail: string) {
+      db.prepare(
+        `UPDATE supervisor_reviews SET status='interrupted', ended=${now}, expiry_detail=coalesce(expiry_detail,?) WHERE id=? AND status='running'`,
+      ).run(detail, id);
     },
     supervisorRevision: () => String(revision.get()!.value),
     reviewed: (run: string) => !!reviewed.get(run),
@@ -179,6 +196,7 @@ export function reviews(db: DatabaseSync) {
         { agent: agent ?? null },
       );
     },
+    manualReviewQueued: () => !!manual.get(),
     reviewDue(automatic: boolean) {
       return !active.get() && !!(manual.get() || (automatic && (settled.get() || output.get())));
     },
@@ -191,7 +209,7 @@ export function reviews(db: DatabaseSync) {
       const timing = start.get(supervisor, next.id!) as Clock;
       if (!next.agent && (next.trigger !== "periodic" || output.get()))
         db.exec("UPDATE supervisor_progress SET output=0");
-      return { fact: instruction(next as Review, periodic, timing), workspace: !next.agent };
+      return { fact: instruction(next as Review, timing), workspace: !next.agent };
     },
   };
 }

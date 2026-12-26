@@ -524,6 +524,30 @@
   margin-top: var(--s5);
   padding-top: var(--s4);
 }
+.sv-diagnostics,
+.sv-issue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  color: var(--fg-2);
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+  max-width: var(--prose);
+}
+.sv-diagnostics strong {
+  color: var(--fg);
+}
+.sv-issue {
+  margin-top: var(--s2);
+}
+.sv-issue details,
+.sv-estimate {
+  font: 400 var(--mono)/1.55 var(--f-mono);
+  white-space: pre-wrap;
+}
+.sv-issue summary {
+  cursor: pointer;
+  padding-block: var(--s1);
+}
 .sv-note {
   color: var(--fg-2);
   font-size: var(--sans);

@@ -89,6 +89,8 @@ Discovery grants no authority. Held agents cannot make calls. Agent script calls
 
 introspect accepts positional ? params (string, number, null). Discover relations with sqlite_schema and columns with PRAGMA table_info. HTTP JSON returns complete {text,columns,rows}, encoding unsafe integers, blobs and infinities as {integer:"decimal"}, {blob:"base64"} and {real:"Infinity"} or {real:"-Infinity"}.
 
+- inferences.context_tokens is a dispatch estimate. When calibrated, context_calibrations records raw_tokens and baseline_id (previous compatible provider input including cache). Save-only checkpoints preserve the baseline via context_continuity. Edits invalidate it.
+- context_recoveries links rejected_id to recovery_run, detached repair_version, replacement_version and failure. Repair inferences and tools are recorded and billed normally. A repair version is never a working head; use inference_messages or the transcript for evidence.
 - task_usage by task_id and scope (direct/subtree); task_budget_members maps task_id to applicable budget_task_id values (join to task_budget_readings.task_id).
 - task_stats by id, trajectory_stats by name, run_activity by trajectory_id.
 - task_cursors and task_results by task_id; run_cursors and run_results by name (filter retired_at IS NULL for the current agent). Use cursor as after on task_result or run_completion for newer IDs. Run cursors include active runs. Neither identifies which work ran; for a specific request wait with select({events:[{message:{answers:id}}]}).
