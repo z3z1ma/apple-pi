@@ -121,10 +121,6 @@ export function installProgress(db: DatabaseSync) {
 
     DROP TRIGGER IF EXISTS supervisor_settled;`);
   installReviews(db);
-  // Existing assignments keep the original 4/5-minute clock, including across restart.
-  if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='warning_minutes'").get())
-    db.exec(`ALTER TABLE supervisor_reviews ADD COLUMN warning_minutes INTEGER NOT NULL DEFAULT 4;
-      ALTER TABLE supervisor_reviews ADD COLUMN limit_minutes INTEGER NOT NULL DEFAULT 5;`);
   if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_publications') WHERE name='archived'").get())
     db.exec("ALTER TABLE supervisor_publications ADD COLUMN archived TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_publications') WHERE name='placement'").get())

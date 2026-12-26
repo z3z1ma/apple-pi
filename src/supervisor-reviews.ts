@@ -111,6 +111,10 @@ export function installReviews(db: DatabaseSync) {
   // other interruptions (including disabling automatic settlement reviews).
   if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='dismissed_by'").get())
     db.exec("ALTER TABLE supervisor_reviews ADD COLUMN dismissed_by TEXT");
+  // Existing assignments keep the original 4/5-minute clock, including across restart.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='warning_minutes'").get())
+    db.exec(`ALTER TABLE supervisor_reviews ADD COLUMN warning_minutes INTEGER NOT NULL DEFAULT 4;
+      ALTER TABLE supervisor_reviews ADD COLUMN limit_minutes INTEGER NOT NULL DEFAULT 5;`);
   if (!db.prepare("SELECT 1 FROM pragma_table_info('supervisor_reviews') WHERE name='expiry_detail'").get())
     db.exec("ALTER TABLE supervisor_reviews ADD COLUMN expiry_detail TEXT");
 }
