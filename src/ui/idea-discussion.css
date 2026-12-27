@@ -1,0 +1,39 @@
+.ideas-thread {
+  font: 400 var(--sans-l)/1.5 var(--f-sans);
+  letter-spacing: normal;
+  margin-top: calc(-1 * var(--s2));
+}
+.ideas-thread summary {
+  width: fit-content;
+  font-size: var(--sans);
+  font-weight: 500;
+  color: var(--cyan);
+  cursor: pointer;
+  padding-block: var(--s1);
+}
+.ideas-response {
+  border-inline-start: 2px solid var(--line-2);
+  padding-inline-start: var(--s4);
+  display: grid;
+  gap: var(--s2);
+  margin-block: var(--s3);
+}
+.ideas-thread .ideas-response blockquote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  white-space: pre-wrap;
+  font-size: var(--sans);
+  color: var(--fg-2);
+}
+.ideas-response p {
+  white-space: pre-wrap;
+}
+.ideas-response .ideas-tools {
+  font-size: var(--sans);
+}
+@media (pointer: coarse) {
+  .ideas-thread summary {
+    padding-block: var(--s3);
+  }
+}

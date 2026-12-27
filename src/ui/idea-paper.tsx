@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { IdeaEdition, IdeaNote } from "../core/ideas.ts";
+import { observationBody, passages, PassageDiscussions, type SelectionNote } from "./idea-discussion.tsx";
 import { Live } from "./time.tsx";
 import { operation } from "./api.ts";
 import { RefChip, Words } from "./words.tsx";
@@ -8,7 +9,7 @@ import { Workspace } from "./views/host.tsx";
 import { ideaLink } from "./route.ts";
 
 type Props = { edition: IdeaEdition; refresh: () => void };
-function Note({ edition, refresh, quote = "", close }: { quote?: string; close: () => void } & Props) {
+function Note({ edition, refresh, selection, close }: { selection?: SelectionNote; close: () => void } & Props) {
   const live = useContext(Live);
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, fail] = useState("");
@@ -23,17 +24,10 @@ function Note({ edition, refresh, quote = "", close }: { quote?: string; close: 
     save(true);
     fail("");
     try {
-      const body = [
-        quote &&
-          quote
-            .split("\n")
-            .map((s) => "> " + s)
-            .join("\n"),
-        note.trim(),
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-      const receipt = await operation("record", { subject: edition.ref, body, refs: [edition.ref] });
+      const body = observationBody(selection, note);
+      const refs = [edition.ref];
+      if (selection?.reply) refs.push(`observation:${selection.reply}`);
+      const receipt = await operation("record", { subject: edition.ref, body, refs });
       if (!receipt?.ref) throw Error();
       refresh();
       close();
@@ -61,9 +55,9 @@ function Note({ edition, refresh, quote = "", close }: { quote?: string; close: 
         }}
       >
         <strong>
-          Note on {edition.title} · r{edition.revision}
+          {selection?.reply ? `Reply to note #${selection.reply}` : "Note"} on {edition.title} · r{edition.revision}
         </strong>
-        {quote && <blockquote>{quote}</blockquote>}
+        {selection && <blockquote>{selection.text}</blockquote>}
         <label>
           Shared note
           <textarea autoFocus name="note" required maxLength={6000} readOnly={saving} />
@@ -103,7 +97,7 @@ export function IdeaNotes({ edition, notes, refresh }: Props & { notes: IdeaNote
   );
 }
 function useQuote(node: React.RefObject<HTMLDivElement | null>) {
-  const [quote, set] = useState<{ text: string; passage?: string }>({ text: "" });
+  const [quote, set] = useState<SelectionNote>({ text: "" });
   useEffect(() => {
     function read() {
       const selection = getSelection();
@@ -112,7 +106,10 @@ function useQuote(node: React.RefObject<HTMLDivElement | null>) {
           ? selection.toString().trim()
           : "";
       if (!text || text.length > 1600) return set((last) => (last.text ? { text: "" } : last));
-      const start = selection!.getRangeAt(0).startContainer;
+      const range = selection!.getRangeAt(0);
+      if (Array.from(node.current!.querySelectorAll(".ideas-thread")).some((el) => range.intersectsNode(el)))
+        return set({ text: "" });
+      const start = range.commonAncestorContainer;
       const index = Array.from(node.current!.querySelectorAll(passages)).findIndex((p) => p.contains(start));
       set(index < 0 ? { text } : { text, passage: `p${index + 1}` });
     }
@@ -123,7 +120,6 @@ function useQuote(node: React.RefObject<HTMLDivElement | null>) {
 }
 // Number each kind separately within a pinned edition. Figure shells exist even
 // before the chart library has loaded, or if the supplied drawing fails.
-const passages = ".ideas-prose > :is(p,blockquote,ul,ol,table)";
 type Landmark = { element: HTMLElement; address: string; title: string };
 function figureLabel(element: HTMLElement, number: number) {
   const caption = element.nextElementSibling?.querySelector(":scope > em:first-child")?.textContent;
@@ -166,11 +162,17 @@ export function PaperText({ markdown }: { markdown: string }) {
   const abstract = /^\s*##[ \t]+Abstract[ \t]*\r?\n/i.test(markdown);
   return <Words text={markdown} className={abstract ? "ideas-prose ideas-with-abstract" : "ideas-prose"} />;
 }
-export function IdeaPaper({ edition: e, section, refresh }: Props & { section: string | undefined }) {
+export function IdeaPaper({
+  edition: e,
+  section,
+  refresh,
+  notes,
+}: Props & { section: string | undefined; notes: IdeaNote[] }) {
   const node = useRef<HTMLDivElement>(null);
   const { items, missing } = useContents(node, section);
-  const { text: quote, passage } = useQuote(node);
-  const [noting, set] = useState("");
+  const selection = useQuote(node);
+  const { text: quote, passage } = selection;
+  const [noting, set] = useState<SelectionNote>();
   const { annotate } = useContext(Workspace);
   return (
     <>
@@ -194,18 +196,19 @@ export function IdeaPaper({ edition: e, section, refresh }: Props & { section: s
       <div ref={node}>
         <PaperText markdown={e.markdown} />
       </div>
+      <PassageDiscussions node={node} notes={notes} edition={e.ref} reply={set} />
       {quote && !noting && (
         <div className="ideas-selection ideas-tools" onMouseDown={(e) => e.preventDefault()}>
           {passage && <Copy label="Copy passage link" value={ideaLink(e.slug, e.revision, passage)} />}
-          <button className="btn" onClick={() => set(quote)}>
-            Add note
+          <button className="btn" onClick={() => set(selection)}>
+            {passage ? "Add note" : "Add edition note"}
           </button>
           <button className="btn primary" onClick={() => annotate?.("“" + quote + "”", [e.ref])}>
             Quote in draft
           </button>
         </div>
       )}
-      {noting && <Note edition={e} quote={noting} refresh={refresh} close={() => set("")} />}
+      {noting && <Note edition={e} selection={noting} refresh={refresh} close={() => set(undefined)} />}
     </>
   );
 }

@@ -331,7 +331,7 @@ function Edition({ reading, place, state, write, refresh, refreshing }: HistoryP
                 In response to <RefChip value={e.parent} />
               </p>
             )}
-            <IdeaPaper edition={e} section={place.section} refresh={refresh} />
+            <IdeaPaper notes={reading.notes} edition={e} section={place.section} refresh={refresh} />
             <footer className="ideas-tools">
               <button className="link" onClick={() => write({ parent: e.ref })}>
                 Write a companion paper

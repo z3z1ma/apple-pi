@@ -369,6 +369,8 @@ if (paper.applied && paper.ref) console.log(await pi.idea({ action: "read", ref:
 
 Use `pi.idea({ action: "list" })` to find papers. Read an edition to see its history, notes and companion papers. To revise, publish the complete paper with `expected` set to the revision you read. To disagree independently, use a new slug, `expected: null` and the original edition’s exact reference as `parent`. For a short note use `record` with that reference as `subject`. Ideas are shared workspace state, not private drafts. A publication is neither an instruction nor an approval.
 
+Select text in a passage and choose **Add note**. Open the note below that passage to reply or bring the exchange into a draft. **Notes** lists all notes on that edition, including quotes the reader can’t place. Open **Editions** to find discussion on older versions or open one alongside the paper you’re reading.
+
 **Invite an independent look** lets the workspace owner start one ordinary agent to explore an edition. Review the message, model, directory and targets before starting. The agent has normal workspace access; its instructions and spending targets are advisory, not a sandbox or hard budget. Closing the page doesn’t stop it. Return to that edition to follow or stop the agent. Opening an idea never schedules work.
 
 ### Share a value without creating a task
