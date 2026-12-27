@@ -825,7 +825,7 @@
   color: var(--fg-3);
 }
 .git-commit-facts .btn,
-.git-commit-links .btn:not(:nth-child(2)) {
+.git-commit-links .btn {
   border: none;
   background: transparent;
   color: var(--fg-2);
@@ -1129,15 +1129,25 @@
 .git-commit-heading .git-commit-links {
   display: grid;
   grid-template-columns: auto auto;
-  grid-auto-rows: 27px;
-  gap: 0 5px;
+  gap: var(--s1);
+  justify-items: start;
 }
-.git-commit-heading .git-commit-links .btn:last-of-type {
-  grid-column: 1/-1;
-  justify-self: end;
+.git-commit-lookup {
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--s5);
+  align-content: start;
+  font-size: var(--sans);
 }
-.git-commit-heading .git-commit-links .btn[aria-haspopup] {
-  grid-column: 2;
+.git-commit-lookup [role="alert"] {
+  display: grid;
+  gap: var(--s2);
+}
+.git-commit-lookup code {
+  font: var(--mono-s)/1.5 var(--f-mono);
 }
 .git-commit-heading .git-commit-facts {
   min-width: 0;

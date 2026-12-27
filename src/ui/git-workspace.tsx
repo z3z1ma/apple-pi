@@ -9,6 +9,7 @@ import {
   type WorkspaceChange,
   type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
+import { workObject } from "../core/work-object.ts";
 import { commitPair, comparisonDraft, type StartComparison } from "./git-comparison.ts";
 import { GitSync } from "./git-sync.tsx";
 import { GitChangesSplit, GitLayout, GitSplit, useGitLayout } from "./git-layout.tsx";
@@ -70,7 +71,7 @@ function returningReview(root: string) {
 function watchHistory(
   root: string,
   scope: string | undefined,
-  element: HTMLElement,
+  element: React.RefObject<HTMLElement | null>,
   receive: (value?: WorkspaceHistory, error?: string) => void,
 ) {
   let current = true;
@@ -94,7 +95,7 @@ function watchHistory(
   }
   function poll() {
     if (reading || !current) return;
-    if (document.hidden || !element.getClientRects().length) return schedule();
+    if (document.hidden || !element.current?.getClientRects().length) return schedule();
     void read();
   }
   void read();
@@ -106,10 +107,10 @@ function watchHistory(
   };
 }
 
-function useHistory(body: React.RefObject<HTMLDivElement | null>) {
+function useHistory(body: React.RefObject<HTMLDivElement | null>, target?: string) {
   const root = useViewRoot();
-  const [back] = useState(() => returningReview(root));
-  const [scope, setScope] = useState(back?.scope);
+  const [back, setBack] = useState(() => returningReview(root));
+  const [scope, setScope] = useState(back ? back.scope : target);
   const [trail, setTrail] = useState<{ scope: string | undefined; id: string | undefined }[]>([]);
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState<WorkspaceHistory>();
@@ -118,7 +119,20 @@ function useHistory(body: React.RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     setBusy(true);
     setError(undefined);
-    return watchHistory(root, scope, body.current!, (value, problem) => {
+    let opening = !!target && !back;
+    return watchHistory(root, scope, body, (value, problem) => {
+      // Deep links start at an immutable object, not a branch, tag, prefix or
+      // first-page match. Only mount a comparison after Git confirms its ID.
+      if (value && opening) {
+        const entry = value.commits.find((c) => c.id === target);
+        if (value.scope !== target || !entry) {
+          setError("Git did not return that exact commit.");
+          setBusy(false);
+          return;
+        }
+        opening = false;
+        setBack({ scope, pair: commitPair(entry), file: null, flat: false, graph: false, overview: true });
+      }
       if (value) setData(value);
       setError(problem);
       setBusy(false);
@@ -1108,9 +1122,61 @@ function closeEvidence(root: HTMLElement | null) {
 }
 
 export function GitWorkspace({ state }: { state: HostState }) {
-  const context = useChangeContext(null);
+  const commits = new URLSearchParams(location.search).getAll("commit");
+  const target = commits[0]?.toLowerCase();
+  const ref = `git:${target}`;
+  if (commits.length > 1 || (target !== undefined && workObject(ref)?.id !== ref))
+    return (
+      <p className="git-empty" role="alert">
+        Use one full Git commit ID.
+      </p>
+    );
+  return <GitVisit key={target} state={state} target={target} />;
+}
+
+function GitVisit({ state, target }: { state: HostState; target: string | undefined }) {
   const body = useRef<HTMLDivElement>(null);
-  const history = useHistory(body);
+  const history = useHistory(body, target);
+  if (target && !history.back)
+    return (
+      <div className="git-commit-lookup" ref={body}>
+        <ProjectFolder state={state} />
+        <code>{target}</code>
+        {history.error ? (
+          <>
+            <div role="alert">
+              <strong>Could not open this commit in the selected project.</strong>
+              <p>Check the project folder and whether the commit is available locally.</p>
+              <details>
+                <summary>Git response</summary>
+                <code>{history.error}</code>
+              </details>
+            </div>
+            <button className="btn" onClick={history.refresh}>
+              Retry
+            </button>
+            <button className="link" onClick={() => go(projectPath(paths.changes, history.root))}>
+              Browse Git changes
+            </button>
+          </>
+        ) : (
+          <p role="status">Reading commit…</p>
+        )}
+      </div>
+    );
+  return <GitWorkbench state={state} body={body} history={history} />;
+}
+
+function GitWorkbench({
+  state,
+  body,
+  history,
+}: {
+  state: HostState;
+  body: React.RefObject<HTMLDivElement | null>;
+  history: ReturnType<typeof useHistory>;
+}) {
+  const context = useChangeContext(null);
   const changes = useChangeReadings(history.back);
   const selection = useGitSelection(history, changes, body);
   const { selected, select, scope, all, expanded, setExpanded, layout } = selection;

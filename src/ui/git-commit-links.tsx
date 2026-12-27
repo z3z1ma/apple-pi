@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { GitCommit } from "../core/workspace-changes.ts";
 import { Workspace } from "./views/host.tsx";
 import { showRefusal } from "./api.ts";
+import { RelatedWork } from "./related-work.tsx";
 import { ReopenGlyph } from "./marks.tsx";
 import { go, openSplit, paths } from "./route.ts";
 import { useSearch, type Hit } from "./workspace-search.ts";
@@ -92,9 +93,10 @@ function Mentions({ id, close }: { id: string; close: () => void }) {
 
 export function CommitLinks({ commit, beforeTime }: { commit: GitCommit; beforeTime: () => void }) {
   const { annotate } = useContext(Workspace);
+  const ref = `git:${commit.id}`;
   function attach() {
     const text = `Git commit ${commit.id}${commit.committedAt ? ` · ${commit.committedAt}` : ""}`;
-    if (!annotate?.(text, [])) showRefusal("Could not attach this commit to the draft.");
+    if (!annotate?.(text, [ref])) showRefusal("Could not attach this commit to the draft.");
   }
   const [open, setOpen] = useState(false);
   const time = Date.parse(commit.committedAt ?? commit.date);
@@ -123,7 +125,13 @@ export function CommitLinks({ commit, beforeTime }: { commit: GitCommit; beforeT
       >
         <span aria-hidden="true">@</span> Mentions
       </button>
-      <button className="btn small" disabled={!annotate} onClick={attach} title="Add commit ID and time to the draft">
+      <RelatedWork value={ref} />
+      <button
+        className="btn small"
+        disabled={!annotate}
+        onClick={attach}
+        title="Add commit reference and time to the draft"
+      >
         <span aria-hidden="true">＋</span>Attach commit
       </button>
       {open && <Mentions id={commit.id} close={() => setOpen(false)} />}
