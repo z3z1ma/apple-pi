@@ -3,6 +3,7 @@
 // Shared state uses state:<scope>/<encoded-key>[@revision], with no fragments.
 
 import { parseStateRef, scopePattern } from "./core/state-ref.ts";
+import { workObject } from "./core/work-object.ts";
 import { isHumanName } from "./core/trajectory-name.ts";
 
 // What one end of a link parses to. key is what follows "<kind>:" without revision and fragment, except that an entry's
@@ -93,14 +94,14 @@ const splitAt = (text: string, i: number): [string, string?] =>
 // Match complete candidates; parseStateRef checks canonical escaping and bounds.
 export const stateToken = String.raw`(?<![\w/])state:${scopePattern}/[\w%./-]+(?:@[1-9]\d*)?(?<!\.)(?=\.*(?:$|[\s\x60'"<>()[\]{},;:!?]))`;
 const otherRefs =
-  /(?<![\w/])(?<!state:)(?:(?:task|decision|elicitation|consultation|run|message|observation|link):(?:[^/\s`'"<>()[\]]+\/)?\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:[^/\s`"'<>()[\]]*\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
+  /(?<![\w/])(?<!state:)(?:(?:task|decision|elicitation|consultation|run|message|observation|link):(?:[^/\s`'"<>()[\]]+\/)?\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept|git):[^\s`"'<>()[\]]+|file:[^/\s`"'<>()[\]]*\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
 const written = new RegExp(`${stateToken}|${otherRefs.source}`, "gi");
 export const referencesIn = (text: string) => [
   ...new Set(
     text
       .match(written)
       ?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))
-      .filter((ref) => !/^state:/i.test(ref) || parseStateRef(ref)),
+      .filter((ref) => (/^git:(?!\/\/)/i.test(ref) ? workObject(ref) : !/^state:/i.test(ref) || parseStateRef(ref))),
   ),
 ];
 
