@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ideaRef, type IdeaSummary, type IdeaEdition } from "../core/ideas.ts";
 import type { HostState } from "./api.ts";
 import { listIdeas, readIdea } from "./idea-api.ts";
@@ -8,7 +8,7 @@ import { IdeaPaper, IdeaNotes } from "./idea-paper.tsx";
 import { Copy } from "./controls.tsx";
 import { Workspace } from "./views/host.tsx";
 import { InspectIdeaState } from "./reference-inspection.tsx";
-import { go, ideaLink, paths, type Place } from "./route.ts";
+import { go, ideaLink, openSplit, paths, type Place } from "./route.ts";
 import { RefChip } from "./words.tsx";
 import "./ideas.css";
 
@@ -20,37 +20,44 @@ type Write = (draft: Compose) => void;
 
 function usePapers<T>(fetch: (last: T | undefined) => Promise<T>) {
   const [result, set] = useState<T>();
-  const [error, fail] = useState("");
+  const [status, setStatus] = useState<"pending" | "ready" | "error">("pending");
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let stale = false;
-    fail("");
     void fetch(result).then(
       (value) => {
-        if (!stale) set(value);
+        if (!stale) {
+          set(value);
+          setStatus("ready");
+        }
       },
       () => {
-        if (!stale) fail("Unable to load this reading.");
+        if (!stale) setStatus("error");
       },
     );
     return () => {
       stale = true;
     };
   }, [refresh]);
-  const reload = () => setRefresh((r) => r + 1);
+  const reload = () => {
+    setStatus("pending");
+    setRefresh((r) => r + 1);
+  };
   return {
     result,
+    refreshing: status === "pending",
     reload,
-    issue: error ? (
-      <p role="alert">
-        {error}{" "}
-        <button className="link" onClick={reload}>
-          Retry
-        </button>
-      </p>
-    ) : !result ? (
-      <p role="status">Reading…</p>
-    ) : null,
+    issue:
+      status === "error" ? (
+        <p role="alert">
+          {result ? "Refresh failed. Showing the last reading." : "Unable to load this reading."}{" "}
+          <button className="link" onClick={reload}>
+            Retry
+          </button>
+        </p>
+      ) : !result ? (
+        <p role="status">Reading…</p>
+      ) : null,
   };
 }
 function byline(item: IdeaSummary) {
@@ -110,32 +117,76 @@ function Library({ write }: { write: Write }) {
     </div>
   );
 }
-function History({ reading }: { reading: Reading }) {
-  const { edition: e, history, head } = reading;
+type HistoryProps = { reading: Reading; refresh: () => void; refreshing: boolean };
+function History({ reading, refresh, refreshing }: HistoryProps) {
+  const { edition, history, head } = reading;
+  const id = useId();
+  const menu = useRef<HTMLElement>(null);
   return (
-    <details>
-      <summary>Editions · {history.length}</summary>
-      {history.map((p) => (
-        <button
-          key={p.ref}
-          type="button"
-          className="ideas-version"
-          aria-current={p.ref === e.ref}
-          onClick={() => go(paths.ideas(p.slug, p.revision))}
-        >
-          <small>
-            {byline(p)}
-            {p.ref === head ? " · latest" : ""}
-          </small>
-          {p.change || p.title}
-          {(p.noteCount > 0 || p.contributionCount > 0) && (
-            <small>
-              Notes · {p.noteCount} · Other readings · {p.contributionCount}
-            </small>
-          )}
-        </button>
-      ))}
-    </details>
+    <>
+      <button type="button" className="btn ideas-editions" popoverTarget={id}>
+        Editions · {history.length} <small>r{edition.revision}</small> <span aria-hidden="true">▾</span>
+      </button>
+      <nav
+        ref={menu}
+        id={id}
+        aria-label="Editions"
+        className="ideas-history"
+        popover="auto"
+        onBeforeToggle={(event) => {
+          if (event.newState === "open") refresh();
+        }}
+      >
+        {refreshing ? (
+          <p role="status">Checking editions…</p>
+        ) : (
+          history.map((p) => {
+            const current = p.ref === edition.ref;
+            const path = paths.ideas(p.slug, p.revision);
+            return (
+              <div key={p.ref}>
+                <button
+                  type="button"
+                  className="ideas-version"
+                  aria-current={current}
+                  onClick={() => {
+                    menu.current?.hidePopover();
+                    if (!current) go(path);
+                  }}
+                >
+                  <span>
+                    <strong>r{p.revision}</strong>
+                    {current && " · Reading"}
+                    {p.ref === head && " · Latest"}
+                  </span>
+                  {p.change || p.title}
+                  <small>
+                    {p.author ?? "Human"} · {p.created_at.slice(0, 10)}
+                  </small>
+                  {(p.noteCount > 0 || p.contributionCount > 0) && (
+                    <small>
+                      Notes {p.noteCount} · Other readings {p.contributionCount}
+                    </small>
+                  )}
+                </button>
+                {!current && (
+                  <button
+                    className="link"
+                    aria-label={`Open r${p.revision} in split`}
+                    onClick={() => {
+                      menu.current?.hidePopover();
+                      openSplit(path);
+                    }}
+                  >
+                    Open in split
+                  </button>
+                )}
+              </div>
+            );
+          })
+        )}
+      </nav>
+    </>
   );
 }
 function Sources({ edition }: { edition: IdeaEdition }) {
@@ -210,7 +261,6 @@ function Margin({
         ))}
       </details>
       <IdeaNotes edition={e} notes={notes} refresh={refresh} />
-      <History reading={reading} />
       <Sources edition={e} />
       <button type="button" className="link" onClick={refresh}>
         Refresh notes & editions
@@ -218,13 +268,7 @@ function Margin({
     </aside>
   );
 }
-function Edition({
-  reading,
-  place,
-  state,
-  write,
-  refresh,
-}: { reading: Reading; write: Write; refresh: () => void } & Props) {
+function Edition({ reading, place, state, write, refresh, refreshing }: HistoryProps & { write: Write } & Props) {
   const { edition: e, head } = reading;
   const { pick, focusComposer } = useContext(Workspace);
   const margin = useRef<HTMLDivElement>(null);
@@ -234,27 +278,33 @@ function Edition({
         <button className="link" onClick={() => go(paths.ideas())}>
           ← Ideas
         </button>
-        <span>r{e.revision}</span>
-        <Copy label="Copy edition link" value={ideaLink(e.slug, e.revision)} />
-        <button
-          className="btn"
-          onClick={() => {
-            if (pick(e.ref) !== false) focusComposer?.();
-          }}
-        >
-          Attach
-        </button>
-        {head === e.ref ? (
-          <button className="btn" onClick={() => write({ edition: e })}>
-            Revise
+        <History reading={reading} refresh={refresh} refreshing={refreshing} />
+        <div className="ideas-tools">
+          <Copy label="Copy edition link" value={ideaLink(e.slug, e.revision)} />
+          <button
+            className="btn"
+            onClick={() => {
+              if (pick(e.ref) !== false) focusComposer?.();
+            }}
+          >
+            Attach
           </button>
-        ) : (
-          head && (
-            <button className="btn" onClick={() => go(paths.ideas(e.slug, reading.history[0]?.revision))}>
-              Latest edition
+          {head === e.ref ? (
+            <button className="btn" onClick={() => write({ edition: e })}>
+              Revise
             </button>
-          )
-        )}
+          ) : (
+            head && (
+              <button
+                className="btn"
+                aria-label="Latest edition"
+                onClick={() => go(paths.ideas(e.slug, reading.history[0]?.revision))}
+              >
+                Latest
+              </button>
+            )
+          )}
+        </div>
       </header>
       <div className="ideas-scroll">
         <div className="ideas-spread">
@@ -301,7 +351,7 @@ function Edition({
 }
 function Reader({ place, state, write }: { write: Write } & Props) {
   const ref = ideaRef(place.slug!, place.revision);
-  const { result, issue, reload } = usePapers<Reading>((last) => readIdea(last?.edition.ref ?? ref));
+  const { result, issue, reload, refreshing } = usePapers<Reading>((last) => readIdea(last?.edition.ref ?? ref));
   if (!result)
     return (
       <div className="ideas-scroll">
@@ -317,7 +367,15 @@ function Reader({ place, state, write }: { write: Write } & Props) {
   return (
     <>
       {issue}
-      <Edition key={result.edition.ref} place={place} state={state} reading={result} write={write} refresh={reload} />
+      <Edition
+        key={result.edition.ref}
+        place={place}
+        state={state}
+        reading={result}
+        write={write}
+        refresh={reload}
+        refreshing={refreshing}
+      />
     </>
   );
 }

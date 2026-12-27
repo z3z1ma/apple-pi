@@ -25,15 +25,15 @@
   gap: var(--s2) var(--s3);
 }
 .ideas-tools h1,
-.ideas-bar > span,
+.ideas-editions,
 .ideas-note .ideas-tools button:first-child {
   margin-right: auto;
 }
 .ideas-bar {
+  anchor-name: --ideas-bar;
   padding: var(--s2) var(--s4);
   border-bottom: 1px solid var(--line);
 }
-.ideas-bar > span,
 .ideas-byline,
 .ideas-surface small {
   font: 400 var(--mono)/1.5 var(--f-mono);
@@ -74,6 +74,31 @@
 .ideas-list > button:hover,
 .ideas-version:hover {
   background: var(--bg-2);
+}
+.ideas-history {
+  position-anchor: --ideas-bar;
+  position-area: bottom span-right;
+  margin-left: var(--s1);
+  width: min(25rem, 100cqi - var(--s2));
+  max-height: min(65dvh, 100% - var(--s2));
+  overflow: auto;
+  padding: var(--s1);
+}
+.ideas-history > p {
+  padding: var(--s3);
+}
+.ideas-history > div {
+  display: flex;
+  align-items: center;
+}
+.ideas-history .link {
+  flex: none;
+  padding: var(--s2);
+}
+.ideas-version {
+  min-width: 0;
+  padding: var(--s3);
+  gap: var(--s1);
 }
 .ideas-version[aria-current="true"] {
   background: var(--select);
@@ -286,12 +311,16 @@
     gap: var(--s2);
   }
 }
-@container ideas (width < 26rem) {
-  .ideas-bar > span {
-    display: none;
+@container ideas (width < 31rem) {
+  .ideas-bar {
+    padding-inline: var(--s2);
   }
-  .ideas-bar > button:first-child {
-    margin-right: auto;
+  .ideas-bar .ideas-tools {
+    margin-left: auto;
+    gap: var(--s1);
+  }
+  .ideas-bar .btn {
+    padding-inline: var(--s2);
   }
 }
 @media (pointer: coarse) {
