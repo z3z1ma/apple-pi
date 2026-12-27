@@ -180,7 +180,23 @@ function outline(node: HTMLElement) {
     return { element, address: `s${++section}`, title: element.textContent };
   });
 }
-function useContents(node: React.RefObject<HTMLDivElement | null>, section?: string) {
+// Keep a place in the text, not a percentage of a changing scroll range.
+// Section links always win. Only remember addresses and offsets in this pane.
+const places = new Map<string, { index: number; inset: number }>();
+function remember(scroll: HTMLElement, ref: string) {
+  if (!scroll.clientHeight) return;
+  places.delete(ref);
+  if (!scroll.scrollTop) return;
+  const blocks = Array.from(scroll.querySelectorAll(passages));
+  const edge = scroll.getBoundingClientRect().top;
+  const index = blocks.findIndex((el) => el.getBoundingClientRect().bottom > edge);
+  if (index < 0) return;
+  const inset = blocks[index]!.getBoundingClientRect().top - edge;
+  if (inset > scroll.clientHeight) return;
+  places.set(ref, { index, inset });
+  if (places.size > 32) places.delete(places.keys().next().value!);
+}
+function useContents(node: React.RefObject<HTMLDivElement | null>, ref: string, section?: string) {
   const [contents, set] = useState<{ items: Landmark[]; missing: boolean; target: HTMLElement | undefined }>({
     items: [],
     missing: false,
@@ -196,7 +212,19 @@ function useContents(node: React.RefObject<HTMLDivElement | null>, section?: str
   // Wait for the navigator and passage notes to take their space before landing.
   useLayoutEffect(() => {
     if (contents.target) jump(contents.target);
+    else if (!section) {
+      const mark = places.get(ref);
+      const block = mark && node.current!.querySelectorAll(passages)[mark.index];
+      if (block) {
+        const scroll = block.closest(".ideas-scroll")!;
+        scroll.scrollTop += block.getBoundingClientRect().top - scroll.getBoundingClientRect().top - mark.inset;
+      }
+    }
   }, [contents]);
+  useLayoutEffect(() => {
+    const scroll = node.current!.closest<HTMLElement>(".ideas-scroll")!;
+    return () => remember(scroll, ref);
+  }, [ref]);
   return contents;
 }
 function jump(el: HTMLElement) {
@@ -305,7 +333,7 @@ export function IdeaPaper({
   notes,
 }: Props & { section: string | undefined; notes: IdeaNote[] }) {
   const node = useRef<HTMLDivElement>(null);
-  const { items, missing } = useContents(node, section);
+  const { items, missing } = useContents(node, e.ref, section);
   const selection = useQuote(node);
   const { text: quote, passage } = selection;
   const [noting, set] = useState<SelectionNote>();

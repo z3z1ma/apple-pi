@@ -23,7 +23,7 @@
   letter-spacing: -0.03em;
 }
 .idea-index .filter {
-  width: min(48%, 24rem);
+  width: min(45%, 24rem);
   margin: 0;
   min-width: 0;
 }
@@ -103,13 +103,13 @@
 .idea-scopes button[aria-pressed="true"] {
   box-shadow: inset 0 -2px currentColor;
 }
-.idea-order select {
+.idea-index header select {
   border-color: transparent;
   color: var(--fg-2);
   width: auto;
   cursor: pointer;
 }
-.idea-order select:hover {
+.idea-index header select:hover {
   border-color: var(--line-2);
 }
 .idea-pager {
@@ -207,10 +207,12 @@
   border-bottom: 1px solid var(--line);
 }
 .idea-notice span {
+  margin-right: auto;
+}
+.idea-notice[data-moved="true"] span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-right: auto;
 }
 @container ideas (width < 39rem) {
   .idea-index {
@@ -219,6 +221,9 @@
   .idea-index header {
     flex-wrap: wrap;
     gap: var(--s2);
+  }
+  .idea-index header select {
+    padding-left: var(--s1);
   }
   .idea-index .filter {
     order: 1;
@@ -257,6 +262,24 @@
     padding-bottom: var(--s1);
   }
 }
+@container ideas (width < 23rem) {
+  .idea-index header {
+    gap: var(--s1);
+  }
+  .idea-index header .btn {
+    padding-inline: var(--s2);
+  }
+  .idea-index header select {
+    padding-left: 0;
+    padding-right: var(--s5);
+  }
+  .idea-scopes {
+    gap: var(--s2);
+  }
+  .idea-pager {
+    font-size: var(--sans-s);
+  }
+}
 @media (pointer: coarse) {
   .idea-index .filter input {
     font-size: 16px;
@@ -285,11 +308,31 @@
 .idea-archive p {
   margin-bottom: var(--s3);
 }
+.idea-index .idea-drafts {
+  margin-inline: var(--s3);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0;
+}
+.idea-index .row-menu button small {
+  font-family: var(--f-sans);
+}
 .idea-index .ideas-scroll[aria-busy="true"] {
   transition: opacity var(--fade) 160ms;
 }
 @media (forced-colors: active) {
   .idea-scopes button[aria-pressed="true"] {
     border-bottom: 2px solid Highlight;
+  }
+}
+
+@media (height < 32rem) {
+  .idea-index {
+    padding-top: var(--s1);
+    overflow: auto;
+  }
+  .idea-index .ideas-scroll {
+    flex: none;
+    overflow: visible;
   }
 }

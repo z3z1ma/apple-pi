@@ -15,7 +15,7 @@ export function useArchive(refresh: () => void) {
     set({ text: paper.archived ? "Restoring…" : "Archiving…", busy: true });
     try {
       const { applied, archived, archiveRevision } = await moveIdea(paper);
-      if (!applied) set({ text: "Not moved. The paper changed. Check the latest version." });
+      if (!applied) set({ text: "Not moved. The paper changed. Review it before trying again." });
       else
         set({
           text: `${archived ? "Archived" : "Restored"} “${paper.title}”`,
@@ -32,7 +32,7 @@ export function useArchive(refresh: () => void) {
     if (!pending.current) set(undefined);
   };
   const notice = message && (
-    <div className="idea-notice" role="status">
+    <div className="idea-notice" role="status" data-moved={!!message.undo}>
       <span title={message.text}>{message.text}</span>
       {message.undo && (
         <button className="link" disabled={!live} onClick={() => void move(message.undo!)}>

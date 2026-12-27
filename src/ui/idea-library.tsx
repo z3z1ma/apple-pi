@@ -255,6 +255,14 @@ export function Library({
           openFirst={() => enter("first")}
           focusResult={enter}
         />
+        <select
+          value={sort}
+          aria-label="Sort ideas"
+          onChange={(e) => change({ sort: e.target.value === "title" ? "title" : "newest" })}
+        >
+          <option value="newest">Newest</option>
+          <option value="title">Title A–Z</option>
+        </select>
         <button
           className="idea-refresh"
           aria-label="Refresh ideas"
@@ -284,14 +292,6 @@ export function Library({
             </button>
           ))}
         </div>
-        <select
-          value={sort}
-          aria-label="Sort ideas"
-          onChange={(e) => change({ sort: e.target.value === "title" ? "title" : "newest" })}
-        >
-          <option value="newest">Newest</option>
-          <option value="title">Title A–Z</option>
-        </select>
         <Pager
           page={page}
           offset={displayed.offset}
