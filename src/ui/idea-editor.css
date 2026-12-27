@@ -24,8 +24,16 @@
   border-top: 1px solid var(--line);
   border-bottom: none;
 }
-.idea-editor-actions span {
+.idea-editor-actions .link {
   margin-right: auto;
+  color: var(--fg-2);
+}
+.idea-editor-actions span {
+  color: var(--fg-3);
+  margin-right: var(--s1);
+}
+.idea-editor-warning {
+  padding: var(--s2) var(--s4);
   color: var(--attn);
   max-height: 5em;
   overflow: auto;
@@ -36,12 +44,43 @@
   scroll-padding: var(--s4);
 }
 .idea-editor-page {
-  max-width: 54rem;
+  max-width: 49rem;
   margin: auto;
-  padding: var(--s5);
+  padding: var(--s6) clamp(var(--s4), 4cqi, var(--s6));
 }
 .idea-editor-page .form {
   gap: var(--s4);
+}
+.idea-editor-page .form label {
+  color: var(--fg-2);
+  gap: var(--s2);
+}
+.idea-editor-page textarea.idea-editor-title {
+  field-sizing: content;
+  resize: none;
+  font: 580 clamp(var(--display), 4cqi, 34px)/1.2 var(--f-sans);
+  letter-spacing: -0.035em;
+  height: auto;
+  border: none;
+  padding: var(--s2);
+  margin-inline: calc(-1 * var(--s2));
+  width: calc(100% + var(--s4));
+  max-width: none;
+}
+.idea-editor-address {
+  display: flex;
+  gap: var(--s3);
+  align-items: end;
+}
+.idea-editor-address label {
+  flex: 1;
+  min-width: 0;
+}
+.idea-editor-address input {
+  font: 400 var(--mono)/1.4 var(--f-mono);
+}
+.idea-editor-address .link {
+  min-height: var(--control-height);
 }
 .idea-editor-page :is(input, textarea) {
   min-height: var(--control-height);
@@ -61,7 +100,8 @@
 .idea-editor-page .idea-editor-body {
   font-size: var(--sans-l);
   padding: var(--s3);
-  min-height: 10em;
+  min-height: 20em;
+  field-sizing: content;
 }
 .idea-editor-preview {
   display: grid;
@@ -71,7 +111,9 @@
   line-height: 1.6;
 }
 .idea-editor-preview > h2 {
-  font: 600 var(--display)/1.25 var(--f-sans);
+  font: 580 clamp(28px, 4.4cqi, 48px)/1.12 var(--f-sans);
+  letter-spacing: -0.05em;
+  text-wrap: balance;
 }
 .idea-editor-preview > section > h3 {
   font-weight: 550;
@@ -81,15 +123,23 @@
   color: var(--fg-2);
   white-space: pre-wrap;
 }
-.idea-editor-page > :is(.idea-editor-conflict, span) {
+.idea-editor-page > span {
   display: block;
   margin-bottom: var(--s3);
+}
+.idea-editor-page > .idea-editor-conflict {
+  margin-bottom: var(--s4);
 }
 .idea-editor-conflict [role="alert"] {
   color: var(--attn);
 }
 .idea-editor-conflict summary {
   padding-block: var(--s2);
+}
+@container (width < 30rem) {
+  .idea-editor-actions span {
+    display: none;
+  }
 }
 @container (width < 36rem) {
   .idea-editor-page,
@@ -101,11 +151,51 @@
   }
 }
 @media (pointer: coarse) {
-  .idea-editor-actions .btn,
+  .idea-drafts :is(summary, button),
+  .idea-editor :is(.link, .btn),
   .idea-editor-page :is(input, textarea) {
     min-height: 44px;
   }
   .idea-editor-page :is(input, textarea, .idea-editor-body) {
     font-size: 16px;
   }
+}
+
+.idea-drafts {
+  margin-block: var(--s3);
+  min-width: 0;
+}
+.idea-drafts summary {
+  font-weight: 550;
+  padding-block: var(--s2);
+}
+.idea-drafts span {
+  color: var(--fg-3);
+  font-weight: 400;
+}
+.idea-drafts summary span {
+  margin-inline-start: var(--s2);
+}
+.idea-drafts > div {
+  max-height: 10rem;
+  overflow: auto;
+}
+.idea-drafts button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: 100%;
+  padding: var(--s2);
+  border: none;
+  text-align: left;
+  background: transparent;
+}
+.idea-drafts button:hover {
+  background: var(--select);
+}
+.idea-drafts strong {
+  font-weight: 500;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
