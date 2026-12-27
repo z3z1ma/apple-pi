@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resourceFile } from "./layout.ts";
 import { shape, type Described } from "./operations.ts";
-import { recordFields, taskFields } from "./parameters.ts";
+import { ideaFields, recordFields, taskFields } from "./parameters.ts";
 
 type Properties = Described["parameters"]["properties"];
 
@@ -54,6 +54,14 @@ function input({ name, parameters }: Described) {
       variant(properties, { required: ["grant"], optional: ["path", "query", "offset"] }),
       variant(properties, { required: ["grant", "path", "edit"], optional: ["query", "offset"] }),
     ].join(" | ");
+  return actionInput(name, parameters);
+}
+function actionInput(name: string, parameters: Described["parameters"]) {
+  const properties = parameters.properties;
+  if (name === "idea")
+    return Object.entries(ideaFields)
+      .map(([action, fields]) => variant(properties, fields, action))
+      .join(" | ");
   if (name === "task")
     return Object.entries(taskFields)
       .map(([action, fields]) => variant(properties, { ...fields, required: ["id", ...fields.required] }, action))

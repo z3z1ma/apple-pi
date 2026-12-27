@@ -85,6 +85,18 @@ Use $APPLE_PI_URL with Authorization: Bearer $APPLE_PI_TOKEN. GET /api/tools for
 
 Discovery grants no authority. Held agents cannot make calls. Agent script calls except introspect are recorded. Never put secrets in the record. Check both HTTP status and result: e.g. lock contention can be 200. Disconnect aborts ongoing work, not recorded mutations.
 
+## Ideas
+
+A task records work. A paper gives someone else a way to understand it, question it and take it further. Neither requires the other. Use idea to read and publish shared papers. Choose a slug of 1–80 lowercase letters, digits or hyphens, starting with a letter or digit.
+
+    idea({action:"list"})
+    idea({action:"read",ref:"state:workspace/ideas/shade@81"})
+    idea({action:"publish",slug:"shade",expected:81,title:"Which walk is cooler?",markdown:"…",change:"Included time waiting at crossings.",questions:["Would this hold after sunset?"],refs:["task:42@614"]})
+
+Write for someone arriving without the conversation. Start where the reader can see the problem. Introduce a name when it helps explain something, not as a substitute for the explanation. Put a figure where it can change the reader’s mind; say what to notice and what it cannot show. A useful last read: could a newcomer explain the point, see why it matters, and tell what is still a guess? Choose the form that works. For a research paper, a leading ## Abstract heading sets off the opening paragraph. There is no required outline.
+
+Use expected:null for a new slug. For a companion paper, create a different slug with the original edition’s exact ref as parent. For a shorter intervention use record with that ref as subject. A paper is not an instruction, decision or grant of authority. Revise only against the number you read. On conflict, read the new edition and reconsider. Publish a complete replacement; parent and omitted refs carry forward. Use a single-line title (200 characters) and Markdown with optional math, tables or fenced mermaid, svg and vega-lite figures. Optional summary and change fit 2,000 characters each; up to 128 single-line questions of 2,000 characters each. Papers fit 256 KiB of JSON. Read an edition for its notes, companions and history. Omit @revision to follow the current edition. Use list with task to see papers citing its work.
+
 ## Shared state
 
 Use scope:"workspace", "task:42" or "agent:<local UUID>". These are names, not permissions: all three are shared and persist across task closure, agent rename and retirement. Slash prefixes work inside any scope. JSON null is a value. Remove with remove:true. A snapshot cursor covers all scopes; read at that cursor to reconstruct a consistent cut across scopes. Use the snapshot cursor, not an individual revision ID which may fall inside a multi-key transaction.

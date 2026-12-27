@@ -1,0 +1,111 @@
+.idea-editor {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.idea-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.idea-editor-actions strong {
+  margin-right: auto;
+  font-weight: 550;
+}
+.idea-editor-actions:last-child {
+  border-top: 1px solid var(--line);
+  border-bottom: none;
+}
+.idea-editor-actions span {
+  margin-right: auto;
+  color: var(--attn);
+  max-height: 5em;
+  overflow: auto;
+}
+.idea-editor-scroll {
+  flex: 1;
+  overflow: auto;
+  scroll-padding: var(--s4);
+}
+.idea-editor-page {
+  max-width: 54rem;
+  margin: auto;
+  padding: var(--s5);
+}
+.idea-editor-page .form {
+  gap: var(--s4);
+}
+.idea-editor-page :is(input, textarea) {
+  min-height: var(--control-height);
+}
+.idea-editor-page textarea {
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--control-radius);
+  padding: var(--s2);
+  width: 100%;
+  resize: vertical;
+  line-height: 1.55;
+}
+.idea-editor-page textarea:hover {
+  border-color: var(--fg-3);
+}
+.idea-editor-page .idea-editor-body {
+  font-size: var(--sans-l);
+  padding: var(--s3);
+  min-height: 10em;
+}
+.idea-editor-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  font-size: var(--sans-l);
+  line-height: 1.6;
+}
+.idea-editor-preview > h2 {
+  font: 600 var(--display)/1.25 var(--f-sans);
+}
+.idea-editor-preview > section > h3 {
+  font-weight: 550;
+}
+.idea-editor-preview > section > p,
+.idea-editor-preview > p {
+  color: var(--fg-2);
+  white-space: pre-wrap;
+}
+.idea-editor-page > :is(.idea-editor-conflict, span) {
+  display: block;
+  margin-bottom: var(--s3);
+}
+.idea-editor-conflict [role="alert"] {
+  color: var(--attn);
+}
+.idea-editor-conflict summary {
+  padding-block: var(--s2);
+}
+@container (width < 36rem) {
+  .idea-editor-page,
+  .idea-editor-actions {
+    padding-inline: var(--s3);
+  }
+  .idea-editor-page {
+    padding-block: var(--s3);
+  }
+}
+@media (pointer: coarse) {
+  .idea-editor-actions .btn,
+  .idea-editor-page :is(input, textarea) {
+    min-height: 44px;
+  }
+  .idea-editor-page :is(input, textarea, .idea-editor-body) {
+    font-size: 16px;
+  }
+}

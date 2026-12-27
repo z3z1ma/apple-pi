@@ -1,0 +1,307 @@
+.ideas-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  container: ideas / inline-size;
+  overflow-wrap: anywhere;
+  position: relative;
+  --inset: clamp(var(--s4), 4cqi, 48px);
+}
+.ideas-surface[hidden] {
+  display: none;
+}
+.ideas-scroll {
+  flex: 1;
+  overflow: auto;
+  min-width: 0;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--s5);
+}
+.ideas-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ideas-tools h1,
+.ideas-bar > span,
+.ideas-note .ideas-tools button:first-child {
+  margin-right: auto;
+}
+.ideas-bar {
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.ideas-bar > span,
+.ideas-byline,
+.ideas-surface small {
+  font: 400 var(--mono)/1.5 var(--f-mono);
+  color: var(--fg-3);
+}
+.ideas-library {
+  max-width: 52rem;
+  margin: auto;
+  padding: var(--s6) var(--inset);
+}
+.ideas-library h1 {
+  font-size: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.ideas-library input {
+  width: 100%;
+  margin-block: var(--s3) var(--s5);
+}
+.ideas-list > button,
+.ideas-version {
+  display: grid;
+  width: 100%;
+  gap: var(--s2);
+  text-align: left;
+  color: var(--fg);
+  padding: var(--s4) var(--s2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  line-height: 1.5;
+}
+.ideas-list > button {
+  border-top: 1px solid var(--line);
+}
+.ideas-list > button:hover,
+.ideas-version:hover {
+  background: var(--bg-2);
+}
+.ideas-version[aria-current="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+.ideas-list strong {
+  font-size: var(--sans-l);
+  font-weight: 550;
+}
+.ideas-list span {
+  color: var(--fg-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ideas-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 26%);
+  gap: 5cqi;
+  margin: auto;
+  max-width: 74rem;
+  padding: var(--inset) var(--inset) var(--s6);
+  align-items: start;
+}
+.ideas-article {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.55;
+}
+.ideas-article > h1 {
+  font-size: clamp(28px, 4.4cqi, 48px);
+  font-weight: 580;
+  letter-spacing: -0.05em;
+  line-height: 1.12;
+  margin: var(--s3) 0;
+  text-wrap: balance;
+}
+.ideas-summary {
+  font-size: clamp(17px, 2cqi, 21px);
+  line-height: 1.42;
+  letter-spacing: -0.018em;
+  text-wrap: pretty;
+  color: var(--fg-2);
+  margin: 0 0 var(--s4);
+}
+.ideas-outline {
+  margin-block: var(--s3) var(--s5);
+  border-block: 1px solid var(--line);
+}
+.ideas-outline > div {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--s2);
+}
+.ideas-outline .link {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ideas-prose.md {
+  font-size: clamp(16px, 1.75cqi, 18px);
+  line-height: 1.62;
+  letter-spacing: -0.008em;
+  gap: var(--s4);
+}
+.ideas-prose.md > p {
+  text-wrap: pretty;
+}
+.ideas-prose.md > :is(h1, h2, h3) {
+  font-size: clamp(20px, 2.3cqi, 26px);
+  line-height: 1.26;
+  letter-spacing: -0.028em;
+  margin-top: var(--s5);
+}
+.ideas-prose.md > h3 {
+  font-size: 1.08em;
+}
+.ideas-with-abstract.md > h2:first-child,
+.ideas-with-abstract.md > h2:first-child + p {
+  border-inline-start: 2px solid var(--cyan);
+  padding-inline-start: clamp(var(--s3), 2cqi, var(--s5));
+}
+.ideas-with-abstract.md > h2:first-child {
+  margin: 0 0 calc(-1 * var(--s4));
+  padding-bottom: var(--s2);
+  font: 550 var(--sans-l)/1.4 var(--f-sans);
+  letter-spacing: normal;
+}
+.ideas-prose.md > .drawing + p:has(> em:first-child) {
+  color: var(--fg-2);
+  font-size: var(--sans-l);
+  line-height: 1.5;
+  margin-bottom: var(--s2);
+}
+.ideas-prose.md > .drawing + p > em:first-child {
+  font-style: normal;
+  color: var(--fg);
+  font-weight: 550;
+}
+.ideas-prose.md > table {
+  font-size: var(--sans-l);
+}
+.ideas-byline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.ideas-article footer {
+  border-top: 1px solid var(--line);
+  margin-block: var(--s6);
+  padding-top: var(--s4);
+  justify-content: space-between;
+}
+.ideas-side {
+  position: sticky;
+  top: var(--s4);
+  min-width: 0;
+  max-height: calc(100dvh - 12rem);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-inline: var(--s1);
+}
+.ideas-margin h2 {
+  font-size: var(--sans-l);
+  font-weight: 550;
+  margin: 0 0 var(--s3);
+}
+.ideas-margin {
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.ideas-margin details {
+  border-bottom: 1px solid var(--line);
+}
+.ideas-margin details[open] {
+  padding-bottom: var(--s3);
+}
+.ideas-margin summary,
+.ideas-outline summary {
+  font-size: var(--sans);
+  font-weight: 500;
+  color: var(--fg);
+  padding-block: var(--s3);
+  cursor: pointer;
+}
+.ideas-margin > button {
+  margin-block: var(--s4);
+}
+.ideas-comment {
+  margin-top: var(--s4);
+}
+.ideas-comment p,
+.ideas-note blockquote {
+  white-space: pre-wrap;
+  color: var(--fg);
+}
+.ideas-selection {
+  position: absolute;
+  bottom: var(--s4);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-float);
+  box-shadow: var(--shadow);
+  padding: var(--s2);
+  width: max-content;
+  max-width: 100%;
+  border-radius: var(--control-radius);
+  z-index: 1;
+}
+.ideas-note {
+  width: min(92vw, 30rem);
+  padding: var(--s5);
+  overflow-wrap: anywhere;
+}
+.ideas-note textarea {
+  min-height: 8em;
+  width: 100%;
+}
+.ideas-note blockquote {
+  margin: 0;
+  padding-inline: var(--s3);
+  border-left: 2px solid var(--line-2);
+  max-height: 24vh;
+  overflow: auto;
+}
+.ideas-jump {
+  display: none;
+}
+@container ideas (width < 54rem) {
+  .ideas-spread {
+    display: block;
+    max-width: 46rem;
+  }
+  .ideas-side {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding-bottom: var(--s6);
+  }
+  .ideas-jump {
+    display: block;
+    flex: none;
+    font: 500 var(--sans)/1.4 var(--f-sans);
+  }
+  .ideas-bar {
+    gap: var(--s2);
+  }
+}
+@container ideas (width < 26rem) {
+  .ideas-bar > span {
+    display: none;
+  }
+  .ideas-bar > button:first-child {
+    margin-right: auto;
+  }
+}
+@media (pointer: coarse) {
+  .ideas-surface {
+    --control-height: 44px;
+  }
+  .ideas-jump,
+  .ideas-outline button,
+  .ideas-tools button,
+  .ideas-margin button {
+    min-height: var(--control-height);
+  }
+}

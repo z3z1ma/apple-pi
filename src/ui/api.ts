@@ -970,8 +970,20 @@ const stopping = (name: string | null, request: Promise<unknown>) => (
   dispatchEvent(new CustomEvent("stop", { detail: { name, request } })),
   request
 );
-export const stopTrajectory = (name: string) =>
-  stopping(name, operation("agent_control", { action: "stop", names: [name] }));
+// Address the reviewed agent by UUID when known; keep its name in the shell receipt.
+// A lost response must not announce a successful Stop.
+async function stopAgent(name: string, id?: string) {
+  const result = await operation("agent_control", { action: "stop", names: [id ?? name] }).catch(() => undefined);
+  if (result === null) return null; // The host refusal was already shown.
+  if (
+    Array.isArray(result?.agents) &&
+    result.agents.some((agent) => (id ? agent?.id === id : agent?.name === name || agent?.id === name))
+  )
+    return result;
+  showRefusal(`Couldn’t confirm Stop for ${name}. Check its activity before trying again.`);
+  return null;
+}
+export const stopTrajectory = (name: string, id?: string) => stopping(name, stopAgent(name, id));
 export function retire(name: string, expected_ids: string[], peer?: string) {
   const params = { action: "retire", names: [name], expected_ids };
   return peer === undefined ? operation("agent_control", params) : peerOperation(peer, "agent_control", params);

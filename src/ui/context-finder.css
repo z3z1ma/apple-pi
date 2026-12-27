@@ -67,6 +67,7 @@ dialog.context-finder {
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 .finder-preview {
+  overflow-wrap: anywhere;
   padding: var(--s4);
   background: var(--bg);
   border-top: 1px solid var(--line);

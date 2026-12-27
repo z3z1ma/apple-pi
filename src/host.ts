@@ -1,3 +1,4 @@
+import { ideaOperation } from "./idea-operation.ts";
 import { stateOperation } from "./state-operation.ts";
 import { claimOperation } from "./claim-operation.ts";
 import { contextRepair, contextRefusal, type RepairSession } from "./context-repair.ts";
@@ -1105,6 +1106,7 @@ export async function createHost({
     }),
     network.send,
     stateOperation(store, emitState),
+    ideaOperation(store, emitState),
     claimOperation(store, emitState),
     ...tasks.operations,
     elicitationOperation(

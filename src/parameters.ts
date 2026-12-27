@@ -173,6 +173,17 @@ export const taskFields: Record<(typeof actions)[number], Fields> = {
   ready: none,
   results: none,
 };
+export const ideaFields = {
+  list: { required: [], optional: ["task"] },
+  read: { required: ["ref"], optional: [] },
+  publish: {
+    required: ["slug", "title", "markdown", "expected"],
+    optional: ["summary", "change", "questions", "refs", "parent"],
+  },
+} satisfies Record<string, Fields>;
+export function ideaFieldError(input: Record<string, unknown>, action: keyof typeof ideaFields) {
+  return fields(input, ideaFields[action]);
+}
 function fields(input: Record<string, unknown>, { required, optional }: Fields) {
   const missing = required.find((key) => !Object.hasOwn(input, key));
   if (missing) return `Missing required field: ${missing}.`;

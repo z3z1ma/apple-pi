@@ -83,9 +83,10 @@ import {
   usePublishPromptRoot,
 } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
-import { go, paths, codebaseAgent, setParam, place, revealMain } from "./route.ts";
+import { go, paths, ideaReference, codebaseAgent, setParam, place, revealMain } from "./route.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { FEW } from "./record-facts.ts";
+import { ideaRef } from "../core/ideas.ts";
 import { parseStateRef } from "../core/state-ref.ts";
 import { refPattern } from "./words.tsx";
 import "./composer.css";
@@ -239,11 +240,17 @@ function pastedReferences(text: string) {
   const refs: string[] = [];
   for (const line of lines) {
     if (!line || /\s/.test(line)) return null;
-    const ref = isRef(line) ? line : linkedRef(line);
+    const ref = isRef(line) ? line : (linkedEdition(line) ?? linkedRef(line));
     if (!ref) return null;
     refs.push(ref);
   }
   return refs;
+}
+
+// Keep live and section links as prose: a whole-edition pin would change their meaning.
+function linkedEdition(text: string) {
+  const idea = ideaReference(text);
+  return idea?.slug && idea.revision && !idea.section ? ideaRef(idea.slug, idea.revision) : null;
 }
 
 // A link to an entry, an output line, a file or a view of this interface, as the exact reference it shows.

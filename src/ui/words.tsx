@@ -8,7 +8,7 @@ import * as api from "./api.ts";
 import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
 import { RefChip, WebLink, isRef, Saying } from "./ref-chip.tsx";
 export { RefChip, RefName } from "./ref-chip.tsx";
-import { canvasReferencePath, openSplit, workspaceHref } from "./route.ts";
+import { ideaLabel, ideaReference, paths, canvasReferencePath, openSplit, workspaceHref } from "./route.ts";
 import { RefFace } from "./ref-face.tsx";
 import { InlineViewNumber } from "./reading-place.ts";
 import { InlineRenderer, type Said } from "./render-context.ts";
@@ -85,16 +85,23 @@ function rehypeTypingCaret() {
   };
 }
 
+function workspaceLink(href: string) {
+  const idea = href.includes("/ideas") && ideaReference(href);
+  if (idea) return { path: paths.ideas(idea.slug, idea.revision, idea.section), label: ideaLabel(idea) };
+  const canvas = href.includes("/canvas/") && canvasReferencePath(href);
+  return canvas && { path: canvas, label: "Canvas region" };
+}
+
 const components: Components = {
   a: ({ href = "", children }) => {
     if (isRef(href)) return <RefChip value={href} />;
-    const canvas = href.includes("/canvas/") && canvasReferencePath(href);
-    if (canvas)
+    const target = workspaceLink(href);
+    if (target)
       return (
         <a
           className="ref external-ref"
-          href={workspaceHref(canvas)}
-          title={canvas}
+          href={workspaceHref(target.path)}
+          title={target.path}
           onPointerDown={(event) => event.stopPropagation()}
           onContextMenu={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
@@ -102,10 +109,10 @@ const components: Components = {
             event.stopPropagation();
             if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             event.preventDefault();
-            openSplit(canvas);
+            openSplit(target.path);
           }}
         >
-          <RefFace value="view:">{children === href ? "Canvas region" : children}</RefFace>
+          <RefFace value="view:">{children === href ? target.label : children}</RefFace>
         </a>
       );
     if (/^https?:\/\//i.test(href)) return <WebLink href={href}>{children}</WebLink>;

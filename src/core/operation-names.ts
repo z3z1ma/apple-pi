@@ -10,6 +10,7 @@ export const sharedToolNames: readonly string[] = [
   "introspect",
   "select",
   "state",
+  "idea",
   "lock",
   "task_create",
   "task",

@@ -106,6 +106,7 @@ import {
   SupervisorGlyph,
   GitGlyph,
   CanvasGlyph,
+  IdeasGlyph,
   HumanMark,
   Mark,
   PinGlyph,
@@ -2116,6 +2117,7 @@ function Navigation({
       "supervisor",
       "codebase",
       "changes",
+      "ideas",
       "canvas",
       "terminals",
       "browsers",
@@ -2226,6 +2228,17 @@ function Navigation({
       >
         <GitGlyph />
         <span className="rail-label">Git changes</span>
+      </Destination>
+    ),
+    ideas: localOwner() && (
+      <Destination
+        drag={nav.drag("ideas", paths.ideas())}
+        title="Ideas"
+        path={paths.ideas()}
+        current={place.view === "ideas"}
+      >
+        <IdeasGlyph />
+        <span className="rail-label">Ideas</span>
       </Destination>
     ),
     canvas: (

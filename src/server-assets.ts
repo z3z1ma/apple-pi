@@ -1,4 +1,5 @@
 // Public UI assets and isolated frame documents. The caller has already checked the request origin.
+import { parseIdeaPath } from "./core/idea-path.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -36,7 +37,8 @@ const files: Record<string, Asset> = {
 // Each view of the workspace has its own address, and every one of them is the same page.
 export const staticFile = (path: string): Asset | undefined =>
   files[path] ??
-  (/^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|changes|files|canvas(?:\/[^/]+)?)$/.test(
+  (parseIdeaPath(path) ||
+  /^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|changes|files|canvas(?:\/[^/]+)?)$/.test(
     path,
   )
     ? page

@@ -18,6 +18,7 @@ import { taskRegisterLabel } from "./task-register-scopes.tsx";
 import { focusSplitWriting, WorkspacePane } from "./workspace-pane.tsx";
 import {
   canvasTarget,
+  ideaLabel,
   chooseSplit,
   closeSide,
   go,
@@ -772,10 +773,23 @@ function canvasTabLabel(path: string, id?: string) {
 function routeTab(path: string, state?: HostState, directory?: NetworkDirectory) {
   const target = readPlace(path.split("?")[0]);
   switch (target.view) {
+    case "ideas":
+      return ideaLabel(target);
     case "canvas":
       return canvasTabLabel(path, target.id);
     case "tasks":
       return taskRegisterLabel(new URL(path, location.origin).searchParams);
+    default:
+      return recordTab(target, state, directory);
+  }
+}
+
+function recordTab(
+  target: Exclude<Place, { view: "ideas" | "canvas" | "tasks" }>,
+  state?: HostState,
+  directory?: NetworkDirectory,
+) {
+  switch (target.view) {
     case "observation":
       return `Observation #${target.id}`;
     case "task":

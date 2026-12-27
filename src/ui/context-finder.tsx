@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { PAGE, replies, taskMessages, type HostState } from "./api.ts";
-import { session } from "./identity.ts";
+import { listIdeas } from "./idea-api.ts";
+import { localOwner, session } from "./identity.ts";
 import { RefPreview } from "./ref-chip.tsx";
 import { Mark } from "./marks.tsx";
 import { useSearch, type Hit } from "./workspace-search.ts";
@@ -17,6 +18,7 @@ type Choice = {
   match: string;
   after: string;
   body?: string;
+  summary?: string;
   offset?: number;
 };
 
@@ -67,6 +69,7 @@ function toggle(selected: Map<string, Choice>, item: Choice) {
 }
 
 type Source = { key: string; label: string; id: string; name: string };
+const ideas: Source = { key: "ideas", label: "Ideas", id: "ideas", name: "Ideas" };
 function sources(state: HostState) {
   const agents = state.trajectories
     .map(({ id, name }) => ({ key: `agent:${id}`, label: name, id, name }))
@@ -77,8 +80,25 @@ function sources(state: HostState) {
   return { agents, tasks };
 }
 
-type Collection = { items: Choice[]; before?: number | undefined };
+type Collection = { items: Choice[]; caption?: string; before?: number | undefined };
 async function load(source: Source, before?: number): Promise<Collection> {
+  if (source === ideas) {
+    const heads = await listIdeas();
+    return {
+      caption: "latest editions",
+      items: heads.map(({ ref, revision, created_at, title, summary }) => ({
+        ref,
+        agent: null,
+        label: `Idea · revision ${revision}`,
+        at: created_at,
+        before: "",
+        match: "",
+        after: title,
+        body: title,
+        summary,
+      })),
+    };
+  }
   if (source.key.startsWith("task:")) {
     const messages = await taskMessages(Number(source.id));
     return {
@@ -187,13 +207,16 @@ function useResults(scope: string, source: Source | undefined, query: string, li
   const { loading, error } = global ? { loading: search.searching, error: search.error } : collection;
   return { results, more, older, loading, error, collection, global, loaded };
 }
+function shown(count: number, caption = "newest first") {
+  return `${count} shown · ${caption}`;
+}
 function status({ loading, error, global, results, loaded }: ReturnType<typeof useResults>, query: string) {
   if (loading) return "Searching…";
   if (error) return "Could not load results";
-  if (global) return results.length ? `${results.length} shown · newest first` : "No matches · try a word start";
-  if (loaded?.before !== undefined) return `${results.length} shown · ${loaded.items.length} replies loaded`;
+  if (global) return results.length ? shown(results.length) : "No matches · try a word start";
+  if (loaded?.before !== undefined) return shown(results.length, `${loaded.items.length} replies loaded`);
   if (!results.length) return query ? "No matches" : "Nothing here yet";
-  return loaded ? `${results.length} shown · newest first` : "Latest replies · one per agent";
+  return loaded ? shown(results.length, loaded.caption) : "Latest replies · one per agent";
 }
 
 const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -331,6 +354,7 @@ function Preview({
             <RefPreview value={item.ref} />
           </>
         )}
+        {item.summary && <p>{item.summary}</p>}
       </div>
       <footer>
         <span>Esc to return</span>
@@ -368,7 +392,10 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
   const [selected, setSelected] = useState(new Map<string, Choice>());
   const query = text.trim();
   const source = useMemo(
-    () => options.agents.find((x) => x.key === scope) ?? options.tasks.find((x) => x.key === scope),
+    () =>
+      scope === ideas.key
+        ? ideas
+        : (options.agents.find((x) => x.key === scope) ?? options.tasks.find((x) => x.key === scope)),
     [options, scope],
   );
   const search = useResults(scope, source, query, limit, recent);
@@ -444,6 +471,7 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
         }}
       >
         {owner && <option value="workspace">Workspace</option>}
+        {localOwner() && <option value={ideas.key}>{ideas.label}</option>}
         <option value="latest">Latest replies</option>
         <optgroup label="Agent replies">
           {options.agents.map((s) => (
@@ -470,7 +498,7 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
         <input
           ref={field}
           role="combobox"
-          aria-label="Search conversations and tasks"
+          aria-label={source === ideas ? "Search idea titles" : "Search conversations and tasks"}
           aria-expanded="true"
           aria-controls={id}
           aria-autocomplete="list"
@@ -478,11 +506,13 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
           autoComplete="off"
           spellCheck={false}
           placeholder={
-            scope === "workspace"
-              ? "Search conversations and tasks…"
-              : scope.startsWith("agent:")
-                ? "Filter loaded replies…"
-                : "Filter by text or agent…"
+            source === ideas
+              ? "Search idea titles…"
+              : scope === "workspace"
+                ? "Search conversations and tasks…"
+                : scope.startsWith("agent:")
+                  ? "Filter loaded replies…"
+                  : "Filter by text or agent…"
           }
           value={text}
           onKeyDown={onKey}
@@ -534,6 +564,18 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
               />
             ))}
           </ul>
+          {!reviewing && source === ideas && search.collection.error && (
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => {
+                search.collection.next();
+                field.current?.focus();
+              }}
+            >
+              Retry
+            </button>
+          )}
           {!reviewing && (search.more || search.older) && (
             <button type="button" className="btn small" disabled={search.loading} onClick={more}>
               {search.older ? "Load older replies" : "Show more"}

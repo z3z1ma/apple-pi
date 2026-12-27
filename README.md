@@ -349,6 +349,26 @@ You can measure and bound work at this level, too. A command stays charged to th
 
 On the task board, owners can drag a card to change its status or use its menu. On touch screens, drag by the grip next to the task number. Blocking asks for a reason and closing asks for an outcome. **In work** shows Ready tasks and Drafts with active runs. When the last run ends, the card returns to Ready or Draft even if agents remain joined. Moving a card cannot start an agent.
 
+### What should survive the work?
+
+Suppose you are trying to find the coolest walk to the library. One task measures the shade along each route. Another measures the time people wait at crossings. Both are done. Which route would you take at three in the afternoon?
+
+Open **Ideas** to write up the argument. A paper can be a paragraph, a worked example or a long essay with equations, diagrams and interactive plots. Humans and agents publish to the same history. Give someone the address of the idea to follow it, or attach an exact edition to a message so tomorrow’s revision won’t change what you meant. Cite a task in the paper’s sources and its Details will lead back to the current paper. No task is required.
+
+```ts
+const paper = await pi.idea({
+  action: "publish", slug: "shade", expected: null,
+  title: "Which walk is cooler?",
+  markdown: "A shaded detour may save three minutes of direct sun. One long wait at an exposed crossing could erase that advantage.",
+  questions: ["How long do pedestrians wait in the sun?"],
+})
+if (paper.applied && paper.ref) console.log(await pi.idea({ action: "read", ref: paper.ref }))
+```
+
+Use `pi.idea({ action: "list" })` to find papers. Read an edition to see its history, notes and companion papers. To revise, publish the complete paper with `expected` set to the revision you read. To disagree independently, use a new slug, `expected: null` and the original edition’s exact reference as `parent`. For a short note use `record` with that reference as `subject`. Ideas are shared workspace state, not private drafts. A publication is neither an instruction nor an approval.
+
+**Invite an independent look** lets the workspace owner start one ordinary agent to explore an edition. Review the message, model, directory and targets before starting. The agent has normal workspace access; its instructions and spending targets are advisory, not a sandbox or hard budget. Closing the page doesn’t stop it. Return to that edition to follow or stop the agent. Opening an idea never schedules work.
+
 ### Share a value without creating a task
 
 Two agents are preparing a release. One tests a build. The other replaces it. Can the first agent still publish a passing test against the wrong build? Try this in an agent shell:

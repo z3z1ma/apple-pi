@@ -76,8 +76,32 @@
 .task-detail h2 {
   font: 600 var(--sans-l)/1.4 var(--f-sans);
 }
+.task-detail .view-facts-host dt {
+  max-width: none;
+}
 .task-detail .view-facts-host dd {
   overflow-wrap: anywhere;
+}
+.task-ideas {
+  display: grid;
+  gap: var(--s2);
+}
+.task-ideas .link {
+  white-space: normal;
+  min-height: var(--control-height);
+  text-align: left;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+@media (pointer: coarse) {
+  .task-ideas .link {
+    min-height: 44px;
+  }
+}
+.task-ideas span {
+  font: 400 var(--mono-s)/1.4 var(--f-mono);
+  color: var(--fg-2);
+  white-space: nowrap;
 }
 .task-bar .status-fact {
   font: 400 var(--sans-s)/1.5 var(--f-sans);

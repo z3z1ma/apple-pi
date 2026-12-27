@@ -1,3 +1,4 @@
+import { parseIdeaRef } from "../core/ideas.ts";
 import { parseStateRef } from "../core/state-ref.ts";
 import {
   createContext,
@@ -211,9 +212,11 @@ function label(parsed: Parsed, owner: Awaited<ReturnType<typeof ownerOf>> | unde
       </>
     );
   }
-  return simpleLabel(value);
+  return stateLabel(value) ?? simpleLabel(value);
 }
-function simpleLabel(value: string) {
+function stateLabel(value: string) {
+  const idea = parseIdeaRef(value);
+  if (idea) return `Idea · ${compact(idea.slug, 54)} · ${idea.revision ? `r${idea.revision}` : "latest"}`;
   const state = parseStateRef(value);
   if (state)
     return (
@@ -224,6 +227,9 @@ function simpleLabel(value: string) {
         <bdi>{compact(state.key, 54)}</bdi> · {state.revision ? `r${state.revision}` : "latest"}
       </>
     );
+  return null;
+}
+function simpleLabel(value: string) {
   if (decisionRef.test(value))
     return `${value.startsWith("consultation:") ? "Consultation" : "Decision"} #${value.split(":")[1]}`;
   if (completionRef.test(value)) return `Task #${value.slice(5).replace("@", " · completion #")}`;

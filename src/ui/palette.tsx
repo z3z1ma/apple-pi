@@ -40,6 +40,7 @@ import {
   DecisionsGlyph,
   SupervisorGlyph,
   CanvasGlyph,
+  IdeasGlyph,
   CodebaseGlyph,
   GitGlyph,
   SideGlyph,
@@ -595,6 +596,14 @@ function recordLines(navigate: (path: string) => void): Line[] {
   if (!localOwner()) return [];
   return [
     {
+      id: "ideas",
+      group: "Go",
+      label: "Ideas",
+      sub: "Read workspace papers and their revisions",
+      alias: "paper proposal library",
+      ...destination(navigate, paths.ideas()),
+    },
+    {
       id: "supervisor",
       group: "Go",
       label: "Supervisor",
@@ -1056,6 +1065,7 @@ const placeGlyphs = new Map([
   ["decisions", DecisionsGlyph],
   ["supervisor", SupervisorGlyph],
   ["canvas", CanvasGlyph],
+  ["ideas", IdeasGlyph],
   ["codebase", CodebaseGlyph],
   ["git-changes", GitGlyph],
   ["side-views", SideGlyph],

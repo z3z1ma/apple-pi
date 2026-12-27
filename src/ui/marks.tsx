@@ -151,6 +151,14 @@ export function SupervisorGlyph() {
   );
 }
 
+export function IdeasGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6 12c0-2-3-2.5-3-6a5 5 0 0 1 10 0c0 3.5-3 4-3 6ZM6.75 14.5h2.5M8 12V8L6.5 6.5M8 8l1.5-1.5" />
+    </svg>
+  );
+}
+
 export function CanvasGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

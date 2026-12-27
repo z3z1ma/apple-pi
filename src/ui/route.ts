@@ -1,3 +1,5 @@
+import { parseIdeaPath } from "../core/idea-path.ts";
+import { ideaRef, ideaSlug, parseIdeaRef } from "../core/ideas.ts";
 import { canvasIdPattern, canvasRegion, type Box, type CanvasRef } from "../core/canvas.ts";
 import { newSlot, sideState, slotHistory, refreshSide, writeSlots, type SideSlot } from "./side-slots.ts";
 import { networkPeer } from "./network-scope.ts";
@@ -28,6 +30,7 @@ export type Place =
   | { view: "timeline" }
   | { view: "tasks" }
   | { view: "network"; address: string }
+  | { view: "ideas"; slug?: string; revision?: number; section?: string }
   | { view: "canvas"; id?: string }
   | { view: "changes" }
   | { view: "codebase" }
@@ -80,6 +83,7 @@ export const paths = {
   tasks: "/tasks",
   remote: (address: string, path?: string) => `/network/${enc(address)}${path ? `?remote=${enc(path)}` : ""}`,
   canvas: canvasPath,
+  ideas: ideaPath,
   changes: "/changes",
   codebase: "/files",
   decisions: "/decisions",
@@ -109,7 +113,33 @@ export function place(path = location.pathname): Place {
   const detail = matchDetail(path);
   if (detail) return detail;
   if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };
-  return decisionPlace(path) ?? sharedPlace(path);
+  return parseIdeaPath(path) ?? decisionPlace(path) ?? sharedPlace(path);
+}
+
+function ideaPath(slug?: string, revision?: number, section?: string) {
+  if (slug === undefined && revision === undefined && section === undefined) return "/ideas";
+  if (!slug || (section !== undefined && !ideaSlug.test(section))) throw new Error("Invalid idea link.");
+  const path = ideaRef(slug, revision).slice("state:workspace".length);
+  return section ? `${path}/${section}` : path;
+}
+
+export function ideaLabel({ slug, revision, section }: Extract<Place, { view: "ideas" }>) {
+  if (!slug) return "Ideas";
+  return `${slug}${revision ? ` @${revision}` : ""}${section ? ` · ${section}` : ""}`;
+}
+
+export function ideaLink(slug: string, revision?: number, section?: string) {
+  return shareOrigin() + workspaceHref(ideaPath(slug, revision, section));
+}
+
+export function ideaReference(value: string): Extract<Place, { view: "ideas" }> | null {
+  if (networkPeer) return null;
+  // Match the complete copied or relative URL; never normalize malformed paths,
+  // strip a panel or reinterpret a different workspace's revision locally.
+  for (const origin of ["", location.origin, shareOrigin()]) {
+    if (value.startsWith(`${origin}/ideas`)) return parseIdeaPath(value.slice(origin.length));
+  }
+  return null;
 }
 
 function canvasPath(id?: string, revision?: number, box?: Box, ids?: readonly string[]) {
@@ -198,6 +228,8 @@ export function canvasReferencePath(value: string) {
 
 // Only unqualified local addresses may open a local record.
 export function referencePath(ref: string): string | undefined {
+  const idea = parseIdeaRef(ref);
+  if (idea) return paths.ideas(idea.slug, idea.revision);
   const record = /^(run|observation|task):([1-9]\d*)$/.exec(ref);
   if (!record) return decisionPath(ref);
   const id = Number(record[2]);

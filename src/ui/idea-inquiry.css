@@ -1,0 +1,84 @@
+.idea-inquiry {
+  font: 400 var(--sans)/1.5 var(--f-sans);
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+  @media (pointer: coarse) {
+    --control-height: 44px;
+  }
+}
+.idea-invite > summary {
+  color: var(--fg);
+  font-weight: 500;
+}
+.idea-invite > form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  max-width: var(--prose);
+  padding: var(--s1) var(--s2) var(--s3);
+}
+.idea-invite form > button {
+  justify-self: start;
+}
+.idea-invite details p {
+  white-space: pre-line;
+  padding-inline-start: var(--s3);
+  border-inline-start: 2px solid var(--line);
+  color: var(--fg);
+}
+.idea-destination,
+.idea-inquirer small {
+  font: 400 var(--mono-s)/1.6 var(--f-mono);
+  color: var(--fg-3);
+  display: block;
+}
+.idea-targets {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex-wrap: wrap;
+}
+.idea-targets label {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 10rem;
+  gap: var(--s1);
+}
+.idea-inquirer {
+  display: grid;
+  grid-template-columns: fit-content(42%) minmax(0, 1fr) auto;
+  column-gap: var(--s3);
+  align-items: center;
+  padding-block: var(--s1);
+}
+.idea-inquirer .stop {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+.idea-inquirer small {
+  grid-column: 2;
+}
+@container (width < 23rem) {
+  .idea-inquirer .stop {
+    grid-row: 1;
+  }
+  .idea-inquirer small {
+    grid-column: 1 / -1;
+  }
+}
+.idea-inquiry .link {
+  color: var(--fg);
+  white-space: normal;
+  min-height: var(--control-height);
+}
+.idea-inquirer .link {
+  grid-row: 1 / 3;
+  @container (width < 23rem) {
+    grid-row: 1;
+  }
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--icon-label-gap);
+}

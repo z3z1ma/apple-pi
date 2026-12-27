@@ -110,6 +110,7 @@ import { MachineDialog } from "./remote-start.tsx";
 import { BrowserView } from "./browser.tsx";
 import { SessionIndex } from "./session-index.tsx";
 import { TerminalView } from "./terminal.tsx";
+import { Ideas } from "./ideas.tsx";
 import { DecisionsPage } from "./decision-history.tsx";
 import { Supervisor } from "./supervisor.tsx";
 import { ObservationDetail } from "./observations.tsx";
@@ -408,15 +409,15 @@ function renderSharedPlace(
   return renderWorkspaceRecords(place, state, needs);
 }
 
+function ownerRecord(place: Extract<Place, { view: "ideas" | "supervisor" }>, state: HostState) {
+  if (!localOwner()) return <p className="empty">Only local workspace owners can open this page.</p>;
+  return place.view === "ideas" ? <Ideas place={place} state={state} /> : <Supervisor state={state} id={place.id} />;
+}
+
 function renderWorkspaceRecords(place: Place, state: HostState, needs: PlaceViewProps["needs"]) {
   if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
   if (place.view === "decisions") return <DecisionsPage state={state} decision={place.decision} />;
-  if (place.view === "supervisor")
-    return localOwner() ? (
-      <Supervisor state={state} id={place.id} />
-    ) : (
-      <p className="empty">Supervisor is available to local workspace owners.</p>
-    );
+  if (place.view === "ideas" || place.view === "supervisor") return ownerRecord(place, state);
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;

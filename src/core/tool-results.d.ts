@@ -287,6 +287,40 @@ export type MatchedLeaf =
   | { task_result: Omit<TaskCompletion, "refs"> & { host?: string } }
   | { run_completion: RunCompletion };
 
+export interface IdeaSummary {
+  slug: string;
+  title: string;
+  summary: string;
+  ref: string;
+  revision: number;
+  author: string | null;
+  created_at: string;
+  change: string;
+  parent?: string;
+}
+export interface IdeaEdition extends IdeaSummary {
+  markdown: string;
+  refs: string[];
+  questions: string[];
+}
+export interface IdeaNote {
+  id: number;
+  body: string;
+  author: string | null;
+  created_at: string;
+  refs: string[];
+}
+type IdeaResults = {
+  list: { ideas: IdeaSummary[] };
+  read: {
+    edition: IdeaEdition;
+    history: (IdeaSummary & { noteCount: number; contributionCount: number })[];
+    notes: IdeaNote[];
+    contributions: IdeaSummary[];
+    head: string | null;
+  };
+  publish: { applied: boolean; edition: IdeaEdition | null; ref?: string };
+};
 /** Successful shared tool calls with full JSON results, not model previews. */
 export interface ToolResults {
   peers: { text: string } & ({ hosts: PeerHost[]; online: boolean } | { claim: PeerClaim | null });
@@ -295,6 +329,7 @@ export interface ToolResults {
   send: { text: string } & SendResult;
   introspect: { text: string; columns: string[]; rows: SqlCell[][] };
   select: { text: string; reason: SelectReason };
+  idea: { text: string } & IdeaResults[keyof IdeaResults];
   state: { text: string } & StateResult;
   lock: { text: string } & LockResult;
   task_create: { text: string; ref: string; id: number; dir: string; file: string; workspace: string };
@@ -450,6 +485,9 @@ type LockFor<I, R = ToolResults["lock"]> = I extends { transfer_to: string }
 type ByField<I, K extends string, R, Match> =
   I extends Record<K, string> ? Extract<R, Match> : K extends keyof I ? R : Exclude<R, Match>;
 type SpecificResults<I> = {
+  idea: I extends { action: infer A extends keyof IdeaResults }
+    ? { text: string } & IdeaResults[A]
+    : ToolResults["idea"];
   state: StateFor<I>;
   send: SendFor<I>;
   lock: LockFor<I>;

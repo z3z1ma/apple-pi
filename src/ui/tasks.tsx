@@ -19,7 +19,8 @@ import { matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-na
 import { TaskEditor } from "./task-editor.tsx";
 import { movedAt, useTaskViews } from "./task-views.ts";
 import { paneGeneration } from "./pane.ts";
-import { session } from "./identity.ts";
+import { listIdeas } from "./idea-api.ts";
+import { localOwner, session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
 import { quiescenceWakeEstimate } from "./attentiveness.tsx";
 import { ActiveWork, TaskControls as AdmissionControls, TaskRecords } from "./task-coordination.tsx";
@@ -258,15 +259,46 @@ function StatusControl({ task }: { task: TaskInfo }) {
   );
 }
 
+function TaskIdeas({ id }: { id: number }) {
+  const { data, failed, retry } = useTaskRead(undefined, () => listIdeas(id), String(id), 0);
+  if (failed)
+    return (
+      <div role="status">
+        Could not load ideas.{" "}
+        <button className="link" onClick={retry}>
+          Retry
+        </button>
+      </div>
+    );
+  if (!data) return <span role="status">Loading ideas…</span>;
+  if (!data.length) return null;
+  return (
+    <div className="task-ideas">
+      <h3 className="label">Ideas citing this task</h3>
+      {data.map(({ ref, slug, title, revision }) => (
+        <button key={ref} className="link" title={ref} onClick={() => go(paths.ideas(slug, revision))}>
+          {title} <span>· revision {revision}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Keep provenance off the face, but always one click away.
 function TaskDetail({ task }: { task: TaskInfo }) {
   const id = `task-${useId()}`;
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button className="btn small" popoverTarget={id} aria-label={`About task ${task.id}`}>
         Details
       </button>
-      <div popover="auto" id={id} className="view-info-layer task-detail">
+      <div
+        popover="auto"
+        id={id}
+        className="view-info-layer task-detail"
+        onToggle={(e) => setOpen(e.newState === "open")}
+      >
         <h2>Task details</h2>
         <dl className="view-facts-host">
           <div>
@@ -294,6 +326,7 @@ function TaskDetail({ task }: { task: TaskInfo }) {
             </div>
           )}
         </dl>
+        {open && localOwner() && <TaskIdeas key={task.id} id={task.id} />}
       </div>
     </>
   );

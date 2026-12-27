@@ -3,6 +3,7 @@ import { installCitations } from "./work-citations.ts";
 import { checkAttachments, requireExpected } from "./revision-guards.ts";
 import { contextAccounting, contextAccountingSchema } from "./context-accounting.ts";
 import { contextRecoveries, recoverySchema } from "./context-recoveries.ts";
+import { ideaReader } from "./idea-read.ts";
 import { installTaskSummaries, taskSummaryReader } from "./task-summary-read.ts";
 import { installSystemStates, systemStates } from "./session-system.ts";
 import { installRecordHeaders, recordHeaders } from "./record-headers.ts";
@@ -557,6 +558,7 @@ CREATE TABLE IF NOT EXISTS observations (
   script_call_id INTEGER REFERENCES script_calls(id),
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS observations_subject ON observations(subject,id);
 CREATE INDEX IF NOT EXISTS observations_author ON observations (author_id, id);
 CREATE TABLE IF NOT EXISTS script_calls (
   -- Operations called by a script a trajectory launched, attributed to that trajectory, and the human's calls of
@@ -1848,6 +1850,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     bases,
     ...taskCompletion,
     ...stateStore(db, transaction),
+    ideas: ideaReader(db),
     ...claims,
     coordination: diagnostics,
     accounting,

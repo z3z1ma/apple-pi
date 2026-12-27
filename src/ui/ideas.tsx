@@ -1,0 +1,356 @@
+import { useContext, useEffect, useRef, useState } from "react";
+import { ideaRef, type IdeaSummary, type IdeaEdition } from "../core/ideas.ts";
+import type { HostState } from "./api.ts";
+import { listIdeas, readIdea } from "./idea-api.ts";
+import { IdeaEditor, Unpublished } from "./idea-editor.tsx";
+import { IdeaInquiry } from "./idea-inquiry.tsx";
+import { IdeaPaper, IdeaNotes } from "./idea-paper.tsx";
+import { Copy } from "./controls.tsx";
+import { Workspace } from "./views/host.tsx";
+import { InspectIdeaState } from "./reference-inspection.tsx";
+import { go, ideaLink, paths, type Place } from "./route.ts";
+import { RefChip } from "./words.tsx";
+import "./ideas.css";
+
+type Address = Extract<Place, { view: "ideas" }>;
+type Props = { place: Address; state: HostState };
+type Reading = Awaited<ReturnType<typeof readIdea>>;
+type Compose = Omit<React.ComponentProps<typeof IdeaEditor>, "onClose" | "onPublished">;
+type Write = (draft: Compose) => void;
+
+function usePapers<T>(fetch: (last: T | undefined) => Promise<T>) {
+  const [result, set] = useState<T>();
+  const [error, fail] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    fail("");
+    void fetch(result).then(
+      (value) => {
+        if (!stale) set(value);
+      },
+      () => {
+        if (!stale) fail("Unable to load this reading.");
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [refresh]);
+  const reload = () => setRefresh((r) => r + 1);
+  return {
+    result,
+    reload,
+    issue: error ? (
+      <p role="alert">
+        {error}{" "}
+        <button className="link" onClick={reload}>
+          Retry
+        </button>
+      </p>
+    ) : !result ? (
+      <p role="status">Reading…</p>
+    ) : null,
+  };
+}
+function byline(item: IdeaSummary) {
+  return `${item.author ?? "Human"} · ${item.created_at.slice(0, 10)} · r${item.revision}`;
+}
+function Papers({ papers }: { papers: IdeaSummary[] }) {
+  return (
+    <div className="ideas-list">
+      {papers.map((p) => (
+        <button type="button" key={p.ref} onClick={() => go(paths.ideas(p.slug, p.revision))}>
+          <strong>{p.title}</strong>
+          {p.summary && <span>{p.summary}</span>}
+          <small>{byline(p)}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+function Library({ write }: { write: Write }) {
+  const { result, issue, reload } = usePapers(() => listIdeas());
+  const [query, filter] = useState("");
+  const papers = result?.filter((p) =>
+    [p.title, p.summary, p.slug, p.author].join(" ").toLowerCase().includes(query.toLowerCase().trim()),
+  );
+  return (
+    <div className="ideas-scroll">
+      <section className="ideas-library">
+        <header className="ideas-tools">
+          <h1>Ideas</h1>
+          <button className="link" onClick={reload}>
+            Refresh
+          </button>
+          <button className="btn primary" onClick={() => write({})}>
+            New idea
+          </button>
+        </header>
+        <Unpublished open={(resume) => write({ resume })} />
+        {Boolean(result?.length) && (
+          <input
+            type="search"
+            aria-label="Find an idea"
+            placeholder="Find an idea or author"
+            value={query}
+            onChange={(e) => filter(e.target.value)}
+          />
+        )}
+        {issue}
+        {papers && !papers.length && (
+          <p>
+            {result?.length
+              ? "No matching papers."
+              : "Start with a question worth coming back to. A paper can be as short as a paragraph."}
+          </p>
+        )}
+        {papers && <Papers papers={papers} />}
+      </section>
+    </div>
+  );
+}
+function History({ reading }: { reading: Reading }) {
+  const { edition: e, history, head } = reading;
+  return (
+    <details>
+      <summary>Editions · {history.length}</summary>
+      {history.map((p) => (
+        <button
+          key={p.ref}
+          type="button"
+          className="ideas-version"
+          aria-current={p.ref === e.ref}
+          onClick={() => go(paths.ideas(p.slug, p.revision))}
+        >
+          <small>
+            {byline(p)}
+            {p.ref === head ? " · latest" : ""}
+          </small>
+          {p.change || p.title}
+          {(p.noteCount > 0 || p.contributionCount > 0) && (
+            <small>
+              Notes · {p.noteCount} · Other readings · {p.contributionCount}
+            </small>
+          )}
+        </button>
+      ))}
+    </details>
+  );
+}
+function Sources({ edition }: { edition: IdeaEdition }) {
+  const { state } = useContext(Workspace);
+  const tasks = edition.refs.filter((r) => /^task:\d+(@\d+)?$/.test(r));
+  const others = edition.refs.filter((r) => !tasks.includes(r));
+  return (
+    <>
+      {tasks.length > 0 && (
+        <details>
+          <summary>Tasks · {tasks.length}</summary>
+          {tasks.map((r) => {
+            const task = state?.tasks.find((t) => t.id === Number(r.slice(5).split("@")[0]));
+            return (
+              <p key={r}>
+                <RefChip value={r} /> {task?.title}
+              </p>
+            );
+          })}
+        </details>
+      )}
+      <details>
+        <summary>Sources · {others.length}</summary>
+        {others.map((r) => (
+          <p key={r}>
+            <RefChip value={r} />
+          </p>
+        ))}
+        <InspectIdeaState address={edition.ref} />
+      </details>
+    </>
+  );
+}
+function Margin({
+  reading,
+  state,
+  write,
+  refresh,
+}: {
+  reading: Reading;
+  state: HostState;
+  write: Write;
+  refresh: () => void;
+}) {
+  const { edition: e, contributions, notes } = reading;
+  const { annotate } = useContext(Workspace);
+  return (
+    <aside className="ideas-margin" aria-label="About this edition">
+      <h2>Explore this edition</h2>
+      <IdeaInquiry state={state} edition={e} />
+      <details>
+        <summary>Other readings · {contributions.length}</summary>
+        {e.parent && (
+          <p>
+            Responding to <RefChip value={e.parent} />
+          </p>
+        )}
+        <Papers papers={contributions} />
+        <button className="link" onClick={() => write({ parent: e.ref })}>
+          Write a companion paper
+        </button>
+      </details>
+      <details>
+        <summary>Open questions · {e.questions.length}</summary>
+        {e.questions.map((q, i) => (
+          <p key={i}>
+            {q}{" "}
+            <button className="link" onClick={() => annotate?.(q, [e.ref])}>
+              Discuss
+            </button>
+          </p>
+        ))}
+      </details>
+      <IdeaNotes edition={e} notes={notes} refresh={refresh} />
+      <History reading={reading} />
+      <Sources edition={e} />
+      <button type="button" className="link" onClick={refresh}>
+        Refresh notes & editions
+      </button>
+    </aside>
+  );
+}
+function Edition({
+  reading,
+  place,
+  state,
+  write,
+  refresh,
+}: { reading: Reading; write: Write; refresh: () => void } & Props) {
+  const { edition: e, head } = reading;
+  const { pick, focusComposer } = useContext(Workspace);
+  const margin = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <header className="ideas-tools ideas-bar">
+        <button className="link" onClick={() => go(paths.ideas())}>
+          ← Ideas
+        </button>
+        <span>r{e.revision}</span>
+        <Copy label="Copy edition link" value={ideaLink(e.slug, e.revision)} />
+        <button
+          className="btn"
+          onClick={() => {
+            if (pick(e.ref) !== false) focusComposer?.();
+          }}
+        >
+          Attach
+        </button>
+        {head === e.ref ? (
+          <button className="btn" onClick={() => write({ edition: e })}>
+            Revise
+          </button>
+        ) : (
+          head && (
+            <button className="btn" onClick={() => go(paths.ideas(e.slug, reading.history[0]?.revision))}>
+              Latest edition
+            </button>
+          )
+        )}
+      </header>
+      <div className="ideas-scroll">
+        <div className="ideas-spread">
+          <article className="ideas-article">
+            <div className="ideas-byline">
+              <span>
+                {byline(e)}
+                {head !== e.ref ? " · historical edition" : ""}
+              </span>
+              <button
+                className="link ideas-jump"
+                onClick={() => {
+                  margin.current?.scrollIntoView();
+                  margin.current?.focus({ preventScroll: true });
+                }}
+              >
+                Explore ↓
+              </button>
+            </div>
+            <h1>{e.title}</h1>
+            {e.summary && <p className="ideas-summary">{e.summary}</p>}
+            {e.parent && (
+              <p>
+                In response to <RefChip value={e.parent} />
+              </p>
+            )}
+            <IdeaPaper edition={e} section={place.section} refresh={refresh} />
+            <footer className="ideas-tools">
+              <button className="link" onClick={() => write({ parent: e.ref })}>
+                Write a companion paper
+              </button>
+              <button className="link" onClick={() => go(paths.ideas())}>
+                All ideas →
+              </button>
+            </footer>
+          </article>
+          <div className="ideas-side" ref={margin} tabIndex={-1}>
+            <Margin reading={reading} state={state} write={write} refresh={refresh} />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+function Reader({ place, state, write }: { write: Write } & Props) {
+  const ref = ideaRef(place.slug!, place.revision);
+  const { result, issue, reload } = usePapers<Reading>((last) => readIdea(last?.edition.ref ?? ref));
+  if (!result)
+    return (
+      <div className="ideas-scroll">
+        <section className="ideas-library">
+          <button className="link" onClick={() => go(paths.ideas())}>
+            ← Ideas
+          </button>
+          {issue}
+          <InspectIdeaState address={ref} />
+        </section>
+      </div>
+    );
+  return (
+    <>
+      {issue}
+      <Edition key={result.edition.ref} place={place} state={state} reading={result} write={write} refresh={reload} />
+    </>
+  );
+}
+function Surface({ place, state }: Props) {
+  const [draft, write] = useState<Compose>();
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  return (
+    <>
+      <div className="ideas-surface" hidden={!!draft}>
+        {place.slug ? <Reader place={place} state={state} write={write} /> : <Library write={write} />}
+      </div>
+      {draft && (
+        <IdeaEditor
+          {...draft}
+          onClose={() => write(undefined)}
+          onPublished={(paper) => {
+            if (active.current) {
+              write(undefined);
+              go(paths.ideas(paper.slug, paper.revision));
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+export function Ideas(props: Props) {
+  return <Surface key={ideaPathKey(props.place)} {...props} />;
+}
+const ideaPathKey = ({ slug, revision }: Address) => (slug ? ideaRef(slug, revision) : "library");

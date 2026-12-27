@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ContextType, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ContextType, type ReactNode } from "react";
+import { parseIdeaRef } from "../core/ideas.ts";
 import { parseStateRef } from "../core/state-ref.ts";
 import { introspect, showRefusal, taskCompletions } from "./api.ts";
 import { Copy } from "./controls.tsx";
@@ -8,6 +9,8 @@ import { useTaskRead } from "./task-read.ts";
 import { fullTime } from "./time.tsx";
 import { Workspace } from "./views/host.tsx";
 import "./reference-inspection.css";
+
+const Inspect = createContext<(ref: string) => void>(() => {});
 
 // Inspect in place, including when a view opens a reference. Never fetch a
 // historical record on hover, or send its contents back to the view.
@@ -20,16 +23,19 @@ export function ReferenceWorkspace({ value, children }: { value: ContextType<typ
     return () => removeEventListener("paneactivate", close);
   }, []);
   function open(ref: string, from?: string) {
-    if (!inspectable(ref)) {
+    if (!inspectable(ref) || parseIdeaRef(ref)) {
       if (address) close();
       return value.open(ref, from);
     }
+    inspect(ref);
+  }
+  function inspect(ref: string) {
     if (!localOwner()) return showRefusal("Only a local host owner can inspect historical records.");
     setTrail((refs) => [...refs, ref]);
   }
   return (
     <Workspace.Provider value={{ ...value, open }}>
-      {children}
+      <Inspect.Provider value={inspect}>{children}</Inspect.Provider>
       {address && (
         <Inspection
           address={address}
@@ -38,6 +44,16 @@ export function ReferenceWorkspace({ value, children }: { value: ContextType<typ
         />
       )}
     </Workspace.Provider>
+  );
+}
+
+export function InspectIdeaState({ address }: { address: string }) {
+  const inspect = useContext(Inspect);
+  if (!localOwner() || !parseIdeaRef(address)) return null;
+  return (
+    <button type="button" className="link" onClick={() => inspect(address)}>
+      Inspect state
+    </button>
   );
 }
 
