@@ -1,6 +1,7 @@
 // What somebody wrote, set as words: Markdown without raw HTML or remote images, with each exact reference
 // shown as a chip that names its target and previews it.
 import { createContext, memo, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { workObject } from "../core/work-object.ts";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { mathPlugins, MathCode, Raw } from "./math-prose.tsx";
@@ -19,7 +20,7 @@ import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
 const otherRefs =
-  /\b(?:decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?\b(?![@#])|\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?<!state:)(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?/;
+  /(?<![\w/])git:(?:[\da-fA-F]{64}|[\da-fA-F]{40})(?:#[^\s)]*[^\s).,;:!?])?(?=$|[\s),;!?]|\.(?=\s|$))|\b(?:decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?\b(?![@#])|\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?<!state:)(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?/;
 export const refPattern = new RegExp(`(${stateToken}|${otherRefs.source})`, "g");
 
 // Splits each text node at exact references, so they become links the renderer draws as chips.
@@ -94,7 +95,7 @@ function workspaceLink(href: string) {
 
 const components: Components = {
   a: ({ href = "", children }) => {
-    if (isRef(href)) return <RefChip value={href} />;
+    if (isRef(href) || (children === href && workObject(href))) return <RefChip value={href} />;
     const target = workspaceLink(href);
     if (target)
       return (

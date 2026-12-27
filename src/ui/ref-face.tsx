@@ -1,6 +1,14 @@
 import type { ReactNode } from "react";
 
 // Shared by workspace links, view-local buttons and remote citations. The caller owns navigation.
+const workMarks = {
+  commit: "M2 10h4m8 0h4M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z",
+  pull: "M5 7v6M3 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM3 15a2 2 0 1 1 4 0 2 2 0 1 1-4 0Zm10 0a2 2 0 1 1 4 0 2 2 0 1 1-4 0Zm2-2V8q0-3-3-3h-2m2-2-2 2 2 2",
+  issue: "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM10 9v2",
+  jira: "M10 2 18 10 10 18 2 10ZM10 7l3 3-3 3-3-3Z",
+  slack: "M8 3 6 17M14 3l-2 14M3 7h14M3 13h14",
+  confluence: "M3 3h10v11H3ZM7 17h10V6M6 7h4m-4 3h3",
+};
 const marks = {
   decision: "M10 1.5 18.5 10 10 18.5 1.5 10Z M6.5 10 9 12.5 13.5 8",
   task: "M5 3h10q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM6.5 10l2.3 2.4 4.8-5",
@@ -15,14 +23,22 @@ const marks = {
   link: "M8 6l2-2a4.24 4.24 0 0 1 6 6l-2 2m-2 2-2 2a4.24 4.24 0 0 1-6-6l2-2m1 5 6-6",
 };
 
-export function RefFace({ value, children }: { value: string; children: ReactNode }) {
+export function RefFace({
+  value,
+  work,
+  children,
+}: {
+  value: string;
+  work?: keyof typeof workMarks;
+  children: ReactNode;
+}) {
   const scheme = value.split(":", 1)[0]!;
   const kind = /^https?:/i.test(value) ? "web" : Object.hasOwn(marks, scheme) ? (scheme as keyof typeof marks) : "link";
   return (
     <>
       <svg
         className="ref-mark"
-        data-kind={kind}
+        data-kind={work ?? kind}
         aria-hidden="true"
         width="15"
         height="15"
@@ -33,7 +49,7 @@ export function RefFace({ value, children }: { value: string; children: ReactNod
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <path d={marks[kind]} />
+        <path d={work ? workMarks[work] : marks[kind]} />
       </svg>
       <span className="ref-copy">{children}</span>
     </>

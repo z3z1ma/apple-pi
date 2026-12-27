@@ -1,0 +1,129 @@
+.ref.work-ref {
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
+  & > :is(button, a) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--icon-label-gap);
+    background: none;
+    border: none;
+    text-align: start;
+    white-space: normal;
+    min-width: 0;
+    padding: 3px var(--s2);
+    border-radius: 7px 0 0 7px;
+  }
+  & > .work-more {
+    flex: none;
+    border-inline-start: 1px solid color-mix(in srgb, var(--ref-tone) 20%, transparent);
+    color: var(--fg-2);
+    border-radius: 0 7px 7px 0;
+    letter-spacing: 1px;
+    justify-content: center;
+    padding-inline: var(--s1);
+    min-width: var(--s5);
+  }
+  & > :is(button, a):is(:hover, :focus-visible) {
+    background: var(--select);
+  }
+}
+.work-dialog {
+  padding: 0;
+  & header,
+  & .work-address > div {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+  }
+  & header {
+    padding: var(--s3) var(--dialog-pad);
+    border-bottom: 1px solid var(--line);
+  }
+  & h2,
+  & .work-address span {
+    flex: 1;
+    min-width: 0;
+  }
+  & h2 {
+    font-size: var(--sans-l);
+  }
+  & button {
+    white-space: normal;
+    text-align: start;
+  }
+  & .work-body {
+    max-height: 65dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+    padding: var(--s4) var(--dialog-pad);
+  }
+  & .work-address > div {
+    color: var(--fg-2);
+    font-size: var(--sans-s);
+    margin-bottom: var(--s1);
+  }
+  & .work-address > :is(button, a) {
+    display: block;
+    background: none;
+    border: none;
+    padding: 0;
+    font: 400 var(--mono)/1.5 var(--f-mono);
+    text-decoration: underline var(--line-2);
+    text-underline-offset: 3px;
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+  & h3 {
+    font-weight: 600;
+  }
+  & article {
+    margin-top: var(--s2);
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+  }
+  & article > button:first-child {
+    font-weight: 550;
+  }
+  & article > button span {
+    color: var(--fg-3);
+    font-weight: 400;
+  }
+  & .work-source {
+    margin-block: var(--s2);
+    color: var(--fg-2);
+    font-size: var(--sans-s);
+  }
+  & .work-source p {
+    color: var(--fg);
+    margin-block: var(--s1);
+    white-space: pre-wrap;
+  }
+  & .work-source code {
+    font-size: var(--mono-s);
+    margin-inline-start: var(--s2);
+  }
+  & [role="alert"] {
+    color: var(--fail);
+  }
+}
+@media (pointer: coarse) {
+  .ref.work-ref > .work-more {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .work-dialog :is(button, a) {
+    min-height: 36px;
+  }
+}
+.work-dialog .work-source > a {
+  display: block;
+  text-decoration: underline var(--line-2);
+  text-underline-offset: 3px;
+  font-family: var(--f-mono);
+  font-size: var(--mono-s);
+}

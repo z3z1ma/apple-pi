@@ -1,3 +1,4 @@
+import { workObject } from "../core/work-object.ts";
 import { canPropose } from "../instruments/catalog.ts";
 import { operationPath } from "../core/operation-names.ts";
 import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
@@ -140,7 +141,7 @@ const lines = (draft: Draft) => {
 const mention = (name: string) =>
   new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_.-]) ?`, "u");
 const isRef = (value: string) =>
-  value.startsWith("state:") ? !!parseStateRef(value) : value.match(refPattern)?.[0] === value;
+  value.startsWith("state:") ? !!parseStateRef(value) : !!workObject(value) || value.match(refPattern)?.[0] === value;
 
 // The `@` word that ends at the caret, if any.
 function mentionAt(text: string, caret: number) {
@@ -231,10 +232,19 @@ function sameWorkspace(url: URL) {
   return url.origin === location.origin && url.searchParams.get("network") === networkPeer;
 }
 
+// Pasting into an existing sentence or Markdown link should still insert the URL there.
+function pastedReferences(text: string, { value, selectionStart, selectionEnd }: HTMLTextAreaElement) {
+  const refs = referenceColumn(text);
+  if (!refs?.some(workObject)) return refs;
+  const before = value.slice(value.lastIndexOf("\n", selectionStart - 1) + 1, selectionStart);
+  const after = value.slice(selectionEnd).split("\n", 1)[0];
+  return before.trim() || after?.trim() ? null : refs;
+}
+
 // A copied column of exact references is a single attachment action. A
 // Markdown list, mixed prose, or a large paste stays text, verbatim. Never
 // let URL parsing silently join two separate lines into a single address.
-function pastedReferences(text: string) {
+function referenceColumn(text: string) {
   if (!text || text.length >= 12_000) return null;
   const lines = text.split(/\r\n?|\n/);
   if (lines.length > 64) return null;
@@ -291,7 +301,7 @@ const isReference = (value: string) =>
 // A parameter's value as printed: a reference by what it points to, words quoted unless plain, anything else as written.
 function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode {
   if (typeof value === "string")
-    return isReference(value) ? (
+    return isReference(value) || workObject(value) ? (
       <RefChip value={value} />
     ) : plain ? (
       <span>{value}</span>
@@ -1768,7 +1778,7 @@ export function Composer({
       return;
     }
     const pasted = event.clipboardData.getData("text").trim();
-    const refs = pastedReferences(pasted);
+    const refs = pastedReferences(pasted, event.currentTarget);
     if (refs) {
       event.preventDefault();
       addRefs(refs);

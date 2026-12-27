@@ -1,3 +1,5 @@
+import { workObject } from "../core/work-object.ts";
+import { WorkChip, workLabel } from "./related-work.tsx";
 import { parseIdeaRef } from "../core/ideas.ts";
 import { parseStateRef } from "../core/state-ref.ts";
 import {
@@ -33,7 +35,8 @@ export const isRef = (value: string) =>
   !!parseStateRef(value) ||
   decisionRef.test(value) ||
   /^(entry|file|message|observation):/.test(value) ||
-  portable(value);
+  portable(value) ||
+  (value.startsWith("git:") && !!workObject(value));
 
 type Parsed =
   | {
@@ -230,6 +233,8 @@ function stateLabel(value: string) {
   return null;
 }
 function simpleLabel(value: string) {
+  const work = workObject(value);
+  if (work) return workLabel(work);
   if (decisionRef.test(value))
     return `${value.startsWith("consultation:") ? "Consultation" : "Decision"} #${value.split(":")[1]}`;
   if (completionRef.test(value)) return `Task #${value.slice(5).replace("@", " · completion #")}`;
@@ -439,6 +444,8 @@ export function EvidenceRefs({ refs }: { refs: string[] }) {
 }
 
 export function RefChip({ value }: { value: string }) {
+  const object = workObject(value);
+  if (object) return <WorkChip key={value} value={value} object={object} />;
   if (portable(value) && !completionRef.test(value) && !referencePath(value))
     return <Citation key={value} value={value} />;
   return /^https?:\/\//i.test(value) ? <WebLink href={value} /> : <WorkspaceChip value={value} />;
