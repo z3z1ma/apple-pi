@@ -37,3 +37,29 @@
     padding-block: var(--s3);
   }
 }
+.ideas-comment {
+  display: grid;
+  gap: var(--s2);
+}
+.ideas-quotation {
+  display: grid;
+  gap: var(--s1);
+  padding: 0 var(--s3);
+  border: 0;
+  border-inline-start: 2px solid var(--line-2);
+  background: none;
+  text-align: left;
+  white-space: normal;
+  color: var(--cyan);
+}
+.ideas-quotation span {
+  color: var(--fg-2);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ideas-quotation:hover {
+  border-color: currentColor;
+}

@@ -1,30 +1,42 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { IdeaEdition, IdeaNote } from "../core/ideas.ts";
-import { observationBody, passages, PassageDiscussions, type SelectionNote } from "./idea-discussion.tsx";
+import {
+  observationBody,
+  passages,
+  PassageDiscussions,
+  useNoteLocations,
+  revealNote,
+  type SelectionNote,
+} from "./idea-discussion.tsx";
 import { Live } from "./time.tsx";
 import { operation } from "./api.ts";
 import { RefChip, Words } from "./words.tsx";
 import { Copy } from "./controls.tsx";
 import { Workspace } from "./views/host.tsx";
 import { ideaLink } from "./route.ts";
+import "./idea-paper.css";
+export { PaperDiscussion } from "./idea-discussion.tsx";
 
 type Props = { edition: IdeaEdition; refresh: () => void };
 function Note({ edition, refresh, selection, close }: { selection?: SelectionNote; close: () => void } & Props) {
   const live = useContext(Live);
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, fail] = useState("");
+  const [text, edit] = useState("");
   const [saving, save] = useState(false);
   useLayoutEffect(() => {
     const d = dialog.current!;
     d.showModal();
+    d.querySelector("textarea")!.focus();
     return () => d.close();
   }, []);
-  async function submit(note: string) {
-    if (!note.trim() || saving) return;
+  const canSave = live && !saving && !!text.trim();
+  async function submit() {
+    if (!canSave) return;
     save(true);
     fail("");
     try {
-      const body = observationBody(selection, note);
+      const body = observationBody(selection, text);
       const refs = [edition.ref];
       if (selection?.reply) refs.push(`observation:${selection.reply}`);
       const receipt = await operation("record", { subject: edition.ref, body, refs });
@@ -51,24 +63,43 @@ function Note({ edition, refresh, selection, close }: { selection?: SelectionNot
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit(String(new FormData(e.currentTarget).get("note")));
+          void submit();
         }}
       >
-        <strong>
-          {selection?.reply ? `Reply to note #${selection.reply}` : "Note"} on {edition.title} · r{edition.revision}
-        </strong>
-        {selection && <blockquote>{selection.text}</blockquote>}
+        <div className="ideas-note-context">
+          <strong>
+            {selection?.reply ? `Reply to note #${selection.reply}` : "Note"} on {edition.title} · r{edition.revision}
+          </strong>
+          {selection && <blockquote>{selection.text}</blockquote>}
+        </div>
         <label>
           Shared note
-          <textarea autoFocus name="note" required maxLength={6000} readOnly={saving} />
+          <textarea
+            required
+            maxLength={6000}
+            value={text}
+            onChange={(e) => edit(e.target.value)}
+            readOnly={saving}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
+          />
         </label>
+        {!live && <p role="status">Reconnect to save this note.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="ideas-tools">
           <button type="button" className="btn" disabled={saving} onClick={close}>
             Cancel
           </button>
-          <button className="btn primary" disabled={saving || !live}>
-            Save note
+          <button
+            className="btn primary"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            title="Save note (⌘ Enter or Ctrl Enter)"
+            disabled={!canSave}
+          >
+            {saving ? "Saving…" : "Save note"}
           </button>
         </div>
       </form>
@@ -77,6 +108,7 @@ function Note({ edition, refresh, selection, close }: { selection?: SelectionNot
 }
 export function IdeaNotes({ edition, notes, refresh }: Props & { notes: IdeaNote[] }) {
   const [open, show] = useState(false);
+  const locations = useNoteLocations();
   return (
     <details>
       <summary>Notes · {notes.length}</summary>
@@ -84,15 +116,24 @@ export function IdeaNotes({ edition, notes, refresh }: Props & { notes: IdeaNote
         Add a note
       </button>
       {open && <Note edition={edition} refresh={refresh} close={() => show(false)} />}
-      {notes.map((n) => (
-        <div key={n.id} className="ideas-comment">
-          <small>
-            {n.author ?? "Human"} · {n.created_at.slice(0, 10)}
-          </small>
-          <p>{n.body}</p>
-          <RefChip value={"observation:" + n.id} />
-        </div>
-      ))}
+      {notes.map((n) => {
+        const location = locations.get(n.id);
+        return (
+          <div key={n.id} className="ideas-comment">
+            <small>
+              {n.author ?? "Human"} · {n.created_at.slice(0, 10)}
+            </small>
+            {location && (
+              <button className="ideas-quotation" title="Show in paper" onClick={() => revealNote(location)}>
+                <span>{location.text}</span>
+                Show in paper
+              </button>
+            )}
+            <p>{location?.comment ?? n.body}</p>
+            <RefChip value={"observation:" + n.id} />
+          </div>
+        );
+      })}
     </details>
   );
 }
@@ -140,21 +181,116 @@ function outline(node: HTMLElement) {
   });
 }
 function useContents(node: React.RefObject<HTMLDivElement | null>, section?: string) {
-  const [contents, set] = useState<{ items: Landmark[]; missing: boolean }>({ items: [], missing: false });
+  const [contents, set] = useState<{ items: Landmark[]; missing: boolean; target: HTMLElement | undefined }>({
+    items: [],
+    missing: false,
+    target: undefined,
+  });
   useLayoutEffect(() => {
     const items = outline(node.current!);
     const target = section?.startsWith("p")
       ? Array.from(node.current!.querySelectorAll<HTMLElement>(passages)).find((_, i) => `p${i + 1}` === section)
       : items.find((item) => item.address === section)?.element;
-    set({ items, missing: !!section && !target });
-    if (target) jump(target);
+    set({ items, missing: !!section && !target, target });
   }, [section]);
+  // Wait for the navigator and passage notes to take their space before landing.
+  useLayoutEffect(() => {
+    if (contents.target) jump(contents.target);
+  }, [contents]);
   return contents;
 }
 function jump(el: HTMLElement) {
   el.tabIndex = -1;
   el.scrollIntoView({ block: "start" });
   el.focus({ preventScroll: true });
+}
+// Headings and figures are in document order. Inspect only the few needed
+// for this frame, even when a paper has hundreds of sections.
+function currentLandmark(items: Landmark[], edge: number) {
+  let start = 0,
+    end = items.length;
+  while (start < end) {
+    const mid = (start + end) >>> 1;
+    if (items[mid]!.element.getBoundingClientRect().top <= edge) start = mid + 1;
+    else end = mid;
+  }
+  return items[start - 1];
+}
+function Contents({ edition, items }: { edition: IdeaEdition; items: Landmark[] }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLElement>(null);
+  // Build rows only on demand. Rapid close/reopen can coalesce into a
+  // single toggle event; center and focus the current row on every opening.
+  const [opened, show] = useState<number>();
+  const [current, select] = useState<Landmark>();
+  useLayoutEffect(() => {
+    const bar = trigger.current!;
+    const scroll = bar.closest(".ideas-scroll")!;
+    const read = () => {
+      const inset = parseFloat(getComputedStyle(scroll).scrollPaddingTop) || 0;
+      // Match scrollIntoView's landing line, including fractional scroll rounding.
+      const edge = scroll.getBoundingClientRect().top + bar.offsetHeight + inset + 1;
+      select(currentLandmark(items, edge));
+    };
+    const observer = new ResizeObserver(read);
+    observer.observe(bar.closest("article")!);
+    scroll.addEventListener("scroll", read);
+    read();
+    return () => {
+      scroll.removeEventListener("scroll", read);
+      observer.disconnect();
+    };
+  }, [items]);
+  useLayoutEffect(() => {
+    if (opened === undefined) return;
+    const nav = menu.current!;
+    const chosen = nav.querySelector<HTMLElement>('[aria-current="location"]')!;
+    nav.scrollTop = chosen.offsetTop - nav.clientHeight / 2;
+    chosen.focus({ preventScroll: true });
+  }, [opened]);
+  function visit(element: HTMLElement) {
+    menu.current!.hidePopover();
+    jump(element);
+  }
+  return (
+    <>
+      <button className="ideas-contents" ref={trigger} popoverTarget={id}>
+        Contents <span aria-hidden="true" className="disclosure-chevron" />
+        <span>{current?.title}</span>
+      </button>
+      <nav
+        className="ideas-sections"
+        id={id}
+        ref={menu}
+        popover="auto"
+        aria-label="Contents"
+        onToggle={(event) => show(event.newState === "open" ? event.timeStamp : undefined)}
+      >
+        <button
+          aria-current={!current ? "location" : undefined}
+          onClick={() => visit(trigger.current!.closest("article")!)}
+        >
+          Top of paper
+        </button>
+        {opened !== undefined &&
+          items.map(({ element, address, title }) => (
+            <div key={address}>
+              <button
+                aria-current={current?.address === address ? "location" : undefined}
+                onClick={() => visit(element)}
+              >
+                {title}
+              </button>
+              <Copy
+                value={ideaLink(edition.slug, edition.revision, address)}
+                label={(address.startsWith("f") ? "Copy figure link: " : "Copy section link: ") + title}
+              />
+            </div>
+          ))}
+      </nav>
+    </>
+  );
 }
 // Keep the entire document in a single Markdown tree (references, math and
 // source positions span sections). Never relabel an ordinary lead paragraph.
@@ -177,22 +313,7 @@ export function IdeaPaper({
   return (
     <>
       {missing && <p role="alert">This location is not in this edition.</p>}
-      {items.length > 0 && (
-        <details className="ideas-outline">
-          <summary>Contents</summary>
-          {items.map(({ element, address, title }) => (
-            <div key={address}>
-              <button className="link" onClick={() => jump(element)}>
-                {title}
-              </button>
-              <Copy
-                value={ideaLink(e.slug, e.revision, address)}
-                label={(address.startsWith("f") ? "Copy figure link: " : "Copy section link: ") + title}
-              />
-            </div>
-          ))}
-        </details>
-      )}
+      {items.length > 0 && <Contents edition={e} items={items} />}
       <div ref={node}>
         <PaperText markdown={e.markdown} />
       </div>
@@ -203,9 +324,11 @@ export function IdeaPaper({
           <button className="btn" onClick={() => set(selection)}>
             {passage ? "Add note" : "Add edition note"}
           </button>
-          <button className="btn primary" onClick={() => annotate?.("“" + quote + "”", [e.ref])}>
-            Quote in draft
-          </button>
+          {annotate && (
+            <button className="btn primary" onClick={() => annotate("“" + quote + "”", [e.ref])}>
+              Quote in draft
+            </button>
+          )}
         </div>
       )}
       {noting && <Note edition={e} selection={noting} refresh={refresh} close={() => set(undefined)} />}

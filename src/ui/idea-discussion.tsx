@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createContext, useContext, useMemo, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { IdeaNote } from "../core/ideas.ts";
 import { RefChip } from "./words.tsx";
@@ -61,12 +61,36 @@ function groupNotes(elements: HTMLElement[], notes: IdeaNote[]) {
 }
 
 type Thread = { target: HTMLElement; passage: string; comments: Comment[] };
+// The margin and inline replies share one resolution of each quote. Ambiguous
+// or changed passages stay as ordinary edition notes, never as broken links.
+const DiscussionContext = createContext<[Thread[], (threads: Thread[]) => void] | null>(null);
+export function PaperDiscussion({ children }: { children: React.ReactNode }) {
+  const threads = useState<Thread[]>([]);
+  return <DiscussionContext.Provider value={threads}>{children}</DiscussionContext.Provider>;
+}
+export function useNoteLocations() {
+  const [threads] = useContext(DiscussionContext)!;
+  return useMemo(() => {
+    const locations = new Map<number, Comment & { target: HTMLElement }>();
+    for (const { target, comments } of threads)
+      for (const comment of comments) locations.set(comment.note.id, { ...comment, target });
+    return locations;
+  }, [threads]);
+}
+export function revealNote({ target, note }: Comment & { target: HTMLElement }) {
+  const discussion = target.querySelector("details")!;
+  discussion.open = true;
+  const response = discussion.querySelector<HTMLElement>(`[data-note="${note.id}"]`)!;
+  response.focus({ preventScroll: true });
+  const scroll = target.closest(".ideas-scroll")!;
+  response.scrollIntoView({ block: response.offsetHeight > scroll.clientHeight / 2 ? "start" : "center" });
+}
 // Keep Markdown parsed once, including document-wide reference definitions.
 // Only annotated blocks need a portal. Reuse its mount on refresh so an open
 // discussion doesn't collapse or drop keyboard focus when someone replies.
 function useThreads(node: RefObject<HTMLDivElement | null>, notes: IdeaNote[]) {
   const slots = useRef(new Map<HTMLElement, HTMLElement>());
-  const [threads, set] = useState<Thread[]>([]);
+  const [threads, set] = useContext(DiscussionContext)!;
   useLayoutEffect(() => {
     const elements = Array.from(node.current!.querySelectorAll<HTMLElement>(passages));
     const groups = groupNotes(elements, notes);
@@ -112,7 +136,7 @@ function Discussion({ thread, edition, reply }: { thread: Thread; edition: strin
     <details>
       <summary>{comments.length === 1 ? "1 note" : `${comments.length} notes`} on this passage</summary>
       {comments.map(({ note, text, comment }) => (
-        <div className="ideas-response" key={note.id}>
+        <div className="ideas-response" key={note.id} data-note={note.id} tabIndex={-1}>
           <small>
             {note.author ?? "Human"} · {note.created_at.slice(0, 10)}
             {note.refs

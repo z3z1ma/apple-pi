@@ -72,6 +72,7 @@ export const KEYS = {
     },
     open: { keys: [["Enter"]], does: "read the focused paper or the first search result" },
     split: { keys: [["⇧Enter"]], does: "open a focused paper in split" },
+    note: { keys: [[`${mod}Enter`]], does: "save a shared note while writing it" },
   },
   decisions: {
     title: "Decisions",

@@ -1,0 +1,91 @@
+.ideas-contents {
+  position: sticky;
+  /* Focusing the sticky trigger must not nudge the reading by scroll-padding. */
+  scroll-margin-block-start: calc(-1 * var(--s5));
+  top: 0;
+  z-index: 1;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--s1);
+  margin-block: var(--s3) var(--s5);
+  padding: 0;
+  height: max(36px, var(--control-height));
+  font-weight: 500;
+  border: 0;
+  border-block: 1px solid var(--line);
+  background: var(--bg);
+}
+.ideas-contents:hover {
+  background: var(--bg-2);
+}
+.ideas-contents .disclosure-chevron {
+  rotate: 90deg;
+}
+.ideas-contents span:last-child {
+  margin-left: auto;
+  color: var(--fg-2);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ideas-contents ~ div .ideas-prose > *,
+.ideas-contents ~ div .ideas-thread :focus {
+  scroll-margin-block-start: max(36px, var(--control-height));
+}
+.ideas-sections {
+  position-area: bottom span-right;
+  position-try-order: most-height;
+  width: min(32rem, anchor-size(width));
+  max-height: min(60dvh, 100% - var(--s2));
+  padding: var(--s1);
+  overflow: auto;
+}
+.ideas-sections > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding-right: var(--s2);
+}
+.ideas-sections .copy {
+  border-color: transparent;
+  background: transparent;
+}
+.ideas-sections .copy:hover {
+  background: var(--bg-2);
+}
+.ideas-sections button:not(.copy) {
+  border: 0;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  background: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.ideas-sections button:not(.copy):hover {
+  background: var(--bg-2);
+}
+.ideas-sections button[aria-current="location"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+.ideas-sections button {
+  min-height: var(--control-height);
+}
+@media (forced-colors: active) {
+  .ideas-sections [aria-current="location"] {
+    text-decoration: underline;
+  }
+}
+
+.ideas-note-context {
+  display: grid;
+  gap: var(--s3);
+  max-height: min(32dvh, var(--app-height, 100dvh) / 3);
+  overflow: auto;
+}
+.ideas-note .ideas-note-context blockquote {
+  max-height: none;
+  color: var(--fg-2);
+}

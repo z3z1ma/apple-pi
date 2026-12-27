@@ -136,22 +136,6 @@
   color: var(--fg-2);
   margin: 0 0 var(--s4);
 }
-.ideas-outline {
-  margin-block: var(--s3) var(--s5);
-  border-block: 1px solid var(--line);
-}
-.ideas-outline > div {
-  display: flex;
-  gap: var(--s2);
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: var(--s2);
-}
-.ideas-outline .link {
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 .ideas-prose.md {
   font-size: clamp(16px, 1.75cqi, 18px);
   line-height: 1.62;
@@ -231,8 +215,7 @@
 .ideas-margin details[open] {
   padding-bottom: var(--s3);
 }
-.ideas-margin summary,
-.ideas-outline summary {
+.ideas-margin summary {
   font-size: var(--sans);
   font-weight: 500;
   color: var(--fg);
@@ -319,7 +302,6 @@
     --control-height: 44px;
   }
   .ideas-jump,
-  .ideas-outline button,
   .ideas-tools button,
   .ideas-margin button {
     min-height: var(--control-height);

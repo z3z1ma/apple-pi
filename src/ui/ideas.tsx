@@ -6,7 +6,7 @@ import { useArchive } from "./idea-archive.tsx";
 import { Library } from "./idea-library.tsx";
 import { IdeaEditor } from "./idea-editor.tsx";
 import { IdeaInquiry } from "./idea-inquiry.tsx";
-import { IdeaPaper, IdeaNotes } from "./idea-paper.tsx";
+import { PaperDiscussion, IdeaPaper, IdeaNotes } from "./idea-paper.tsx";
 import { Copy } from "./controls.tsx";
 import { Workspace } from "./views/host.tsx";
 import { InspectIdeaState } from "./reference-inspection.tsx";
@@ -289,57 +289,63 @@ function Edition({ reading, place, state, write, refresh, refreshing }: HistoryP
       <EditionBar {...{ reading, refresh, refreshing, write, archive }} />
       {archive.notice}
       <div className="ideas-scroll">
-        <div className="ideas-spread">
-          <article className="ideas-article">
-            <div className="ideas-byline">
-              <span>
-                {e.archived && <strong>Archived · </strong>}
-                {byline(e)}
-                {head !== e.ref ? " · historical edition" : ""}
-              </span>
-              <button
-                className="link ideas-jump"
-                onClick={() => {
-                  margin.current?.scrollIntoView();
-                  margin.current?.focus({ preventScroll: true });
-                }}
-              >
-                Explore ↓
-              </button>
-            </div>
-            <h1>{e.title}</h1>
-            {e.summary && <p className="ideas-summary">{e.summary}</p>}
-            {e.parent && (
-              <p>
-                In response to <RefChip value={e.parent} />
-              </p>
-            )}
-            <IdeaPaper notes={reading.notes} edition={e} section={place.section} refresh={refresh} />
-            <footer className="ideas-tools">
-              <button className="link" onClick={() => write({ parent: e.ref })}>
-                Write a companion paper
-              </button>
-              <button className="link" onClick={() => go(paths.ideas())}>
-                Back to Ideas →
-              </button>
-            </footer>
-          </article>
-          <div className="ideas-side" ref={margin} tabIndex={-1}>
-            <Margin reading={reading} state={state} write={write} refresh={refresh} />
-            {head === e.ref && !e.archived && (
-              <details className="idea-archive">
-                <summary>Archive idea</summary>
-                <p>
-                  Removes this paper from everyone’s library. Editions, links and notes stay available. Restore it from
-                  Archived.
-                </p>
-                <button className="btn" disabled={!archive.enabled || refreshing} onClick={() => void archive.move(e)}>
-                  Archive idea
+        <PaperDiscussion>
+          <div className="ideas-spread">
+            <article className="ideas-article">
+              <div className="ideas-byline">
+                <span>
+                  {e.archived && <strong>Archived · </strong>}
+                  {byline(e)}
+                  {head !== e.ref ? " · historical edition" : ""}
+                </span>
+                <button
+                  className="link ideas-jump"
+                  onClick={() => {
+                    margin.current?.scrollIntoView();
+                    margin.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  Explore ↓
                 </button>
-              </details>
-            )}
+              </div>
+              <h1>{e.title}</h1>
+              {e.summary && <p className="ideas-summary">{e.summary}</p>}
+              {e.parent && (
+                <p>
+                  In response to <RefChip value={e.parent} />
+                </p>
+              )}
+              <IdeaPaper notes={reading.notes} edition={e} section={place.section} refresh={refresh} />
+              <footer className="ideas-tools">
+                <button className="link" onClick={() => write({ parent: e.ref })}>
+                  Write a companion paper
+                </button>
+                <button className="link" onClick={() => go(paths.ideas())}>
+                  Back to Ideas →
+                </button>
+              </footer>
+            </article>
+            <div className="ideas-side" ref={margin} tabIndex={-1}>
+              <Margin reading={reading} state={state} write={write} refresh={refresh} />
+              {head === e.ref && !e.archived && (
+                <details className="idea-archive">
+                  <summary>Archive idea</summary>
+                  <p>
+                    Removes this paper from everyone’s library. Editions, links and notes stay available. Restore it
+                    from Archived.
+                  </p>
+                  <button
+                    className="btn"
+                    disabled={!archive.enabled || refreshing}
+                    onClick={() => void archive.move(e)}
+                  >
+                    Archive idea
+                  </button>
+                </details>
+              )}
+            </div>
           </div>
-        </div>
+        </PaperDiscussion>
       </div>
     </>
   );
