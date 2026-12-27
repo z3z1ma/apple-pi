@@ -1,3 +1,4 @@
+import { workObjectReader } from "./work-object-read.ts";
 import { upgradeState } from "./state-upgrade.ts";
 import { installCitations } from "./work-citations.ts";
 import { checkAttachments, requireExpected } from "./revision-guards.ts";
@@ -2476,14 +2477,17 @@ export function openStore(path: string, writer?: DatabaseSync) {
     setTaskTitle: (taskId: number, title: string) =>
       db.prepare("UPDATE tasks SET title = ? WHERE id = ?").run(title, taskId),
 
+    workObjects: workObjectReader(db),
+
     // The newest links with the task at either end, read by their parsed ends, and how many there are in all.
     taskLinks(taskId: number, count: number) {
       const key = String(taskId);
       const links = db
         .prepare(
-          `SELECT l.id, l.relation, l.note, l.created_at, a.name AS author, l.from_kind = 'task' AND l.from_key = ?1 AS outbound,
+          `SELECT l.id, l.relation, l.note, l.created_at, a.name AS author, p.person_name, l.from_kind = 'task' AND l.from_key = ?1 AS outbound,
+             IIF(l.from_kind = 'task' AND l.from_key = ?1, l.from_ref, l.to_ref) AS task_ref,
              IIF(l.from_kind = 'task' AND l.from_key = ?1, l.to_ref, l.from_ref) AS other
-           FROM links l LEFT JOIN trajectories a ON a.id = l.author_id
+           FROM links l LEFT JOIN trajectories a ON a.id = l.author_id LEFT JOIN link_people p ON p.link_id=l.id
            WHERE (l.from_kind = 'task' AND l.from_key = ?1) OR (l.to_kind = 'task' AND l.to_key = ?1) ORDER BY l.id DESC LIMIT ?2`,
         )
         .all(key, count) as {
@@ -2492,7 +2496,9 @@ export function openStore(path: string, writer?: DatabaseSync) {
         note: string | null;
         created_at: string;
         author: string | null;
+        person_name: string | null;
         outbound: number;
+        task_ref: string;
         other: string;
       }[];
       const { total } = db

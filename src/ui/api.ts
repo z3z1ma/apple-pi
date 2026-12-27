@@ -624,6 +624,12 @@ export function taskMailPage(task: number, query: string, limit: number, before?
   return get<TaskMailPage | TaskMessage[]>(`/api/tasks/${task}/messages?${params}`, signal ? { signal } : {});
 }
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
+export type TaskWork = ReturnType<Store["workObjects"]>[number];
+export type WorkSource = TaskWork["sources"][number];
+export const taskWork = (task: number, signal?: AbortSignal) =>
+  get<TaskWork[]>(`/api/tasks/${task}/work`, { signal: signal ?? null });
+export const relatedWork = (id: string, signal?: AbortSignal) =>
+  get<TaskWork[]>(`/api/related-work?id=${enc(id)}`, { signal: signal ?? null });
 export const taskLinks = (task: number, count: number) => get<TaskLinks>(`/api/tasks/${task}/links?count=${count}`);
 export const taskPreview = (task: number, path: string) =>
   get<ReturnType<typeof import("../codebase-files.ts").taskPreview>>(`/api/tasks/${task}/file?path=${enc(path)}`);

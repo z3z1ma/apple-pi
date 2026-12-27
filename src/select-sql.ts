@@ -1,6 +1,5 @@
 import { constants as sqlite, DatabaseSync } from "node:sqlite";
-import { registerRegex } from "./sql-regex.ts";
-import { authorizeRead, jsonRow } from "./sql-reader.ts";
+import { authorizeRead, jsonRow, registerReadFunctions } from "./sql-reader.ts";
 
 export type Predicate = { sql: string; params?: (string | number | null)[] };
 
@@ -74,7 +73,7 @@ export function openPredicateReader(path: string) {
   // Additional SQLite heap guard where supported (ineffective with MEMSTATUS=0).
   // Independent of the parent's wall-time, process count, queue and IPC bounds.
   db.exec("PRAGMA hard_heap_limit=67108864; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON");
-  registerRegex(db);
+  registerReadFunctions(db);
   const restrict = permissions(db);
   const clocks = db.prepare("SELECT name,tick FROM select_clocks");
   return (query: Predicate) => {

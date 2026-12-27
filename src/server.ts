@@ -822,6 +822,15 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       /^\/api\/mentions$/,
       ({ response, url }) => jsonReport(response, "mentions", url.searchParams.get("text") ?? ""),
     ],
+    [
+      "GET",
+      /^\/api\/(?:tasks\/(\d+)\/work|related-work)$/,
+      ({ caller, params: [task], url }) => {
+        if (caller !== null || currentPerson()?.role !== "owner")
+          return refuse(403, "A host owner session is required.");
+        return host.store.workObjects(task ? Number(task) : (url.searchParams.get("id") ?? ""));
+      },
+    ],
     ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
     [
       "GET",
