@@ -287,7 +287,11 @@ export type MatchedLeaf =
   | { task_result: Omit<TaskCompletion, "refs"> & { host?: string } }
   | { run_completion: RunCompletion };
 
-export interface IdeaSummary {
+interface IdeaArchive {
+  archived: boolean;
+  archiveRevision: number | null;
+}
+export interface IdeaSummary extends IdeaArchive {
   slug: string;
   title: string;
   summary: string;
@@ -311,7 +315,9 @@ export interface IdeaNote {
   refs: string[];
 }
 type IdeaResults = {
-  list: { ideas: IdeaSummary[] };
+  list: { ideas: IdeaSummary[]; total: number; nextOffset: number | null };
+  archive: IdeaArchive & { applied: boolean };
+  restore: IdeaArchive & { applied: boolean };
   read: {
     edition: IdeaEdition;
     history: (IdeaSummary & { noteCount: number; contributionCount: number })[];

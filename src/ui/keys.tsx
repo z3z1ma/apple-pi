@@ -60,6 +60,19 @@ export const KEYS = {
     step: { keys: [["[", "]"]], does: "previous or next reply in the list, from the reader" },
     back: { keys: [["Esc"]], does: "return from the reader to the reply list" },
   },
+  ideas: {
+    title: "Ideas",
+    filter: { keys: [["f"]], does: "find a paper by title, author, summary or slug" },
+    move: {
+      keys: [
+        ["↑", "↓"],
+        ["Home", "End"],
+      ],
+      does: "move through this page of ideas",
+    },
+    open: { keys: [["Enter"]], does: "read the focused paper or the first search result" },
+    split: { keys: [["⇧Enter"]], does: "open a focused paper in split" },
+  },
   decisions: {
     title: "Decisions",
     filter: { keys: [["f"]], does: "search decisions, answers, revisions and updates" },
@@ -319,7 +332,7 @@ function sheetBinding(binding: Binding) {
 
 function sheetGroups() {
   return Object.entries(KEYS)
-    .filter(([place]) => place !== "codebase" || session()?.person.role === "owner")
+    .filter(([place]) => (place !== "codebase" && place !== "ideas") || session()?.person.role === "owner")
     .map(([place, { title, ...bindings }]) => ({
       place,
       title,

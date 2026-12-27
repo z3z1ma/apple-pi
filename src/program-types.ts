@@ -60,7 +60,10 @@ function actionInput(name: string, parameters: Described["parameters"]) {
   const properties = parameters.properties;
   if (name === "idea")
     return Object.entries(ideaFields)
-      .map(([action, fields]) => variant(properties, fields, action))
+      .map(([action, fields]) => {
+        const edit = action === "archive" || action === "restore";
+        return variant(edit ? { ...properties, expected: { type: "integer" } } : properties, fields, action);
+      })
       .join(" | ");
   if (name === "task")
     return Object.entries(taskFields)

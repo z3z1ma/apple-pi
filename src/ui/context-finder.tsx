@@ -68,7 +68,7 @@ function toggle(selected: Map<string, Choice>, item: Choice) {
   return next;
 }
 
-type Source = { key: string; label: string; id: string; name: string };
+type Source = { key: string; label: string; id: string; name: string; query?: string };
 const ideas: Source = { key: "ideas", label: "Ideas", id: "ideas", name: "Ideas" };
 function sources(state: HostState) {
   const agents = state.trajectories
@@ -82,14 +82,15 @@ function sources(state: HostState) {
 
 type Collection = { items: Choice[]; caption?: string; before?: number | undefined };
 async function load(source: Source, before?: number): Promise<Collection> {
-  if (source === ideas) {
-    const heads = await listIdeas();
+  if (source.key === ideas.key) {
+    const { ideas: heads, nextOffset, total } = await listIdeas({ query: source.query ?? "", offset: before ?? 0 });
     return {
-      caption: "latest editions",
-      items: heads.map(({ ref, revision, created_at, title, summary }) => ({
+      caption: `${total.toLocaleString()} in library search`,
+      before: nextOffset ?? undefined,
+      items: heads.map(({ ref, revision, created_at, title, summary, author }) => ({
         ref,
         agent: null,
-        label: `Idea · revision ${revision}`,
+        label: `${author ?? "Human"} · r${revision}`,
         at: created_at,
         before: "",
         match: "",
@@ -139,16 +140,26 @@ function useCollection(source: Source | undefined) {
   useEffect(() => {
     if (!source) return;
     let current = true;
-    load(source, previous?.before).then(
-      (batch) => {
-        if (current)
-          setResult({ source, page: { ...batch, items: [...(previous?.items ?? []), ...batch.items] }, error: false });
-      },
+    const timer = window.setTimeout(
       () => {
-        if (current) setResult({ source, page: previous ?? { items: [] }, error: true });
+        void load(source, previous?.before).then(
+          (batch) => {
+            if (current)
+              setResult({
+                source,
+                page: { ...batch, items: [...(previous?.items ?? []), ...batch.items] },
+                error: false,
+              });
+          },
+          () => {
+            if (current) setResult({ source, page: previous ?? { items: [] }, error: true });
+          },
+        );
       },
+      source.query && !previous ? 115 : 0,
     );
     return () => {
+      clearTimeout(timer);
       current = false;
     };
   }, [request, previous, source]);
@@ -191,21 +202,32 @@ function filter(items: Choice[], query: string, includeAgent: boolean) {
 }
 
 function useResults(scope: string, source: Source | undefined, query: string, limit: number, recent: Choice[]) {
-  const collection = useCollection(source);
+  const filtered = useMemo(() => (source === ideas ? { ...ideas, query } : source), [source, query]);
+  const collection = useCollection(filtered);
   const global = scope === "workspace" && query !== "";
   const search = useSearch(global ? query : "", limit);
   const loaded = collection.page;
   const local = source ? loaded?.items : recent;
   const matches = useMemo(
     () =>
-      global ? search.hits.map((hit) => choice(hit, query)) : filter(local ?? [], query, !scope.startsWith("agent:")),
-    [query, local, global, search.hits, scope],
+      global
+        ? search.hits.map((hit) => choice(hit, query))
+        : source === ideas
+          ? (local ?? [])
+          : filter(local ?? [], query, !scope.startsWith("agent:")),
+    [query, local, global, search.hits, scope, source],
   );
   const results = matches.slice(0, limit);
   const more = global ? search.total > limit : matches.length > limit;
   const older = !more && loaded?.before !== undefined;
   const { loading, error } = global ? { loading: search.searching, error: search.error } : collection;
   return { results, more, older, loading, error, collection, global, loaded };
+}
+function batchStatus(n: number, batch: Collection) {
+  return shown(n, batch.caption ?? `${batch.items.length} replies loaded`);
+}
+function moreLabel(source?: Source) {
+  return source === ideas ? "Show more" : "Load older replies";
 }
 function shown(count: number, caption = "newest first") {
   return `${count} shown · ${caption}`;
@@ -214,7 +236,7 @@ function status({ loading, error, global, results, loaded }: ReturnType<typeof u
   if (loading) return "Searching…";
   if (error) return "Could not load results";
   if (global) return results.length ? shown(results.length) : "No matches · try a word start";
-  if (loaded?.before !== undefined) return shown(results.length, `${loaded.items.length} replies loaded`);
+  if (loaded?.before !== undefined) return batchStatus(results.length, loaded);
   if (!results.length) return query ? "No matches" : "Nothing here yet";
   return loaded ? shown(results.length, loaded.caption) : "Latest replies · one per agent";
 }
@@ -465,6 +487,7 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
         value={scope}
         title={source?.label ?? "Search scope"}
         onChange={(e) => {
+          if (e.target.value === ideas.key) setText((text) => text.slice(0, 256));
           setScope(e.target.value);
           resetCollection();
           reset();
@@ -498,7 +521,7 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
         <input
           ref={field}
           role="combobox"
-          aria-label={source === ideas ? "Search idea titles" : "Search conversations and tasks"}
+          aria-label={source === ideas ? "Search ideas or authors" : "Search conversations and tasks"}
           aria-expanded="true"
           aria-controls={id}
           aria-autocomplete="list"
@@ -507,13 +530,14 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
           spellCheck={false}
           placeholder={
             source === ideas
-              ? "Search idea titles…"
+              ? "Search ideas or authors…"
               : scope === "workspace"
                 ? "Search conversations and tasks…"
                 : scope.startsWith("agent:")
                   ? "Filter loaded replies…"
                   : "Filter by text or agent…"
           }
+          maxLength={source === ideas ? 256 : undefined}
           value={text}
           onKeyDown={onKey}
           onChange={(e) => {
@@ -578,7 +602,7 @@ function Finder({ state, refs, attach, name, close }: Props & { close: () => voi
           )}
           {!reviewing && (search.more || search.older) && (
             <button type="button" className="btn small" disabled={search.loading} onClick={more}>
-              {search.older ? "Load older replies" : "Show more"}
+              {search.older ? moreLabel(source) : "Show more"}
             </button>
           )}
         </div>

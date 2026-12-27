@@ -44,15 +44,6 @@
   margin: auto;
   padding: var(--s6) var(--inset);
 }
-.ideas-library h1 {
-  font-size: var(--display);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-}
-.ideas-library input {
-  width: 100%;
-  margin-block: var(--s3) var(--s5);
-}
 .ideas-list > button,
 .ideas-version {
   display: grid;

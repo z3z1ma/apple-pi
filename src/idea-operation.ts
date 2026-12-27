@@ -8,7 +8,13 @@ import type { Store } from "./store.ts";
 const revision = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const parameters = Type.Object(
   {
-    action: Type.Enum(["list", "read", "publish"]),
+    action: Type.Enum(["list", "read", "publish", "archive", "restore"]),
+    query: Type.Optional(Type.String({ maxLength: 256 })),
+    archived: Type.Optional(Type.Boolean()),
+    sort: Type.Optional(Type.Enum(["newest", "title"])),
+    offset: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+    archiveRevision: Type.Optional(Type.Union([revision, Type.Null()])),
     task: Type.Optional(revision),
     ref: Type.Optional(ideaReference),
     slug: Type.Optional(Type.String({ pattern: ideaSlug.source })),
@@ -47,12 +53,58 @@ function document(store: Store, input: IdeaPublication) {
   if (Buffer.byteLength(value) > 262144) throw Error("A paper must fit within 256 KiB of JSON.");
   return { key: `ideas/${slug}`, expected, value, refs };
 }
+function marker(store: Store, slug: string) {
+  const key = `idea-archive/${slug}`;
+  const row = store.readState("workspace", key)[0];
+  if (row && row.value !== "true" && row.value !== "false")
+    throw Error(`Inspect workspace state ${key} before changing this paper: expected a boolean.`);
+  return { key, archived: row?.value === "true", archiveRevision: row?.revision ?? null, row: row ?? null };
+}
+function shelve(store: Store, caller: Caller, data: Static<typeof parameters>, changed: () => void) {
+  const { slug, expected, archiveRevision, action } = data;
+  if (!slug || !expected || archiveRevision === undefined || !store.ideas.find(ideaRef(slug, expected)))
+    throw Error("Use the current paper revision as expected.");
+  const prior = marker(store, slug);
+  if (prior.archiveRevision !== archiveRevision) return archiveResult(false, prior.row);
+  const target = action === "archive";
+  // Keep a false marker on restore, not absence: an old archive request must
+  // still fail after a complete archive/restore cycle on the same edition.
+  const write = target === prior.archived ? {} : { value: JSON.stringify(target), refs: [ideaRef(slug, expected)] };
+  const { applied, records } = store.transactState(
+    "workspace",
+    [
+      { key: `ideas/${slug}`, expected },
+      { key: prior.key, expected: archiveRevision, ...write },
+    ],
+    { actor: caller.trajectory?.id ?? null, ...caller.position() },
+  );
+  if (applied) changed();
+  return archiveResult(applied, records[1]!.current);
+}
+function archiveResult(applied: boolean, current: { revision: number; value: string } | null) {
+  const result = { applied, archived: current?.value === "true", archiveRevision: current?.revision ?? null };
+  return {
+    text: applied ? JSON.stringify(result) : "Not applied. Read the current paper and archive status before retrying.",
+    ...result,
+  };
+}
 function publish(store: Store, caller: Caller, input: IdeaPublication, changed: () => void) {
   const mutation = document(store, input);
-  const { applied, records } = store.transactState("workspace", [mutation], {
-    actor: caller.trajectory?.id ?? null,
-    ...caller.position(),
-  });
+  const status = marker(store, input.slug);
+  if (status.archived)
+    return {
+      text: "Not published. Restore the archived paper first.",
+      applied: false,
+      edition: store.ideas.find(ideaRef(input.slug)),
+    };
+  const { applied, records } = store.transactState(
+    "workspace",
+    [mutation, { key: status.key, expected: status.archiveRevision }],
+    {
+      actor: caller.trajectory?.id ?? null,
+      ...caller.position(),
+    },
+  );
   const ref = records[0]!.current?.ref;
   const edition = ref ? store.ideas.find(ref) : null;
   if (!applied)
@@ -74,19 +126,20 @@ export function ideaOperation(store: Store, changed: () => void) {
     if (Object.values(data).some((value) => value === undefined))
       throw Error("Omit undefined fields. Use expected:null for a new idea.");
     if (action === "list") {
-      const ideas = store.ideas.list(data.task);
-      return { text: JSON.stringify(ideas), ideas };
+      const page = store.ideas.list(data);
+      return { text: JSON.stringify(page), ...page };
     }
     if (action === "read") {
       const result = store.ideas.read(data.ref!);
       return { text: JSON.stringify(result), ...result };
     }
+    if (action === "archive" || action === "restore") return shelve(store, caller, { action, ...data }, changed);
     return publish(store, caller, data as IdeaPublication, changed);
   }
   return defineOperation({
     name: "idea",
     description:
-      "List workspace ideas (optional task), read ref state:workspace/ideas/<slug>[@N], or publish a Markdown paper with slug, title, markdown and expected (null for new, revision number to revise). Use a new slug and exact parent to contribute independently. Write for a reader outside the conversation: introduce the problem, show the evidence, distinguish interpretation from decisions. Use refs for sources, questions for open problems, record with exact subject for a note.",
+      "List active ideas (task, query, archived:true for archive; offset from nextOffset). Read ref state:workspace/ideas/<slug>[@N]. Publish slug, title, markdown, expected (null for new, head revision to revise); exact parent for a companion. Archive/restore with slug, expected head revision and archiveRevision from read. Use record with exact subject for notes.",
     parameters,
     prepareArguments(input) {
       if (!Value.Check(parameters, input))

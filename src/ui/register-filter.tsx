@@ -4,13 +4,15 @@ import { Kbd, KEYS, plainFilterKey } from "./keys.tsx";
 export function RegisterFilter({
   place,
   placeholder,
+  maxLength,
   value,
   update,
   openFirst,
   focusResult,
 }: {
   placeholder?: string;
-  place: "tasks" | "catchUp";
+  maxLength?: number;
+  place: "tasks" | "catchUp" | "ideas";
   value: string;
   update: (value: string) => void;
   openFirst: () => void;
@@ -18,6 +20,7 @@ export function RegisterFilter({
 }) {
   const field = useRef<HTMLInputElement>(null);
   const [label, clear] = {
+    ideas: ["Search ideas", "Clear idea search"],
     tasks: ["Filter tasks", "Clear task filter"],
     catchUp: ["Find in this feed", "Clear reply filter"],
   }[place];
@@ -31,9 +34,10 @@ export function RegisterFilter({
         return;
       event.preventDefault();
       field.current.focus();
+      if (place === "ideas") field.current.select();
     }
-    // The agent rail also binds f. On the reply index, handle it before the rail.
-    const capture = place === "catchUp";
+    // The agent rail also binds f. On the reply and Ideas indexes, handle it before the rail.
+    const capture = place !== "tasks";
     addEventListener("keydown", onKey, capture);
     return () => removeEventListener("keydown", onKey, capture);
   }, [place]);
@@ -49,20 +53,22 @@ export function RegisterFilter({
         type="search"
         placeholder={placeholder ?? label}
         aria-label={label}
+        maxLength={maxLength}
         aria-keyshortcuts="f"
         value={value}
         onChange={(event) => update(event.target.value)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.preventDefault();
             update("");
-            event.currentTarget.blur();
+            if (place !== "ideas" || !value) event.currentTarget.blur();
           }
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             focusResult(event.key === "ArrowDown" ? 0 : -1);
           }
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) openFirst();
+          if (event.key === "Enter") openFirst();
         }}
         autoComplete="off"
         spellCheck={false}

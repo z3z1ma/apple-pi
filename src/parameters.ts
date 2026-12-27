@@ -174,7 +174,9 @@ export const taskFields: Record<(typeof actions)[number], Fields> = {
   results: none,
 };
 export const ideaFields = {
-  list: { required: [], optional: ["task"] },
+  list: { required: [], optional: ["task", "query", "archived", "sort", "offset", "limit"] },
+  archive: { required: ["slug", "expected", "archiveRevision"], optional: [] },
+  restore: { required: ["slug", "expected", "archiveRevision"], optional: [] },
   read: { required: ["ref"], optional: [] },
   publish: {
     required: ["slug", "title", "markdown", "expected"],

@@ -95,6 +95,10 @@ Write for someone arriving without the conversation. Start where the reader can 
 
 Use expected:null for a new slug. For a companion paper, create a different slug with the original edition’s exact ref as parent. For a shorter intervention use record with that ref as subject. A paper is not an instruction, decision or grant of authority. Revise only against the number you read. On conflict, read the new edition and reconsider. Publish a complete replacement; parent and omitted refs carry forward. Use a single-line title (200 characters) and Markdown with optional math, tables or fenced mermaid, svg and vega-lite figures. Optional summary and change fit 2,000 characters each; up to 128 single-line questions of 2,000 characters each. Papers fit 256 KiB of JSON. Read an edition for its notes, companions and history. Omit @revision to follow the current edition. Use list with task to see papers citing its work.
 
+List returns active papers, newest first. For the next page pass nextOffset as offset until null (limit 1–100, default 50). Search with query across title, author, summary and slug; words in any order. Use sort:"title" for alphabetical order or archived:true to search the archive. Archive removes a paper from the shared library without erasing history, citations or notes. Restore it before revising. For archive or restore, use the latest edition’s revision as expected and its current archiveRevision (possibly null). On conflict, read again.
+
+    idea({action:"archive",slug:"shade",expected:81,archiveRevision:null})
+
 To comment in place, quote a unique passage from the rendered text of one paragraph, list, block quote or table. The reader only places a note under a matching passage. For a repeated quote, copy the passage number from its link and start the body with "Passage p3\\n\\n" (for /p3). To reply, keep the quote and cite the earlier observation in refs.
 
     record({subject:"state:workspace/ideas/shade@81",body:"> four minutes at East\\n\\nDoes that include waiting to cross?"})

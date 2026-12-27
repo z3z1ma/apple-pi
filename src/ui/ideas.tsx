@@ -1,8 +1,10 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ideaRef, type IdeaSummary, type IdeaEdition } from "../core/ideas.ts";
 import type { HostState } from "./api.ts";
-import { listIdeas, readIdea } from "./idea-api.ts";
-import { IdeaEditor, Unpublished } from "./idea-editor.tsx";
+import { readIdea } from "./idea-api.ts";
+import { useArchive } from "./idea-archive.tsx";
+import { Library } from "./idea-library.tsx";
+import { IdeaEditor } from "./idea-editor.tsx";
 import { IdeaInquiry } from "./idea-inquiry.tsx";
 import { IdeaPaper, IdeaNotes } from "./idea-paper.tsx";
 import { Copy } from "./controls.tsx";
@@ -70,50 +72,12 @@ function Papers({ papers }: { papers: IdeaSummary[] }) {
         <button type="button" key={p.ref} onClick={() => go(paths.ideas(p.slug, p.revision))}>
           <strong>{p.title}</strong>
           {p.summary && <span>{p.summary}</span>}
-          <small>{byline(p)}</small>
+          <small>
+            {byline(p)}
+            {p.archived ? " · Archived" : ""}
+          </small>
         </button>
       ))}
-    </div>
-  );
-}
-function Library({ write }: { write: Write }) {
-  const { result, issue, reload } = usePapers(() => listIdeas());
-  const [query, filter] = useState("");
-  const papers = result?.filter((p) =>
-    [p.title, p.summary, p.slug, p.author].join(" ").toLowerCase().includes(query.toLowerCase().trim()),
-  );
-  return (
-    <div className="ideas-scroll">
-      <section className="ideas-library">
-        <header className="ideas-tools">
-          <h1>Ideas</h1>
-          <button className="link" onClick={reload}>
-            Refresh
-          </button>
-          <button className="btn primary" onClick={() => write({})}>
-            New idea
-          </button>
-        </header>
-        <Unpublished open={(resume) => write({ resume })} />
-        {Boolean(result?.length) && (
-          <input
-            type="search"
-            aria-label="Find an idea"
-            placeholder="Find an idea or author"
-            value={query}
-            onChange={(e) => filter(e.target.value)}
-          />
-        )}
-        {issue}
-        {papers && !papers.length && (
-          <p>
-            {result?.length
-              ? "No matching papers."
-              : "Start with a question worth coming back to. A paper can be as short as a paragraph."}
-          </p>
-        )}
-        {papers && <Papers papers={papers} />}
-      </section>
     </div>
   );
 }
@@ -268,49 +232,68 @@ function Margin({
     </aside>
   );
 }
+function EditionBar({
+  reading,
+  refresh,
+  refreshing,
+  write,
+  archive,
+}: HistoryProps & { write: Write; archive: ReturnType<typeof useArchive> }) {
+  const { pick, focusComposer } = useContext(Workspace);
+  const { edition: e, head } = reading;
+  return (
+    <header className="ideas-tools ideas-bar">
+      <button className="link" onClick={() => go(paths.ideas())}>
+        ← Ideas
+      </button>
+      <History reading={reading} refresh={refresh} refreshing={refreshing} />
+      <div className="ideas-tools">
+        <Copy label="Copy edition link" value={ideaLink(e.slug, e.revision)} />
+        <button
+          className="btn"
+          onClick={() => {
+            if (pick(e.ref) !== false) focusComposer?.();
+          }}
+        >
+          Attach
+        </button>
+        {head === e.ref && e.archived ? (
+          <button className="btn" disabled={!archive.enabled || refreshing} onClick={() => void archive.move(e)}>
+            Restore
+          </button>
+        ) : head === e.ref ? (
+          <button className="btn" onClick={() => write({ edition: e })}>
+            Revise
+          </button>
+        ) : (
+          head && (
+            <button
+              className="btn"
+              aria-label="Latest edition"
+              onClick={() => go(paths.ideas(e.slug, reading.history[0]?.revision))}
+            >
+              Latest
+            </button>
+          )
+        )}
+      </div>
+    </header>
+  );
+}
 function Edition({ reading, place, state, write, refresh, refreshing }: HistoryProps & { write: Write } & Props) {
   const { edition: e, head } = reading;
-  const { pick, focusComposer } = useContext(Workspace);
   const margin = useRef<HTMLDivElement>(null);
+  const archive = useArchive(refresh);
   return (
     <>
-      <header className="ideas-tools ideas-bar">
-        <button className="link" onClick={() => go(paths.ideas())}>
-          ← Ideas
-        </button>
-        <History reading={reading} refresh={refresh} refreshing={refreshing} />
-        <div className="ideas-tools">
-          <Copy label="Copy edition link" value={ideaLink(e.slug, e.revision)} />
-          <button
-            className="btn"
-            onClick={() => {
-              if (pick(e.ref) !== false) focusComposer?.();
-            }}
-          >
-            Attach
-          </button>
-          {head === e.ref ? (
-            <button className="btn" onClick={() => write({ edition: e })}>
-              Revise
-            </button>
-          ) : (
-            head && (
-              <button
-                className="btn"
-                aria-label="Latest edition"
-                onClick={() => go(paths.ideas(e.slug, reading.history[0]?.revision))}
-              >
-                Latest
-              </button>
-            )
-          )}
-        </div>
-      </header>
+      <EditionBar {...{ reading, refresh, refreshing, write, archive }} />
+      {archive.notice}
       <div className="ideas-scroll">
         <div className="ideas-spread">
           <article className="ideas-article">
             <div className="ideas-byline">
               <span>
+                {e.archived && <strong>Archived · </strong>}
                 {byline(e)}
                 {head !== e.ref ? " · historical edition" : ""}
               </span>
@@ -337,12 +320,24 @@ function Edition({ reading, place, state, write, refresh, refreshing }: HistoryP
                 Write a companion paper
               </button>
               <button className="link" onClick={() => go(paths.ideas())}>
-                All ideas →
+                Back to Ideas →
               </button>
             </footer>
           </article>
           <div className="ideas-side" ref={margin} tabIndex={-1}>
             <Margin reading={reading} state={state} write={write} refresh={refresh} />
+            {head === e.ref && !e.archived && (
+              <details className="idea-archive">
+                <summary>Archive idea</summary>
+                <p>
+                  Removes this paper from everyone’s library. Editions, links and notes stay available. Restore it from
+                  Archived.
+                </p>
+                <button className="btn" disabled={!archive.enabled || refreshing} onClick={() => void archive.move(e)}>
+                  Archive idea
+                </button>
+              </details>
+            )}
           </div>
         </div>
       </div>

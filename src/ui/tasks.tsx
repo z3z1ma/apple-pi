@@ -260,7 +260,14 @@ function StatusControl({ task }: { task: TaskInfo }) {
 }
 
 function TaskIdeas({ id }: { id: number }) {
-  const { data, failed, retry } = useTaskRead(undefined, () => listIdeas(id), String(id), 0);
+  const [offset, page] = useState(0);
+  const limit = 10;
+  const { data, failed, retry } = useTaskRead(
+    undefined,
+    () => listIdeas({ task: id, offset, limit }),
+    `${id}:${offset}`,
+    0,
+  );
   if (failed)
     return (
       <div role="status">
@@ -271,15 +278,25 @@ function TaskIdeas({ id }: { id: number }) {
       </div>
     );
   if (!data) return <span role="status">Loading ideas…</span>;
-  if (!data.length) return null;
+  if (!data.ideas.length && !offset) return null;
   return (
     <div className="task-ideas">
       <h3 className="label">Ideas citing this task</h3>
-      {data.map(({ ref, slug, title, revision }) => (
+      {data.ideas.map(({ ref, slug, title, revision }) => (
         <button key={ref} className="link" title={ref} onClick={() => go(paths.ideas(slug, revision))}>
           {title} <span>· revision {revision}</span>
         </button>
       ))}
+      {offset > 0 && (
+        <button className="link" onClick={() => page(Math.max(0, offset - limit))}>
+          Previous ideas
+        </button>
+      )}
+      {data.nextOffset !== null && (
+        <button className="link" onClick={() => page(data.nextOffset!)}>
+          Next ideas
+        </button>
+      )}
     </div>
   );
 }

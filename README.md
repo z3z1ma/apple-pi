@@ -367,7 +367,11 @@ const paper = await pi.idea({
 if (paper.applied && paper.ref) console.log(await pi.idea({ action: "read", ref: paper.ref }))
 ```
 
-Use `pi.idea({ action: "list" })` to find papers. Read an edition to see its history, notes and companion papers. To revise, publish the complete paper with `expected` set to the revision you read. To disagree independently, use a new slug, `expected: null` and the original edition’s exact reference as `parent`. For a short note use `record` with that reference as `subject`. Ideas are shared workspace state, not private drafts. A publication is neither an instruction nor an approval.
+Press **f** in the library to search titles, authors, summaries and permanent slugs. Words can be in any order. Use the arrows to move, **Enter** to read and **Shift+Enter** on a paper to open it alongside the list. The library remembers your search and page while you read.
+
+**Archive idea** in the paper’s actions removes it from the shared library, not from history. **Undo** reverses the move. Or open **Archived**, search there and choose **Restore idea**. Links, editions, notes and citations survive; restore the paper before revising it. Archiving is not a way to erase sensitive information or free its slug.
+
+Use `pi.idea({ action: "list" })` to find active papers (50 by default). Pass `query`, `archived: true` for archived papers, `sort: "title"` for alphabetical order or `offset: page.nextOffset` to continue until `nextOffset` is null. Read an edition to see its history, notes and companion papers. To revise, publish the complete paper with `expected` set to the revision you read. To disagree independently, use a new slug, `expected: null` and the original edition’s exact reference as `parent`. For a short note use `record` with that reference as `subject`. Ideas are shared workspace state, not private drafts. A publication is neither an instruction nor an approval.
 
 Select text in a passage and choose **Add note**. Open the note below that passage to reply or bring the exchange into a draft. **Notes** lists all notes on that edition, including quotes the reader can’t place. Open **Editions** to find discussion on older versions or open one alongside the paper you’re reading.
 

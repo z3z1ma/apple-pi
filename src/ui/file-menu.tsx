@@ -8,8 +8,7 @@ type Action = { label: string; detail: string; run: () => void; keepLibrary?: bo
 
 // One menu per list, outside its measured rows. Each invocation captures the exact
 // row and its revision, rather than looking up the selected row when clicked.
-export function useFileMenu() {
-  const { pick, state } = useContext(Workspace);
+export function useRowMenu() {
   const menu = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<Action[]>([]);
   const show = (event: MouseEvent<HTMLElement>, actions: Action[]) => {
@@ -25,6 +24,45 @@ export function useFileMenu() {
       menu.current.querySelector("button")?.focus();
     } else showMenu(menu.current, source, { x: event.clientX, y: event.clientY });
   };
+  return {
+    show,
+    layer: (
+      <div
+        ref={menu}
+        className="row-menu file-menu"
+        role="menu"
+        onKeyDown={onMenuKeys}
+        popover="auto"
+        onContextMenu={(event) => event.stopPropagation()}
+        onToggle={(event) => {
+          if (event.newState === "closed") clearMenuPoint(event.currentTarget);
+        }}
+      >
+        {items.map(({ label, detail, run, keepLibrary }) => (
+          <button
+            key={label}
+            role="menuitem"
+            aria-label={label}
+            aria-description={detail}
+            onClick={(event) => {
+              if (keepLibrary) event.stopPropagation();
+              menu.current?.hidePopover();
+              run();
+            }}
+          >
+            <span>
+              {label} <small>{detail}</small>
+            </span>
+          </button>
+        ))}
+      </div>
+    ),
+  };
+}
+
+export function useFileMenu() {
+  const { pick, state } = useContext(Workspace);
+  const { show, layer } = useRowMenu();
   const file = (event: MouseEvent<HTMLElement>, path: string, open: () => void, dir: boolean) =>
     show(event, [
       {
@@ -69,39 +107,5 @@ export function useFileMenu() {
       ...extra,
     ]);
   };
-  return {
-    file,
-    view,
-    layer: (
-      <div
-        ref={menu}
-        className="row-menu file-menu"
-        role="menu"
-        onKeyDown={onMenuKeys}
-        popover="auto"
-        onContextMenu={(event) => event.stopPropagation()}
-        onToggle={(event) => {
-          if (event.newState === "closed") clearMenuPoint(event.currentTarget);
-        }}
-      >
-        {items.map(({ label, detail, run, keepLibrary }) => (
-          <button
-            key={label}
-            role="menuitem"
-            aria-label={label}
-            aria-description={detail}
-            onClick={(event) => {
-              if (keepLibrary) event.stopPropagation();
-              menu.current?.hidePopover();
-              run();
-            }}
-          >
-            <span>
-              {label} <small>{detail}</small>
-            </span>
-          </button>
-        ))}
-      </div>
-    ),
-  };
+  return { file, view, layer };
 }
