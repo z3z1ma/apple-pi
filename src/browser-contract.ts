@@ -120,6 +120,10 @@ export interface TrajectoryInfo {
 }
 
 export type TaskInfo = Task & {
+  // Older peers may not send register facts. Absence is not evidence of success or admission.
+  execution_mode?: "enabled" | "paused" | "cancelled";
+  outcome?: import("./core/task-outcome.ts").TaskOutcome | null;
+  status_changed_at?: string | null;
   deadline: string | null;
   creator: string | null;
   participants: { id: string; name: string; focused: number }[];
