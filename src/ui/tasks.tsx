@@ -2,7 +2,7 @@ import { unchangedTask, useTaskDrag } from "./task-drag.tsx";
 import { Files } from "./task-files.tsx";
 import { TaskUsage } from "./task-usage.tsx";
 import { useTaskRead } from "./task-read.ts";
-import type { ExplicitTaskOutcome, TaskCompletion } from "../core/task-outcome.ts";
+import type { ExplicitTaskOutcome, LocalTaskCompletion as TaskCompletion } from "../core/task-outcome.ts";
 import { scopeResults, taskScope, TaskScopes, type TaskScope } from "./task-register-scopes.tsx";
 import {
   CardHeading,
@@ -50,6 +50,7 @@ import {
   taskFile,
   taskLinks,
   taskSummary,
+  taskCompletions,
   watchPath,
   type HostState,
   type Instrument,
@@ -65,7 +66,7 @@ import { RegisterFilter } from "./register-filter.tsx";
 import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
 import { workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
 import { When } from "./shell.tsx";
-import { WorkspaceChip } from "./ref-chip.tsx";
+import { EvidenceRefs, WorkspaceChip } from "./ref-chip.tsx";
 import { RefChip, Words } from "./words.tsx";
 import { TaskHistory } from "./task-history.tsx";
 import { useFileMenu } from "./file-menu.tsx";
@@ -423,6 +424,7 @@ function OutcomeHistory({ latest, closed }: { latest: TaskCompletion; closed: bo
   const owner = hostOwner();
   return (
     <div className="task-history">
+      {closed && <RecordedResult record={latest} />}
       <div className="task-status-line">
         <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? "Hide outcomes" : owner ? "Outcome history" : "Last outcome"}
@@ -436,14 +438,37 @@ function OutcomeHistory({ latest, closed }: { latest: TaskCompletion; closed: bo
   );
 }
 
+const referenceCount = (n: number) => `${n} ${n === 1 ? "reference" : "references"}`;
+
+function RecordedResult({ record }: { record: TaskCompletion }) {
+  const [expanded, setExpanded] = useState(false);
+  const structured = record.result != null && typeof record.result !== "string";
+  if (!structured && !record.refs.length) return null;
+  return (
+    <details className="task-recorded" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary>
+        {[structured && "Recorded result", record.refs.length > 0 && referenceCount(record.refs.length)]
+          .filter(Boolean)
+          .join(" · ")}
+      </summary>
+      {expanded && (
+        <div>
+          {structured && <pre>{JSON.stringify(record.result, null, 2)}</pre>}
+          <EvidenceRefs refs={record.refs} />
+        </div>
+      )}
+    </details>
+  );
+}
+
 function OutcomeRecords({ latest, owner }: { latest: TaskCompletion; owner: boolean }) {
   const [records, setRecords] = useState<TaskCompletion[] | null>();
   useEffect(() => {
     if (!owner) return;
     let active = true;
-    operation("task", { id: latest.task, action: "results" }).then(
+    taskCompletions(latest.task).then(
       (result) => {
-        if (active) setRecords(Array.isArray(result?.completions) ? (result.completions as TaskCompletion[]) : null);
+        if (active) setRecords(result);
       },
       () => {
         if (active) setRecords(null);
@@ -469,16 +494,8 @@ function OutcomeRecords({ latest, owner }: { latest: TaskCompletion; owner: bool
               {record.changedBy ?? "Human"}
             </p>
             {record.detail && <TaskOutcome note={record.detail} />}
-            {typeof record.result === "string" ? (
-              <TaskOutcome note={record.result} />
-            ) : (
-              record.result != null && (
-                <details>
-                  <summary>Recorded result</summary>
-                  <pre>{JSON.stringify(record.result, null, 2)}</pre>
-                </details>
-              )
-            )}
+            {typeof record.result === "string" && <TaskOutcome note={record.result} />}
+            <RecordedResult record={record} />
           </li>
         ))}
       </ol>
@@ -505,7 +522,7 @@ function TaskStatus({ task, summary }: { task: TaskInfo; summary: TaskSummary | 
       </div>
       {status && note && <TaskOutcome key={status.created_at} note={note} />}
       {summary.completion?.task === task.id && (
-        <OutcomeHistory key={summary.completion.id} latest={summary.completion} closed={task.status === "closed"} />
+        <OutcomeHistory key={summary.completion.id} latest={summary.completion} closed={status?.status === "closed"} />
       )}
     </>
   );
@@ -929,7 +946,7 @@ function LinkEnd({ value, state }: { value: string; state?: HostState | undefine
       </button>
     );
   if (kind === "task") return <RefChip value={value} />;
-  if (/^(?:https?:\/\/|(?:entry|file|message|observation):)/i.test(value)) return <RefChip value={value} />;
+  if (/^(?:https?:\/\/|(?:entry|file|message|observation|state|run):)/i.test(value)) return <RefChip value={value} />;
   return <span className="end">{value}</span>;
 }
 

@@ -1,6 +1,8 @@
 // The reference grammar: task:<id>, decision:<id>, run:<id>, trajectory:<name>, entry:<trajectory>/<id>, message:<id>, observation:<id>, link:<id>, file:<absolute
-// path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7; any of them may end with @<revision> and #<fragment>.
+// path>, concept:<name>, human, or a URL or provider ID such as jira:PI-7. These may end with @<revision> and #<fragment>.
+// Shared state uses state:<scope>/<encoded-key>[@revision], with no fragments.
 
+import { parseStateRef, scopePattern } from "./core/state-ref.ts";
 import { isHumanName } from "./core/trajectory-name.ts";
 
 // What one end of a link parses to. key is what follows "<kind>:" without revision and fragment, except that an entry's
@@ -30,6 +32,8 @@ export function parseReference(written: string): Omit<Reference, "agent"> {
   if (!scheme || !body)
     throw new Error(`${ref} is not a reference: <kind>:<id>, such as task:3, file:/abs/path or jira:PI-7, or human.`);
   const kind = scheme.toLowerCase();
+  if (kind === "state" && !parseStateRef(ref))
+    throw new Error(`Expected state:scope/encoded-key[@revision], got ${ref}.`);
   const [rest, fragment = null] = splitAt(body, body.indexOf("#"));
   const [key, revision] = revisionOf(rest);
   return { ref, kind, key, revision, fragment };
@@ -86,10 +90,18 @@ const splitAt = (text: string, i: number): [string, string?] =>
 
 // The exact references written in a text, each once, in order: the host's kinds and URLs. A reference ends at whitespace,
 // a quote or bracket, and does not take the punctuation that ends a sentence.
-const written =
-  /(?<![\w/])(?:(?:task|decision|elicitation|consultation|run|message|observation|link):(?:[^/\s`'"<>()[\]]+\/)?\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:[^/\s`"'<>()[\]]*\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
+// Match complete candidates; parseStateRef checks canonical escaping and bounds.
+export const stateToken = String.raw`(?<![\w/])state:${scopePattern}/[\w%./-]+(?:@[1-9]\d*)?(?<!\.)(?=\.*(?:$|[\s\x60'"<>()[\]{},;:!?]))`;
+const otherRefs =
+  /(?<![\w/])(?<!state:)(?:(?:task|decision|elicitation|consultation|run|message|observation|link):(?:[^/\s`'"<>()[\]]+\/)?\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept):[^\s`"'<>()[\]]+|file:[^/\s`"'<>()[\]]*\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
+const written = new RegExp(`${stateToken}|${otherRefs.source}`, "gi");
 export const referencesIn = (text: string) => [
-  ...new Set(text.match(written)?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))),
+  ...new Set(
+    text
+      .match(written)
+      ?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))
+      .filter((ref) => !/^state:/i.test(ref) || parseStateRef(ref)),
+  ),
 ];
 
 // The exact references attached to a message, one per line after its words. The entry send form

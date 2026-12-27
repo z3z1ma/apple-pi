@@ -196,16 +196,23 @@ export function canvasReferencePath(value: string) {
   return canvasPath(target.id, target.revision, target.box, target.ids);
 }
 
-export function decisionPath(ref: string) {
-  const decision = /^(decision|elicitation|consultation):([1-9]\d*)(?:@([1-9]\d*))?$/.exec(ref);
-  return (
-    decision &&
-    paths.decision(
-      decision[1] === "consultation" ? "consultation" : "elicitation",
-      Number(decision[2]),
-      Number(decision[3]) || undefined,
-    )
-  );
+// Only unqualified local addresses may open a local record.
+export function referencePath(ref: string): string | undefined {
+  const record = /^(run|observation|task):([1-9]\d*)$/.exec(ref);
+  if (!record) return decisionPath(ref);
+  const id = Number(record[2]);
+  if (!Number.isSafeInteger(id)) return undefined;
+  if (record[1] === "task") return paths.task(id);
+  return record[1] === "run" ? `${paths.catchUp}?result=${id}` : paths.observation(id);
+}
+
+function decisionPath(ref: string) {
+  const match = /^(decision|elicitation|consultation):([1-9]\d*)(?:@([1-9]\d*))?$/.exec(ref);
+  if (!match) return undefined;
+  const id = Number(match[2]);
+  const revision = match[3] ? Number(match[3]) : undefined;
+  if (!Number.isSafeInteger(id) || (revision && !Number.isSafeInteger(revision))) return undefined;
+  return paths.decision(match[1] === "consultation" ? "consultation" : "elicitation", id, revision);
 }
 
 function decisionPlace(path: string): Place | undefined {

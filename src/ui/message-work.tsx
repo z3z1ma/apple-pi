@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { type MessageWork, messageWork } from "./api.ts";
 import { dollars } from "./facts.ts";
 import { summary } from "./reply-summary.ts";
-import { go, paths } from "./route.ts";
+import { inspectable } from "./ref-chip.tsx";
+import { go, referencePath, paths } from "./route.ts";
 import { fullTime, When } from "./time.tsx";
 import { RefChip } from "./words.tsx";
 import "./message-work.css";
@@ -123,7 +124,8 @@ function WorkStep({ visit, index, jump }: Step & { jump: (index: number) => void
 // A historical name can now belong to someone else. Resolve stored identities only, and
 // never turn a truncated path, remote reference or arbitrary scheme into a destination.
 function Endpoint({ value, agent }: { value: string; agent: string | null }) {
-  if (/^(task|message|observation):[1-9]\d{0,14}$/.test(value)) return <RefChip value={value} />;
+  if (inspectable(value) || referencePath(value) || /^message:[1-9]\d{0,14}$/.test(value))
+    return <RefChip value={value} />;
   if (!agent) return <>{value}</>;
   const entry = /^entry:[^/]+\/([a-zA-Z0-9_-]+)$/.exec(value)?.[1];
   if (!entry && !/^trajectory:[^@#…]+$/.test(value)) return <>{value}</>;

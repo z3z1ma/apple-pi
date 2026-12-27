@@ -182,7 +182,7 @@
 .catch-meta,
 .catch-host,
 .catch-data,
-.catch-unexpected,
+.catch-shell,
 .catch-age,
 .catch-reply [role="status"] {
   color: var(--fg-3);
@@ -236,7 +236,7 @@
 }
 .catch-reading > .prose,
 .catch-data,
-.catch-unexpected,
+.catch-shell,
 .catch-host {
   margin-block: var(--s4);
 }
@@ -253,10 +253,37 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.catch-unexpected .link {
+.catch-command,
+.catch-changes,
+.catch-limits {
+  overflow-wrap: anywhere;
+  margin-block: var(--s3);
+}
+.catch-changes > div + div {
+  margin-top: var(--s2);
+}
+.catch-command > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.catch-command code {
   display: block;
-  text-align: left;
-  margin-block: var(--s2);
+  max-height: 6lh;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: var(--fg);
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}
+.catch-shell summary,
+.catch-limits {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.catch-shell summary {
+  width: fit-content;
+  padding-block: var(--s1);
 }
 .catch-clear {
   text-align: center;

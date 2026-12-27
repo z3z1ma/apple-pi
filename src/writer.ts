@@ -183,6 +183,7 @@ export function createWriter(store: Store, owner: string, env: NodeJS.ProcessEnv
     child.on("message", ({ replies, commitMs }: Response) => {
       if (worker !== child) return;
       child.channel?.unref?.();
+      store.selectQueries.changed();
       stats.commitTotalMs += commitMs;
       stats.commitMaxMs = Math.max(stats.commitMaxMs, commitMs);
       active.forEach((job, i) => job.finish(replies[i]!));
@@ -192,6 +193,7 @@ export function createWriter(store: Store, owner: string, env: NodeJS.ProcessEnv
     function exited() {
       if (worker !== child) return;
       worker = undefined;
+      store.selectQueries.changed(); // A disconnect may follow COMMIT but precede its receipt.
       for (const job of [...active, ...queue])
         job.finish({ error: "Writer exited before acknowledgement. Check committed state before retrying." });
       active = [];

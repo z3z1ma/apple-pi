@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 const marks = {
   decision: "M10 1.5 18.5 10 10 18.5 1.5 10Z M6.5 10 9 12.5 13.5 8",
   task: "M5 3h10q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM6.5 10l2.3 2.4 4.8-5",
+  state: "M10 2 18 6 10 10 2 6ZM2 6v8l8 4 8-4V6M10 10v8",
   message: "M6 15l-3 2V6q0-3 3-3h8q3 0 3 3v6q0 3-3 3H6ZM7 8h6m-6 3h4",
   file: "M5 2h6l5 5v10q0 1-1 1H5q-1 0-1-1V3q0-1 1-1Zm6 0v5h5M7 11h6m-6 3h4",
   view: "M4 3h12q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V5q0-2 2-2ZM2 7h16M8 7v10",

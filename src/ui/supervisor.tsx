@@ -4,7 +4,7 @@ import { AgentPicker } from "./agent-picker.tsx";
 import { clock, reviewWork, type HostState } from "./api.ts";
 import { Copy } from "./controls.tsx";
 import { dollars, elapsed, indexOf, Live, primaryAgents } from "./facts.ts";
-import { canReadUnderstanding } from "./identity.ts";
+import { localOwner } from "./identity.ts";
 import { Mark, SupervisorGlyph } from "./marks.tsx";
 import { shareOrigin, go, paths } from "./route.ts";
 import { fullTime, useNow } from "./time.tsx";
@@ -891,7 +891,7 @@ function ReviewStatus({ state, active }: { state: HostState; active: SupervisorS
 export function Supervisor({ state, id }: { state: HostState; id?: string | undefined }) {
   const inbox = useReviewInbox(state);
   const { data, error, refresh } = inbox;
-  if (!canReadUnderstanding()) return <p className="empty">Supervisor reports are private to the workspace owner.</p>;
+  if (!localOwner()) return <p className="empty">Supervisor reports are private to the workspace owner.</p>;
   return (
     <section className="supervisor-page">
       <header className="sv-head">

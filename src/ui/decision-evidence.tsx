@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { maxReferenceLength } from "../core/revision.ts";
 import type { Elicitation } from "../core/elicitation.ts";
 import { introspect, observations, type HostState } from "./api.ts";
 import { session } from "./identity.ts";
 import { searchableFields, searchPhrase } from "./record-find-model.ts";
 import { RefChip } from "./ref-chip.tsx";
 
+const tooLong = `Each reference can be at most ${maxReferenceLength} characters.`;
 type Hit = { ref: string; label: string; source: string };
 type Props = { record: Elicitation; state: HostState | undefined; refs: string[]; set: (refs: string[]) => void };
 
@@ -95,7 +97,7 @@ function options(props: Props, query: string, remote: Hit[]) {
   const direct = isReference(query) ? [{ ref: query, source: "Attach reference", label: query }] : [];
   return [...direct, ...local.slice(0, 4), ...remote.filter(matches), ...local.slice(4)]
     .filter(({ ref }) => {
-      if (seen.has(ref) || ref.length > 500 || /[\r\n]/.test(ref)) return false;
+      if (seen.has(ref) || ref.length > maxReferenceLength || /[\r\n]/.test(ref)) return false;
       seen.add(ref);
       return true;
     })
@@ -142,7 +144,7 @@ function Search(props: Props) {
   function attach(...refs: string[]) {
     const next = [...new Set([...props.refs, ...refs])];
     if (next.length > 32) return warn("Too many references. Attach up to 32.");
-    if (refs.some((r) => r.length > 500)) return warn("Each reference can be at most 500 characters.");
+    if (refs.some((r) => r.length > maxReferenceLength)) return warn(tooLong);
     props.set(next);
     input.current?.focus({ preventScroll: true });
     change("");
@@ -228,8 +230,8 @@ function Suggestions({
   found: ReturnType<typeof useLookup>;
 }) {
   const status =
-    query.length > 500
-      ? "Each reference can be at most 500 characters."
+    query.length > maxReferenceLength
+      ? tooLong
       : !found
         ? "Searching…"
         : found.failed

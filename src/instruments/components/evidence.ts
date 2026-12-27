@@ -1,8 +1,13 @@
+import { parseStateRef } from "../../core/state-ref.ts";
 import { z } from "zod";
 import type { ComponentDef } from "../catalog.ts";
 import { filter, lineNote } from "./review.ts";
 
 const target = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("state"),
+    id: z.string().refine((id) => !!parseStateRef(`state:${id}`), "Expected scope/encoded-key[@revision]"),
+  }),
   z.strictObject({ kind: z.literal("entry"), id: z.string().min(1) }),
   z.strictObject({ kind: z.literal("file"), path: z.string().min(1), revision: z.string().optional() }),
 ]);
@@ -17,7 +22,7 @@ export const evidence = {
   Ref: {
     props: z.strictObject({ label: z.string(), target }),
     description:
-      "A chip that opens exact evidence: an entry as <agent>/<entry id>, or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
+      "A chip that opens exact evidence: an entry as <agent>/<entry id>, state as <scope>/<encoded-key>[@revision], or a file (path relative to the task directory) with an optional sha256:<hex> revision.",
     example: { type: "Ref", props: { label: "measurements", target: { kind: "file", path: "widths.txt" } } },
   },
   Code: {

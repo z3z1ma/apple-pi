@@ -111,7 +111,9 @@ type SendResult =
   | { ref: string; status?: never; contributionId: number; revision: number };
 
 type StateRecord = {
-  task_id: number;
+  ref: string;
+  refs: string[];
+  scope: string;
   key: string;
   value: unknown;
   revision: number;
@@ -122,7 +124,7 @@ type StateResult =
   | { states: StateRecord[] }
   | { states: StateRecord[]; cursor: number }
   | { current: StateRecord | null }
-  | { current: StateRecord | null; applied: boolean }
+  | { current: StateRecord | null; applied: boolean; conflicts: string[] }
   | { applied: boolean; conflicts: string[]; records: { key: string; current: StateRecord | null }[] };
 type ClaimMode = "shared" | "exclusive";
 type Claim = {
@@ -144,6 +146,7 @@ type LockResult = { claim: Claim | null } & (
 type TaskStatus = "draft" | "ready" | "blocked" | "closed";
 type Outcome = "success" | "failure" | "cancelled";
 type TaskCompletion = {
+  refs: string[];
   id: string;
   task: number;
   outcome: Outcome | "unspecified";
@@ -153,6 +156,13 @@ type TaskCompletion = {
   completedAt: string;
 };
 type PendingRequest = { id: number; responder: string };
+type Conflict = { applied: false; conflicts: string[] };
+type Written = { ref: string; id: number };
+type Guarded<I, R> = I extends { expected: unknown }
+  ? (R & { applied: true }) | Conflict
+  : "expected" extends keyof I
+    ? R | Conflict
+    : R;
 type TaskActions = {
   join: { joined: boolean };
   leave: { ref?: never; joined?: never; cursor?: never };
@@ -180,6 +190,7 @@ type TaskExecution = {
 
 type DecisionAnswer = Record<string, string | string[] | boolean | number>;
 type DecisionSpec = {
+  refs?: string[];
   title: string;
   description?: string;
   fields: {
@@ -230,8 +241,13 @@ type SqlCell = null | string | number | { integer: string } | { blob: string } |
 
 export type SelectGroup = { any: SelectMatch[] } | { all: SelectMatch[] };
 export type SelectMatch = { index: number; event: SelectGroup | MatchedLeaf };
-type SelectReason = SelectGroup | { timeout: true } | { dismissed: true } | { human_interrupt: number };
-type StateMatch = { task: number; key: string } & (
+type SelectReason =
+  | SelectGroup
+  | { query_error: { path: number[]; message: string } }
+  | { timeout: true }
+  | { dismissed: true }
+  | { human_interrupt: number };
+type StateMatch = { scope: string; key: string } & (
   | { revision: number; value: unknown }
   | { revision?: number; absent: true }
 );
@@ -253,6 +269,7 @@ export type MatchedLeaf =
   | { command_exit: { id: number; state: TerminalState; exit_code: number | null } }
   | { command_event: number }
   | { state: StateMatch }
+  | { query: { columns: string[]; row: SqlCell[] } }
   | { observation: { host?: string; id: number; subject: string | null; focused_task_id: number | null } }
   | { link: { host?: string; id: number; from_ref: string; relation: string; to_ref: string } }
   | { artifact_revision: { host?: string; id: number; path: string; revision: string } }
@@ -267,7 +284,7 @@ export type MatchedLeaf =
       };
     }
   | { elicitation: DecisionMatch }
-  | { task_result: TaskCompletion & { host?: string } }
+  | { task_result: Omit<TaskCompletion, "refs"> & { host?: string } }
   | { run_completion: RunCompletion };
 
 /** Successful shared tool calls with full JSON results, not model previews. */
@@ -281,11 +298,11 @@ export interface ToolResults {
   state: { text: string } & StateResult;
   lock: { text: string } & LockResult;
   task_create: { text: string; ref: string; id: number; dir: string; file: string; workspace: string };
-  task: { text: string; task: number } & TaskActions[keyof TaskActions];
+  task: { text: string; task: number } & (TaskActions[keyof TaskActions] | Conflict);
   task_control: { text: string } & TaskExecution;
   agent_control: { text: string; agents: AgentAddress[] };
   elicit: { text: string; ref: string } & ({ elicitation: Decision } | { id: number });
-  record: { text: string; ref: string; id: number };
+  record: { text: string } & (Written | Conflict);
 }
 
 type NetworkIdentity = Pick<PeerHost, "id" | "host" | "user" | "owner" | "alias">;
@@ -388,19 +405,21 @@ export interface ControlResults {
 
 // Narrow by supplied arguments. A variable with optional action fields still needs
 // a runtime check; only a known request shape can select one result variant.
-type StateFor<I, R = ToolResults["state"]> = I extends { transaction: readonly unknown[] }
-  ? Extract<R, { records: unknown }>
-  : I extends { snapshot: true } | { at: number }
-    ? Extract<R, { cursor: number }>
-    : I extends { value: unknown } | { remove: true }
-      ? Extract<R, { current: unknown; applied: boolean }>
-      : Extract<keyof I, "transaction" | "at" | "snapshot"> extends never
-        ? I extends { key: string }
-          ? Extract<R, { current: unknown }>
-          : "key" extends keyof I
-            ? R
-            : Extract<R, { states: unknown }>
-        : R;
+type StateFor<I, R = ToolResults["state"]> = I extends { ref: string }
+  ? { text: string; current: StateRecord }
+  : I extends { transaction: readonly unknown[] }
+    ? Extract<R, { records: unknown }>
+    : I extends { snapshot: true } | { at: number }
+      ? Extract<R, { cursor: number }>
+      : I extends { value: unknown } | { remove: true }
+        ? Extract<R, { current: unknown; applied: boolean }>
+        : Extract<keyof I, "transaction" | "at" | "snapshot" | "ref"> extends never
+          ? I extends { key: string }
+            ? Extract<R, { current: unknown }>
+            : "key" extends keyof I
+              ? R
+              : Extract<R, { states: unknown }>
+          : R;
 
 // A lone address may resolve locally or on a peer. Task and broadcast mail
 // use the local mailbox even with multiple recipients.
@@ -437,8 +456,9 @@ type SpecificResults<I> = {
   elicit: ByField<I, "notice", ToolResults["elicit"], { id: number }>;
   peers: ByField<I, "describe", ToolResults["peers"], { claim: unknown }>;
   spawn: ToolResults["spawn"] & ("host" extends keyof I ? unknown : { ref: string });
+  record: { text: string } & Guarded<I, Written>;
   task: I extends { action: infer A extends keyof TaskActions }
-    ? { text: string; task: number } & TaskActions[A]
+    ? { text: string; task: number } & Guarded<I, TaskActions[A]>
     : ToolResults["task"];
 };
 

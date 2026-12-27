@@ -23,7 +23,7 @@ import { reservedOperationNames } from "../core/operation-names.ts";
 import type { parameters } from "../parameters.ts";
 import { charts } from "./components/charts.ts";
 import { data } from "./components/data.ts";
-import { display } from "./components/display.ts";
+import { display, viewReference } from "./components/display.ts";
 import { drawing } from "./components/drawing.ts";
 import { evidence } from "./components/evidence.ts";
 import { inputs } from "./components/inputs.ts";
@@ -56,9 +56,7 @@ export const componentNames = Object.keys(components) as [ComponentName, ...Comp
 export const definition = (type: string): ComponentDef => (components as Record<string, ComponentDef>)[type]!;
 
 const pointer = z.string().startsWith("/");
-export const reference = z
-  .string()
-  .regex(/^((entry|file|task|agent):\S+|view:\S.*)$/, "a reference: entry:, file:, task:, agent: or view:");
+export const reference = viewReference(true);
 
 // A revision grant must not authorize a new built-in just because its schema is shared
 // with the page. validate.ts also restricts which branches of task and record can run.
@@ -134,7 +132,7 @@ export const actions = {
     verb: "opens",
     params: z.strictObject({ ref: reference }),
     description:
-      "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>, agent:<name> or view:<name>, a view of yours, of the task or of the workspace.",
+      "asks the host to show entry:<agent>/<id>[#stdout:L2-L3], file:<path>[@sha256:<hex>][#L1-L5] (relative to the task directory or absolute), task:<id>[@completion], message:<id>, observation:<id>, run:<id>, decision:<id>[@revision], state:<scope>/<encoded-key>[@revision], agent:<name> or view:<name>, a view of yours, of the task or of the workspace.",
   },
   setState: {
     execution: "state",

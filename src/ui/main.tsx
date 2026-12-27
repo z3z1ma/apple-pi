@@ -1,10 +1,11 @@
+import { ReferenceWorkspace } from "./reference-inspection.tsx";
 import { useMobileShell } from "./mobile-shell.ts";
 import { focusDraft, revealReadingComposer } from "./reading-composer.ts";
 import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
 import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
-import { canReadUnderstanding, session } from "./identity.ts";
+import { localOwner, session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../instruments/validate.ts";
 import "@fontsource-variable/geist/wght.css";
@@ -96,7 +97,7 @@ import {
   revealMain,
   go,
   paths,
-  decisionPath,
+  referencePath,
   setParam,
   useRoute,
   type Place,
@@ -174,11 +175,10 @@ async function openReference(place: Place, setRefusal: (message: string) => void
 }
 
 function openNonView(ref: string, setRefusal: (message: string) => void) {
-  const decision = decisionPath(ref);
-  if (decision) return go(decision);
-  if (/^observation:\d+$/.test(ref)) return go(paths.observation(Number(ref.slice(12))));
+  const destination = referencePath(ref);
+  if (destination) return go(destination);
+  if (/^(state|task|run):/.test(ref)) return setRefusal(`Cannot open local reference: ${ref}`);
   if (/^(file|message):/.test(ref) || /^entry:.*#image=/.test(ref)) return setParam("panel", ref);
-  if (ref.startsWith("task:")) return go(paths.task(Number(ref.slice("task:".length))));
   if (ref.startsWith("agent:")) return go(paths.trajectory(ref.slice("agent:".length)));
   return openEntry(ref, setRefusal);
 }
@@ -412,7 +412,7 @@ function renderWorkspaceRecords(place: Place, state: HostState, needs: PlaceView
   if (place.view === "network" && place.address) return <RemoteThread key={place.address} address={place.address} />;
   if (place.view === "decisions") return <DecisionsPage state={state} decision={place.decision} />;
   if (place.view === "supervisor")
-    return canReadUnderstanding() ? (
+    return localOwner() ? (
       <Supervisor state={state} id={place.id} />
     ) : (
       <p className="empty">Supervisor is available to local workspace owners.</p>
@@ -854,7 +854,7 @@ function renderApp(props: AppRenderProps) {
     <Live.Provider value={connected}>
       <InlineRenderer.Provider value={InlineView}>
         <ViewRegistry.Provider value={registry}>
-          <Workspace.Provider value={workspace}>
+          <ReferenceWorkspace value={workspace}>
             <AnnotationProvider
               context={target.context}
               live={connected && Boolean(state) && hasComposer(place)}
@@ -925,7 +925,7 @@ function renderApp(props: AppRenderProps) {
                 </div>
               </div>
             </AnnotationProvider>
-          </Workspace.Provider>
+          </ReferenceWorkspace>
         </ViewRegistry.Provider>
       </InlineRenderer.Provider>
     </Live.Provider>

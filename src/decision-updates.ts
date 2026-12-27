@@ -1,3 +1,4 @@
+import { maxReferenceLength } from "./core/revision.ts";
 import type { Static } from "typebox";
 import type { DecisionUpdate } from "./browser-contract.ts";
 import type { Caller } from "./operations.ts";
@@ -25,8 +26,15 @@ export function recordDecisionUpdate(
   const { kind, successor: next } = input;
   const body = input.body!;
   const refs = input.refs!;
-  if (body.length > 12000 || !refs.length || refs.length > 32 || refs.some((ref) => !ref.length || ref.length > 500))
-    throw new Error("A decision update needs a body of up to 12000 characters and 1–32 refs of 1–500 characters each.");
+  if (
+    body.length > 12000 ||
+    !refs.length ||
+    refs.length > 32 ||
+    refs.some((ref) => !ref.length || ref.length > maxReferenceLength)
+  )
+    throw new Error(
+      `A decision update needs a body of up to 12000 characters and 1–32 refs of 1–${maxReferenceLength} characters each.`,
+    );
   const decision = input.decision!.replace(/^decision:/, "elicitation:");
   const successor = next?.replace(/^decision:/, "elicitation:");
   const author = caller.trajectory;

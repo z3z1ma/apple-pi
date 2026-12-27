@@ -124,7 +124,12 @@ wait_targets AS (
     FROM waits WHERE kind IN ('command_exit','command_event')
   UNION ALL
   SELECT trajectory_id,path,kind,'task',json_extract(predicate,'$.task'),predicate FROM waits
-    WHERE kind IN ('task_status','state','task_result','task_control','task_budget','message','observation')
+    WHERE kind IN ('task_status','task_result','task_control','task_budget','message','observation')
+  UNION ALL
+  SELECT trajectory_id,path,kind,
+    CASE WHEN scope GLOB 'task:*' THEN 'task' WHEN scope GLOB 'agent:*' THEN 'trajectory' ELSE 'workspace' END,
+    substr(scope,instr(scope,':')+1),predicate
+    FROM (SELECT *,json_extract(predicate,'$.scope') AS scope FROM waits WHERE kind='state')
   UNION ALL
   SELECT trajectory_id,path,kind,CASE WHEN json_extract(predicate,'$.from')='human' OR json_extract(predicate,'$.from') GLOB 'person:*' THEN 'human' ELSE 'trajectory' END,
     json_extract(predicate,'$.from'),predicate FROM waits WHERE kind='message'

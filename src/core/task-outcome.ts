@@ -25,3 +25,5 @@ export interface TaskCompletion {
   changedBy: string | null;
   completedAt: string;
 }
+
+export type LocalTaskCompletion = TaskCompletion & { refs: string[] };

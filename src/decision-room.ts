@@ -1,3 +1,5 @@
+import { maxReferenceLength } from "./core/revision.ts";
+import { checkDecisionRefs } from "./revision-guards.ts";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { Value } from "typebox/value";
 import {
@@ -103,7 +105,7 @@ function validPresentation(visual: unknown) {
 function validateAdvice(spec: ElicitationSpec, { body, refs = [], answer, visual }: Advice) {
   checkText(body, "contribution");
   if (!Array.isArray(refs) || refs.length > 32) throw new Error("Use at most 32 contribution references.");
-  for (const ref of refs) checkText(ref, "reference", 500);
+  for (const ref of refs) checkText(ref, "reference", maxReferenceLength);
   if (answer !== undefined) {
     validateElicitationAnswer(spec, answer, true);
     if (!Object.keys(answer).length) throw new Error("A proposed answer must include at least one field.");
@@ -156,6 +158,7 @@ export function decisionRoomStore(db: DatabaseSync, transaction: <T>(work: () =>
           throw new Error("Only the requester may revise a decision.");
         checkText(reason, "revision reason");
         validateElicitationSpec(spec);
+        checkDecisionRefs(db, spec.refs);
         const value = JSON.stringify(spec);
         db.prepare(
           `INSERT INTO decision_revisions(decision_id,revision,created_at,author,spec,reason) VALUES(?,?,?,?,?,?)`,

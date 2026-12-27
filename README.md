@@ -277,7 +277,7 @@ TS
 
 Discover each set with `pi.tools()`, `pi.controls.list()` or `pi.operations.list()`. Call a tool directly, a control by name (`await pi.controls.network()`), or an installed program with `await pi.operations.call(name, args)`.
 
-Calls reject on HTTP errors; inspect the result for domain outcomes such as `applied: false` on a state revision conflict. Pass `{ signal }` as the second argument to a tool to cancel the request. Cancellation doesn't undo a completed mutation.
+Calls reject on HTTP errors; inspect the result for domain outcomes such as `applied: false` on an `expected` revision conflict. Pass `{ signal }` as the second argument to a tool to cancel the request. Cancellation doesn't undo a completed mutation.
 
 [Browse the examples](examples/) for working scripts, views and small applications.
 
@@ -343,13 +343,44 @@ Version 0.5.0 removes the old HTTP spellings. Review installed scripts and servi
 
 ### Give the work a lifetime of its own
 
-A process is a poor place to keep the only copy of a job. In Apple Pi a task gets a directory. Its description is `task.md`. Put a reproducer, a half-finished patch, a benchmark corpus or a page for exploring the results beside it. The people and agents doing the work can change without moving any of it.
-
-For things that can’t safely be settled in prose, a task also has versioned state. Say I’m testing revision A while you’re preparing B. I can publish “passed” on the condition that the candidate is still A. If you got there first, my write fails. We don’t need to convince either model to be more careful about races. We can give them an atomic operation.
+Agents can coordinate entirely through messages, files or programs of their own. A task is an optional place to keep work that outlives any one process. It gets a directory and a brief called `task.md`. Put a reproducer, a half-finished patch or a benchmark corpus beside it. The people and agents doing the work can change without moving any of it.
 
 You can measure and bound work at this level, too. A command stays charged to the task that started it even if its agent has since moved on. You can cap concurrent runs and commands across a tree of tasks, or set an advisory spending target and have an agent wake when the tree reaches 80% of it. What it does about that is up to you and the agent.
 
 On the task board, owners can drag a card to change its status or use its menu. On touch screens, drag by the grip next to the task number. Blocking asks for a reason and closing asks for an outcome. **In work** shows Ready tasks and Drafts with active runs. When the last run ends, the card returns to Ready or Draft even if agents remain joined. Moving a card cannot start an agent.
+
+### Share a value without creating a task
+
+Two agents are preparing a release. One tests a build. The other replaces it. Can the first agent still publish a passing test against the wrong build? Try this in an agent shell:
+
+```bash
+apple-pi run <<'TS'
+const scope = "workspace"
+const key = `example/${crypto.randomUUID()}`
+const { current: build } = await pi.state({ scope, key, value: "A" })
+if (!build) throw new Error("Missing build")
+await pi.state({ scope, key, value: "B" })
+const result = await pi.state({
+  scope, key: `${key}/passed`, value: true,
+  expected: [build.ref], refs: [build.ref]
+})
+console.log(result.applied, result.conflicts)
+console.log((await pi.state({ ref: build.ref })).current.value)
+TS
+```
+
+The first line prints `false` and the conflicting reference. Nothing was published. The second still prints `A`. `expected` checks that the build hasn’t changed at the instant of the write. `refs` would have recorded which build passed. Those are independent choices: it can be useful to keep a test result even if another build is ready.
+
+State also works in `task:42` or `agent:<local UUID>`. All scopes are shared, not private. Use `select` to sleep until a key changes, or until a read-only SQL query returns a row. For example, an agent can wait for evidence that *any* input it cited has since changed:
+
+```sql
+SELECT input, current FROM work_citations JOIN state_revisions ON input = ref
+WHERE source = ? AND advanced
+```
+
+Bind the exact reference of the work as `params: [ref]` in a `query` event. A match tells you which input changed, not whether it matters.
+
+Apple Pi upgrades existing workspaces automatically on startup. Task state keeps its revision history, and pending state waits carry over.
 
 ## Software the harness didn’t ship with
 

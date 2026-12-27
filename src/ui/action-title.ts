@@ -65,7 +65,7 @@ const tools: Record<string, string> = {
   observe: "Record observation",
   lock: "Manage claim",
   link: "Link evidence",
-  state: "Task state",
+  state: "Shared state",
   runs: "Check runs",
   stats: "Read usage",
   task: "Manage task",

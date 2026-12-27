@@ -1,6 +1,6 @@
 import { useDirectory } from "../remote-directory.tsx";
 import { centerPath, networkNodes } from "./constellation.ts";
-import { canReadUnderstanding } from "../identity.ts";
+import { localOwner } from "../identity.ts";
 import { WorkspaceDeck, ReadingOrb, returning, forgetReading } from "../workspace-deck.tsx";
 import { SupervisorGlyph } from "../marks.tsx";
 import { ask } from "../controls.tsx";
@@ -112,7 +112,7 @@ function useListening() {
   return listening;
 }
 function SupervisorShortcut({ state }: { state: HostState }) {
-  if (!canReadUnderstanding()) return null;
+  if (!localOwner()) return null;
   const resume = state.supervisorPaused;
   const title = resume ? "Resume Supervisor" : "Review workspace";
   async function request() {
@@ -400,7 +400,7 @@ function Caption({
         ) : (
           <span className="nu-tip">{navigationTip(scene, aiming)}</span>
         )}
-        {canReadUnderstanding() && <ReadingOrb state={state} resume={reports} />}
+        {localOwner() && <ReadingOrb state={state} resume={reports} />}
       </div>
     </footer>
   );
@@ -408,7 +408,7 @@ function Caption({
 function useSelection(scene: Scene, onRecipient: Props["onRecipient"], scope: string) {
   const [reportScope, read] = useState(() => returning(scope)?.scope);
   const [hover, onHover] = useState<string | null>(null);
-  const reading = reportScope === scope && canReadUnderstanding();
+  const reading = reportScope === scope && localOwner();
   const target = scene.focus;
   useFollowSend(target.network ? undefined : target.id, reading, () => openChat(target));
   useLayoutEffect(() => {

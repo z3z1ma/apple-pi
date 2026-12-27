@@ -93,12 +93,12 @@ export const isRef = (value: unknown): value is string => reference.safeParse(va
 
 function refLabel(ref: string) {
   const [kind, target] = [ref.slice(0, ref.indexOf(":")), ref.slice(ref.indexOf(":") + 1)];
-  if (kind === "task") return `task ${target}`;
   if (kind === "file" || kind === "view")
     return target
       .replace(/@sha256:\w+/, "")
       .split("/")
       .pop();
+  if (kind !== "entry" && kind !== "agent") return undefined;
   return target.replace(/\b([0-9a-f]{6})[0-9a-f]+/g, "$1");
 }
 

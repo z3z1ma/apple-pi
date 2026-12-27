@@ -1,5 +1,6 @@
 // The parameters of the operations a view can propose, one schema each: the host's operations take them and the view
 // checker reads them, in the page as well as on the command line, so this module imports nothing of the host.
+import { expectedPins } from "./core/revision.ts";
 import { Type } from "typebox";
 import { MAX_ATTACHMENTS } from "./core/attachments.ts";
 import { explicitTaskOutcome } from "./core/task-outcome.ts";
@@ -104,6 +105,7 @@ export const parameters = {
   }),
   record: Type.Object(
     {
+      expected: Type.Optional(expectedPins),
       body: Type.Optional(Type.String({ minLength: 1 })),
       subject: Type.Optional(Type.String()),
       refs: Type.Optional(Type.Array(Type.String())),
@@ -140,9 +142,8 @@ export const parameters = {
       params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))),
       title: Type.Optional(Type.String()),
       reason: Type.Optional(Type.String({ description: "Required nonblank blocker reason for block." })),
-      refs: Type.Optional(
-        Type.Array(Type.String(), { description: "Optional references supporting the blocker; block only." }),
-      ),
+      refs: Type.Optional(Type.Array(Type.String(), { description: "Evidence for block or close." })),
+      expected: Type.Optional(expectedPins),
       completion: Type.Optional(explicitTaskOutcome),
       result: Type.Optional(Type.Unknown()),
     },
@@ -159,14 +160,14 @@ interface Fields {
 export const recordFields = {
   decision: { required: ["decision", "kind", "body", "refs"], optional: ["successor"] },
   link: { required: ["from", "relation", "to"], optional: ["note"] },
-  observation: { required: ["body"], optional: ["subject", "refs"] },
+  observation: { required: ["body"], optional: ["subject", "refs", "expected"] },
 };
 const none: Fields = { required: [], optional: [] };
 export const taskFields: Record<(typeof actions)[number], Fields> = {
   join: { required: [], optional: ["pickup", "when", "params"] },
   rename: { required: ["title"], optional: [] },
   block: { required: ["reason"], optional: ["refs"] },
-  close: { required: ["completion"], optional: ["result"] },
+  close: { required: ["completion"], optional: ["result", "refs", "expected"] },
   leave: none,
   draft: none,
   ready: none,

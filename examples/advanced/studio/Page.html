@@ -1,0 +1,1601 @@
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Studio</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  :root {
+    --pad: clamp(14px, 3vw, 38px);
+    --touch: 30px;
+    --wash: color-mix(in srgb, var(--ink) 6%, var(--bg));
+    --violet: light-dark(#604494, #c4a5f3);
+  }
+  body {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  body:has(dialog[open]) {
+    overflow: hidden;
+  }
+  main,
+  #mast {
+    margin-inline: auto;
+    max-width: 94rem;
+    padding-inline: var(--pad);
+  }
+  main {
+    padding-bottom: 80px;
+  }
+  #mast {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    gap: var(--s2);
+    flex-wrap: wrap;
+    padding-block: var(--s2);
+  }
+  #mast strong {
+    letter-spacing: -0.03em;
+    font-size: var(--sans-l);
+  }
+  #mast svg {
+    display: block;
+    color: var(--violet);
+  }
+  #fresh {
+    margin-inline-start: auto;
+  }
+  #fresh.notice {
+    background: var(--wash);
+    border-color: var(--ink);
+  }
+  .warn,
+  .risk {
+    color: var(--attn);
+  }
+  .strength {
+    color: var(--ok);
+  }
+  .question {
+    color: var(--violet);
+  }
+  #problem:not(:empty) {
+    padding: var(--s2) var(--pad);
+    background: var(--bg-2);
+    color: var(--fail);
+  }
+  #brief {
+    padding: var(--s4) 0 var(--s5);
+  }
+  #brief h1 {
+    margin: 0;
+    max-width: 40ch;
+    font: 550 clamp(23px, 3.3vw, 36px)/1.16 var(--f-sans);
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  #brief .lede {
+    margin: 10px 0 0;
+    white-space: pre-wrap;
+    max-width: var(--prose);
+    color: var(--fg-2);
+    font-size: var(--sans-l);
+  }
+  #brief .pi-row {
+    margin-top: var(--s2);
+  }
+  .clamp {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .push {
+    margin-inline-start: auto;
+  }
+  button,
+  select,
+  input {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--touch);
+    border-radius: 6px;
+    padding: 5px 9px;
+  }
+  button {
+    overflow-wrap: anywhere;
+  }
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary {
+    scroll-margin-block: 120px 24px;
+  }
+  button[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--wash);
+  }
+  .plain,
+  .link,
+  .line,
+  .title {
+    background: none;
+    color: inherit;
+    border: none;
+    padding-inline: 0;
+    text-align: left;
+  }
+  .plain,
+  .link {
+    color: var(--fg-2);
+  }
+  .plain {
+    padding: 4px 7px;
+    border: 1px solid transparent;
+  }
+  .title {
+    line-height: 1.18;
+    letter-spacing: -0.03em;
+    font-weight: 600;
+    font-size: 20px;
+    padding-block: 0;
+  }
+  .link:hover,
+  .title:hover,
+  .line:hover {
+    background: none;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  h2,
+  h3,
+  p,
+  pre {
+    margin: 0;
+  }
+  .prose {
+    white-space: pre-wrap;
+    max-width: var(--prose);
+  }
+  .muted,
+  .hint {
+    color: var(--fg-2);
+  }
+  .hint {
+    font-size: var(--sans-s);
+  }
+  .mono {
+    font: 450 var(--mono-s)/1.45 var(--f-mono);
+    color: var(--fg-3);
+  }
+  #modes {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    border-block: 1px solid var(--line);
+    padding-block: 4px;
+    gap: 2px var(--s1);
+  }
+  #modes [aria-current] {
+    color: var(--fg);
+    box-shadow: inset 0 -2px var(--ink);
+    font-weight: 600;
+  }
+  #modes .plain {
+    border-radius: 0;
+    padding: 8px;
+    border: 0;
+  }
+  #modes .mono {
+    margin-left: 6px;
+  }
+  #filters,
+  #tools {
+    margin-block: var(--s3);
+  }
+  #filters input {
+    width: 17rem;
+    flex: 1 1 10rem;
+    max-width: min(22rem, 100%);
+  }
+  #filters select {
+    max-width: min(17rem, 100%);
+  }
+  #count {
+    margin-left: auto;
+  }
+  #sheet {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+    gap: 1px;
+    background: var(--line);
+    border-block: 1px solid var(--line);
+  }
+  #sheet::after {
+    content: "";
+    background: var(--bg-2);
+    grid-column: auto / -1;
+  }
+  .print {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--s3);
+    background: var(--bg);
+    padding: var(--s4) clamp(14px, 1.7vw, 24px) var(--s3);
+  }
+  .print.chosen {
+    background: color-mix(in srgb, var(--ink) 3%, var(--bg));
+    box-shadow: var(--chosen);
+  }
+  .print .prose {
+    font-size: var(--sans-l);
+    line-height: 1.48;
+  }
+  .print h2 {
+    margin-bottom: 6px;
+  }
+  .print .foot {
+    margin-top: auto;
+    padding-top: var(--s2);
+    border-top: 1px solid var(--line);
+  }
+  .print .note {
+    display: grid;
+    gap: var(--s1);
+    padding: 0;
+    color: var(--fg-2);
+  }
+  .print .mono {
+    letter-spacing: -0.01em;
+  }
+  .print .summary {
+    display: grid;
+    gap: var(--s1);
+    color: var(--fg-2);
+  }
+  .summary b {
+    margin-right: var(--s1);
+    font-weight: 500;
+    color: var(--fg);
+  }
+  .summary .clamp {
+    -webkit-line-clamp: 2;
+  }
+  .ticket {
+    display: inline-flex;
+    gap: var(--s2);
+    align-items: center;
+  }
+  .ticket b {
+    font: 500 var(--mono)/1 var(--f-mono);
+    color: var(--fg-2);
+  }
+  .swatch {
+    width: 48px;
+    height: 26px;
+    flex: none;
+    display: flex;
+    overflow: hidden;
+    background: var(--bg-3);
+  }
+  .swatch i {
+    flex: 1;
+    background: var(--pigment);
+    position: relative;
+    overflow: hidden;
+  }
+  .swatch i::after {
+    content: "";
+    position: absolute;
+    inset: -26px;
+    background: repeating-linear-gradient(90deg, transparent 0 5px, var(--bg) 5px 6px);
+    opacity: 0.65;
+    transform: rotate(var(--angle));
+  }
+  .empty {
+    padding: var(--s6) 0;
+    max-width: 56ch;
+  }
+  .empty h2 {
+    font-size: 20px;
+    letter-spacing: -0.03em;
+  }
+  .empty p {
+    color: var(--fg-2);
+    font-size: var(--sans-l);
+  }
+  .ref {
+    font: 450 var(--mono-s)/1.35 var(--f-mono);
+    text-align: left;
+    padding: 4px 6px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    color: var(--fg-2);
+  }
+  .refs {
+    display: flex;
+    gap: var(--s1);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .refs > * {
+    min-width: 0;
+  }
+  details {
+    padding: 6px 0;
+  }
+  summary {
+    color: var(--fg-2);
+    padding: 4px 0;
+  }
+  details[open] > summary {
+    margin-bottom: var(--s1);
+  }
+  .source {
+    display: grid;
+    gap: var(--s2);
+  }
+  .record {
+    display: grid;
+    gap: var(--s2);
+    padding: var(--s4) 0;
+    border-top: 1px solid var(--line);
+  }
+  .record h2 {
+    font-size: 18px;
+    letter-spacing: -0.02em;
+  }
+  dialog {
+    width: min(calc(100% - 24px), 640px);
+    max-width: none;
+    max-height: calc(100dvh - 32px);
+    border-radius: 10px;
+    padding: 0;
+    border: 1px solid var(--line-2);
+    color: var(--fg);
+    background: var(--bg);
+    box-shadow: var(--shadow);
+    overscroll-behavior: contain;
+  }
+  dialog::backdrop {
+    background: var(--scrim);
+  }
+  .bar {
+    padding: var(--s2) var(--s4);
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    z-index: 1;
+  }
+  .inside {
+    padding: clamp(14px, 3vw, 24px);
+    gap: var(--s4);
+  }
+  .inside h2 {
+    font-size: var(--display);
+    letter-spacing: -0.03em;
+  }
+  .inside .idea {
+    font-size: var(--sans-l);
+  }
+  pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-left: 2px solid var(--line-2);
+  }
+  textarea {
+    width: 100%;
+    resize: vertical;
+    border-radius: 6px;
+    line-height: 1.45;
+    font-size: var(--sans-l);
+    padding: var(--s3);
+    min-height: 8rem;
+  }
+  #offer {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg);
+    padding: var(--s3) var(--s4);
+    border-top: 1px solid var(--line);
+  }
+  .note {
+    display: grid;
+    gap: 6px;
+    padding: var(--s2) 0;
+  }
+  .note + .note {
+    border-top: 1px solid var(--line);
+  }
+  .note strong {
+    font-weight: 600;
+  }
+  .stance {
+    text-transform: capitalize;
+    font-weight: 550;
+    font-size: var(--sans-s);
+  }
+  #matrix {
+    max-height: min(78dvh, 70rem);
+    overflow: auto;
+    border: 1px solid var(--line);
+    isolation: isolate;
+    scroll-padding: 120px 0 30px 132px;
+  }
+  table {
+    width: 100%;
+    margin: 0;
+    font: inherit;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+  }
+  td,
+  th {
+    width: auto;
+    vertical-align: top;
+    padding: var(--s3);
+    background: var(--bg);
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    color: var(--fg);
+  }
+  tbody th,
+  thead th:first-child {
+    width: clamp(80px, 18vw, 136px);
+    position: sticky;
+    left: 0;
+    background: var(--bg-2);
+    z-index: 1;
+    font-size: var(--sans-s);
+  }
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  thead th:first-child {
+    z-index: 3;
+  }
+  th .title {
+    font-size: var(--sans-l);
+    -webkit-line-clamp: 2;
+  }
+  td .note:first-child {
+    padding-top: 0;
+  }
+  .take {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+    padding: 8px;
+    text-align: left;
+    font-weight: 400;
+    line-height: 1.45;
+    border-color: var(--line);
+  }
+  .take small {
+    font-family: var(--f-sans);
+    font-size: var(--sans-s);
+  }
+  .take[aria-pressed="true"] small {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .family + .hint,
+  #tools + .hint {
+    margin-block: var(--s2);
+  }
+  .family {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1.22fr 1fr;
+    align-items: center;
+    gap: var(--s6);
+    padding: var(--s4) 0;
+    border-block: 1px solid var(--line);
+  }
+  .family svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .family section {
+    min-width: 0;
+    z-index: 1;
+  }
+  .family article {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    padding: var(--s3);
+  }
+  .family .pivot {
+    border-color: var(--ink);
+    padding: var(--s4);
+  }
+  .family .relative {
+    text-align: left;
+    padding: var(--s3);
+    line-height: 1.45;
+    border-radius: 0;
+    border-color: var(--line);
+    font-weight: 400;
+  }
+  .family .relative .pi-row {
+    justify-content: space-between;
+  }
+  .family h2 {
+    font-size: 20px;
+  }
+  .family .pi-stack {
+    gap: var(--s2);
+  }
+  #announcement {
+    position: fixed;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @media (max-width: 740px) {
+    .family {
+      grid-template-columns: 1fr;
+      gap: var(--s4);
+    }
+    .family svg {
+      display: none;
+    }
+    .family section {
+      border-left: 2px solid var(--line);
+      padding-left: var(--s3);
+    }
+    .family .pivot {
+      padding: var(--s3);
+    }
+    #filters input {
+      flex-basis: 100%;
+      max-width: 100%;
+    }
+    #filters select {
+      flex: 1 1 8rem;
+      min-width: 0;
+    }
+    #modes .plain {
+      padding: 7px 5px;
+    }
+    td,
+    th {
+      padding: var(--s2);
+    }
+  }
+  @media (pointer: coarse) {
+    :root {
+      --touch: 42px;
+    }
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+    summary {
+      padding: 10px 0;
+    }
+  }
+  @media (forced-colors: active) {
+    button,
+    .chosen {
+      border: 1px solid ButtonText;
+    }
+    [aria-current],
+    [aria-pressed="true"],
+    .chosen {
+      border-bottom: 3px solid Highlight;
+    }
+    .swatch {
+      display: none;
+    }
+  }
+</style>
+<header id="mast">
+  <svg
+    width="23"
+    height="23"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.3"
+    aria-hidden="true"
+  >
+    <path d="M1 5H5C13 5 11 19 19 19H23 M1 12H23 M1 19H5C13 19 11 5 19 5H23" />
+  </svg>
+  <strong>Studio</strong><span id="task" class="mono"></span>
+  <button class="plain" id="fresh" aria-live="polite">Checking…</button>
+</header>
+<div id="problem" role="status"></div>
+<main>
+  <div id="brief"></div>
+  <nav id="modes" aria-label="Studio"></nav>
+  <div id="warning"></div>
+  <div id="stage"></div>
+</main>
+<dialog id="detail" aria-label="Candidate"></dialog>
+<dialog id="compose" aria-label="Draft a direction"></dialog>
+<div id="announcement" role="status"></div>
+<script type="module">
+  /*embed:read.mjs*/
+  const $ = (id) => document.getElementById(id);
+  const task = applePi.view.task;
+  const stage = $("stage"),
+    detail = $("detail"),
+    compose = $("compose");
+  const unique = (values) => [...new Set(values)];
+  function el(tag, cls, ...children) {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+    return node;
+  }
+  const div = (cls, ...children) => el("div", cls, ...children);
+  const row = (...children) => div("pi-row", ...children);
+  const stack = (...children) => div("pi-stack", ...children);
+  const label = (text) => el("span", "pi-label", text);
+  const prose = (text, cls = "") => el("p", `prose ${cls}`, text);
+  const hint = (text) => el("span", "hint", text);
+  const heading = (text) => el("h2", "", text);
+  const empty = (title, why, ...actions) => div("pi-stack empty", heading(title), prose(why), row(...actions));
+  function button(text, onClick, cls = "", title = "") {
+    const node = el("button", cls, text);
+    node.onclick = onClick;
+    if (title) {
+      node.title = title;
+      node.setAttribute("aria-label", title);
+    }
+    return node;
+  }
+  function choose(title, choices, current, change) {
+    const node = el("select", "");
+    node.setAttribute("aria-label", title);
+    for (const [value, text] of choices) node.add(new Option(text, value));
+    node.value = current;
+    node.onchange = () => change(node.value);
+    return node;
+  }
+  function more(title, ...children) {
+    return el("details", "", el("summary", "", title), ...children);
+  }
+  function say(text) {
+    $("announcement").textContent = text;
+  }
+
+  // Fetch the population, its exact inputs and their heads in one SQLite snapshot.
+  const query = `SELECT s.key,s.value,s.changed_by,t.name,s.created_at,s.revision,s.ref,
+  (SELECT json_group_array(json_array(i.input,r.id IS NOT h.revision,h.ref,e.revision) ORDER BY i.input)
+   FROM work_citations i LEFT JOIN state_events r ON r.ref=i.input
+   LEFT JOIN state_current h ON h.scope=r.scope AND h.key=r.key
+   LEFT JOIN elicitations e ON i.input GLOB 'decision:[0-9]*@[0-9]*' AND e.id=CAST(substr(i.input,10) AS INTEGER)
+   WHERE i.source=s.ref) AS inputs
+  FROM state_current s LEFT JOIN trajectories t ON t.id=s.changed_by
+  WHERE s.scope=? AND s.key GLOB 'studio/*' ORDER BY s.revision`;
+  function decode(rows) {
+    const parsed = rows.map(({ value, inputs, ...rest }) => {
+      const refs = [],
+        changed = [];
+      for (const [ref, advanced, current, revision] of JSON.parse(inputs)) {
+        refs.push(ref);
+        if (advanced) changed.push([ref, current]);
+        const decision = /^decision:([1-9]\d*)@([1-9]\d*)$/.exec(ref);
+        if (decision && String(revision) !== decision[2])
+          changed.push([ref, revision ? `decision:${decision[1]}@${revision}` : ""]);
+      }
+      return { ...rest, value: JSON.parse(value), refs, changed };
+    });
+    const { entries, warnings } = population(parsed);
+    const all = (type) => entries.filter((r) => r.action === type);
+    const ideas = all("candidate").reverse(),
+      briefs = all("brief"),
+      lists = all("selection"),
+      notes = all("critique");
+    const byId = new Map(ideas.map((c) => [c.id, c]));
+    const lenses = unique([...(briefs[0]?.lenses ?? []), ...notes.map((n) => n.lens)]);
+    ideas.forEach((c, i) => {
+      c.serial = String(i + 1).padStart(2, "0");
+      c.ancestors = Object.keys(c.parents ?? {}).map((id) => byId.get(id));
+      c.children = [];
+      c.notes = [];
+      c.lists = [];
+      for (const p of c.ancestors) p.children.push(c);
+      c.roots = c.ancestors.length ? unique(c.ancestors.flatMap((p) => p.roots)) : [c];
+    });
+    for (const n of notes) byId.get(n.candidate).notes.push(n);
+    for (const l of lists) for (const id of l.candidates) byId.get(id).lists.push(l);
+    return { entries, warnings, ideas, briefs, brief: briefs[0], lists, byId, lenses };
+  }
+  let model,
+    pending,
+    version = "",
+    seen = "",
+    busy = false,
+    again = false,
+    timer,
+    failures = 0;
+  const fresh = $("fresh");
+  function checkSoon(ms = 800) {
+    if (!timer)
+      timer = setTimeout(() => {
+        timer = null;
+        refresh();
+      }, ms);
+  }
+  async function refresh(force = false) {
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
+    try {
+      // Coalesce bursts of unrelated host changes. No refresh ever replaces a reader's sheet.
+      const cursor = JSON.stringify(
+        await applePi.sql(
+          "SELECT (SELECT max(id) FROM state_events) AS s, (SELECT max(rowid) FROM decision_revisions) AS d",
+        ),
+      );
+      if (force || cursor !== seen) {
+        const rows = await applePi.sql(query, [`task:${task}`]);
+        const fingerprint = JSON.stringify(rows);
+        if (!model || fingerprint !== version) {
+          const next = decode(rows);
+          if (!model) adopt({ next, fingerprint });
+          else pending = { next, fingerprint };
+        } else pending = null;
+        seen = cursor;
+      }
+      failures = 0;
+      $("problem").textContent = "";
+      status();
+    } catch (error) {
+      failures++;
+      $("problem").textContent =
+        `${model ? "Showing an earlier reading." : "Could not read this studio."} ${error.message}`;
+      fresh.textContent = "Retry";
+      status();
+      checkSoon(Math.min(30000, 1000 * 2 ** failures));
+    } finally {
+      busy = false;
+      if (again) {
+        again = false;
+        checkSoon();
+      }
+    }
+  }
+  function status() {
+    if (failures) {
+      for (const node of document.querySelectorAll(".lag"))
+        node.textContent = "Unable to refresh. This draft uses an earlier reading.";
+      fresh.textContent = "Retry";
+      return;
+    }
+    fresh.classList.toggle("notice", !!pending);
+    fresh.textContent = pending ? "Show updates" : "Refresh";
+    fresh.title = pending ? "Apply changes to this sheet" : "Read the current population";
+    for (const node of document.querySelectorAll(".lag"))
+      node.textContent = pending ? "New work is waiting. This draft uses the displayed versions." : "";
+  }
+  function adopt({ next, fingerprint }) {
+    const previous = model;
+    model = next;
+    version = fingerprint;
+    pending = null;
+    for (const [id, ref] of picks) if (model.byId.get(id)?.ref !== ref) unpick(id);
+    if (!model.lenses.includes(lens)) lens = "";
+    if (!model.byId.has(focusId))
+      focusId = model.ideas.find((c) => c.ancestors.length > 1)?.id ?? model.ideas.at(-1)?.id;
+    renderBrief();
+    if (previous) showChanges(previous);
+    draw();
+    status();
+  }
+  // Make the accepted delta inspectable even if the affected idea is hidden by a filter.
+  function showChanges(previous) {
+    const before = new Map(previous.entries.map((e) => [e.ref, e]));
+    const delta = [];
+    for (const e of model.entries) {
+      const old = before.get(e.ref);
+      before.delete(e.ref);
+      if (old && JSON.stringify(old.changed) === JSON.stringify(e.changed)) continue;
+      const candidate = e.action === "candidate" ? e : model.byId.get(e.candidate);
+      const title = e.action === "critique" ? `${e.lens} · ${e.stance} on ${candidate.title}` : (e.title ?? e.purpose);
+      const link = candidate
+        ? button(title, () => inspect(candidate, e.action === "critique"), "line")
+        : el("strong", "", title);
+      delta.push(
+        div("record", row(label(old ? "Input update" : e.action), link), prose(e.note ?? e.idea, "clamp"), source(e)),
+      );
+    }
+    for (const e of before.values()) delta.push(row(hint("No longer in this reading"), refLink(e.ref)));
+    if (delta.length) $("warning").prepend(more(`Changes since your last reading · ${delta.length}`, stack(delta)));
+  }
+  fresh.onclick = () => {
+    if (failures || !pending) return refresh(true);
+    adopt(pending);
+    say("Sheet updated.");
+  };
+
+  function refLink(ref) {
+    const opens =
+      /^(state|entry|task|file|agent):\S+$/.test(ref) ||
+      /^view:\S.*$/.test(ref) ||
+      /^(?:(?:message|run|observation):[1-9]\d{0,14}|(?:decision|elicitation|consultation):[1-9]\d{0,14}(?:@[1-9]\d{0,14})?)$/.test(
+        ref,
+      );
+    return opens ? button(ref, () => applePi.open(ref), "ref") : el("code", "", ref);
+  }
+  const author = (e) => e.name ?? e.changed_by ?? "Unattributed";
+  function source(e) {
+    const time = new Date(e.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const changes = e.changed.map(([before, now]) =>
+      div("refs", refLink(before), "→", now ? refLink(now) : now === null ? "Removed" : "Unavailable"),
+    );
+    return div(
+      "source",
+      row(el("span", "mono", `${author(e)} · ${time}`), refLink(e.ref)),
+      e.refs.length ? more(`Inputs · ${e.refs.length}`, div("refs", e.refs.map(refLink))) : null,
+      changes.length ? stack(el("strong", "warn", "Inputs changed"), changes) : null,
+    );
+  }
+  function parentHeading(c) {
+    return c.ancestors.length ? `From ${c.ancestors.map((p) => p.serial).join(" + ")}` : "Original";
+  }
+  function ticket(c) {
+    const swatch = el("span", "swatch");
+    swatch.setAttribute("aria-hidden", "true");
+    for (const root of c.roots) {
+      const hash = [...root.id].reduce((a, v) => (a * 31 + v.charCodeAt()) >>> 0, 0);
+      const strip = el("i", "");
+      strip.style.setProperty("--pigment", `oklch(62% .145 ${hash % 360})`);
+      strip.style.setProperty("--angle", `${15 + (hash % 150)}deg`);
+      swatch.append(strip);
+    }
+    return el("span", "ticket", swatch, el("b", "", c.serial));
+  }
+  function renderBrief() {
+    const b = model.brief;
+    const prior = model.briefs.map((b) =>
+      div(
+        "record",
+        heading(b.title),
+        prose(b.idea),
+        b.lenses?.length ? hint(`Lenses: ${b.lenses.join(" · ")}`) : null,
+        source(b),
+        row(direct("Reframe", [], [b])),
+      ),
+    );
+    $("brief").replaceChildren(
+      el("h1", "", b?.title ?? (model.ideas.length ? "Directions in play" : "Start with a question")),
+    );
+    if (b)
+      $("brief").append(
+        prose(b.idea, "lede clamp"),
+        row(
+          button(
+            `Brief${prior.length > 1 ? `s · ${prior.length}` : ""}`,
+            () => showDetail("Brief history", stack(prior)),
+            "link",
+          ),
+          b.changed.length ? el("span", "warn", "Inputs changed") : hint(`by ${author(b)}`),
+          direct("Reframe", [], [b]),
+        ),
+      );
+    else
+      $("brief").append(
+        prose(
+          model.ideas.length
+            ? "Compare alternatives or trace what each one borrows."
+            : "Ask for different ways to solve it. Keep the trade-offs visible before committing to one.",
+          "lede",
+        ),
+      );
+    $("warning").replaceChildren();
+    if (model.warnings.length)
+      $("warning").append(
+        more(`Skipped ${model.warnings.length} inconsistent records`, ...model.warnings.map((s) => prose(s, "warn"))),
+      );
+  }
+  let mode = "Ideas",
+    lens = "",
+    filter = "",
+    search = "",
+    focusId,
+    distinct = false;
+  const picks = new Map(),
+    mix = new Map();
+  const chosen = () => [...picks.keys()].map((id) => model.byId.get(id));
+  const go = (next) => {
+    if (detail.open) detail.close();
+    mode = next;
+    draw();
+    const nav = $("modes");
+    nav.querySelector("[aria-current]").focus({ preventScroll: true });
+    if (nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: "start" });
+  };
+  function drawNav() {
+    const tabs = [
+      ["Ideas", model.ideas.length],
+      ["Compare", picks.size],
+      ["Lineage"],
+      ["Shortlists", model.lists.length],
+    ];
+    $("modes").replaceChildren(
+      ...tabs.map(([name, n]) => {
+        const tab = button([name, n != null ? el("span", "mono", n) : null], () => go(name), "plain");
+        tab.dataset.name = name;
+        if (name === mode) tab.setAttribute("aria-current", "page");
+        return tab;
+      }),
+      direct(model.brief ? "Explore" : "Start a brief", [], model.brief ? [model.brief] : [], "pi-primary push"),
+    );
+  }
+  function draw() {
+    drawNav();
+    stage.replaceChildren();
+    if (mode === "Ideas") ideas();
+    if (mode === "Compare") compare();
+    if (mode === "Lineage") family();
+    if (mode === "Shortlists") shortlists();
+  }
+  function unpick(id) {
+    picks.delete(id);
+    mix.delete(id);
+  }
+  function syncPicks() {
+    for (const node of document.querySelectorAll("[data-pick]")) {
+      const id = node.dataset.pick,
+        active = picks.has(id);
+      node.closest(".print")?.classList.toggle("chosen", active);
+      node.setAttribute("aria-pressed", String(active));
+      node.textContent = active ? "✓ Compare" : "+ Compare";
+      const limit = !active && picks.size >= 8;
+      node.disabled = limit;
+      node.title = limit ? "Compare up to eight at once" : `Compare ${model.byId.get(id).title}`;
+      node.setAttribute("aria-label", node.title);
+    }
+    document.querySelector('[data-name="Compare"] .mono').textContent = picks.size;
+    if ($("basket")) {
+      $("basket").textContent = picks.size ? `Compare ${picks.size} →` : "Compare";
+      $("basket").hidden = !picks.size;
+    }
+  }
+  function pick(c) {
+    const btn = button("", () => {
+      if (picks.has(c.id)) unpick(c.id);
+      else picks.set(c.id, c.ref);
+      syncPicks();
+      say(`${picks.size} selected for comparison`);
+    });
+    btn.dataset.pick = c.id;
+    return btn;
+  }
+  function split(notes) {
+    const strengths = new Set(notes.filter((n) => n.stance === "strength").map((n) => n.lens));
+    return notes.some((n) => n.stance === "risk" && strengths.has(n.lens));
+  }
+  function note(n, short = false) {
+    return div(
+      "note",
+      row(el("span", `stance ${n.stance}`, n.stance), el("strong", "", n.lens), short ? hint(author(n)) : null),
+      prose(n.note, short ? "clamp" : ""),
+      short ? null : source(n),
+    );
+  }
+  function profile(c) {
+    return button(c.title, () => inspect(c), "title clamp");
+  }
+  function changed(c) {
+    return c.changed.length || c.notes.some((n) => n.changed.length);
+  }
+  function print(c) {
+    const notes = c.notes.filter((n) => !lens || n.lens === lens);
+    const info = row(
+      ticket(c),
+      button(parentHeading(c), () => trace(c), "line mono", `Trace ${c.title}`),
+      div("push mono", author(c)),
+    );
+    const summary = div(
+      "summary",
+      Object.entries(c.traits ?? {})
+        .slice(0, 2)
+        .map(([k, v]) => div("clamp", el("b", "", k), v)),
+    );
+    const foot = row(
+      button(c.sample ? "Sample" : "Inspect", () => inspect(c), "link"),
+      button(`${notes.length} ${notes.length === 1 ? "critique" : "critiques"}`, () => inspect(c, true), "link"),
+      div("push", pick(c)),
+    );
+    foot.classList.add("foot");
+    const card = el(
+      "article",
+      "print",
+      info,
+      div("", heading(profile(c)), prose(c.idea, "clamp")),
+      lens
+        ? notes.length
+          ? note(notes[0], true)
+          : hint(`Not yet reviewed for ${lens}`)
+        : summary.children.length
+          ? summary
+          : null,
+      split(notes) || changed(c)
+        ? row(
+            split(notes) ? el("strong", "question", "Strength and risk on the same lens") : null,
+            changed(c) ? el("span", "warn", "Inputs changed") : null,
+          )
+        : null,
+      foot,
+    );
+    card.dataset.id = c.id;
+    return card;
+  }
+  function ideas() {
+    if (!model.ideas.length) {
+      stage.append(
+        empty(
+          "No candidates yet",
+          model.brief
+            ? "Ask for two designs that disagree on a basic assumption."
+            : "Set a brief or ask for alternatives directly. Agents publish the work here.",
+          direct("Explore", [], model.brief ? [model.brief] : []),
+        ),
+      );
+      return;
+    }
+    const input = el("input", "");
+    input.type = "search";
+    input.placeholder = "Find an idea, trait or critic";
+    input.value = search;
+    input.setAttribute("aria-label", "Find an idea, trait or critic");
+    const count = el("span", "mono");
+    count.id = "count";
+    count.setAttribute("role", "status");
+    const tray = button("", () => go("Compare"), "pi-primary");
+    tray.id = "basket";
+    const lenses = choose("Critique lens", [["", "All lenses"], ...model.lenses.map((l) => [l, l])], lens, (v) => {
+      lens = v;
+      show();
+    });
+    const filters = choose(
+      "Filter ideas",
+      [
+        ["", "All ideas"],
+        ["none", "No critique"],
+        ["split", "Strength + risk"],
+        ["changed", "Inputs changed"],
+        ["new", "Originals"],
+        ["mixed", "Recombinations"],
+      ],
+      filter,
+      (v) => {
+        filter = v;
+        show();
+      },
+    );
+    const toolbar = row(input, lenses, filters, count, tray);
+    toolbar.id = "filters";
+    const results = div("");
+    stage.append(toolbar, results);
+    input.oninput = () => {
+      search = input.value;
+      show();
+    };
+    const haystack = model.ideas.map((c) =>
+      [
+        c.title,
+        c.id,
+        c.idea,
+        c.sample,
+        author(c),
+        ...Object.entries(c.traits ?? {}).flat(),
+        ...Object.values(c.parents ?? {}),
+        ...c.notes.flatMap((n) => [author(n), n.lens, n.note]),
+      ]
+        .join(" ")
+        .toLowerCase(),
+    );
+    function show() {
+      const needle = search.toLowerCase().trim();
+      const visible = model.ideas.filter((c, i) => {
+        if (!haystack[i].includes(needle)) return false;
+        const notes = c.notes.filter((n) => !lens || n.lens === lens);
+        switch (filter) {
+          case "none":
+            return !notes.length;
+          case "split":
+            return split(notes);
+          case "changed":
+            return changed(c);
+          case "new":
+            return !c.ancestors.length;
+          case "mixed":
+            return c.ancestors.length > 1;
+          default:
+            return true;
+        }
+      });
+      count.textContent = `${visible.length} of ${model.ideas.length}`;
+      if (!visible.length)
+        results.replaceChildren(
+          empty(
+            "No matches",
+            "Try a different lens or clear the filters.",
+            button("Clear filters", () => {
+              lens = filter = search = "";
+              draw();
+              $("filters").querySelector("input").focus();
+            }),
+          ),
+        );
+      else {
+        const sheet = div("", visible.map(print));
+        sheet.id = "sheet";
+        results.replaceChildren(sheet);
+      }
+      syncPicks();
+    }
+    show();
+  }
+  function showDetail(title, body) {
+    const bar = row(
+      el("strong", "", title),
+      button("Close", () => detail.close(), "push"),
+    );
+    bar.classList.add("bar");
+    body.classList.add("inside");
+    detail.replaceChildren(bar, body);
+    if (!detail.open) detail.showModal();
+    detail.scrollTop = 0;
+    bar.querySelector("button").focus({ preventScroll: true });
+  }
+  detail.onclose = () => detail.replaceChildren();
+  function inspect(c, reviews = false) {
+    const traits = Object.entries(c.traits ?? {});
+    const byLens = new Map();
+    for (const n of c.notes) {
+      if (!byLens.has(n.lens)) byLens.set(n.lens, []);
+      byLens.get(n.lens).push(n);
+    }
+    const critiques = stack(
+      row(heading("Critique"), direct("Critique", [c])),
+      !c.notes.length ? hint("No critiques yet.") : null,
+      [...byLens].map(([l, ns]) =>
+        div(
+          "record",
+          row(el("h3", "", l), split(ns) ? el("span", "question", "Strength and risk") : null),
+          ns.map((n) => note(n)),
+        ),
+      ),
+    );
+    const place = mode === "Compare" ? button("Back to comparison", () => detail.close()) : pick(c);
+    const intro = row(ticket(c), el("code", "muted", c.id), div("push", place));
+    const body = stack(
+      intro,
+      heading(c.title),
+      prose(c.idea, "idea"),
+      c.sample ? stack(label("Sample"), el("pre", "", c.sample)) : null,
+      traits.length
+        ? stack(
+            label("Traits"),
+            traits.map(([k, v]) => div("summary", el("b", "", k), prose(v))),
+          )
+        : null,
+      source(c),
+      row(
+        button("Lineage", () => trace(c)),
+        direct("Vary", [c]),
+        direct("Critique", [c]),
+        direct("Shortlist", [c]),
+      ),
+      c.ancestors.length
+        ? stack(
+            label("Inherited"),
+            c.ancestors.map((p) =>
+              div(
+                "",
+                button(p.title, () => trace(p), "line"),
+                prose(c.parents[p.id], "muted"),
+              ),
+            ),
+          )
+        : null,
+      c.lists.length
+        ? stack(
+            label("Shortlisted for"),
+            c.lists.map((l) => button(l.purpose, () => go("Shortlists"), "line")),
+          )
+        : null,
+      critiques,
+    );
+    showDetail("Candidate", body);
+    syncPicks();
+    if (reviews) {
+      critiques.style.scrollMarginTop = "64px";
+      critiques.scrollIntoView({ block: "start" });
+    }
+  }
+  function compare() {
+    const set = chosen();
+    const others = model.ideas.filter((c) => !picks.has(c.id));
+    const add = choose(
+      "Add a candidate",
+      [["", "+ Add candidate"], ...others.map((c) => [c.id, `${c.serial} · ${c.title}`])],
+      "",
+      (id) => {
+        if (!id) return;
+        picks.set(id, model.byId.get(id).ref);
+        draw();
+        const scroller = $("matrix");
+        scroller.scrollLeft = scroller.scrollWidth;
+        $("tools").querySelector("select").focus();
+      },
+    );
+    add.disabled = set.length >= 8 || !others.length;
+    const controls = row(add);
+    controls.id = "tools";
+    stage.append(controls);
+    if (!set.length) {
+      stage.append(
+        empty(
+          "Put ideas side by side",
+          "Choose up to eight. Line up their traits, find gaps in critique and take parts of each into a new variation.",
+          button("Browse ideas", () => go("Ideas")),
+        ),
+      );
+      return;
+    }
+    const traits = unique(set.flatMap((c) => Object.keys(c.traits ?? {})));
+    const lenses = unique([...(model.brief?.lenses ?? []), ...set.flatMap((c) => c.notes.map((n) => n.lens))]);
+    const toggle = button("Different traits only", () => {
+      distinct = !distinct;
+      draw();
+      $("different").focus();
+    });
+    toggle.id = "different";
+    toggle.setAttribute("aria-pressed", String(distinct));
+    if (traits.length && set.length > 1) controls.append(toggle);
+    const blend = direct(set.length > 1 ? "Remix" : "Vary", set, [], "pi-primary");
+    blend.id = "blend";
+    controls.append(direct("Shortlist", set, [], "push"), blend);
+    function count() {
+      const n = [...mix.values()].reduce((a, b) => a + b.size, 0);
+      blend.textContent = `${set.length > 1 ? "Remix" : "Vary"}${n ? ` · ${n}` : ""}`;
+    }
+    count();
+    stage.append(
+      prose(
+        traits.length
+          ? "Take traits into a draft. Different values for one trait stay in tension."
+          : "Open a title for the full proposal and sources.",
+        "hint",
+      ),
+    );
+    const header = el("tr", "", el("th", "", label("Idea")));
+    for (const c of set) {
+      const remove = button(
+        "×",
+        () => {
+          unpick(c.id);
+          draw();
+          $("tools").querySelector("select").focus();
+        },
+        "plain push",
+        `Remove ${c.title} and its traits`,
+      );
+      header.append(el("th", "", row(ticket(c), remove), profile(c)));
+    }
+    const body = el("tbody", "");
+    function axis(title, show) {
+      const name = el("th", "", title);
+      name.scope = "row";
+      body.append(
+        el(
+          "tr",
+          "",
+          name,
+          set.map((c) => el("td", "", show(c) ?? hint("Not specified"))),
+        ),
+      );
+    }
+    axis("Proposal", (c) => stack(prose(c.idea), source(c)));
+    if (set.some((c) => c.sample)) axis("Sample", (c) => (c.sample ? el("pre", "", c.sample) : null));
+    const value = (c, key) => (c.traits && Object.hasOwn(c.traits, key) ? c.traits[key] : null);
+    for (const key of traits) {
+      if (distinct && set.length > 1 && set.every((c) => value(c, key) === value(set[0], key))) continue;
+      axis(key, (c) => {
+        const text = value(c, key);
+        if (!text) return null;
+        const caption = el("small", "");
+        const pressed = () => mix.get(c.id)?.has(key) ?? false;
+        function sync() {
+          take.setAttribute("aria-pressed", String(pressed()));
+          caption.textContent = pressed() ? "✓ Taken" : "+ Take";
+        }
+        const take = button(
+          [prose(text), caption],
+          () => {
+            if (!mix.has(c.id)) mix.set(c.id, new Set());
+            if (pressed()) mix.get(c.id).delete(key);
+            else mix.get(c.id).add(key);
+            sync();
+            count();
+          },
+          "take",
+          `Take ${key} from ${c.title}: ${text}`,
+        );
+        sync();
+        return take;
+      });
+    }
+    for (const l of lenses)
+      axis([label("Lens"), div("", l)], (c) => {
+        const notes = c.notes.filter((n) => n.lens === l);
+        return stack(
+          split(notes) ? el("strong", "question", "Strength and risk") : null,
+          notes.length ? notes.map((n) => note(n)) : hint("No critique"),
+          row(direct("Critique", [c], notes.slice(0, 4), "", l)),
+        );
+      });
+    if (!lenses.length) axis("Critique", (c) => direct("Critique", [c]));
+    if (set.some((c) => c.ancestors.length))
+      axis("Inherited", (c) =>
+        c.ancestors.length
+          ? stack(
+              c.ancestors.map((p) =>
+                div(
+                  "",
+                  button(p.title, () => trace(p), "line"),
+                  prose(c.parents[p.id]),
+                ),
+              ),
+            )
+          : hint("Original"),
+      );
+    const table = el("table", "", el("thead", "", header), body);
+    table.setAttribute("aria-label", "Compare selected ideas");
+    table.style.minWidth = `calc(clamp(80px,18vw,136px) + ${set.length} * clamp(196px,53vw,270px))`;
+    const matrix = div("", table);
+    matrix.id = "matrix";
+    matrix.tabIndex = 0;
+    stage.append(matrix);
+  }
+  function trace(c) {
+    focusId = c.id;
+    go("Lineage");
+  }
+  function family() {
+    const c = model.byId.get(focusId);
+    if (!c) {
+      stage.append(empty("No lineage yet", "When agents vary an idea, follow what each new draft borrowed."));
+      return;
+    }
+    const selector = choose(
+      "Focus on",
+      model.ideas.map((t) => [t.id, `${t.serial} · ${t.title}`]),
+      c.id,
+      (id) => trace(model.byId.get(id)),
+    );
+    const tools = row(
+      label("Trace"),
+      selector,
+      button("Inspect", () => inspect(c)),
+      direct("Vary", [c]),
+      pick(c),
+    );
+    tools.id = "tools";
+    const board = div("family");
+    function branch(peer, up) {
+      const note = up ? c.parents[peer.id] : peer.parents[c.id];
+      return button(
+        [row(ticket(peer), el("span", "mono", "Trace →")), el("strong", "", peer.title), prose(note, "muted")],
+        () => trace(peer),
+        "relative pi-stack",
+      );
+    }
+    function relatives(title, nodes, up) {
+      return el(
+        "section",
+        "pi-stack",
+        label(title),
+        nodes.length ? nodes.map((p) => branch(p, up)) : hint(up ? "Independent origin" : "No variations yet"),
+      );
+    }
+    const pivot = el("article", "pi-stack pivot", ticket(c), heading(profile(c)), prose(c.idea), source(c));
+    board.append(
+      relatives("Inherited from", c.ancestors, true),
+      el("section", "pi-stack", label("In focus"), pivot),
+      relatives("Passed on to", c.children, false),
+    );
+    const links = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    links.setAttribute("aria-hidden", "true");
+    board.append(links);
+    stage.append(
+      tools,
+      board,
+      prose(
+        "Follow a branch to move the focus. Each note describes what the later idea inherited. Stripes trace independent origins.",
+        "hint",
+      ),
+    );
+    syncPicks();
+    const observer = new ResizeObserver(() => {
+      const box = links.getBoundingClientRect(),
+        center = pivot.getBoundingClientRect();
+      links.replaceChildren();
+      if (!box.width) return;
+      for (const node of board.querySelectorAll(".relative")) {
+        const rect = node.getBoundingClientRect(),
+          before = rect.right < center.left;
+        const x1 = (before ? rect.right : rect.left) - box.left,
+          x2 = (before ? center.left : center.right) - box.left;
+        const y1 = rect.top + rect.height / 2 - box.top,
+          y2 = center.top + center.height / 2 - box.top;
+        const line = document.createElementNS(links.namespaceURI, "path");
+        line.setAttribute("d", `M${x1} ${y1} C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`);
+        line.setAttribute("stroke", "var(--fg-3)");
+        line.setAttribute("fill", "none");
+        links.append(line);
+      }
+    });
+    for (const node of [board, pivot, ...board.querySelectorAll(".relative")]) observer.observe(node);
+    const untilRemoved = new MutationObserver(() => {
+      if (!board.isConnected) {
+        observer.disconnect();
+        untilRemoved.disconnect();
+      }
+    });
+    untilRemoved.observe(stage, { childList: true });
+  }
+  function shortlists() {
+    if (!model.lists.length) {
+      stage.append(
+        empty(
+          "No shortlists yet",
+          "Keep several alternatives alive for a specific purpose. A shortlist is not an approval.",
+          button("Choose ideas", () => go("Ideas")),
+        ),
+      );
+      return;
+    }
+    stage.append(div("record", hint("Each shortlist is a proposal for a purpose, not a decision.")));
+    for (const l of model.lists) {
+      const candidates = l.candidates.map((id) => model.byId.get(id));
+      const links = candidates.map((c) =>
+        row(
+          ticket(c),
+          button(c.title, () => inspect(c), "line"),
+          pick(c),
+        ),
+      );
+      const load = button("Compare this list", () => {
+        picks.clear();
+        mix.clear();
+        for (const c of candidates) picks.set(c.id, c.ref);
+        go("Compare");
+      });
+      stage.append(
+        div(
+          "record",
+          heading(l.purpose),
+          prose(l.note),
+          links,
+          source(l),
+          row(candidates.length <= 8 ? load : hint("Choose up to eight to compare.")),
+        ),
+      );
+    }
+    syncPicks();
+  }
+  // Local edits stay in this frame. Only the human can send the resulting composer draft.
+  const drafts = new Map();
+  function direct(action, candidates = [], sources = [], cls = "", focus = "") {
+    return button(action, () => composeDirection(action, candidates, sources, focus), cls);
+  }
+  function composeDirection(action, candidates, sources, focus) {
+    const ids = candidates.map((c) => c.id).join(", ");
+    const prompt = {
+      "Start a brief": "Start a Studio brief for this question and propose contrasting approaches: ",
+      Reframe: "Publish a new Studio brief alongside the previous one. Change this assumption: ",
+      Explore:
+        "Explore two genuinely different approaches. Publish each as a Studio candidate, with a concrete example and comparable traits.",
+      Critique: `Critique ${ids}${focus ? ` through the ${JSON.stringify(focus)} lens` : ""}. Publish a separate Studio critique for each strength, risk or open question. Cite what you inspected.`,
+      Vary: `Make a variation of ${ids}. Change one assumption, keep the original and name what the new candidate inherits.`,
+      Remix: `Combine ${ids} in a new Studio candidate. Preserve the originals and describe what each parent contributes. If traits conflict, test alternatives.`,
+      Shortlist: `Publish a Studio shortlist for ${ids}. Keep the other candidates open. Purpose and reasons: `,
+    }[action];
+    const ingredients = [];
+    if (action === "Remix" || action === "Vary")
+      for (const c of candidates) {
+        for (const k of mix.get(c.id) ?? []) ingredients.push({ from: c.id, trait: k, value: c.traits[k] });
+      }
+    const pins = unique([...candidates, ...sources].map((e) => e.ref));
+    const key = JSON.stringify([action, pins, ingredients, focus]);
+    const text = el("textarea", "");
+    text.rows = 6;
+    text.id = "direction";
+    text.defaultValue =
+      `Studio · task ${task}\n${prompt}` +
+      (ingredients.length
+        ? `\n\nTraits to try (quoted):\n${ingredients.map(({ from, trait, value }) => `• ${from} · ${JSON.stringify(trait)}: ${JSON.stringify(value)}`).join("\n")}`
+        : "");
+    text.value = drafts.get(key) ?? text.defaultValue;
+    const name = el("label", "pi-label", "Direction");
+    name.htmlFor = text.id;
+    const cancel = button("Cancel", () => compose.close(), "push");
+    const header = row(el("strong", "", action), cancel);
+    header.classList.add("bar");
+    const caution = div("lag warn");
+    const offer = button(
+      "Open in composer",
+      () => {
+        if (!text.value.trim()) return;
+        applePi.draft(text.value, { refs: pins });
+        compose.close();
+      },
+      "pi-primary push",
+    );
+    const footer = row(hint("Choose who to notify in the composer. Nothing is sent yet."), offer);
+    footer.id = "offer";
+    const reset = button(
+      "Reset",
+      () => {
+        text.value = text.defaultValue;
+        text.oninput();
+        text.focus();
+      },
+      "plain push",
+    );
+    text.oninput = () => {
+      drafts.set(key, text.value);
+      offer.disabled = !text.value.trim();
+      reset.disabled = text.value === text.defaultValue;
+    };
+    text.oninput();
+    const body = stack(
+      candidates.length ? stack(candidates.map((c) => row(ticket(c), el("strong", "", c.title)))) : null,
+      stack(row(name, reset), text),
+      pins.length ? stack(label("Attached revisions"), div("refs", pins.map(refLink))) : null,
+      [...candidates, ...sources].some((changedSource) => changedSource.changed.length)
+        ? div("warn", "Inputs changed. Check the cited versions before relying on them.")
+        : null,
+      caution,
+    );
+    body.classList.add("inside");
+    compose.replaceChildren(header, body, footer);
+    compose.showModal();
+    compose.scrollTop = 0;
+    text.focus({ preventScroll: true });
+    text.setSelectionRange(text.value.length, text.value.length);
+    status();
+  }
+  compose.onclose = () => compose.replaceChildren();
+  if (task) {
+    $("task").textContent = `Task ${task}`;
+    applePi.onChange(() => checkSoon());
+    window.addEventListener("online", () => refresh(true));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refresh(true);
+    });
+    refresh();
+  } else {
+    fresh.hidden = true;
+    stage.append(
+      empty(
+        "Open Studio in a task",
+        "This page reads candidates from the task that contains it. Ask an agent to open Studio there.",
+      ),
+    );
+  }
+</script>

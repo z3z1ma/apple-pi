@@ -1,3 +1,5 @@
+import { stateOperation } from "./state-operation.ts";
+import { claimOperation } from "./claim-operation.ts";
 import { contextRepair, contextRefusal, type RepairSession } from "./context-repair.ts";
 import { providerLogin } from "./provider-login.ts";
 import { installationId } from "./installation.ts";
@@ -1102,6 +1104,8 @@ export async function createHost({
       },
     }),
     network.send,
+    stateOperation(store, emitState),
+    claimOperation(store, emitState),
     ...tasks.operations,
     elicitationOperation(
       store,
@@ -1131,7 +1135,7 @@ export async function createHost({
     defineOperation({
       name: "select",
       description:
-        "Wait for events. Model: call alone to end run and wait durably. Script: block until matched without consuming mail. One key per event; nest {any:[...]} or {all:[...]}. Root timeout_ms races the group; nested timers are events. Message includes pending quiet mail; human mail interrupts. delivery.id is your receipt. Run after filters dispatch IDs, not replies; use message.answers for requests. State after watches revisions; elicitation after includes new contributions. task_budget threshold is a subtree fraction (default 1).",
+        "Wait for events. Model: call alone to end run and wait durably. Script: block until matched without consuming mail. One key per event; nest {any:[...]} or {all:[...]}. Root timeout_ms races the group; nested timers are events. Message includes pending quiet mail; human mail interrupts. delivery.id is your receipt. Run after filters dispatch IDs, not replies; use message.answers for requests. Query matches a row from deterministic local SELECT (? params); query_error interrupts. State after watches revisions; elicitation after includes new contributions. task_budget threshold is a subtree fraction (default 1).",
       parameters: selectParameters,
       run: async (caller, input, signal) => {
         if (caller.trajectory && caller.position().callId !== null) {
@@ -1159,7 +1163,7 @@ export async function createHost({
     defineOperation({
       name: "introspect",
       description:
-        "One read-only SQLite query; bind ? with params. Inspect sqlite_schema or PRAGMA table_info. Views include transcript (inherited history), tool_calls, task_usage, task_budget_readings, task_results, trajectory_stats, run_results and run_cursors. RE2: REGEXP, regexp_extract, regexp_replace. Truncated JSON saved in full to file.",
+        "One read-only SQLite query; bind ? with params. Inspect sqlite_schema or PRAGMA table_info. Views include transcript (inherited history), tool_calls, task_usage, task_budget_readings, task_results, state_current, state_events, work_citations, state_revisions, dependency_edges, trajectory_stats, run_results and run_cursors. RE2: REGEXP, regexp_extract, regexp_replace. Truncated JSON saved in full to file.",
       parameters: Type.Object({
         query: Type.String(),
         params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]))),
@@ -1383,7 +1387,7 @@ export async function createHost({
     const { context } = contexts.paths(trajectory);
     return [
       `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
-      `The host loops over your editable stack, tool results, mail and facts. You decide how to work. Spawn or fork for independently useful results. Join the task you're working on; create one when shared goals, files or evidence need a durable home. Use state for milestones, select instead of polling, and wake peers only for actionable handoffs, never acknowledgments.`,
+      `The host loops over your editable stack, tool results, mail and facts. You decide how to work. Prefer select to polling. Wake peers for actionable handoffs, not acknowledgments.`,
       `Each inference reads ${join(trajectory.cwd, "AGENTS.md")} (human rules; change only with human approval) then INVARIANTS.md beside it (agents may edit). First wins conflicts. Both are optional shared files, not authenticated authorship. Keep each under 4096 UTF-8 bytes, not logs. Edits don't wake anyone.`,
       `The host writes ${context} every inference and never trims it. At breaks weigh cache loss against carrying excess context. Checkpoint memory, commitments, open requests and evidence, or edit the stack directly. Accepted edits plus subsequent events become your next input; the host reports adoption or rejection. For vision put {"type":"image","data":"<base64>","mimeType":"image/png"} in a user message there. Edit model.json beside it for model and effort; see ${modelsFile}.`,
       `Use the latest Host line for time, elapsed, context, usage, deadlines and Bash budget. Don't echo maintenance reminders. For full-text SQL join entry_text to entries by rowid with entry_text MATCH ?.`,
@@ -1746,6 +1750,7 @@ export async function createHost({
     await cancelRun(live, live.runId, detail);
   }
   const selectShutdown = new AbortController();
+  store.selectQueries.connect(reader.predicate, checkSelects, store.transaction);
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   // State changes are coalesced by emitState; timeouts get their own timer. No idle session or tool is needed.
   function checkSelects() {
@@ -1755,6 +1760,7 @@ export async function createHost({
     const now = Date.now();
     if (store.expireClaims(now)) emitState();
     let deadline = Math.min(store.nextClaimExpiry(), reviewDeadline(now));
+    store.selectQueries.begin();
     for (const check of store.scriptSelects.values()) deadline = Math.min(deadline, check(now));
     for (const wait of store.selectWaits()) {
       const trajectory = store.trajectoryById(wait.trajectory_id);
@@ -1763,6 +1769,7 @@ export async function createHost({
         void deliver(trajectory).catch(() => {});
       } else deadline = Math.min(deadline, nextSelectDeadline(wait, now));
     }
+    store.selectQueries.sweep();
     if (deadline !== Infinity)
       waitTimer = setTimeout(checkSelects, Math.max(0, Math.min(2_147_483_647, deadline - Date.now())));
   }
@@ -2478,6 +2485,7 @@ export async function createHost({
       resetPatrol();
       login.cancel();
       selectShutdown.abort();
+      store.selectQueries.close();
       await Promise.all([network.connection?.close(), mcp.reset(true)]);
       consultations.close();
       if (rewinds.size) await Promise.allSettled(rewinds.values());

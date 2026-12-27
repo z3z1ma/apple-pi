@@ -141,7 +141,7 @@ export function elicitationOperation(
   return defineOperation({
     name: "elicit",
     description:
-      "Ask a human with title (free text), plus options for a choice, or path to decision.json. Shared unless to=person:<id>. Revise with revise:ID, revision and reason. Alternatively notice (one-way, optional to/task/refs), get:ID for history and answer, or cancel:ID for your pending question (revision defaults to 1).",
+      "Ask a human with title (free text), plus options for a choice, or path to decision.json. Use exact state refs in questions. Shared unless to=person:<id>. Revise with revise:ID, revision and reason. Alternatively notice (one-way, optional to/task/refs), get:ID for history and answer, or cancel:ID for your pending question (revision defaults to 1).",
     parameters: Type.Object(
       { ...request.properties, get: Type.Optional(number), cancel: Type.Optional(number) },
       strict,

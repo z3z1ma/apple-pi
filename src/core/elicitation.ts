@@ -1,3 +1,4 @@
+import { maxReferenceLength } from "./revision.ts";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 
@@ -75,7 +76,7 @@ export const elicitationSpecSchema = Type.Object(
     description,
     visual,
     presentations: Type.Optional(Type.Array(presentationSchema, { maxItems: 16 })),
-    refs: Type.Optional(Type.Array(label, { maxItems: 32 })),
+    refs: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: maxReferenceLength }), { maxItems: 32 })),
     fields: Type.Array(elicitationFieldSchema, { minItems: 1, maxItems: 32 }),
   },
   strict,

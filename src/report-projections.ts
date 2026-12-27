@@ -40,8 +40,8 @@ FROM usage u JOIN trajectories t ON t.id=u.trajectory_id CROSS JOIN json_each((
 
 CREATE VIEW IF NOT EXISTS task_stats AS
 SELECT t.id, t.title, t.status,
-  (SELECT count(*) FROM task_state_events e WHERE e.task_id = t.id) AS state_revisions,
-  (SELECT max(e.created_at) FROM task_state_events e WHERE e.task_id = t.id) AS last_state_revision,
+  (SELECT count(*) FROM state_events e WHERE e.scope = 'task:'||t.id) AS state_revisions,
+  (SELECT max(e.created_at) FROM state_events e WHERE e.scope = 'task:'||t.id) AS last_state_revision,
   (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id) AS children,
   (SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.status = 'closed') AS children_closed,
   (SELECT count(*) FROM open_requests m WHERE m.task_id = t.id) AS unanswered_requests,

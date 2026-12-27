@@ -1,10 +1,22 @@
+import { parseStateRef } from "../../core/state-ref.ts";
 import { z } from "zod";
 import type { ComponentDef } from "../catalog.ts";
 
 export const format = z.enum(["number", "money", "duration", "percent"]);
-export const reference = z
-  .string()
-  .regex(/^(entry|file|task|agent|view):\S+$/, "a reference: entry:, file:, task:, agent: or view:");
+export const viewReference = (allowSpaces: boolean) =>
+  z
+    .string()
+    .refine(
+      (value) =>
+        /^(entry|file|task|agent|view):\S+$/.test(value) ||
+        /^(?:(?:message|run|observation):[1-9]\d{0,14}|(?:decision|elicitation|consultation):[1-9]\d{0,14}(?:@[1-9]\d{0,14})?)$/.test(
+          value,
+        ) ||
+        (allowSpaces && /^view:\S.*$/.test(value)) ||
+        !!parseStateRef(value),
+      "a reference: entry:, file:, task:, state:, run:, observation:, message:, decision:, agent: or view:",
+    );
+export const reference = viewReference(false);
 const status = z.string();
 const picked = z.unknown().optional();
 const id = z.union([z.string(), z.number()]);

@@ -1,7 +1,7 @@
 import { useTaskViews } from "./task-views.ts";
 import { useDesktopTabs } from "./desktop-driver.ts";
 import { localBrowser } from "./local-browser.tsx";
-import { personalKey, session, canReadUnderstanding } from "./identity.ts";
+import { personalKey, session, localOwner } from "./identity.ts";
 import { useOwners } from "./owner-snapshots.tsx";
 import { machines } from "./remote-rail.tsx";
 import { useDirectory } from "./remote-directory.tsx";
@@ -592,7 +592,7 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
   ];
 }
 function recordLines(navigate: (path: string) => void): Line[] {
-  if (!canReadUnderstanding()) return [];
+  if (!localOwner()) return [];
   return [
     {
       id: "supervisor",

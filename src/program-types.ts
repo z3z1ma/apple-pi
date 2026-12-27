@@ -32,6 +32,14 @@ function input({ name, parameters }: Described) {
     return ["task", "name"]
       .map((target) => variant(properties, { required: [target, "deadline"], optional: [] }))
       .join(" | ");
+  if (name === "state")
+    return [
+      variant(properties, { required: ["ref"], optional: [] }),
+      variant(properties, {
+        required: ["scope"],
+        optional: Object.keys(properties).filter((k) => k !== "scope" && k !== "ref"),
+      }),
+    ].join(" | ");
   if (name === "network") return "Record<string, never>";
   if (name === "canvas")
     return [

@@ -1,3 +1,4 @@
+import { parseStateRef } from "../core/state-ref.ts";
 import {
   createContext,
   useCallback,
@@ -17,14 +18,21 @@ import { isImage, fileName } from "./views/file-facts.ts";
 import { humanAuthor } from "./identity.ts";
 import type { Said } from "./render-context.ts";
 import { Citation } from "./citation.tsx";
+import { referencePath } from "./route.ts";
 import { RefFace } from "./ref-face.tsx";
 
 export const Saying = createContext<Said | null>(null);
+// A completion ID is a decimal cursor. Never round-trip it through Number.
+export const completionRef = /^task:([1-9]\d*)@([1-9]\d*)$/;
+export const inspectable = (value: string) => !!parseStateRef(value) || completionRef.test(value);
 const portable = (value: string) =>
   /^(?:run:|task:(?:\d+@|[^/]+\/)|observation:[^/]+\/|entry:[^/]+\/[^/]+\/|file:[^/]+\/.+@sha256:)/.test(value);
 const decisionRef = /^(decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?$/;
 export const isRef = (value: string) =>
-  decisionRef.test(value) || /^(entry|file|message|observation):/.test(value) || portable(value);
+  !!parseStateRef(value) ||
+  decisionRef.test(value) ||
+  /^(entry|file|message|observation):/.test(value) ||
+  portable(value);
 
 type Parsed =
   | {
@@ -206,9 +214,21 @@ function label(parsed: Parsed, owner: Awaited<ReturnType<typeof ownerOf>> | unde
   return simpleLabel(value);
 }
 function simpleLabel(value: string) {
+  const state = parseStateRef(value);
+  if (state)
+    return (
+      <>
+        <span className="ref-detail">
+          {state.scope.startsWith("task:") ? `Task #${state.scope.slice(5)}` : compact(state.scope, 20)} /{" "}
+        </span>
+        <bdi>{compact(state.key, 54)}</bdi> · {state.revision ? `r${state.revision}` : "latest"}
+      </>
+    );
   if (decisionRef.test(value))
     return `${value.startsWith("consultation:") ? "Consultation" : "Decision"} #${value.split(":")[1]}`;
+  if (completionRef.test(value)) return `Task #${value.slice(5).replace("@", " · completion #")}`;
   if (/^task:\d+$/.test(value)) return `Task #${value.slice(5)}`;
+  if (/^run:\d+$/.test(value)) return `Run #${value.slice(4)}`;
   return /^https?:\/\//i.test(value) ? externalLabel(value) : value;
 }
 
@@ -396,8 +416,25 @@ export function WebLink({ href, children }: { href: string; children?: ReactNode
   );
 }
 
+export function EvidenceRefs({ refs }: { refs: string[] }) {
+  if (!refs.length) return null;
+  return (
+    <div className="refs">
+      <span className="label">References</span>
+      {refs.map((value, i) =>
+        isRef(value) || /^(?:https?:\/\/|task:[1-9]\d*$)/.test(value) ? (
+          <RefChip key={i} value={value} />
+        ) : (
+          <span key={i}>{value}</span>
+        ),
+      )}
+    </div>
+  );
+}
+
 export function RefChip({ value }: { value: string }) {
-  if (portable(value)) return <Citation key={value} value={value} />;
+  if (portable(value) && !completionRef.test(value) && !referencePath(value))
+    return <Citation key={value} value={value} />;
   return /^https?:\/\//i.test(value) ? <WebLink href={value} /> : <WorkspaceChip value={value} />;
 }
 

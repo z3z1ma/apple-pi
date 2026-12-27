@@ -7,6 +7,9 @@ import { go, openSplit, paths, setParam } from "./route.ts";
 import { fullTime, When } from "./time.tsx";
 import { Copy } from "./controls.tsx";
 import { AnnotationButton } from "./annotations.tsx";
+import { session } from "./identity.ts";
+import { projectPath } from "./view-root.ts";
+import { Path } from "./path.tsx";
 import { InlineRenderer } from "./render-context.ts";
 import { InlineView } from "./instruments.tsx";
 import { safeViews } from "./views/safe.tsx";
@@ -31,19 +34,27 @@ export function Byline({ state, row }: { state: api.HostState; row: Row }) {
 }
 
 export type Preview = api.WorkPage["rows"][number];
-function WakeMessages({ row }: { row: api.WorkResult }) {
+function InputMessages({ row }: { row: api.WorkResult }) {
+  const { open } = useContext(Workspace);
   if (!row.asks.length) return null;
   return (
-    <section className="catch-asks" aria-label="Human wake messages">
+    <section className="catch-asks" aria-label="Wake messages and human follow-ups">
       {row.asks.map((ask) => (
-        <button key={ask.id} className="catch-question" onClick={() => setParam("panel", `work:${ask.id}`)}>
+        <button
+          key={ask.id}
+          className="catch-question"
+          onClick={() => (ask.peer ? open(`message:${ask.id}`) : setParam("panel", `work:${ask.id}`))}
+        >
           <span className="catch-byline">
-            <b>{ask.author ?? "human"} · wake</b>
-            <span className="link">Follow work →</span>
+            <b>
+              {ask.author ?? (ask.peer ? "agent" : "human")} · {ask.wake ? "wake" : "delivered during work"}
+            </b>
+            <span className="link">{ask.peer ? "Open message" : "Follow work"} →</span>
           </span>
           <strong>{summary(ask.body) || `Message ${ask.id}`}</strong>
         </button>
       ))}
+      {row.moreAsks && <p className="catch-meta">Showing 12 messages.</p>}
     </section>
   );
 }
@@ -63,41 +74,112 @@ function ResultActions({ row }: { row: api.WorkResult }) {
     </div>
   );
 }
+type Command = api.WorkResult["shell"]["commands"][number];
+function CommandLine({ cmd, row }: { cmd: Command; row: api.WorkResult }) {
+  const exit = cmd.state === "exited" && cmd.exit_code !== null ? `exit ${cmd.exit_code}` : cmd.state;
+  return (
+    <div className="catch-command">
+      <div>
+        <span className={cmd.mismatch ? "fail-fact" : undefined}>
+          {exit}
+          {cmd.mismatch ? " · unexpected" : ""}
+        </span>
+        {cmd.expect && ` · expected ${cmd.expect}`}
+        {` · #${cmd.id}`}
+        {row.runs > 1 && ` · run ${cmd.owner}`}
+        {cmd.entry && (
+          <button className="link" onClick={() => openSplit(paths.trajectory(row.trajectory_id, cmd.entry))}>
+            {cmd.launch ? "Launch" : "Receipt"} ↗
+          </button>
+        )}
+      </div>
+      <code>
+        {cmd.command}
+        {cmd.clipped ? "…" : ""}
+      </code>
+    </div>
+  );
+}
+function ShellEvidence({ row }: { row: api.WorkResult }) {
+  const { commands, total } = row.shell;
+  if (!total) return <p className="catch-meta">No shell commands linked to this work.</p>;
+  const lines = commands.map((cmd) => <CommandLine key={cmd.id} cmd={cmd} row={row} />);
+  return (
+    <div className="catch-shell">
+      <h2 className="label">Shell commands · {total}</h2>
+      {commands.length > 1 && <p>Unexpected outcomes first, then nonzero or incomplete exits.</p>}
+      {lines.slice(0, 3)}
+      {lines.length > 3 && (
+        <details>
+          <summary>
+            {lines.length - 3} more {lines.length === 4 ? "command" : "commands"}
+          </summary>
+          {lines.slice(3)}
+        </details>
+      )}
+      {total > lines.length && (
+        <p>
+          Showing {lines.length} of {total}. Inspect work for the full record.
+        </p>
+      )}
+      <p className="catch-limits">
+        {row.authored && `The reply is ${row.agent}’s account. `}Shell exits alone don’t establish which checks passed
+        or which files changed.
+      </p>
+    </div>
+  );
+}
+function InspectFiles({ row }: { row: api.WorkResult }) {
+  const { state } = useContext(Workspace);
+  if (!row.shell.total || session()?.person.role !== "owner") return null;
+  const root = state?.trajectories.find((t) => t.id === row.trajectory_id)?.cwd;
+  if (!root) return null;
+  return (
+    <div className="catch-changes">
+      <h2 className="label">Current workspace · not a run snapshot</h2>
+      <Path value={root} />
+      <div className="catch-actions">
+        <button className="btn small" onClick={() => openSplit(projectPath(paths.codebase, root))}>
+          Browse files ↗
+        </button>
+        <button className="btn small" onClick={() => openSplit(projectPath(paths.changes, root))}>
+          Git changes ↗
+        </button>
+      </div>
+    </div>
+  );
+}
 function ResultEvidence({ row }: { row: api.WorkResult }) {
+  const refs = [...new Set([...row.refs, ...row.files])];
   return (
     <>
-      {row.refs.length > 0 && (
-        <div className="catch-actions">
-          {row.refs.map((ref, i) => (
-            <RefChip key={i} value={ref} />
+      {row.changes.length > 0 && (
+        <div className="catch-changes">
+          <h2 className="label">State changes</h2>
+          {row.changes.map((change) => (
+            <div key={change.ref}>
+              <RefChip value={change.ref} />
+              {change.removed && " · removed"}
+            </div>
           ))}
         </div>
       )}
+      {refs.length > 0 && (
+        <div className="catch-changes">
+          <h2 className="label">References from {row.agent}</h2>
+          <div className="catch-actions">
+            {refs.map((ref) => (
+              <RefChip key={ref} value={ref} />
+            ))}
+          </div>
+        </div>
+      )}
+      {row.moreChanges && <p className="catch-meta">Showing up to 12 recent state changes and 12 file links.</p>}
       {row.result !== "null" && (
         <details className="catch-data">
           <summary>Structured result</summary>
           <pre>{JSON.stringify(JSON.parse(row.result), null, 2)}</pre>
         </details>
-      )}
-      {row.unexpected.length > 0 && (
-        <section className="catch-unexpected">
-          <h2 className="label">Unexpected command outcomes</h2>
-          {row.unexpected.map((cmd) => (
-            <button
-              className="link"
-              key={cmd.id}
-              onClick={() => openSplit(paths.trajectory(row.trajectory_id, cmd.fork_entry_id ?? undefined))}
-            >
-              Command {cmd.id} · expected {cmd.expect} · {cmd.exit_code === null ? cmd.state : `exit ${cmd.exit_code}`}{" "}
-              ↗
-            </button>
-          ))}
-          {row.surprises > row.unexpected.length && (
-            <p>
-              First {row.unexpected.length} of {row.surprises}
-            </p>
-          )}
-        </section>
       )}
     </>
   );
@@ -144,15 +226,26 @@ export function Details({ row }: { row: api.WorkResult }) {
       )}
       {row.body && <Copy value={row.body} label="Copy full reply" />}
       <details className="catch-details">
-        <summary>Details</summary>
+        <summary>
+          Work record{row.shell.surprises > 0 && <span className="fail-fact"> · {row.shell.surprises} unexpected</span>}
+        </summary>
         <p className="catch-meta">
-          {fullTime(row.ended_at)} · {elapsed(row.started_at, Date.parse(row.ended_at))} elapsed
+          Run {row.run_id}
+          {row.outcome !== "suspended" && ` · ${row.outcome}`} · {fullTime(row.ended_at)} ·{" "}
+          {elapsed(row.started_at, Date.parse(row.ended_at))} elapsed
           {row.usd !== null && ` · ${dollars(row.usd)} recorded`} · {row.commands}{" "}
           {row.commands === 1 ? "command" : "commands"}
         </p>
         <ResultActions row={row} />
-        <WakeMessages row={row} />
+        {row.runs > 1 && (
+          <p className="catch-meta">
+            Below: {row.runs} runs linked by select waits. Figures above cover the last run only.
+          </p>
+        )}
+        <InputMessages row={row} />
+        <ShellEvidence row={row} />
         <ResultEvidence row={row} />
+        <InspectFiles row={row} />
       </details>
     </div>
   );

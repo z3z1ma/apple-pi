@@ -14,12 +14,13 @@ import { InlineViewNumber } from "./reading-place.ts";
 import { InlineRenderer, type Said } from "./render-context.ts";
 import { Output, type Selecting } from "./output.tsx";
 import { Diagram, MathBlock, Plot, Svg } from "./views/drawing.tsx";
-import { splitRefs } from "../references.ts";
+import { splitRefs, stateToken } from "../references.ts";
 import "./words.css";
 
 // A reference ends at whitespace, a closing parenthesis or punctuation that ends a sentence.
-export const refPattern =
-  /(\b(?:decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?\b(?![@#])|\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?)/g;
+const otherRefs =
+  /\b(?:decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?\b(?![@#])|\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?<!state:)(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?/;
+export const refPattern = new RegExp(`(${stateToken}|${otherRefs.source})`, "g");
 
 // Splits each text node at exact references, so they become links the renderer draws as chips.
 function remarkRefs() {

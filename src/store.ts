@@ -1,3 +1,6 @@
+import { upgradeState } from "./state-upgrade.ts";
+import { installCitations } from "./work-citations.ts";
+import { checkAttachments, requireExpected } from "./revision-guards.ts";
 import { contextAccounting, contextAccountingSchema } from "./context-accounting.ts";
 import { contextRecoveries, recoverySchema } from "./context-recoveries.ts";
 import { installTaskSummaries, taskSummaryReader } from "./task-summary-read.ts";
@@ -35,7 +38,7 @@ import type { UsageGroup, UsagePeriod } from "./core/usage-history.ts";
 import { decodeAttachment, type AttachmentInput } from "./attachments.ts";
 import { validateAttachmentSelection, type Attachment } from "./core/attachments.ts";
 import { migrateHumanRequests } from "./migrate-human-requests.ts";
-import { migrateClaims } from "./claims.ts";
+import { claimsSchema, claimsStore, migrateClaims } from "./claims.ts";
 import {
   catchUpSummary,
   readChatReplies,
@@ -54,7 +57,7 @@ import { createCoordinationDiagnostics, diagnosticsSchema } from "./diagnostics.
 import { taskCompletionSchema, taskCompletionStore } from "./task-completions.ts";
 import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { selectSchema, selectStore, type Wait } from "./select.ts";
-import { taskCoordinationSchema, taskCoordinationStore } from "./task-coordination.ts";
+import { stateSchema, stateStore } from "./state-ledger.ts";
 import { bareName, isAgentId } from "./core/trajectory-name.ts";
 import { humanMark, inspection, readDetachments, readMarks } from "./inspection-reports.ts";
 import type { AmbientSnapshot } from "./ambient.ts";
@@ -667,7 +670,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${taskCoordinationSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}${canvasSchema}
+${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${stateSchema}${claimsSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}${canvasSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -836,12 +839,9 @@ export function fewOf(items: string[]) {
   return named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : (named[0] ?? "");
 }
 
-// user_version identifies the record format, not the text of CREATE statements. Retain
-// the v0.5.0 number. Earlier writers also hashed SQL comments and the now-unused
-// network_file_refs table. Leave those compatible databases (and their IDs) intact.
-const recordFormat = -1071261106;
-const compatibleFormats = new Set([recordFormat, -665897202 /* v0.3–v0.4 */, 232491506 /* pipe rename */]);
-
+// Scoped state changes the record format. Never let a previous host silently
+// resume writing into an obsolete ledger after a successful upgrade.
+const recordFormat = 206847102;
 const beforeMessageRefs = -784036270;
 const beforeBudgets = -726817921;
 const beforeObservationsAndDeadlines = -496260161;
@@ -867,6 +867,9 @@ const beforeDecisionRequests = -1206185588;
 // Each incompatible predecessor has exactly one upgrade path. Only disposable
 // projections can be invalidated and rebuilt just because their SQL changed.
 const recordUpgrades = new Map<number, (db: DatabaseSync, version: number) => void>([
+  [-1071261106, migrateAdditive], // v0.5
+  [-665897202, migrateAdditive], // v0.3–v0.4
+  [232491506, migrateAdditive], // pipe rename
   [beforeMessageRefs, migrateDatabase],
   [beforeBudgets, migrateDatabase],
   [beforeObservationsAndDeadlines, migrateDatabase],
@@ -986,6 +989,11 @@ function upgradeWaits(db: DatabaseSync) {
           event[name] = event[old];
           delete event[old];
         }
+      const filter = event.state;
+      if (filter && typeof filter === "object" && "task" in filter) {
+        Object.assign(filter, { scope: `task:${filter.task}` });
+        Reflect.deleteProperty(filter, "task");
+      }
     }
   }
   const update = db.prepare("UPDATE select_waits SET events=? WHERE trajectory_id=?");
@@ -1006,6 +1014,7 @@ function upgradeProjections(db: DatabaseSync) {
   db.exec(schema.slice(schema.indexOf("CREATE TABLE")));
   installDecisionHistory(db);
   upgradeWaits(db);
+  upgradeState(db);
 }
 
 // Additive upgrades retain older records and refresh wait projections.
@@ -1063,7 +1072,7 @@ function openDatabase(path: string) {
   try {
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
     const empty = version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema").get();
-    if (!empty && !compatibleFormats.has(version)) {
+    if (!empty && version !== recordFormat) {
       const upgrade = recordUpgrades.get(version);
       if (!upgrade)
         throw new Refusal(
@@ -1120,6 +1129,7 @@ function openDatabase(path: string) {
     installRoster(db);
     installRosterBudgets(db);
     installProgress(db);
+    installCitations(db);
     // Preserve the link's endpoints and legacy null trajectory author. Anonymous links stay anonymous.
     db.exec(`CREATE TABLE IF NOT EXISTS link_people (
       link_id INTEGER PRIMARY KEY REFERENCES links(id), person_id TEXT NOT NULL, person_name TEXT NOT NULL
@@ -1336,7 +1346,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     }
   }
 
-  const coordination = taskCoordinationStore(db, transaction);
+  const claims = claimsStore(db, transaction);
   const diagnostics = createCoordinationDiagnostics(db);
   const accounting = createTaskAccounting(db);
 
@@ -1837,7 +1847,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
     humanMail: mail.inbox,
     bases,
     ...taskCompletion,
-    ...coordination,
+    ...stateStore(db, transaction),
+    ...claims,
     coordination: diagnostics,
     accounting,
     usageHistory: (period: UsagePeriod, group: UsageGroup, now?: Date) => usageHistory(db, period, group, now),
@@ -2385,9 +2396,12 @@ export function openStore(path: string, writer?: DatabaseSync) {
       completion?: ExplicitTaskOutcome,
       result?: unknown,
       blocker?: { reason: string; refs: string[] },
+      { expected, refs: inputs = [] }: { expected?: string[] | undefined; refs?: string[] | undefined } = {},
     ) =>
       transaction(() => {
         checkBlocker(status, blocker);
+        requireExpected(db, expected);
+        checkAttachments(db, inputs);
         const reason = blocker?.reason ?? null;
         const refs = blocker ? JSON.stringify(blocker.refs) : null;
         db.prepare(
@@ -2402,6 +2416,11 @@ export function openStore(path: string, writer?: DatabaseSync) {
         if (status === "closed") {
           if (!completion) throw new Error("Closing a task needs completion.");
           taskCompletion.recordTaskCompletion(transition.lastInsertRowid, completion, result);
+          for (const input of inputs)
+            db.prepare("INSERT OR IGNORE INTO work_citations(source,input) VALUES(?,?)").run(
+              `task:${taskId}@${transition.lastInsertRowid}`,
+              input,
+            );
           const title = String(db.prepare("SELECT title FROM tasks WHERE id=?").get(taskId)!.title);
           return {
             notice: releaseClosedTask(taskId, title, changedBy, `Status closed: ${completion}.`, at),
@@ -2535,8 +2554,11 @@ export function openStore(path: string, writer?: DatabaseSync) {
       },
       subject: Reference | undefined,
       cites: Reference[],
+      expected?: string[],
     ) {
       return transaction(() => {
+        requireExpected(db, expected);
+        checkAttachments(db, observation.refs);
         const { body, refs, author_id, source_entry_id, script_call_id } = observation;
         const id = Number(
           db
@@ -3059,7 +3081,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
           recorded.delete(id);
           delivered.delete(id);
         }
-        coordination.releaseRetiredClaims(ids, at);
+        claims.releaseRetiredClaims(ids, at);
         db.prepare("DELETE FROM select_waits WHERE trajectory_id IN (SELECT value FROM json_each(?))").run(retired);
         db.prepare(
           "UPDATE trajectories SET retired_at = ?, state = 'idle' WHERE id IN (SELECT value FROM json_each(?))",

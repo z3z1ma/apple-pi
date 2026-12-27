@@ -86,6 +86,7 @@ import { offerUndo } from "./presentation-undo.tsx";
 import { go, paths, codebaseAgent, setParam, place, revealMain } from "./route.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { FEW } from "./record-facts.ts";
+import { parseStateRef } from "../core/state-ref.ts";
 import { refPattern } from "./words.tsx";
 import "./composer.css";
 
@@ -136,7 +137,8 @@ const lines = (draft: Draft) => {
 };
 const mention = (name: string) =>
   new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_.-]) ?`, "u");
-const isRef = (value: string) => value.match(refPattern)?.[0] === value;
+const isRef = (value: string) =>
+  value.startsWith("state:") ? !!parseStateRef(value) : value.match(refPattern)?.[0] === value;
 
 // The `@` word that ends at the caret, if any.
 function mentionAt(text: string, caret: number) {
@@ -275,7 +277,8 @@ function lineSuffix(value: string | null) {
 
 const gets = (name: string) => `${name} gets it when it finishes this step`;
 
-const isReference = (value: string) => /^(entry|file|message|task|link|trajectory|agent|view):\S+$/.test(value);
+const isReference = (value: string) =>
+  !!parseStateRef(value) || /^(entry|file|message|task|link|trajectory|agent|view):\S+$/.test(value);
 
 // A parameter's value as printed: a reference by what it points to, words quoted unless plain, anything else as written.
 function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode {

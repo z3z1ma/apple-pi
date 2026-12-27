@@ -363,7 +363,7 @@ export const evidence: Renderers<typeof schemas> = {
     const { dir } = useView();
     const t = props.target;
     const ref =
-      t.kind === "entry" ? `entry:${t.id}` : `file:${within(dir, t.path)}${t.revision ? `@${t.revision}` : ""}`;
+      t.kind !== "file" ? `${t.kind}:${t.id}` : `file:${within(dir, t.path)}${t.revision ? `@${t.revision}` : ""}`;
     return (
       <span className="ref-line">
         {props.label} <RefChip value={ref} />

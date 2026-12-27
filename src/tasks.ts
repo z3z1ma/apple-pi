@@ -1,3 +1,4 @@
+import { guarded } from "./revision-guards.ts";
 import { contributeMail, decisionMailHelp, decisionTarget, sendParameters } from "./decision-mail.ts";
 import { decisionTarget as noticeTarget } from "./decision-people.ts";
 import { recordDecisionUpdate } from "./decision-updates.ts";
@@ -5,7 +6,6 @@ import { currentPerson } from "./people.ts";
 import { validateTaskBudget } from "./task-accounting.ts";
 import { configuredWorkspace } from "./task-namespace.ts";
 import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
-import { coordinationOperations } from "./task-coordination-operations.ts";
 import { validateAttachmentSelection } from "./core/attachments.ts";
 import { routeMessage, type SendOptions } from "./message-routing.ts";
 import { lineCount, prepareTaskDirectory, readDescription } from "./task-description.ts";
@@ -26,6 +26,14 @@ import {
   type TaskStatus,
   type Trajectory,
 } from "./store.ts";
+
+// SDK coercion can erase an optional null before validation. Never silently
+// turn a mistaken absence assertion into an unconditional write.
+function preparePins(input: unknown) {
+  if (input && typeof input === "object" && "expected" in input && !Array.isArray(input.expected))
+    throw new Error("expected must be an array of revision pins. For absence use state:scope/key@absent.");
+  return input;
+}
 
 // A null actor is the human operator.
 type Actor = Trajectory | null;
@@ -180,7 +188,7 @@ export function createTasks({
   }
 
   function coordinationFacts(taskId: number) {
-    const states = store.readTaskState(taskId);
+    const states = store.readState(`task:${taskId}`);
     const claims = store.taskClaims(taskId);
     return [
       states.length > 0 && `State keys: ${fewOf(states.map((r) => r.key))}`,
@@ -337,11 +345,12 @@ export function createTasks({
     completion?: ExplicitTaskOutcome,
     result?: unknown,
     blocker?: Blocker,
+    evidence?: { expected?: string[] | undefined; refs?: string[] | undefined },
   ) {
     const task = store.task(taskId);
     if (sameStatus(task, status, blocker)) throw new Error(`Task ${taskId} is already ${status}.`);
     const cites = blocker?.refs.map(parse) ?? [];
-    const transition = store.setTaskStatus(taskId, status, actor?.id ?? null, completion, result, blocker);
+    const transition = store.setTaskStatus(taskId, status, actor?.id ?? null, completion, result, blocker, evidence);
     refresh(taskId);
     directoryChanged(taskId);
     if (transition.notice !== undefined) {
@@ -487,12 +496,16 @@ export function createTasks({
   }
   function changeStatus(
     caller: Caller,
-    { id: task, completion, result, reason, refs }: Static<typeof parameters.task>,
+    { id: task, completion, result, reason, refs, expected }: Static<typeof parameters.task>,
     next: TaskStatus,
   ) {
-    const { status, blocker } = checkedStatus(next, reason, refs);
+    const { status, blocker } = checkedStatus(next, reason, next === "closed" ? undefined : refs);
+    const evidence = {
+      expected,
+      refs: next === "closed" ? refs?.map((r) => parse(store.canonicalReference(r)).ref) : undefined,
+    };
     const cancelledDecisions = status === "closed" ? store.openDecisions(task) : [];
-    const { notice } = setTaskStatus(caller.trajectory, task, status, completion, result, blocker);
+    const { notice } = setTaskStatus(caller.trajectory, task, status, completion, result, blocker, evidence);
     const change = { task, ref: `message:${notice}` };
     if (status === "blocked") {
       return {
@@ -508,14 +521,17 @@ export function createTasks({
     const cancelled = cancelledDecisions.map((d) => `decision:${d.id}`);
     const openChildren = store.children(task).filter((c) => c.status !== "closed");
     const children = openChildren.map((c) => `${c.id} (${c.status})`);
+    const outcome = store.localTaskCompletions(task)[0]!;
+    const ref = `task:${task}@${outcome.id}`;
     return {
-      text: `Task ${task} is closed. All participants and task assignments released. Requests without disposition: ${open || "none"}.${cancelled.length ? ` Cancelled: ${cancelled.join(", ")}.` : ""}${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
+      text: `Task ${task} is closed (${ref}). All participants and task assignments released. Requests without disposition: ${open || "none"}.${cancelled.length ? ` Cancelled: ${cancelled.join(", ")}.` : ""}${children.length ? ` Tasks in it not closed: ${children.join(", ")}.` : ""}`,
       ...change,
       status,
       openRequests,
       cancelledDecisions,
       openChildren,
-      completion: store.taskCompletions(task)[0]!,
+      completion: outcome,
+      ref,
     };
   }
   function observe(caller: Caller, input: Static<typeof parameters.record>) {
@@ -537,9 +553,11 @@ export function createTasks({
       },
       subject === undefined ? undefined : parse(subject),
       refs.map(parse),
+      input.expected,
     );
     changed();
-    return { text: `Recorded observation:${id}.`, id, ref: `observation:${id}` };
+    const ref = `observation:${id}`;
+    return { text: `Recorded ${ref}.`, id, ref };
   }
   const sendOperation = defineOperation({
     name: "send",
@@ -579,12 +597,12 @@ export function createTasks({
     },
   });
   const operations = [
-    ...coordinationOperations(store, changed),
     defineOperation({
       name: "record",
       description:
-        "Durable, attributed, wakes nobody. Observe with body, optional subject and refs; link references with from, relation, to and optional note; or update an answered decision:N with decision, kind, body and evidence refs (successor iff revisited). Refs include task:N, entry:agent/id, message:N, file:/absolute/path@sha256:hex and URLs.",
+        "Durable, attributed, wakes nobody. Observe with body, optional subject, refs and expected; link references with from, relation, to and optional note; or update an answered decision:N with decision, kind, body and evidence refs (successor iff revisited). Refs include state:scope/key@revision, task:N, entry:agent/id, message:N, file:/absolute/path@sha256:hex and URLs.",
       parameters: parameters.record,
+      prepareArguments: preparePins,
       run(caller, input) {
         const error = recordInputError(input);
         if (error) throw new Error(error);
@@ -604,7 +622,7 @@ export function createTasks({
           changed();
           return { text: `Recorded link:${id}.`, id, ref: `link:${id}` };
         }
-        return observe(caller, input);
+        return guarded(input.expected, () => observe(caller, input));
       },
     }),
     defineOperation({
@@ -644,8 +662,9 @@ export function createTasks({
     defineOperation({
       name: "task",
       description:
-        "Join and focus atomically (pickup requires ready and empty; when is SQL that must return a row, with ? params), leave, rename with title, or set status. Block needs reason. Close with completion and optional result; releases participants and assignments and cancels pending decisions, not execution. Any other status reopens. Results reads closure history and cursor.",
+        "Join and focus atomically (pickup requires ready and empty; when is SQL that must return a row, with ? params), leave, rename with title, or set status. Block needs reason. Close with completion and optional result, refs and expected; releases participants and assignments and cancels pending decisions, not execution. Any other status reopens. Results reads closure history and cursor.",
       parameters: parameters.task,
+      prepareArguments: preparePins,
       run(caller, input, signal) {
         const error = taskInputError(input);
         if (error) throw new Error(error);
@@ -669,11 +688,11 @@ export function createTasks({
           }
           case "results": {
             store.task(task);
-            const history = { task, cursor: store.taskCursor(task), completions: store.taskCompletions(task) };
+            const history = { task, cursor: store.taskCursor(task), completions: store.localTaskCompletions(task) };
             return { text: JSON.stringify(history), ...history };
           }
           default:
-            return changeStatus(caller, input, statusByAction[action]);
+            return { task, ...guarded(input.expected, () => changeStatus(caller, input, statusByAction[action])) };
         }
       },
     }),

@@ -616,7 +616,7 @@ dialog .form .row {
     background-color var(--fade),
     border-color var(--fade);
 }
-:is(.ref, .ref-heading):has(> [data-kind="task"]) {
+:is(.ref, .ref-heading):has(> [data-kind="task"], > [data-kind="state"]) {
   --ref-tone: light-dark(#6941bf, #bf9aff);
 }
 :is(.ref, .ref-heading):has(> [data-kind="message"], > [data-kind="web"]) {

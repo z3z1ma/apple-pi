@@ -5,7 +5,7 @@ import { tapToSend } from "./mobile-writing.ts";
 import { paneGeneration } from "./pane.ts";
 import { quickKey } from "./quick-key.ts";
 import { Fragment, memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from "react";
-import { session, canReadUnderstanding } from "./identity.ts";
+import { session, localOwner } from "./identity.ts";
 import { shortcutFilter } from "./shortcut-sheet-search.ts";
 import "./shortcut-sheet.css";
 import { dismissCodebaseComposer } from "./codebase-compose-events.ts";
@@ -310,7 +310,7 @@ function sheetBinding(binding: Binding) {
     if (binding === KEYS.record.find) return { ...binding, does: "find in loaded entries" };
   }
   if (
-    !canReadUnderstanding() &&
+    !localOwner() &&
     (binding === KEYS.nucleus.latest || binding === KEYS.nucleus.deck || binding === KEYS.nucleus.scroll)
   )
     return;

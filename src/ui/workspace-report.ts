@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useSyncExternalStore, type RefObject } from "react";
 import type { HostState } from "./api.ts";
 import { Live } from "./facts.ts";
-import { canReadUnderstanding, personalKey } from "./identity.ts";
+import { localOwner, personalKey } from "./identity.ts";
 import { preferenceId, savePreference } from "./preferences.ts";
 import { inFront, watchVisibility } from "./reading-visibility.ts";
 
@@ -37,8 +37,7 @@ export function useUnreadReport(state: HostState) {
 export function useReadReport(state: HostState, displayed: string | undefined, reader: RefObject<HTMLElement | null>) {
   const live = useContext(Live);
   // A disconnected reader may have a stale head and overwrite a newer receipt.
-  const value =
-    live && displayed && displayed === state.workspaceReport && canReadUnderstanding() ? marker(state) : undefined;
+  const value = live && displayed && displayed === state.workspaceReport && localOwner() ? marker(state) : undefined;
   useLayoutEffect(() => {
     if (!value || snapshot() === JSON.stringify(value)) return;
     // Exclude headers, sources and steering even when the reader itself is in view.

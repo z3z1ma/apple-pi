@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SupervisorInbox, SupervisorReview } from "../browser-contract.ts";
 import { dismissReview, reviewDetail, reviewInbox, type HostState } from "./api.ts";
-import { canReadUnderstanding } from "./identity.ts";
+import { localOwner } from "./identity.ts";
 
 // Append only to the page we asked for. A new head can overlap an older
 // page; preserve its tail only if there isn't a gap in the archive.
@@ -44,7 +44,7 @@ export function useReviewInbox(state: HostState) {
   // Explicit refresh (including a stale or successful dismissal) invalidates
   // older pages too: the changed row may be well beyond the first 100.
   const key = JSON.stringify([scope, query, attempt]);
-  const enabled = canReadUnderstanding();
+  const enabled = localOwner();
   const load = useCallback(
     (before?: string) => {
       const controller = new AbortController();

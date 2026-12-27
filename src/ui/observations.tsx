@@ -113,7 +113,7 @@ function Evidence({ values }: { values: string[] }) {
 const ObservationReference = memo(function ObservationReference({ value }: { value: string }) {
   return /^task:\d+$/.test(value) ? (
     <WorkspaceChip value={value} ariaLabel={value} activate={() => go(paths.task(Number(value.slice(5))))} />
-  ) : /^(?:https?:\/\/|(?:file|entry|run|message|observation|task):)/.test(value) ? (
+  ) : /^(?:https?:\/\/|(?:file|entry|run|message|observation|task|state):)/.test(value) ? (
     <RefChip value={value} />
   ) : (
     <Words text={value} />

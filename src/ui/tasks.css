@@ -916,3 +916,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.task-recorded > div {
+  margin-bottom: var(--s3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  color: var(--fg);
+  max-height: 35dvh;
+  overflow: auto;
+}

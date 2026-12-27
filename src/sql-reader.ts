@@ -36,19 +36,9 @@ export function openReader(path: string) {
       statement.setReturnArrays(true);
       statement.setReadBigInts(true);
       const rows = statement.all(...params);
-      // JSON cannot represent all SQLite values natively. The tagged cells preserve large integers, blobs and
-      // infinities without colliding with SQLite's scalar text values (including JSON stored as text).
       return {
         columns: statement.columns().map((column) => column.name),
-        rows: rows.map((row) =>
-          (row as unknown as SQLOutputValue[]).map((value) => {
-            if (typeof value === "bigint")
-              return Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() };
-            if (value instanceof Uint8Array) return { blob: Buffer.from(value).toString("base64") };
-            if (typeof value === "number" && !Number.isFinite(value)) return { real: String(value) };
-            return value;
-          }),
-        ),
+        rows: rows.map(jsonRow),
       };
     } catch (error) {
       const message = (error as Error).message;
@@ -81,4 +71,15 @@ export function queryReadOnly(path: string, query: string, params: SQLInputValue
   } finally {
     reader.close();
   }
+}
+
+// Tagged cells preserve large integers, blobs and infinities without colliding with SQLite scalar text.
+export function jsonRow(row: Record<string, SQLOutputValue>) {
+  return (row as unknown as SQLOutputValue[]).map((value) => {
+    if (typeof value === "bigint")
+      return Number.isSafeInteger(Number(value)) ? Number(value) : { integer: value.toString() };
+    if (value instanceof Uint8Array) return { blob: Buffer.from(value).toString("base64") };
+    if (typeof value === "number" && !Number.isFinite(value)) return { real: String(value) };
+    return value;
+  });
 }

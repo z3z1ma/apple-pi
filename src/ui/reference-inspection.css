@@ -1,0 +1,43 @@
+.reference-inspection {
+  padding: 0;
+  & > header,
+  & footer {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+  }
+  & > header {
+    padding: var(--s3) var(--dialog-pad);
+    border-bottom: 1px solid var(--line);
+  }
+  & h2 {
+    flex: 1;
+    min-width: 0;
+    font: 560 var(--sans)/1.4 var(--f-sans);
+  }
+  & .ref-name {
+    font: inherit;
+    color: inherit;
+  }
+  & > div {
+    padding: var(--dialog-pad);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+    max-height: 60dvh;
+    overflow: auto;
+  }
+  & p,
+  & footer {
+    color: var(--fg-2);
+    font: 400 var(--sans-s)/1.5 var(--f-sans);
+  }
+  & pre {
+    margin: 0;
+    white-space: pre-wrap;
+    font: 400 var(--mono)/1.5 var(--f-mono);
+  }
+  & code {
+    font: 400 var(--mono-s)/1.5 var(--f-mono);
+  }
+}

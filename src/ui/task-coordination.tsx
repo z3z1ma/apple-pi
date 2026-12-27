@@ -3,7 +3,8 @@ import { clock, operation, showRefusal, type HostState, type TaskSummary } from 
 import { TaskBudgetForm } from "./budget.tsx";
 import { ask } from "./controls.tsx";
 import { indexOf, Live } from "./facts.ts";
-import { session } from "./identity.ts";
+import { localOwner, session } from "./identity.ts";
+import { Workspace } from "./views/host.tsx";
 import { Mark } from "./marks.tsx";
 import { Path } from "./path.tsx";
 import { go, paths } from "./route.ts";
@@ -285,6 +286,8 @@ function StateValue({ value }: { value: string }) {
 }
 
 function TaskState({ summary }: { summary: TaskSummary }) {
+  const { open } = useContext(Workspace);
+  const owner = localOwner();
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLowerCase();
   const rows = query ? summary.state.filter(({ key }) => key.toLowerCase().includes(query)) : summary.state;
@@ -312,7 +315,19 @@ function TaskState({ summary }: { summary: TaskSummary }) {
         {rows.map((row) => (
           <div key={row.key}>
             <dt>
-              {row.key} <span className="count">r{row.revision}</span>
+              {row.key}{" "}
+              {owner ? (
+                <button
+                  className="link"
+                  title={row.ref}
+                  aria-label={`Inspect ${row.key} revision ${row.revision}`}
+                  onClick={() => open(row.ref)}
+                >
+                  r{row.revision}
+                </button>
+              ) : (
+                <span className="count">r{row.revision}</span>
+              )}
             </dt>
             <dd>
               <StateValue value={row.value} />

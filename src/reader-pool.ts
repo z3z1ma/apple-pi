@@ -36,10 +36,19 @@ function pressureMonitor() {
 
 export function createReaderPool(
   start: () => ChildProcess,
-  { pressure = pressureMonitor(), cores = availableParallelism(), idleMs = 30_000, overflowMs = 30_000 } = {},
+  {
+    pressure = pressureMonitor(),
+    cores = availableParallelism(),
+    idleMs = 30_000,
+    overflowMs = 30_000,
+    maxWorkers = Infinity,
+    queueMs = Infinity,
+    runMs = Infinity,
+  } = {},
 ) {
   const reports = Math.min(4, Math.max(2, Math.ceil(cores / 2)));
   const sql = Math.min(6, Math.max(3, Math.ceil(cores / 2)));
+  const limit = Math.min(maxWorkers, sql + reports);
   const workers = new Set<ChildProcess>();
   const idle = new Map<ChildProcess, NodeJS.Timeout>();
   const active = new Map<ChildProcess, Job>();
@@ -69,7 +78,7 @@ export function createReaderPool(
       idle: idle.size,
       running: active.size,
       queued: queues.sql.size + queues.interactive.size + queues.history.size,
-      limit: sql + reports,
+      limit,
       constrained: Number(constrained),
       reportLimit: reportLimit(),
       sqlLimit: sqlLimit(),
@@ -110,7 +119,6 @@ export function createReaderPool(
       if (active.get(child) !== job) return;
       active.delete(child);
       if (overflow === job) overflow = undefined;
-      clearTimeout(job.timer);
       running[lane]--;
       const run = performance.now() - job.started!;
       totals.runTotalMs += run;
@@ -120,6 +128,7 @@ export function createReaderPool(
         idle.set(child, setTimeout(() => retire(child), constrained ? Math.min(idleMs, 2000) : idleMs).unref());
       } else retire(child);
     } else if (!queues[lane].delete(job)) return;
+    clearTimeout(job.timer);
     job.settle(answer);
     drain();
   }
@@ -154,6 +163,13 @@ export function createReaderPool(
     return child;
   }
 
+  function expire(job: Job, ms: number, error: string) {
+    job.timer = setTimeout(() => {
+      totals.timedOut++;
+      finish(job, { error });
+    }, ms);
+  }
+
   function dispatch(job: Job) {
     if (job.signal?.aborted) return finish(job, { error: "aborted" });
     const child = worker();
@@ -165,16 +181,12 @@ export function createReaderPool(
     active.set(child, job);
     running[job.lane]++;
     child.channel?.ref?.();
-    // Reserve the last SQL slot for short queries even if every other query loops forever.
-    // Only overflow work has a deadline, fixed at admission; never preempt a normal query.
-    if (job.lane === "sql" && !overflow && running.sql >= sqlLimit()) {
+    clearTimeout(job.timer);
+    if (Number.isFinite(runMs)) expire(job, runMs, `Query check exceeded ${runMs} ms.`);
+    // Reserve the last SQL slot even if all normal queries loop forever.
+    else if (job.lane === "sql" && !overflow && running.sql >= sqlLimit()) {
       overflow = job;
-      job.timer = setTimeout(() => {
-        totals.timedOut++;
-        finish(job, {
-          error: `SQL readers saturated; short-query slot timed out after ${overflowMs} ms. Retry later.`,
-        });
-      }, overflowMs);
+      expire(job, overflowMs, `SQL readers saturated; short-query slot timed out after ${overflowMs} ms. Retry later.`);
     }
     child.send(job.input, (error) => {
       if (error && active.get(child) === job) finish(job, { error: error.message });
@@ -187,7 +199,7 @@ export function createReaderPool(
     constrained = pressure();
     draining = true;
     try {
-      while (idle.size || workers.size < sql + reports) {
+      while (idle.size || workers.size < limit) {
         const job = next();
         if (!job) break;
         try {
@@ -228,6 +240,8 @@ export function createReaderPool(
         },
       };
       signal?.addEventListener("abort", abort, { once: true });
+      // A slow query ahead must not consume the next request's execution budget.
+      if (Number.isFinite(queueMs)) expire(job, queueMs, `Reader queue wait exceeded ${queueMs} ms.`);
       queues[lane].add(job);
       drain();
     });

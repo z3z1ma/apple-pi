@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supervision, type HostState, type Supervision } from "./api.ts";
-import { canReadUnderstanding } from "./identity.ts";
+import { localOwner } from "./identity.ts";
 
 // A bookmark or the latest workspace report can also appear on older pages.
 // A live refresh replaces matching rows but keeps the user's reading position.
@@ -15,7 +15,7 @@ function merge(previous: Supervision, page: Supervision, append: boolean) {
 
 type Result = { scope: string | undefined; data: Supervision };
 export function useSupervision(state: HostState, enabled = true, agent?: string, id?: string) {
-  const active = enabled && canReadUnderstanding();
+  const active = enabled && localOwner();
   const [result, setResult] = useState<Result>();
   const data = active && result?.scope === agent ? result?.data : undefined;
   const [error, setError] = useState<string>();

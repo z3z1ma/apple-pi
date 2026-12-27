@@ -667,6 +667,11 @@ export const taskViews = (ids: number[], signal: AbortSignal) =>
   get<Record<number, Instrument[]>>(`/api/tasks/instruments?ids=${ids.join(",")}`, { signal });
 export const instruments = (task: number, signal?: AbortSignal) =>
   get<Instrument[]>(`/api/tasks/${task}/instruments`, { signal: signal ?? null });
+export async function taskCompletions(id: number) {
+  const result = await operation("task", { id, action: "results" });
+  if (!Array.isArray(result?.completions)) throw new Error("Unavailable task history.");
+  return result.completions as NonNullable<TaskSummary["completion"]>[];
+}
 export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);
 export type Observation = ReturnType<Store["observations"]>[number];
 export const observations = (before?: number) =>
@@ -884,7 +889,11 @@ export async function commitAct(
   params: Record<string, unknown>,
   proposedBy: string,
 ): Promise<{ error: string } | { error?: undefined; text: string; ref?: string }> {
-  return postReceipt(`${operationPath(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, params);
+  const result = await postReceipt(`${operationPath(name)}?proposed_by=${encodeURIComponent(proposedBy)}`, params);
+  // A stale pin is a successful comparison, not a committed proposal.
+  if ((name === "task" || name === "record") && result.error === undefined && result.applied === false)
+    return { error: result.text };
+  return result;
 }
 
 export async function postReceipt(

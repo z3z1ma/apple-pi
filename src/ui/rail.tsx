@@ -4,7 +4,7 @@ import { taskLane } from "./task-lane.ts";
 import { useRoomStatus } from "./workspace-rooms.ts";
 import { useDirectory } from "./remote-directory.tsx";
 import { CatchUpSummary } from "./catch-up-mark.ts";
-import { canReadUnderstanding, session as viewer } from "./identity.ts";
+import { localOwner, session as viewer } from "./identity.ts";
 import { projectDestination, projectPath, useViewRoot } from "./view-root.ts";
 // The left rail: the workspace's places, what waits for the human, the agents as a tree by origin, and the machine's
 // live commands, terminals and browsers. Default order is creation order, each agent under the one that forked or started it; nothing
@@ -2190,7 +2190,7 @@ function Navigation({
         <PlaceBadge count={openDecisionCount(state)} label="open decisions" />
       </Destination>
     ),
-    supervisor: canReadUnderstanding() && (
+    supervisor: localOwner() && (
       <Destination
         drag={nav.drag("supervisor", paths.supervisor())}
         title="Supervisor"

@@ -1,3 +1,4 @@
+import { maxReferenceLength } from "./core/revision.ts";
 // Installed alongside host.md and views.md. Examples are local to the reader's workspace.
 export const decisionReference = `# Decisions
 
@@ -5,6 +6,7 @@ export const decisionReference = `# Decisions
 
 - elicit({title:"Release name?"}) asks for text, e.g. {"answer":"Sol"}. Add options:["A","B"] for a choice, e.g. {"choice":"B"}, or fields for typed answers. Use to:"person:alex" for one decider (not private), otherwise attention is shared. task defaults to the current task if any; closing it cancels pending questions.
 - elicit({notice:"The build is ready.",to:"person:alex"}) is one-way. Only notice, to, refs and task are allowed. It returns a message reference. A view’s Choice control gives in-place feedback only; it neither notifies nor answers a decision.
+- In question refs, cite a specific existing state revision such as state:task:42/candidate@2. The answer belongs to this question revision, not a later candidate.
 - Use the returned ID (HTTP JSON: elicitation.id). decision:42 and elicitation:42 are equivalent references. elicit({get:42}) reads status, spec, revision and room. For SQL see decisions by id and decision_revisions, decision_invitations, decision_contributions by decision_id.
 - select({events:[{elicitation:{id:42}}]}) waits for answer or cancellation, not silent dismissal. To include contributions use {elicitation:{id:42,after:0}}. Advance after to the last contribution ID, not the revision. Compare contributionRevision to the current revision.
 
@@ -59,7 +61,7 @@ Presentations are untrusted, self-contained HTML with inline scripts and data. N
 ## Manifest contract
 
 - Required title and fields (1–32). Optional description, refs (up to 32 evidence strings), presentations and visual. Each presentation has title and either html or path relative to the manifest. Use bounded UTF-8 regular files (up to 512 KiB per file; no final symlinks). The older visual:{title,html} on a question or option is a preview only, without a proposal bridge. Up to 16 visuals total, 64,000 Unicode code points per HTML, 128,000 UTF-16 units in the resolved JSON spec.
-- Each field has a unique id (ASCII letter then up to 63 letters, digits, _ or -), label and kind. Optional description, required (defaults true), default and recommended. Defaults and recommendations use the answer type; neither decides. Titles, labels and refs up to 500 characters; descriptions and text values up to 12,000.
+- Each field has a unique id (ASCII letter then up to 63 letters, digits, _ or -), label and kind. Optional description, required (defaults true), default and recommended. Defaults and recommendations use the answer type; neither decides. Titles and labels up to 500 characters; refs up to ${maxReferenceLength}; descriptions and text values up to 12,000.
 - text: nonblank string. boolean: true or false. number: finite, optional inclusive min and max. Fractions are valid; use choice with explicit values for a small discrete set.
 - choice, multi_choice and ranked_choice require options, e.g. [{value:"a",label:"Plan A",description:"Lower cost"},{value:"b",label:"Plan B"}]. Supply 1–100 unique nonblank values, labels, optional descriptions and previews. Answers use values, not labels. choice takes one string. multi_choice takes distinct strings, optional min/max counts. Both accept allowCustom:true. ranked_choice takes every value once, best first.
 

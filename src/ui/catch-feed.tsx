@@ -377,7 +377,7 @@ function Origin({ reading, item }: { reading: Reading; item: Preview }) {
   );
 }
 function Prompt({ row }: { row: api.WorkResult }) {
-  const ask = row.asks[0];
+  const ask = row.asks.find((input) => !input.peer);
   if (!ask) return null;
   return (
     <button

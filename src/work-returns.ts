@@ -6,6 +6,8 @@ import type { RunOutcome } from "./browser-contract.ts";
 export const workReturnsSchema = `
 CREATE INDEX IF NOT EXISTS runs_by_end_entry ON coordination_runs(trajectory_id,end_seq);
 CREATE INDEX IF NOT EXISTS runs_by_return ON coordination_runs(ended_at, id);
+CREATE INDEX IF NOT EXISTS return_state_source ON state_events(changed_by,source_entry_id) WHERE source_entry_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS return_file_source ON links(author_id,source_entry_id) WHERE source_entry_id IS NOT NULL AND (from_kind='file' OR to_kind='file');
 CREATE TABLE IF NOT EXISTS return_reads (
   person_id TEXT NOT NULL, run_id INTEGER NOT NULL REFERENCES run_completions(run_id),
   PRIMARY KEY(person_id,run_id)
@@ -164,29 +166,140 @@ function replyEntry(db: DatabaseSync, row: ReturnRow) {
   return text === row.body ? String(reply.id) : null;
 }
 
+// Only the explicit resume chain is contiguous. Never infer a join from task,
+// timestamps, transcript inheritance or the agent's current focus.
+function returnScope(db: DatabaseSync, run: number) {
+  return db
+    .prepare(`${runOrigin(":run")}
+    SELECT first.id AS origin,first.start_seq AS start,last.end_seq AS end,last.trajectory_id AS agent,
+      (SELECT count(*) FROM origin) AS runs
+    FROM coordination_runs first JOIN coordination_runs last ON last.id=:run
+    WHERE first.id=(SELECT min(id) FROM origin)`)
+    .get({ run }) as {
+    origin: number;
+    start: number;
+    end: number;
+    agent: string;
+    runs: number;
+  };
+}
+type Scope = ReturnType<typeof returnScope>;
+
+// A wake is a dispatch candidate, even if the host failed before delivery.
+// Subsequent messages require an actual delivery inside the recorded sequence.
+function returnMessages(db: DatabaseSync, { origin, agent, start, end }: Scope) {
+  const asks = db
+    .prepare(`WITH starters AS MATERIALIZED (
+      SELECT w.value AS id,w.key AS position FROM coordination_runs r CROSS JOIN json_each(r.wake_ids) w WHERE r.id=?
+    ), inputs AS (
+      SELECT id,1 AS wake,position FROM starters UNION ALL
+      SELECT d.message_id,0,e.seq FROM entries e INDEXED BY entries_by_role
+      CROSS JOIN deliveries d ON d.trajectory_id=e.trajectory_id AND d.entry_id=e.id
+      WHERE e.trajectory_id=? AND e.role IS NULL AND e.seq>? AND e.seq<=? AND e.type='custom_message'
+        AND d.message_id NOT IN (SELECT id FROM starters)
+    ), sample AS MATERIALIZED (
+      SELECT m.id,i.wake,m.sender_id IS NOT NULL OR n.message_id IS NOT NULL AS peer
+      FROM inputs i CROSS JOIN messages m ON m.id=i.id LEFT JOIN network_attribution n ON n.message_id=m.id
+      WHERE m.kind='message' AND (i.wake OR (m.sender_id IS NULL AND n.message_id IS NULL))
+      ORDER BY i.wake DESC,peer,i.position LIMIT 13
+    ) SELECT s.*,substr(m.body,1,481) AS body,coalesce(t.name,n.sender,p.person_name) AS author
+    FROM sample s CROSS JOIN messages m ON m.id=s.id LEFT JOIN trajectories t ON t.id=m.sender_id
+    LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN network_attribution n ON n.message_id=m.id`)
+    .all(origin, agent, start, end) as {
+    id: number;
+    body: string;
+    author: string | null;
+    wake: number;
+    peer: number;
+  }[];
+  return { asks: asks.slice(0, 12), moreAsks: asks.length > 12 };
+}
+
+// Rank only narrow fields. Bring back actual shell text, not a guess about
+// which commands ran tests or edited files. A pipe's tool receipt is a launch.
+function shellRecord(db: DatabaseSync, { agent, origin, start, end }: Scope, run: number) {
+  const rows = db
+    .prepare(`WITH sample AS MATERIALIZED (
+      SELECT m.id,r.id AS owner,count(*) OVER () AS total,
+        count(*) FILTER (WHERE m.mismatch) OVER () AS surprises
+      FROM coordination_runs r CROSS JOIN command_run_owners x ON x.run_id=r.id
+      CROSS JOIN commands m ON m.id=x.command_id
+      WHERE r.trajectory_id=? AND r.id BETWEEN ? AND ?
+      ORDER BY coalesce(m.mismatch,0) DESC,(m.state!='exited' OR m.exit_code!=0) DESC,m.id DESC LIMIT 24
+    ) SELECT s.*,m.expect,m.state,m.exit_code,m.mismatch,m.background,m.fork_entry_id,
+      CASE WHEN NOT EXISTS (SELECT 1 FROM commands other WHERE other.trajectory_id=m.trajectory_id
+        AND other.call_id=m.call_id AND other.id!=m.id) THEN m.call_id END AS call_id,
+      substr(m.command,1,320) AS command,length(m.command)>320 AS clipped
+    FROM sample s CROSS JOIN commands m ON m.id=s.id`)
+    .all(agent, origin, run) as {
+    id: number;
+    owner: number;
+    total: number;
+    surprises: number;
+    expect: string | null;
+    state: string;
+    exit_code: number | null;
+    mismatch: number | null;
+    background: number;
+    fork_entry_id: string | null;
+    call_id: string | null;
+    command: string;
+    clipped: number;
+  }[];
+  // Header caches can be incomplete on old workspaces. Omit the jump rather
+  // than parsing potentially huge result bodies on the host thread.
+  const receipts = new Map<string, string>();
+  if (rows.length)
+    for (const e of db
+      .prepare(`SELECT id,call_id FROM entry_headers
+    WHERE trajectory_id=? AND seq>? AND seq<=? AND role='toolResult' AND tool IN ('bash','pipe')
+    ORDER BY seq DESC LIMIT 256`)
+      .iterate(agent, start, end))
+      receipts.set(String(e.call_id), String(e.id));
+  return {
+    total: rows[0]?.total ?? 0,
+    surprises: rows[0]?.surprises ?? 0,
+    commands: rows.map(({ total: _total, surprises: _surprises, call_id, fork_entry_id, ...cmd }) => ({
+      ...cmd,
+      entry: fork_entry_id ?? (call_id && receipts.get(call_id)) ?? undefined,
+      launch: !!cmd.background && !fork_entry_id,
+    })),
+  };
+}
+
+// Direct tool calls carry a physical source entry. Script positions alone
+// are not causal evidence. File links are citations, not observed writes.
+function recordedChanges(db: DatabaseSync, { agent, start, end }: Scope) {
+  const range = `e.trajectory_id=? AND e.seq>? AND e.seq<=? ORDER BY e.seq DESC LIMIT 13`;
+  const changes = db
+    .prepare(`SELECT s.ref,s.value IS NULL AS removed FROM entries e CROSS JOIN state_events s
+    ON s.changed_by=e.trajectory_id AND s.source_entry_id=e.id WHERE ${range}`)
+    .all(agent, start, end);
+  const files = db
+    .prepare(`SELECT CASE WHEN from_kind='file' THEN from_ref END AS src,
+    CASE WHEN to_kind='file' THEN to_ref END AS dst FROM entries e CROSS JOIN links l
+    ON l.author_id=e.trajectory_id AND l.source_entry_id=e.id
+    WHERE (l.from_kind='file' OR l.to_kind='file') AND ${range}`)
+    .all(agent, start, end);
+  return {
+    changes: changes.slice(0, 12).map(({ ref, removed }) => ({ ref: String(ref), removed: !!removed })),
+    files: [
+      ...new Set(
+        files
+          .slice(0, 12)
+          .flatMap(({ src, dst }) => [src, dst].filter((ref): ref is string => typeof ref === "string")),
+      ),
+    ],
+    moreChanges: changes.length > 12 || files.length > 12,
+  };
+}
+
 export function workReturn(db: DatabaseSync, id: number, person = "solo") {
   const row = db.prepare("SELECT * FROM work_returns WHERE run_id=?").get(id) as
     | (ReturnRow & { refs: string; result: string })
     | undefined;
   if (!row) return null;
-  const unexpected = db
-    .prepare(`SELECT m.id,m.expect,m.state,m.exit_code,m.fork_entry_id FROM command_run_owners x
-    JOIN commands m ON m.id=x.command_id WHERE x.run_id=? AND m.mismatch=1 ORDER BY m.id LIMIT 20`)
-    .all(id) as {
-    id: number;
-    expect: string;
-    state: string;
-    exit_code: number | null;
-    fork_entry_id: string | null;
-  }[];
-  // Wake candidates are not necessarily the only asks this run addressed. Link to the
-  // same message projection as the conversation, never infer an origin from timing.
-  const asks = db
-    .prepare(`SELECT m.id,substr(m.body,1,200) AS body,p.person_name AS author
-    FROM coordination_runs r, json_each(r.wake_ids) w JOIN messages m ON m.id=w.value
-    LEFT JOIN message_people p ON p.message_id=m.id
-    WHERE r.id=? AND ${humanAsk} LIMIT 5`)
-    .all(id) as { id: number; body: string; author: string | null }[];
+  const scope = returnScope(db, id);
   const notification = !!db
     .prepare(`SELECT 1 FROM work_returns WHERE run_id=:id AND ${catchUpFilter}`)
     .get({ id, person });
@@ -194,8 +307,10 @@ export function workReturn(db: DatabaseSync, id: number, person = "solo") {
     ...row,
     notification,
     replyEntry: replyEntry(db, row),
-    asks,
+    ...returnMessages(db, scope),
+    runs: scope.runs,
+    shell: shellRecord(db, scope, id),
+    ...recordedChanges(db, scope),
     refs: JSON.parse(row.refs) as string[],
-    unexpected,
   };
 }

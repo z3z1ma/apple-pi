@@ -1,3 +1,4 @@
+import { checkDecisionRefs } from "./revision-guards.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
   validateElicitationAnswer,
@@ -123,6 +124,7 @@ export function elicitationStore(
     target?: DecisionPerson,
   ) {
     validateElicitationSpec(spec);
+    if (!recovery) checkDecisionRefs(db, spec.refs);
     return transaction(() => {
       if (
         requesterId !== null &&

@@ -139,7 +139,8 @@ export { Output, type LineSelection } from "./output.tsx";
 import { FocusViews, Path, Workspace } from "./instruments.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, sideTabKey, typing } from "./keys.tsx";
-import { shareOrigin, workspaceHref, go, mainCovered, paths, setParam, useRoute } from "./route.ts";
+import { inspectable } from "./ref-chip.tsx";
+import { shareOrigin, workspaceHref, go, referencePath, mainCovered, paths, setParam, useRoute } from "./route.ts";
 import { ask } from "./controls.tsx";
 import { copyEvidence, isMenuKey, menuPoint, selectionContainsPoint, useEvidenceMenu } from "./evidence-menu.tsx";
 import { flushSync } from "react-dom";
@@ -650,7 +651,8 @@ function OperationArguments({ args }: { args: Record<string, unknown> }) {
         <div key={key}>
           <dt>{key}</dt>
           <dd>
-            {typeof value === "string" && /^(entry|file|message):\S+$/.test(value) ? (
+            {typeof value === "string" &&
+            (/^(entry|file|message):\S+$/.test(value) || inspectable(value) || referencePath(value)) ? (
               <RefChip value={value} />
             ) : (
               text(value)

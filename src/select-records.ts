@@ -8,15 +8,17 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Type, type Static } from "typebox";
-import { taskStateScope } from "./task-state.ts";
+import { validStateKey } from "./core/state-ref.ts";
+import { stateScopeSchema } from "./core/revision.ts";
+import { stateKeyFilter } from "./state-ledger.ts";
 import type { Store } from "./store.ts";
 
 const strict = { additionalProperties: false };
 const cursor = Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
 const text = Type.Optional(Type.String());
-const taskState = Type.Object(
+const stateFilter = Type.Object(
   {
-    task: Type.Integer(),
+    scope: stateScopeSchema,
     key: text,
     prefix: text,
     after: cursor,
@@ -50,7 +52,7 @@ export function originFilter(event: object) {
   return field ? (event as Record<string, { host?: string }>)[field] : undefined;
 }
 export const recordLeaves = [
-  Type.Object({ state: taskState }, strict),
+  Type.Object({ state: stateFilter }, strict),
   ...durableLeaves,
   Type.Object({ consultation: Type.Object({ id: Type.Integer() }, strict) }, strict),
   Type.Object({ elicitation: Type.Object({ id: Type.Integer(), after: cursor }, strict) }, strict),
@@ -67,7 +69,7 @@ export function isRecordLeaf(event: object): event is RecordLeaf {
     "artifact_revision" in event
   );
 }
-function valueMatches(filter: Static<typeof taskState>, value: SQLOutputValue) {
+function valueMatches(filter: Static<typeof stateFilter>, value: SQLOutputValue) {
   if (value === null) return !Object.hasOwn(filter, "value") && filter.absent !== false;
   return (
     !filter.absent && (!Object.hasOwn(filter, "value") || isDeepStrictEqual(JSON.parse(String(value)), filter.value))
@@ -88,21 +90,24 @@ export function recordSelectStore(db: DatabaseSync) {
   // Pending waits are rechecked on unrelated host activity. Don't read or
   // decode presentation source and answer fields until the decision settles.
   const decision = db.prepare("SELECT status,revision,dismissed FROM elicitations WHERE id=?");
+  const latest = db.prepare(
+    "SELECT value,id AS revision FROM state_events WHERE scope=? AND key=? ORDER BY id DESC LIMIT 1",
+  );
   return {
     selectDecision(id: number) {
       const row = decision.get(id);
       if (!row) throw new Error(`No elicitation ${id}.`);
       return row as { status: string; revision: number; dismissed: number };
     },
-    selectTaskValue: (task: number, key: string) =>
-      db.prepare("SELECT value,revision FROM task_state WHERE task_id=? AND key=?").get(task, key),
-    selectTaskStateEvent(filter: Static<typeof taskState>) {
-      const { clause, params } = taskStateScope(filter.key, filter.prefix);
+    selectStateValue(scope: string, key: string) {
+      const row = latest.get(scope, key);
+      return row?.value === null ? undefined : row;
+    },
+    selectStateEvent(filter: Static<typeof stateFilter>) {
+      const { clause, params } = stateKeyFilter(filter.key, filter.prefix);
       const rows = db
-        .prepare(
-          `SELECT key,value,id AS revision FROM task_state_events WHERE task_id=? AND id>? AND ${clause} ORDER BY id`,
-        )
-        .iterate(filter.task, filter.after ?? 0, ...params);
+        .prepare(`SELECT key,value,id AS revision FROM state_events WHERE scope=? AND id>? AND ${clause} ORDER BY id`)
+        .iterate(filter.scope, filter.after ?? 0, ...params);
       for (const row of rows) if (valueMatches(filter, row.value!)) return row;
       return undefined;
     },
@@ -131,14 +136,14 @@ export function recordSelectStore(db: DatabaseSync) {
     },
   };
 }
-function validateStateLeaf(store: Store, filter: Static<typeof taskState>) {
-  const { task, key, prefix, after, absent } = filter;
-  store.task(task);
+function validateStateLeaf(store: Store, filter: Static<typeof stateFilter>) {
+  const { scope, key, prefix, after, absent } = filter;
+  store.checkStateScope(scope);
   if (absent && Object.hasOwn(filter, "value")) throw new Error("Use absent or value, not both.");
   if (key !== undefined && prefix !== undefined) throw new Error("Use key or prefix, not both.");
   if (after === undefined && key === undefined)
-    throw new Error("A level state wait needs a key; use after for a prefix or whole-task change.");
-  if ([key, prefix].some((s) => s !== undefined && (!s.trim() || s.length > 200)))
+    throw new Error("A level state wait needs a key; use after for a prefix or whole-scope change.");
+  if ([key, prefix].some((s) => s !== undefined && !validStateKey(s)))
     throw new Error("State key or prefix needs 1–200 characters.");
 }
 export function validateRecordLeaf(store: Store, event: RecordLeaf) {
@@ -149,14 +154,14 @@ export function validateRecordLeaf(store: Store, event: RecordLeaf) {
   if ("artifact_revision" in event && !isAbsolute(event.artifact_revision.path))
     throw new Error("Artifact revision path must be absolute.");
 }
-function matchTaskState(store: Store, filter: Static<typeof taskState>): MatchedLeaf | undefined {
-  const { task, key, after, absent } = filter;
+function matchState(store: Store, filter: Static<typeof stateFilter>): MatchedLeaf | undefined {
+  const { scope, key, after, absent } = filter;
   if (after !== undefined) {
-    const row = store.selectTaskStateEvent(filter);
+    const row = store.selectStateEvent(filter);
     if (!row) return undefined;
     return {
       state: {
-        task,
+        scope,
         key: String(row.key),
         revision: Number(row.revision),
         ...(row.value === null ? { absent: true as const } : { value: JSON.parse(String(row.value)) as unknown }),
@@ -164,10 +169,10 @@ function matchTaskState(store: Store, filter: Static<typeof taskState>): Matched
     };
   }
   if (key === undefined) throw new Error("A level state wait needs a key.");
-  const row = store.selectTaskValue(task, key);
-  if (absent) return row ? undefined : { state: { task, key, absent: true } };
+  const row = store.selectStateValue(scope, key);
+  if (absent) return row ? undefined : { state: { scope, key, absent: true } };
   if (!row || !valueMatches(filter, row.value!)) return undefined;
-  return { state: { task, key, revision: Number(row.revision), value: JSON.parse(String(row.value)) as unknown } };
+  return { state: { scope, key, revision: Number(row.revision), value: JSON.parse(String(row.value)) as unknown } };
 }
 function matchDecision(
   store: Store,
@@ -208,7 +213,7 @@ function matchDecision(
     : undefined;
 }
 export function matchRecordLeaf(store: Store, event: RecordLeaf) {
-  if ("state" in event) return matchTaskState(store, event.state);
+  if ("state" in event) return matchState(store, event.state);
   return matchRecordEvent(store, event);
 }
 // SQLite and peer streams both provide untyped rows. Check the same projections at both boundaries.

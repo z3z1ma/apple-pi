@@ -19,6 +19,7 @@ import {
   recordSelectStore,
   validateRecordLeaf,
 } from "./select-records.ts";
+import { selectQueries } from "./select-queries.ts";
 import { matchesTaskExecution } from "./task-execution.ts";
 
 type SelectReason = ToolResults["select"]["reason"];
@@ -93,6 +94,18 @@ const leaves = [
   ),
   Type.Object({ command_event: Type.Integer() }, strict),
   ...recordLeaves,
+  Type.Object(
+    {
+      query: Type.Object(
+        {
+          sql: Type.String({ minLength: 1, maxLength: 16384 }),
+          params: Type.Optional(Type.Array(Type.Union([Type.String(), Type.Number(), Type.Null()]), { maxItems: 256 })),
+        },
+        strict,
+      ),
+    },
+    strict,
+  ),
   Type.Object(
     {
       task_status: Type.Object(
@@ -211,6 +224,8 @@ export interface Wait {
   events: string;
   deadline_ms: number | null;
   armed_at: string;
+  // In memory only. Never share a pre-arm witness, including across re-arms.
+  afterRead?: number;
 }
 
 export const selectSchema = `
@@ -296,7 +311,10 @@ export function selectStore(db: DatabaseSync) {
   const hasWake = db.prepare(waking);
   const wakeIds = db.prepare(`${waking} ORDER BY message_id`);
   const selectWaits = () => db.prepare("SELECT * FROM select_waits ORDER BY armed_at").all() as unknown as Wait[];
+  const queries = selectQueries(db);
+  const armed = new Map<string, number>();
   return {
+    selectQueries: queries,
     scriptSelects: new Map<Wait, (now: number) => number>(),
     selectLocalReceipt: (actor: string, id: number) =>
       !!db.prepare("SELECT 1 FROM messages WHERE id=? AND sender_id=? AND kind='message'").get(id, actor),
@@ -305,10 +323,21 @@ export function selectStore(db: DatabaseSync) {
       db.prepare(
         `INSERT INTO select_waits VALUES (?, ?, ?, ?, ?) ON CONFLICT(trajectory_id) DO UPDATE SET mode=excluded.mode, events=excluded.events, deadline_ms=excluded.deadline_ms, armed_at=excluded.armed_at`,
       ).run(wait.trajectory_id, wait.mode, wait.events, wait.deadline_ms, wait.armed_at);
+      armed.set(wait.trajectory_id, queries.generation());
     },
-    cancelSelect: (id: string) => db.prepare("DELETE FROM select_waits WHERE trajectory_id=?").run(id),
-    selectWait: (id: string) =>
-      db.prepare("SELECT * FROM select_waits WHERE trajectory_id=?").get(id) as Wait | undefined,
+    cancelSelect(id: string) {
+      db.prepare("DELETE FROM select_waits WHERE trajectory_id=?").run(id);
+      armed.delete(id);
+    },
+    selectWait(id: string) {
+      const wait = db.prepare("SELECT * FROM select_waits WHERE trajectory_id=?").get(id) as Wait | undefined;
+      if (wait) {
+        // On restart or a rolled-back cancellation require a fresh snapshot.
+        if (!armed.has(id)) armed.set(id, queries.generation());
+        wait.afterRead = armed.get(id)!;
+      }
+      return wait;
+    },
     pendingSelectResumes: () =>
       db
         .prepare(
@@ -452,6 +481,7 @@ interface NormalizeContext {
   store: Store;
   now: number;
   count: number;
+  queries: number;
   actor: string;
   visit?: (leaf: Leaf) => void;
 }
@@ -468,6 +498,10 @@ function normalizeEvent(context: NormalizeContext, event: unknown, depth: number
     throw new Error("Invalid select event: expected exactly one supported event type and its fields.");
   if ("any" in event) return { any: normalizeGroup(context, event.any, depth + 1) };
   if ("all" in event) return { all: normalizeGroup(context, event.all, depth + 1) };
+  if ("query" in event) {
+    if (++context.queries > 8) throw new Error("Select allows at most 8 queries.");
+    if (Buffer.byteLength(JSON.stringify(event.query)) > 16384) throw new Error("Query exceeds 16384 bytes.");
+  }
   if (context.visit) {
     context.visit(event);
     return event;
@@ -480,7 +514,11 @@ function normalizeEvent(context: NormalizeContext, event: unknown, depth: number
 export function visitSelect(store: Store, input: SelectInput, visit: (leaf: Leaf) => void) {
   const group = input.events;
   if (!group) return input;
-  const events = normalizeGroup({ store, now: Date.now(), count: 0, actor: "", visit }, structuredClone(group), 1);
+  const events = normalizeGroup(
+    { store, now: Date.now(), count: 0, queries: 0, actor: "", visit },
+    structuredClone(group),
+    1,
+  );
   return { ...input, events };
 }
 
@@ -535,17 +573,20 @@ export function clearDismissedWaits(store: Store) {
   }
 }
 
-function buildSelect(store: Store, id: string, input: SelectInput, now: number): Wait {
+function buildSelect(store: Store, id: string, input: SelectInput, now: number) {
   const group = input.events;
   if (!group && (input.mode || input.timeout_ms === undefined))
     throw new Error("Use events with optional mode, or timeout_ms alone.");
-  const events = group ? normalizeGroup({ store, now, count: 0, actor: id }, structuredClone(group), 1) : [];
+  const context = { store, now, count: 0, queries: 0, actor: id };
+  const events = group ? normalizeGroup(context, structuredClone(group), 1) : [];
   const mode = input.mode ?? "any";
   const deadline = selectDeadline(input.timeout_ms, now);
   return {
     trajectory_id: id,
     mode,
     events: JSON.stringify(events),
+    queries: context.queries,
+    afterRead: store.selectQueries.generation(),
     deadline_ms: deadline,
     armed_at: new Date(now).toISOString(),
   };
@@ -574,11 +615,11 @@ export async function scriptSelect(
   const wait = buildSelect(store, id, input, Date.now());
   const { promise, resolve, reject } = Promise.withResolvers<SelectReason>();
   const abort = () => reject(signal.reason);
+  const evaluate = (now: number) =>
+    dismissed(store, wait) ? { dismissed: true as const } : selectReason(store, wait, now);
   function check(now: number) {
     try {
-      const reason: SelectReason | undefined = dismissed(store, wait)
-        ? { dismissed: true }
-        : selectReason(store, wait, now);
+      const reason = wait.queries ? store.transaction(() => evaluate(now)) : evaluate(now);
       if (reason === undefined) return nextSelectDeadline(wait, now);
       resolve(reason);
     } catch (error) {
@@ -650,7 +691,7 @@ function matchMailOrCommand(store: Store, event: MailOrCommand, messages: Select
   return m ? { command_event: m.id } : undefined;
 }
 
-type SharedLeaf = Exclude<Leaf, MailOrCommand | { timeout_ms: number } | { delivery: unknown }>;
+type SharedLeaf = Exclude<Leaf, { query: unknown } | MailOrCommand | { timeout_ms: number } | { delivery: unknown }>;
 type AgentOrClaim = Extract<
   SharedLeaf,
   { agent_idle: unknown } | { run_completion: unknown } | { lock_release: unknown } | { lock_available: unknown }
@@ -695,6 +736,10 @@ function matchSharedState(store: Store, actor: string, now: number, event: Share
 }
 
 interface MatchContext {
+  afterRead: number | undefined;
+  keep: (() => void)[];
+  path: number[];
+  error?: Extract<SelectReason, { query_error: unknown }>;
   store: Store;
   messages: SelectDelivery[];
   elapsed: number;
@@ -721,10 +766,20 @@ function matchDelivery(store: Store, actor: string, { id, status }: DeliveryFilt
   if (!current || (status === undefined ? current === "queued" : current !== status)) return undefined;
   return { delivery: { id, status: current } };
 }
+function matchQuery(context: MatchContext, event: Extract<Leaf, { query: unknown }>) {
+  const result = context.store.selectQueries.check(event.query, context.keep, context.afterRead);
+  if (!result) return;
+  if ("error" in result) {
+    context.error ??= { query_error: { path: context.path.slice(), message: result.error } };
+    return;
+  }
+  return { query: result };
+}
 function matchLocalEvent(context: MatchContext, event: Event): SelectMatch["event"] | undefined {
   const { store, messages, elapsed } = context;
   if ("any" in event) return matchGroup(context, "any", event.any);
   if ("all" in event) return matchGroup(context, "all", event.all);
+  if ("query" in event) return matchQuery(context, event);
   if ("delivery" in event) return matchDelivery(store, context.actor, event.delivery);
   if ("timeout_ms" in event) return elapsed >= event.timeout_ms ? event : undefined;
   return "message" in event || "command_exit" in event || "command_event" in event
@@ -735,11 +790,17 @@ function matchLocalEvent(context: MatchContext, event: Event): SelectMatch["even
 function matchGroup(context: MatchContext, mode: Wait["mode"], events: Event[]): SelectGroup | undefined {
   const matches: SelectMatch[] = [];
   for (const [index, event] of events.entries()) {
+    context.path.push(index);
     const match = matchEvent(context, event);
+    context.path.pop();
     if (match !== undefined) matches.push({ index, event: match });
   }
   if (!matches.length || (mode === "all" && matches.length !== events.length)) return undefined;
   return mode === "all" ? { all: matches } : { any: matches };
+}
+
+function standaloneQuery(wait: Wait, events: Event[]) {
+  return wait.mode === "any" && events.length === 1 && "query" in events[0]! ? wait.afterRead : undefined;
 }
 
 // Predicates are level-triggered against durable state. Message leaves match only undelivered messages, including quiet
@@ -750,10 +811,22 @@ function selectReason(store: Store, wait: Wait, now = Date.now()): SelectReason 
     (m) => (m.kind === "message" && m.sender_id === null) || m.network_sender?.startsWith("person:"),
   );
   if (human) return { human_interrupt: human.id };
-  const context = { store, messages, elapsed: now - Date.parse(wait.armed_at), actor: wait.trajectory_id, now };
-  const match = matchGroup(context, wait.mode, JSON.parse(wait.events) as Event[]);
+  const events = JSON.parse(wait.events) as Event[];
+  const context: MatchContext = {
+    afterRead: standaloneQuery(wait, events),
+    path: [],
+    keep: [],
+    store,
+    messages,
+    elapsed: now - Date.parse(wait.armed_at),
+    actor: wait.trajectory_id,
+    now,
+  };
+  const match = matchGroup(context, wait.mode, events);
+  if (context.error) return context.error;
   if (match !== undefined) return match;
   if (wait.deadline_ms !== null && now >= wait.deadline_ms) return { timeout: true };
+  for (const subscribe of context.keep) subscribe();
   return undefined;
 }
 

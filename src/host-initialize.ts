@@ -37,7 +37,7 @@ In an agent shell, PATH selects this host’s full apple-pi CLI; "$APPLE_PI_CLI"
 
 Discovery prints an array, or one descriptor for an exact name:
 
-- apple-pi skills [NAME]: optional SKILL.md guides for your trajectory’s directory and personal library. Also await pi.skills() or GET /api/skills?q=word (JSON {skills}). Read a guide by its path; resolve its resources relative to the file. The human can explicitly select a guide omitted from discovery with disable-model-invocation: true. Discovery never runs code or grants permission.
+- apple-pi skills [NAME]: optional SKILL.md guides, first match per name: your project, then personal skills. Also await pi.skills() or GET /api/skills?q=word (JSON {skills}). Read a guide by its path; resolve its resources relative to the file. The human can explicitly select a guide omitted from discovery with disable-model-invocation: true. Discovery never runs code or grants permission.
 - apple-pi tools [NAME]: shared model tools. Invoke with apple-pi NAME ['JSON']. bash, pipe, terminal, checkpoint, yield and exit are model-only.
 - apple-pi controls [NAME]: built-in host controls. Invoke with apple-pi control NAME ['JSON']. network reports local connectivity and delivery health without probing peers. Only humans can change attentiveness or existing budgets, answer human decisions or publish operations.
 - apple-pi operations [NAME]: installed executables. Invoke with apple-pi operation NAME ['JSON']. They run as their owner, not their caller.
@@ -85,12 +85,43 @@ Use $APPLE_PI_URL with Authorization: Bearer $APPLE_PI_TOKEN. GET /api/tools for
 
 Discovery grants no authority. Held agents cannot make calls. Agent script calls except introspect are recorded. Never put secrets in the record. Check both HTTP status and result: e.g. lock contention can be 200. Disconnect aborts ongoing work, not recorded mutations.
 
+## Shared state
+
+Use scope:"workspace", "task:42" or "agent:<local UUID>". These are names, not permissions: all three are shared and persist across task closure, agent rename and retirement. Slash prefixes work inside any scope. JSON null is a value. Remove with remove:true. A snapshot cursor covers all scopes; read at that cursor to reconstruct a consistent cut across scopes. Use the snapshot cursor, not an individual revision ID which may fall inside a multi-key transaction.
+
+    state({scope:"workspace",key:"printer/rows",value:10})
+    state({ref:"state:workspace/printer/rows@81"})
+    state({scope:"task:42",key:"labels",value:3,refs:["state:workspace/printer/rows@81"],expected:["state:workspace/printer/rows@81","state:task:42/labels@absent"]})
+
+Copy current.ref from a write or read. It pins that exact value even after deletion. refs cites inputs; expected independently checks that every pin still holds when the write commits. Check applied: false means no write and conflicts lists the failed pins. Identical values and refs coalesce. For the target key alone expected:81 or expected:null (absent) also works, including per key inside a transaction. Use expected:[...] at the top level for cross-scope checks on a write, transaction, record observation or task close. A decision:N@revision pin checks the question, not approval. No transitive checks or protection for external effects.
+
+Task close returns an address like task:42@614. Use task({action:"results",id:42}) for all closures and their refs. Closures and observations can cite deletions; state inputs and decision questions require existing values for state citations.
+
+To find changed state reachable through explicit state, message, observation, task completion, run and decision-revision citations, use this query in introspect or select. Bind an exact reference. UNION visits each address once, even in a cycle. current is null after removal. Explicit attachments are distinct from independent assertions in links.
+
+    WITH RECURSIVE graph(ref) AS (
+      VALUES (?) UNION SELECT input FROM graph JOIN work_citations ON source=ref
+    )
+    SELECT ref,current FROM graph JOIN state_revisions USING(ref)
+    WHERE advanced ORDER BY ref
+
+## Waiting on a query
+
+    select({events:[{query:{sql:"SELECT id FROM state_events WHERE scope=? AND key=? AND id>? ORDER BY id",params:["workspace","printer/rows",81]}}]})
+
+A row matches (even SELECT 0); no rows means wait. A query tests committed local state, not every transition. Use a history table if a change might disappear. The match includes columns and one row; use ORDER BY for a predictable witness. A query_error interrupts the wait, not a match.
+
+One query event on its own can wake on a committed snapshot taken while waiting, even if more changes arrive before delivery. In a group, local predicates must agree at the same time: after repeated matches that cannot be confirmed together under heavy writes, query_error asks you to combine them into one SQL statement.
+
+Use deterministic read-only SQL over ordinary tables and views with up to 256 positional ? params (string, number, null). No PRAGMA, schema, full-text search, clocks or randomness. Up to 8 query events, 16 KiB JSON per query, 4 KiB JSON per witness, 16 MiB per SQLite value or row and 2 seconds per reader execution, plus up to 5 seconds in the queue. A timeout competes immediately, even at zero.
+
 ## Read-only SQL
 
 introspect accepts positional ? params (string, number, null). Discover relations with sqlite_schema and columns with PRAGMA table_info. HTTP JSON returns complete {text,columns,rows}, encoding unsafe integers, blobs and infinities as {integer:"decimal"}, {blob:"base64"} and {real:"Infinity"} or {real:"-Infinity"}.
 
 - inferences.context_tokens is a dispatch estimate. When calibrated, context_calibrations records raw_tokens and baseline_id (previous compatible provider input including cache). Save-only checkpoints preserve the baseline via context_continuity. Edits invalidate it.
 - context_recoveries links rejected_id to recovery_run, detached repair_version, replacement_version and failure. Repair inferences and tools are recorded and billed normally. A repair version is never a working head; use inference_messages or the transcript for evidence.
+- state_current by scope,key; state_events by id (revision, SQL NULL means deletion); work_citations by source or input.
 - task_usage by task_id and scope (direct/subtree); task_budget_members maps task_id to applicable budget_task_id values (join to task_budget_readings.task_id).
 - task_stats by id, trajectory_stats by name, run_activity by trajectory_id.
 - task_cursors and task_results by task_id; run_cursors and run_results by name (filter retired_at IS NULL for the current agent). Use cursor as after on task_result or run_completion for newer IDs. Run cursors include active runs. Neither identifies which work ran; for a specific request wait with select({events:[{message:{answers:id}}]}).
