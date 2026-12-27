@@ -1,14 +1,12 @@
-// Everything about Apple Pi operations and authorization lives on the peers.
+// Apple Pi requests are handled and authorized by the peers.
 // The hub cannot create agents, store messages, manage tasks or serve a workspace.
 import { canvasRooms } from "./canvas-rooms.ts";
 import { codeRooms } from "./code-rooms.ts";
 import { z } from "zod";
 import type { NetworkDecision, Peer } from "./core/network.ts";
 import type { ElicitationSpec } from "./core/elicitation.ts";
-import type { createExtensions } from "./extensions.ts";
 import { standaloneSend } from "./peer-send.ts";
 import { networkHealth } from "./network-health.ts";
-import { networkOperations } from "./network-operations.ts";
 import { networkScope } from "./network-mail-store.ts";
 import { installationId } from "./installation.ts";
 import { standalonePeer, standaloneRoutes } from "./peer-address.ts";
@@ -22,7 +20,6 @@ import type { Operation } from "./operations.ts";
 interface Hooks {
   store: Store;
   stateDir: string;
-  extensions: () => ReturnType<typeof createExtensions>;
   localSend: Operation<"send">;
   spawn: Operation<"spawn">;
   deliver: (target: Trajectory) => Promise<void>;
@@ -38,17 +35,7 @@ type OwnerRequest = (
   from: Peer,
 ) => AsyncIterable<string | Buffer>;
 const envelope = z.strictObject({
-  kind: z.enum([
-    "canvas-room",
-    "code-room",
-    "mail",
-    "directory-stream",
-    "spawn",
-    "decisions",
-    "owner",
-    "runs",
-    "operations",
-  ]),
+  kind: z.enum(["canvas-room", "code-room", "mail", "directory-stream", "spawn", "decisions", "owner", "runs"]),
   body: z.unknown(),
 });
 function parseEnvelope(request: unknown) {
@@ -122,7 +109,6 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   const canvases = canvasRooms(network, store.canvases);
   const rooms = codeRooms(network, store, hooks.stateDir);
   const watches = networkSelect(store, config, installation, network, changed, mail.routes);
-  const published = networkOperations(store, network, hooks.extensions, mail.routes);
   const remote = networkSpawn(config, network, store, spawn, {
     installation,
     insert,
@@ -156,7 +142,6 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       "code-room": () => rooms.receive(from, body),
       mail: () => mail.receive(from, body),
       spawn: () => remote.receive(from, body),
-      operations: () => published.receive(from, body, signal),
       decisions: () => decisions(from, body),
     };
     const result = await handlers[kind]();
@@ -167,7 +152,6 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   const connection = {
     rooms,
     canvases,
-    published,
     mail,
     watches,
     network,
@@ -208,12 +192,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     send: mail.send,
     spawn: remote.spawn,
     extra: mail.extra,
-    controls: [
-      rooms.operation,
-      ...mail.controls,
-      ...published.controls,
-      networkHealth(network, store, networkScope(config, installation)),
-    ],
+    controls: [rooms.operation, ...mail.controls, networkHealth(network, store, networkScope(config, installation))],
     watches,
     connection,
   };

@@ -1,3 +1,4 @@
+import { canPropose } from "../instruments/catalog.ts";
 import { operationPath } from "../core/operation-names.ts";
 import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { checking, commitViewAct, grants } from "./view-commit.ts";
@@ -316,8 +317,6 @@ const phrases: Record<string, [string[], (p: Record<string, unknown>) => ReactNo
   ],
 };
 
-// An act as the host will call it, printed from its operation and its parameters only: every parameter is shown.
-// An operation an agent made is printed with its owner, as the host found it.
 // A view by its name; one written in a message with its author's mark.
 function ViewName({ draft, state }: { draft: Draft | Placement; state?: HostState | undefined }) {
   const author = /^(entry|message):/.test(draft.path) ? (authorOf(draft.path) ?? draft.to?.[0]) : undefined;
@@ -333,16 +332,13 @@ function ViewName({ draft, state }: { draft: Draft | Placement; state?: HostStat
   );
 }
 
-function ActLine({ act, state }: { act: Proposal; state?: HostState | undefined }) {
+// Print every parameter, never the view’s label for the act.
+function ActLine({ act }: { act: Proposal }) {
   const phraseKey = act.operation === "record" && !("from" in act.params) ? "" : act.operation;
   const [named, phrase] = (Object.hasOwn(phrases, phraseKey) ? phrases[phraseKey] : null) ?? [[], () => null];
   const rest = Object.entries(act.params).filter(([key]) => !named.includes(key));
-  const owner = state?.extensions.find(
-    (e) => e.kind === "operation" && e.state !== "refused" && e.name === act.operation,
-  )?.owner;
   return (
     <span className="act-line">
-      {owner && <span className="act-owner">{owner}</span>}
       <b className="act-op" title={`${viewTitle(act.path)} · ${short(act.revision)}`}>
         {act.operation}
       </b>
@@ -1132,7 +1128,7 @@ export function Composer({
         else acceptDraft(draft);
       },
       propose: (act) => {
-        if (!mine(act) || grants(act)) return;
+        if (!mine(act) || !canPropose(act.operation) || grants(act)) return;
         const same = pending.current.find(
           (a) =>
             a.path === act.path &&
@@ -1841,7 +1837,7 @@ export function Composer({
             {shownDone.map(({ act, status, ref, refused }) => (
               <li key={act.id} className="recorded" data-status={status}>
                 <span className="label">{status}</span>
-                <ActLine act={act} state={state} />
+                <ActLine act={act} />
                 {ref && <RefChip value={ref} />}
                 {refused && <span className="act-refused">{refused}</span>}
               </li>
@@ -2316,7 +2312,7 @@ export function Composer({
                 <div className="act-inspect">
                   <details>
                     <summary>
-                      <ActLine act={act} state={state} />
+                      <ActLine act={act} />
                       <span>Arguments</span>
                     </summary>
                     <div className="act-origin">{viewRef(act.path, act.revision)}</div>

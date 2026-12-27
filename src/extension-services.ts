@@ -1,13 +1,33 @@
 // Service process lifetime and restart policy. The extension catalog owns file discovery and invokes
 // reconcile when files or their owners change; this module owns the in-memory run history.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync, existsSync, readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import type { createCommands } from "./bash.ts";
 import { revisionOf } from "./instruments/files.ts";
-import { what, stderrTail } from "./extension-script.ts";
+import { DEFAULT_MAX_BYTES, truncateTail } from "@earendil-works/pi-coding-agent";
 import { quoteShellArgument } from "./core/shell-quote.ts";
 import type { RunEnd } from "./shell.ts";
 import { WORKSPACE, type ExtensionFile, type Store } from "./store.ts";
+
+// A long-running service can leave gigabytes of diagnostics. Read past the
+// display limit by a UTF-8 character and a final newline so truncateTail still
+// sees an over-budget first line even when the read starts inside a character.
+function stderrTail(path: string) {
+  const fd = openSync(path, "r");
+  try {
+    const size = fstatSync(fd).size;
+    const bytes = Buffer.alloc(Math.min(size, DEFAULT_MAX_BYTES + 5));
+    let read = 0;
+    while (read < bytes.length) {
+      const n = readSync(fd, bytes, read, bytes.length - read, size - bytes.length + read);
+      if (!n) break;
+      read += n;
+    }
+    return truncateTail(bytes.toString("utf8", 0, read)).content.trim();
+  } finally {
+    closeSync(fd);
+  }
+}
 
 function serviceFailure(end: RunEnd) {
   if (end.state === "exited") return end.exitCode === 0 ? null : `exited with code ${end.exitCode}`;
@@ -45,7 +65,7 @@ export function createServices({
   // Ends each service whose file changed or went away or whose owner is held or retired; starts each whose
   // owner can act and whose revision has not run to its end here. Nothing starts before the host serves HTTP.
   function sync(catalog: ExtensionFile[]) {
-    const files = catalog.filter((file) => file.kind === "service" && file.state !== "refused");
+    const files = catalog.filter((file) => file.kind === "service");
     const wanted = new Map(files.map((file) => [file.path, file]));
     for (const [path, run] of running) {
       const file = wanted.get(path);
@@ -71,7 +91,7 @@ export function createServices({
     }
     const owner = store.trajectoryById(file.owner_id!)!;
     const controller = new AbortController();
-    const run = commands.script(
+    const run = commands.service(
       owner,
       {
         callId: `file:${file.path}@${file.revision}`,
@@ -113,16 +133,14 @@ export function createServices({
       const tail = stderrTail(stderr);
       tell(
         now,
-        `${what(now)} failed: ${failure}${tail ? `: ${tail}` : ""}. It starts again when the file changes or the host starts.`,
+        `The service ${now.path} at revision ${now.revision} failed: ${failure}${tail ? `: ${tail}` : ""}. It starts again when the file changes or the host starts.`,
       );
     }
   }
 
   // Ends the workspace's services; they wait for the human.
   async function pause() {
-    const files = store
-      .extensionFiles()
-      .filter((file) => file.kind === "service" && file.owner_id === WORKSPACE && file.state !== "refused");
+    const files = store.extensionFiles().filter((file) => file.kind === "service" && file.owner_id === WORKSPACE);
     for (const file of files) ended.set(file.path, file.revision);
     const runs = files.flatMap((file) => running.get(file.path) ?? []);
     runs.forEach((run) => run.controller.abort("because the human stopped all work"));
@@ -153,7 +171,6 @@ export function createServices({
     for (const file of store.extensionFiles())
       if (
         file.kind === "service" &&
-        file.state !== "refused" &&
         (unsafe || (file.owner_id === WORKSPACE && !store.ran(`file:${file.path}@${file.revision}`)))
       ) {
         ended.set(file.path, file.revision);

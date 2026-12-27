@@ -9,8 +9,6 @@ import {
   componentNames,
   definition,
   families,
-  madeName,
-  nonProposable,
   type ActionName,
   type ComponentDef,
   type proposable,
@@ -198,12 +196,7 @@ function fieldErrors(field: TSchema, value: unknown, at: string, binding: boolea
 // number is that number, or the error that keeps it from the composer.
 export function proposal(operation: string, params: unknown): { params: Record<string, unknown> } | { error: string } {
   if (!isParams(params)) return { error: "A proposal takes a JSON object." };
-  if (!canPropose(operation)) {
-    if (nonProposable.has(operation) || !madeName.test(operation))
-      return { error: `A view does not propose ${operation}.` };
-    // An operation an agent made takes any JSON; the host checks registration on commit.
-    return { params };
-  }
+  if (!canPropose(operation)) return { error: `A view does not propose ${operation}.` };
   const errors = proposalErrors(operation, params, operation, false);
   return errors.length
     ? { error: errors.join("; ") }

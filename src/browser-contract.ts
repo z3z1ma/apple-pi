@@ -171,7 +171,7 @@ interface ViewInfo {
 
 interface ExtensionInfo {
   id: number;
-  kind: "view" | "operation" | "service";
+  kind: "view" | "service";
   name: string;
   path: string;
   owner: string | null;

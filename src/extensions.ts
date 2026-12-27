@@ -1,24 +1,17 @@
-// What a directory adds to the host by convention, for as long as its owner lives: views in instruments/, operations
-// in operations/ and services in services/ of an agent's own directory, of a task directory or of the shared home,
-// which the workspace owns, as it owns the tasks the human created. The finders keep the agents' and the shared files;
-// this keeps the record of all of them (extension_files), runs an operation when it is called and keeps each service
-// running.
-import { basename, extname } from "node:path";
+// Track instruments and services in agent, task and shared directories.
+import { basename } from "node:path";
 import type { createCommands } from "./bash.ts";
 import { agentViews, homeFiles, homeViews, type HomeFile } from "./instruments/files.ts";
-import { madeName } from "./instruments/catalog.ts";
-import { what, descriptionOf, scriptOperation } from "./extension-script.ts";
 import { createServices } from "./extension-services.ts";
 import { WORKSPACE, type ExtensionFile, type Store, type Trajectory } from "./store.ts";
 
-const kinds = { instruments: "view", operations: "operation", services: "service" } as const;
+const kinds = { instruments: "view", services: "service" } as const;
 export function createExtensions({
   store,
   hostId,
   finder,
   shared,
   commands,
-  hostOperations,
   deliver,
   changed,
 }: {
@@ -27,7 +20,6 @@ export function createExtensions({
   finder: ReturnType<typeof agentViews>;
   shared: ReturnType<typeof homeViews>;
   commands: ReturnType<typeof createCommands>;
-  hostOperations: string[];
   deliver: (trajectory: Trajectory) => Promise<void>;
   changed: () => void;
 }) {
@@ -80,7 +72,7 @@ export function createExtensions({
     return byPath.values();
   }
 
-  // The author of a refused or failed file learns why, once per revision: the agent whose directory holds it, or the
+  // The author of a failed service learns why, once per revision: the agent whose directory holds it, or the
   // participants of its task, as with a view's failure. The shared home has no author to tell.
   function tell(file: ExtensionFile, body: string) {
     const to =
@@ -99,17 +91,6 @@ export function createExtensions({
     for (const t of to) deliver(store.requireTrajectory(t.name)).catch(() => {});
   }
 
-  function refusal(file: ExtensionFile, taken: Map<string, ExtensionFile>) {
-    if (file.kind === "view") return null;
-    if (file.kind === "service") return null;
-    if (!madeName.test(file.name)) return `its name ${file.name} is not lower-case letters, digits and hyphens`;
-    if (hostOperations.includes(file.name)) return `${file.name} is reserved by the host`;
-    const holder = taken.get(file.name);
-    if (holder) return `${holder.path} has the name ${file.name}`;
-    taken.set(file.name, file);
-    return null;
-  }
-
   function syncFiles(catalog: ExtensionFile[]) {
     let touched = false;
     const byPath = new Map(catalog.map((file) => [file.path, file]));
@@ -120,7 +101,7 @@ export function createExtensions({
       if (!known)
         store.addExtensionFile({
           kind,
-          name: kind === "operation" ? basename(file.path, extname(file.path)) : basename(file.path),
+          name: basename(file.path),
           path: file.path,
           owner_id: file.owner_id,
           task_id: file.task_id,
@@ -144,38 +125,13 @@ export function createExtensions({
     return touched;
   }
 
-  function syncRefusals(catalog: ExtensionFile[]) {
-    let touched = false;
-    const taken = new Map<string, ExtensionFile>();
-    for (const file of catalog) {
-      const refused = refusal(file, taken);
-      if (refused && file.state !== "refused") {
-        store.updateExtensionFile(file.id, { state: "refused", note: refused });
-        touched = true;
-      }
-      if (!refused && file.state === "refused") {
-        store.updateExtensionFile(file.id, { state: "live", note: null });
-        touched = true;
-      }
-      if (refused && file.fact_id === null) tell(file, `${what(file)} is refused: ${refused}.`);
-    }
-    return touched;
-  }
-
   // Brings the record and the services in line with the files, their owners and tasks.
   function reconcile() {
     if (closing) return;
     let catalog = store.extensionFiles();
     const filesChanged = syncFiles(catalog);
     if (filesChanged) catalog = store.extensionFiles();
-    const refusalsChanged = syncRefusals(catalog);
-    if (services.reconcile(refusalsChanged ? store.extensionFiles() : catalog) || filesChanged || refusalsChanged)
-      changed();
-  }
-
-  function operation(name: string, revision?: string, remote?: string) {
-    const file = store.extensionFiles().find((f) => f.kind === "operation" && f.state === "live" && f.name === name);
-    return file && scriptOperation(store, commands, file, revision, remote);
+    if (services.reconcile(catalog) || filesChanged) changed();
   }
 
   // Every file with its owner's name; a live one whose owner is held is stopped.
@@ -198,23 +154,6 @@ export function createExtensions({
       };
     });
   }
-  const operations = () => list().filter((file) => file.kind === "operation" && file.state !== "refused");
-
-  function describe(word: string) {
-    const lower = word.toLowerCase();
-    return operations()
-      .map(({ name, owner, task, revision, state, path }) => ({
-        name,
-        owner,
-        task,
-        revision,
-        state,
-        description: descriptionOf(path, revision) ?? "",
-        parameters: {},
-      }))
-      .filter((file) => `${file.name}\n${file.description}`.toLowerCase().includes(lower));
-  }
-
   // At start, a service waits for the human after a crash or a restore, and so does one of the workspace whose
   // revision never ran here, such as one that came with a checkout.
   const services = createServices({ store, commands, tell, reconcile, changed });
@@ -230,9 +169,6 @@ export function createExtensions({
       services.serve();
       reconcile();
     },
-    describe,
-    operation,
-    names: () => operations().map((file) => file.name),
     list,
     answer: services.answer,
     pause: services.pause,

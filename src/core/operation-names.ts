@@ -19,7 +19,6 @@ export const sharedToolNames: readonly string[] = [
   "elicit",
   "record",
 ] satisfies (keyof ToolResults)[];
-const modelOnlyNames: readonly string[] = ["bash", "pipe", "terminal", "checkpoint", "yield", "exit"];
 // Transcript readers recognize the former name of pipe, never a live tool alias.
 export const recordedCommandNames: readonly string[] = ["bash", "pipe", "monitor"];
 
@@ -33,7 +32,6 @@ const humanControls: readonly string[] = [
   "consultation_cancel",
   "decision_invite",
   "decision_contribute",
-  "publish_operation",
 ] satisfies (keyof ControlResults)[];
 export const agentControlNames: readonly string[] = [
   "canvas",
@@ -43,12 +41,7 @@ export const agentControlNames: readonly string[] = [
   "delivery",
 ] satisfies (keyof ControlResults)[];
 
-const controlNames: readonly string[] = [...humanControls, ...agentControlNames];
-
-// Never reinterpret an old built-in URL or saved proposal as an installed executable.
-const retiredControlNames = ["stop", "retire"];
-
-export const reservedOperationNames = [...sharedToolNames, ...modelOnlyNames, ...controlNames, ...retiredControlNames];
+export const controlNames: readonly string[] = [...humanControls, ...agentControlNames];
 
 // Coarse documentation only. Dispatch checks identity and action-specific permissions.
 export function callerScope(name: string) {
@@ -60,5 +53,7 @@ export function callerScope(name: string) {
 }
 
 export function operationPath(name: string) {
-  return `/api/${sharedToolNames.includes(name) ? "tools" : controlNames.includes(name) ? "controls" : "operations"}/${encodeURIComponent(name)}`;
+  if (sharedToolNames.includes(name)) return `/api/tools/${name}`;
+  if (controlNames.includes(name)) return `/api/controls/${name}`;
+  throw new Error(`Unknown tool or control: ${name}`);
 }

@@ -859,7 +859,7 @@ export async function attachmentBlob(id: string): Promise<Blob> {
   return response.blob();
 }
 
-// Tools, controls and installed operations called as the human.
+// Tools and controls called as the human.
 export async function operation(name: string, params: Record<string, unknown>) {
   const stream = hostStream;
   const before = stream?.received ?? 0;

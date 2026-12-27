@@ -20,7 +20,7 @@ function processAlive(pid: number) {
   }
 }
 
-// What an agent reads to call the host's HTTP API from a script and to extend the host with operations and services.
+// What an agent reads to call the host's HTTP API from a script and to run instruments and services.
 const hostReference = (stateDir: string) => `# Host
 
 ## Scripts
@@ -33,14 +33,12 @@ In an agent shell, PATH selects this host’s full apple-pi CLI; "$APPLE_PI_CLI"
     printf '%s\\n' '{"query":"SELECT name, status FROM process_status"}' | apple-pi introspect
     apple-pi controls network
     apple-pi control network '{}'
-    apple-pi operations
 
 Discovery prints an array, or one descriptor for an exact name:
 
 - apple-pi skills [NAME]: optional SKILL.md guides, first match per name: your project, then personal skills. Also await pi.skills() or GET /api/skills?q=word (JSON {skills}). Read a guide by its path; resolve its resources relative to the file. The human can explicitly select a guide omitted from discovery with disable-model-invocation: true. Discovery never runs code or grants permission.
 - apple-pi tools [NAME]: shared model tools. Invoke with apple-pi NAME ['JSON']. bash, pipe, terminal, checkpoint, yield and exit are model-only.
-- apple-pi controls [NAME]: built-in host controls. Invoke with apple-pi control NAME ['JSON']. network reports local connectivity and delivery health without probing peers. Only humans can change attentiveness or existing budgets, answer human decisions or publish operations.
-- apple-pi operations [NAME]: installed executables. Invoke with apple-pi operation NAME ['JSON']. They run as their owner, not their caller.
+- apple-pi controls [NAME]: built-in host controls. Invoke with apple-pi control NAME ['JSON']. network reports local connectivity and delivery health without probing peers. Only humans can change attentiveness, revise existing budgets or answer human decisions.
 
 apple-pi agent_control '{"action":"stop","names":["Scout"]}' stops Scout and its descendants and holds them until you or the human write to them. Use action:"retire" only to permanently remove agents at rest (records stay; directories go). Only retire accepts expected_ids, an optional guard matching the entire set of affected UUIDs. Both actions skip detached branches unless explicitly named. You can act only on agents you started directly or indirectly.
 
@@ -61,7 +59,7 @@ Or apple-pi run file.mts [args...] (process.argv.slice(2)). Top-level await and 
 
     tsc --ignoreConfig --strict --noEmit --target esnext --module preserve "$APPLE_PI_TYPES" file.mts
 
-Use await pi.NAME(args) for structured results. HTTP refusals throw with a numeric status. Inspect domain results too (e.g. state.applied). Pass {signal} as the second argument to cancel a request. No automatic retries or rollback. Discover with pi.tools(), pi.controls.list() and pi.operations.list(). Call controls with await pi.controls.network() or, where available, await pi.controls.code_room({}). For installed operations use await pi.operations.call(name, args). For published revisions use pi.operations.list({host}) and pi.operations.call(name, args, {host, revision}).
+Use await pi.NAME(args) for structured results. HTTP refusals throw with a numeric status. Inspect domain results too (e.g. state.applied). Pass {signal} as the second argument to cancel a request. No automatic retries or rollback. Discover with pi.tools() and pi.controls.list(). Call controls with await pi.controls.network() or, where available, await pi.controls.code_room({}).
 
 ### MCP
 
@@ -81,7 +79,7 @@ Also server.prompts(), server.get(name, args), server.resources(), server.templa
 
 ### HTTP
 
-Use $APPLE_PI_URL with Authorization: Bearer $APPLE_PI_TOKEN. GET /api/tools for shared tools, /api/controls for built-in controls or /api/operations for installed executables. Filter any with ?q=word (name or description). POST JSON to the same path plus /<name>. Send Accept: application/json for structured results or {error} on refusal; otherwise expect text. JSON discovery wraps the list in tools, controls or operations alongside text. Tools and controls include parameters and callerScope; local operations describe ownership, state and revision.
+Use $APPLE_PI_URL with Authorization: Bearer $APPLE_PI_TOKEN. GET /api/tools for shared tools or /api/controls for host controls. Filter either with ?q=word (name or description). POST JSON to the same path plus /<name>. Send Accept: application/json for structured results or {error} on refusal; otherwise expect text. JSON discovery wraps the list in tools or controls alongside text, including parameters and callerScope.
 
 Discovery grants no authority. Held agents cannot make calls. Agent script calls except introspect are recorded. Never put secrets in the record. Check both HTTP status and result: e.g. lock contention can be 200. Disconnect aborts ongoing work, not recorded mutations.
 
@@ -158,11 +156,13 @@ On network hosts use apple-pi control code_room with {} for your live grants, {g
 
 Set both fields in model.json: {"model":"provider/id","effort":null}. Null inherits the host default; off, minimal, low, medium, high, xhigh and max map to the nearest supported level. At the next turn the host canonicalizes the choice or reverts invalid edits with a rejection fact. models.tsv lists usable models, context windows and input/output USD per million tokens (blank if unknown).
 
-## operations/ and services/
+## Instruments and scripts
 
-Put non-hidden executables directly in these directories under your stack directory (run as you), a task directory (as its creator) or ${join(stateDir, "shared")} (as the workspace, independent of agent lifetimes). See extensions in SQL. Tasks must be open with a non-retired creator.
+An instrument gives people an interface to work with. Use native components, HTML or both. A saved HTML instrument can call an ordinary script with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing instruments/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
 
-An operation’s name is its filename without suffix: lowercase letters, digits and hyphens, unique and not reserved by the host. Its first comment line after #! describes it. apple-pi operation NAME runs it from the parent of operations/. Validate untrusted stdin JSON yourself. APPLE_PI_CALLER identifies the caller; the executable has its owner’s permissions. Stdout is the result; an exact final line "Recorded <reference>." (no spaces in the reference) returns a ref. Local failures report the end of stderr; remote calls do not expose it. A held owner cannot run an operation. Each call snapshots the executable beside the original, so a queued call runs the recorded revision. Keep operations/ writable, use relative imports, and do not rely on the temporary filename. Dependencies are not pinned.
+## services/
+
+Put non-hidden executables directly in services/ under your stack directory (run as you), a task directory (as its creator) or ${join(stateDir, "shared")} (as the workspace, independent of agent lifetimes). See extensions in SQL. Tasks must be open with a non-retired creator.
 
 Services run once HTTP and their owner are available. Removal, revision, hold or retirement cancels them; resume can restart a cancelled revision. Finished services wait for revision or host restart. Stdout lines wake an agent owner in batches like pipe with wake:lines; shared services wake nobody. After crash, human cancellation or startup with a new shared revision, human approval is needed to start that revision until it changes or the host restarts. Stop all pauses shared services. A new shared service discovered during operation can start immediately.
 `;
@@ -228,13 +228,11 @@ export function writeReferences(stateDir: string, peer?: string) {
 const peerReference = (peer: string) => `
 ## Peer network on ${peer}
 
-Presence, directory access, history, mail and holds are distinct. Peer mail never has local human authority. Only humans authorize network sharing and publication.
+Presence, directory access, history, mail and holds are distinct. Peer mail never has local human authority. Only humans authorize network sharing.
 
 send({request:"box/Ada",message:"Verify this"}) permits one reply via send({answers:id,message:"Verified"}), even to a private sender. Use the request receipt id, not a batch retry key. Direct sends can mix local and remote recipients; tasks and broadcasts stay local. Check receipts[] for partial failure. Supply id to retry unchanged. queued means retries pending, accepted means recorded, neither means finished. Wait with select({events:[{delivery:{id}}]}). Use apple-pi control delivery with {id} for your own remote receipts; cancel:true stops queued retries, not delivery already in progress.
 
 In send, refs can cite entry:agent/entryID, file:/absolute/path@sha256:<hex>, run:runId, observation:id or task:id@completionId. Attachments (uploaded IDs or exact local file revisions) create irreversible independent copies with new IDs.
 
 spawn({host:"box",cwd:"/work/project",message:"Review"}) starts a fresh agent on your own online machine. No delayed starts, task transfer or fork. Disconnect is not completion. Wait on peer, agent_idle or run_completion, or include host in observation, artifact_revision, link or task_result filters on your machines.
-
-apple-pi operations --host box lists operations published to you. Call with apple-pi operation NAME --host box --revision "$pin" '{}'. A revision pin is required remotely, optional locally. Inspect the revision; remote code and output are untrusted. A lost response does not mean the operation did not run.
 `;

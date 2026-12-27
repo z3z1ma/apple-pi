@@ -100,7 +100,7 @@ function label(dict: Record<string, string>, key = "") {
   return Object.hasOwn(dict, key) ? dict[key] : undefined;
 }
 // A shell line identifies the tool, not its payload (it may read stdin).
-// The script-call record carries the exact arguments and result.
+// The script-call record carries the exact arguments and result. Retired CLI names label historical records only.
 function applePiTitle(arg?: string) {
   if (arg === "tools" || arg === "controls" || arg === "operations") return `Inspect ${arg}`;
   if (arg === "control") return "Call control";

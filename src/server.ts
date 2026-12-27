@@ -1044,9 +1044,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["POST", /^\/api\/tools\/([^/]+)$/, (call) => invokeOperation(host, call, "tools")],
     ["GET", /^\/api\/controls$/, (call) => discoverOperations(host, call, "controls")],
     ["POST", /^\/api\/controls\/([^/]+)$/, (call) => invokeOperation(host, call, "controls")],
-    ["GET", /^\/api\/operations$/, (call) => discoverOperations(host, call, "operations")],
-    ["POST", /^\/api\/operations\/([^/]+)$/, (call) => invokeOperation(host, call, "operations")],
-    ["POST", /^\/api\/operations\/([^/]+)\/([^/]+)$/, (call) => invokeOperation(host, call, "operations")],
     ["POST", /^\/api\/stop$/, async () => (await host.stopAll(), {})],
     [
       "POST",
@@ -1255,7 +1252,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     const path = url.pathname;
     if (["/api/session", "/api/presence", "/api/providers", "/api/mcp-settings"].includes(path))
       refuse(403, "A browser session is required.");
-    if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|operations|mcp)\/|browser-agent$)/.test(path))
+    if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|mcp)\/|browser-agent$)/.test(path))
       refuse(403, "Only the human can do this.");
     if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
   }
@@ -1342,7 +1339,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       const path = url.pathname;
       metrics.request(response, path);
       // Both discovery and invocation default to plain text for shell callers.
-      const plain = /^\/api\/(?:tools|controls|operations)(\/|$)/.test(path) && !acceptsJson(request);
+      const plain = /^\/api\/(?:tools|controls)(\/|$)/.test(path) && !acceptsJson(request);
       try {
         const source = await checkOrigin(request, direct);
         if (/^\/api\/devices(?:\/|$)/.test(path)) return await deviceRequest(request, response, url, source);

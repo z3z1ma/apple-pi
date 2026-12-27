@@ -3,13 +3,10 @@ import { text } from "node:stream/consumers";
 import { mcpName, type McpRequest } from "./core/mcp.ts";
 import type { McpClient } from "./core/tool-results.d.ts";
 import { agentControlNames, sharedToolNames } from "./core/operation-names.ts";
-import { hostPattern } from "./peer-address.ts";
 
-type Namespace = "tools" | "controls" | "operations";
+type Namespace = "tools" | "controls";
 interface Options {
   signal?: AbortSignal | undefined;
-  host?: string | undefined;
-  revision?: string | undefined;
 }
 
 export function redact(message: string) {
@@ -17,11 +14,9 @@ export function redact(message: string) {
   return token ? message.replaceAll(token, "[redacted]") : message;
 }
 
-function endpoint(origin: string, namespace: Namespace | "skills", name: string | undefined, host: string | undefined) {
+function endpoint(origin: string, namespace: Namespace | "skills", name: string | undefined) {
   if (name !== undefined && (typeof name !== "string" || !/^[\w-]+$/.test(name)))
-    throw new Error("Expected a tool, control, operation or skill name.");
-  if (host !== undefined && (typeof host !== "string" || !new RegExp(hostPattern).test(host)))
-    throw new Error("Use a peer ID or user@machine for the host.");
+    throw new Error("Expected a tool, control or skill name.");
   return new URL(`/api/${namespace}`, origin);
 }
 
@@ -82,23 +77,18 @@ export function hostClient() {
   };
   return {
     mcp,
-    async list(namespace: Namespace | "skills", name?: string, { host, signal }: Options = {}) {
-      const url = endpoint(origin, namespace, name, host);
+    async list(namespace: Namespace | "skills", name?: string, { signal }: Options = {}) {
+      const url = endpoint(origin, namespace, name);
       if (name) url.searchParams.set("q", name);
-      if (host) url.searchParams.set("host", host);
       const { value } = await send(url, signal);
       const list = value?.[namespace];
       if (!Array.isArray(list)) throw new Error(`Expected ${namespace} from the host.`);
       return list;
     },
-    async call(namespace: Namespace, name: string, body: string, { host, revision, signal }: Options = {}) {
-      const url = endpoint(origin, namespace, name, host);
+    async call(namespace: Namespace, name: string, body: string, { signal }: Options = {}) {
+      const url = endpoint(origin, namespace, name);
       if (!name || body === undefined) throw new Error("Expected a name and JSON parameters.");
-      if (host && !revision)
-        throw new Error("Published calls require --revision from apple-pi operations --host HOST.");
-      if (host) url.pathname += `/${encodeURIComponent(host)}`;
       url.pathname += `/${name}`;
-      if (revision !== undefined) url.searchParams.set("revision", revision);
       return send(url, signal, body);
     },
   };
@@ -108,7 +98,7 @@ export function programClient() {
   const client = hostClient();
   const registered = JSON.parse(process.env.APPLE_PI_CONTROLS ?? "[]");
   const controls = agentControlNames.filter((name) => Array.isArray(registered) && registered.includes(name));
-  const methods = (namespace: "tools" | "controls", names: readonly string[]) =>
+  const methods = (namespace: Namespace, names: readonly string[]) =>
     Object.fromEntries(
       names.map((name) => [
         name,
@@ -124,11 +114,6 @@ export function programClient() {
     controls: {
       ...methods("controls", controls),
       list: ({ signal }: Options = {}) => client.list("controls", undefined, { signal }),
-    },
-    operations: {
-      list: (options?: Options) => client.list("operations", undefined, options),
-      call: async (name: string, args: unknown = {}, options?: Options) =>
-        (await client.call("operations", name, JSON.stringify(args), options)).value,
     },
   };
 }

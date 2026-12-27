@@ -164,7 +164,7 @@ interface TaskMessage extends MailPeople {
 
 export interface ExtensionFile {
   id: number;
-  kind: "view" | "operation" | "service";
+  kind: "view" | "service";
   name: string;
   path: string;
   owner_id: string | null;
@@ -560,9 +560,8 @@ CREATE TABLE IF NOT EXISTS observations (
 );
 CREATE INDEX IF NOT EXISTS observations_subject ON observations(subject,id);
 CREATE INDEX IF NOT EXISTS observations_author ON observations (author_id, id);
+-- Non-transcript calls by scripts, including historical executable invocations.
 CREATE TABLE IF NOT EXISTS script_calls (
-  -- Operations called by a script a trajectory launched, attributed to that trajectory, and the human's calls of
-  -- operations agents made (trajectory_id NULL). No model saw them, so they are not transcript entries.
   id INTEGER PRIMARY KEY,
   trajectory_id TEXT REFERENCES trajectories(id),
   name TEXT NOT NULL,
@@ -571,19 +570,15 @@ CREATE TABLE IF NOT EXISTS script_calls (
   is_error INTEGER,
   -- The calling trajectory's latest entry seq when the call began; -1 before its first entry or for the human.
   seq INTEGER NOT NULL,
-  -- The run of an operation an agent made: its owner, file revision (call_id), exit and times.
+  -- Older records link to a command for execution details.
   command_id INTEGER REFERENCES commands(id),
   created_at TEXT NOT NULL,
   -- The structured operation result, or the error it returned. Older calls have only result text.
   result_json TEXT
 );
--- Each file agents made by convention, as the running host last found it: a view in instruments/, an operation or a
--- service (executables in operations/ and services/) of an agent's own directory, of a task directory or of the shared home. Of two
--- operations with one name the one found first (lower id) keeps it.
 CREATE TABLE IF NOT EXISTS extension_files (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('view', 'operation', 'service')),
-  -- An operation's file name without suffix; otherwise the file name.
+  kind TEXT NOT NULL CHECK (kind IN ('view', 'service')),
   name TEXT NOT NULL,
   path TEXT NOT NULL UNIQUE,
   -- The agent whose directory holds it or that created its task, or the workspace for the shared home and the tasks
@@ -591,18 +586,18 @@ CREATE TABLE IF NOT EXISTS extension_files (
   owner_id TEXT REFERENCES trajectories(id),
   task_id INTEGER REFERENCES tasks(id),
   revision TEXT NOT NULL,
-  -- live, or refused for the reason in note; a service is running, waiting for the human (after a crash, a restore,
+  -- live; a service is running, waiting for the human (after a crash, a restore,
   -- a Stop of all work, the human's cancel, or a revision of the workspace's that never ran here), left by the human, stopped with its owner, exited, or failed for the reason in note.
   state TEXT NOT NULL,
   note TEXT,
-  -- The fact that told its author of this revision's refusal or failure.
+  -- The fact that told its author of this revision's failure.
   fact_id INTEGER REFERENCES messages(id),
   -- A service's latest run.
   command_id INTEGER REFERENCES commands(id),
   found_at TEXT NOT NULL
 );
 -- Everything agents made, with its owner's name. A view whose failure on the human's page was told for its revision is
--- failed; a live operation or running service of a held owner is stopped.
+-- failed; a running service of a held owner is stopped.
 CREATE VIEW IF NOT EXISTS extensions AS
 SELECT f.id, f.kind, f.name, f.owner_id, o.name AS owner, f.task_id, f.path, f.revision,
   CASE
@@ -2698,9 +2693,6 @@ export function openStore(path: string, writer?: DatabaseSync) {
           "UPDATE script_calls SET result='Host interrupted. Outcome unknown; verify before retrying.', is_error=1 WHERE name GLOB 'mcp/*/*' AND is_error IS NULL",
         )
         .run(),
-    setScriptCallCommand: (id: number, commandId: number) =>
-      db.prepare("UPDATE script_calls SET command_id = ? WHERE id = ?").run(commandId, id),
-
     // The decision epoch includes invitations, contributions, revisions and settlements.
     alertEpoch() {
       const row = db

@@ -751,33 +751,6 @@ function agentControlLines(state: HostState | undefined, order: Order, current: 
     })),
   ];
 }
-function extensionLines(
-  state: HostState | undefined,
-  path: string,
-  workspace: React.ContextType<typeof Workspace>,
-): Line[] {
-  return (state?.extensions ?? [])
-    .filter((e) => e.kind === "operation" && e.state !== "refused")
-    .map((e) => {
-      const typed = path.startsWith(`${e.name} `) ? path.slice(e.name.length + 1) : "";
-      const params = (() => {
-        try {
-          return typed ? JSON.parse(typed) : {};
-        } catch {
-          return null;
-        }
-      })();
-      return {
-        id: `made:${e.name}`,
-        ...action,
-        label: `${e.name}${typed ? ` ${typed}` : ""}`,
-        hint: e.owner ?? undefined,
-        mark: e.owner ?? undefined,
-        run: () =>
-          params && workspace.propose({ task: null, path: e.path, revision: e.revision, operation: e.name, params }),
-      };
-    });
-}
 const STRIP = "apple-pi-activity-strip";
 const stripVisible = () => localStorage.getItem(personalKey(STRIP)) === "1";
 function watchStrip(update: () => void) {
@@ -841,7 +814,6 @@ function doLines(
   stack: Stack,
   path: string,
   open: boolean,
-  workspace: React.ContextType<typeof Workspace>,
   search: () => void,
 ): Line[] {
   return [
@@ -880,7 +852,6 @@ function doLines(
       : []),
     ...compareLines(picked, stack),
     ...agentControlLines(state, order, current),
-    ...extensionLines(state, path, workspace),
     { id: "keyboard-shortcuts", ...action, label: "Keyboard shortcuts", alias: "help ? hotkeys", run: openKeySheet },
     { id: "side-views", ...action, label: "Split right", alias: "Side views", run: chooseSplit },
     { id: "side-reopen", ...action, label: "Reopen closed tab", alias: "Reopen closed side view", run: reopenSide },
@@ -1486,7 +1457,6 @@ function usePaletteLines(
   const views = usePaletteViews(places && filter === "Instruments", state);
   const live = useContext(Live);
   const prompts = usePromptLines(open, mode, place);
-  const workspace = useContext(Workspace);
 
   const root = useViewRoot();
   const destinations = useDesktopDestinations(state);
@@ -1497,7 +1467,7 @@ function usePaletteLines(
   const drafts = () => [...replyLines(replies, state), ...draftLines(open)];
   const commands = (order: Order) => [
     ...prompts,
-    ...doLines(root, state, order, current, picked, stack, path, open, workspace, search),
+    ...doLines(root, state, order, current, picked, stack, path, open, search),
   ];
   const launch = () => launchLines(state, live, split);
   function build(): Line[] {

@@ -39,7 +39,7 @@ export interface Operation<N extends string = string, T extends TObject = TObjec
   run: (caller: Caller, params: Static<T>, signal?: AbortSignal) => Output<N> | Promise<Output<N>>;
 }
 
-// What the operations list shows and checks of an operation.
+// Shared schema for tool and control discovery and validation.
 export type Described = Pick<Operation, "name" | "description" | "parameters" | "prepareArguments">;
 
 export const defineOperation = <const N extends string, T extends TObject>(operation: Operation<N, T>) =>

@@ -1,5 +1,4 @@
 import { recentRoutes } from "./core/orbit.ts";
-import { operationGrantSchema, operationGrants } from "./network-operation-store.ts";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { accessSchema, accessStore, audiences, effectiveRule } from "./network-access.ts";
@@ -16,7 +15,13 @@ export function networkScope({ url, id, owner, host, user }: PeerConfig, install
     .digest("hex");
 }
 
-export const networkMailSchema = `${operationGrantSchema}
+export const networkMailSchema = `
+-- Revoke legacy publication capabilities even on a same-format upgrade.
+-- Leave the corresponding script_calls audit history intact.
+SAVEPOINT retire_publications;
+DROP TRIGGER IF EXISTS unpublish_operation;
+DROP TABLE IF EXISTS network_operation_grants;
+RELEASE retire_publications;
 CREATE TABLE IF NOT EXISTS network_claims (
   scope TEXT NOT NULL, agent TEXT NOT NULL REFERENCES trajectories(id),
   text TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(scope,agent)
@@ -88,7 +93,6 @@ export function networkMailStore(db: DatabaseSync) {
       db.prepare("INSERT INTO network_attribution VALUES (?,?,?)").run(message, sender, answers ?? null);
     },
     network: {
-      grants: operationGrants(db, () => activeScope),
       delivery: deliveryStore(db),
       activate(scope: string) {
         activeScope = scope;

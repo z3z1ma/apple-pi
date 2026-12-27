@@ -69,9 +69,6 @@ type Launch = Static<typeof bashParameters> & {
   steer_lines?: boolean;
   wake?: Static<typeof pipeParameters>["wake"];
   cwd?: string;
-  args?: string[];
-  input?: string;
-  env?: Record<string, string>;
 };
 
 // What a bash tool result says about its command, beside the text the model reads. stdout and stderr are the
@@ -343,9 +340,7 @@ export function createCommands({
       }
       end = await runCommand(params.command, {
         cwd: params.cwd ?? trajectory.cwd,
-        ...(params.args === undefined ? {} : { args: params.args }),
-        ...(params.input === undefined ? {} : { input: params.input }),
-        env: { ...env(trajectory.name), ...params.env, [TRAJECTORY_MARKER]: trajectory.id },
+        env: { ...env(trajectory.name), [TRAJECTORY_MARKER]: trajectory.id },
         stdoutPath: paths.stdout,
         stderrPath: paths.stderr,
         signal,
@@ -546,7 +541,7 @@ export function createCommands({
   async function view(
     trajectory: Trajectory,
     key: string,
-    { command, args, cwd }: { command: string; args: string[]; cwd: string },
+    { command, args, cwd, input }: { command: string; args: string[]; cwd: string; input: string | undefined },
     signal: AbortSignal,
     onStdout?: (text: string) => void,
   ) {
@@ -566,6 +561,7 @@ export function createCommands({
     const ran = runCommand(command, {
       cwd,
       args,
+      ...(input === undefined ? {} : { input }),
       env: { ...env(trajectory.name), [TRAJECTORY_MARKER]: trajectory.id },
       stdoutPath: paths.stdout,
       stderrPath: paths.stderr,
@@ -582,18 +578,14 @@ export function createCommands({
     return { end, ...paths };
   }
 
-  // A program an agent made, run as its owner like the owner's own Bash, with the Bash budget's default load: an
-  // operation's call, its input on stdin, or a service, whose stdout lines reach the owner in legacy line-steering mode. Its record is a commands row; Stop ends it like the owner's other commands.
-  function script(
+  function service(
     trajectory: Trajectory,
-    run: { callId: string; command: string; cwd: string; input?: string; env?: Record<string, string>; steer: boolean },
+    run: { callId: string; command: string; cwd: string; steer: boolean },
     signal: AbortSignal,
   ) {
     const launched = {
       command: run.command,
       cwd: run.cwd,
-      ...(run.input === undefined ? {} : { input: run.input }),
-      ...(run.env === undefined ? {} : { env: run.env }),
       steer_lines: run.steer,
     };
     const { id, ...paths } = add(trajectory, run.callId, launched);
@@ -602,5 +594,5 @@ export function createCommands({
     return { id, ...paths, ran };
   }
 
-  return { tools, generation, cancel, cancelIds, cancelOwned, owns, view, script };
+  return { tools, generation, cancel, cancelIds, cancelOwned, owns, view, service };
 }

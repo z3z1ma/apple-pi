@@ -177,11 +177,9 @@ export const viewChoices = (host: Host, path: string) =>
     person_name: c.person_name,
   }));
 
-// The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in operations/ and
-// services/.
+// The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in services/.
 const folders = {
   instruments: (name: string) => /\.(json|html)$/.test(name),
-  operations: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
   services: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
 };
 export type Folder = keyof typeof folders;
@@ -735,7 +733,7 @@ export async function readViewSource(
     path: string;
     task?: number;
     revision: string;
-    source: { file?: unknown; files?: unknown; run?: unknown; args?: unknown; as?: Format };
+    source: { file?: unknown; files?: unknown; run?: unknown; args?: unknown; input?: unknown; as?: Format };
   },
   signal: AbortSignal,
 ) {
@@ -760,7 +758,7 @@ async function readCommandSource(
   host: Host,
   home: () => Promise<Home>,
   path: string,
-  source: { run?: unknown; args?: unknown; as?: Format },
+  source: { run?: unknown; args?: unknown; input?: unknown; as?: Format },
   signal: AbortSignal,
 ) {
   if (typeof source.run !== "string" || !source.run)
@@ -773,6 +771,7 @@ async function readCommandSource(
       key: `view:${path}#${source.run}`,
       command: source.run,
       args,
+      ...(source.input === undefined ? {} : { input: JSON.stringify(source.input) }),
       ...(source.as === undefined ? {} : { as: source.as }),
     },
     signal,

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { resourceFile, runtimeCommand } from "../layout.ts";
-import { actions, families, nonProposable, proposable, type ComponentDef } from "./catalog.ts";
+import { actions, families, proposable, type ComponentDef } from "./catalog.ts";
 
 type Schema = {
   type?: string | string[];
@@ -118,8 +118,8 @@ ${Object.entries(actions)
   .map(([name, a]) => `- ${name} ${shape(a.params)}: ${a.description}`)
   .join("\n")}
 Only the human sends drafts. Proposed acts are committed by the human (or under the revision grant below); this approval boundary does not apply to owner-authorized run sources. Choices record the human's selection directly.
-Proposable built-ins: ${proposable.join(", ")}. Use ordinary send (no requests, answers or decision advice), local spawn, or fork with name and entry. For task, supply id and action: rename with title, draft, ready, block with reason and optional refs, or close with completion (success, failure or cancelled) and optional result, refs and expected. For record, supply body with optional subject, refs and expected, or from, relation and to with optional note. Use expected for an array of state or decision revision pins; a conflict refuses the act. A view cannot join, leave, read task results, update a decision or change direct-action permission through these actions.
-Reserved operations excluded: ${[...nonProposable].join(", ")}. Other names must designate a registered custom operation (lower-case letters, digits and hyphens); for example {"action":"propose","params":{"operation":"local-check","params":{}}}. The name must exist when committed. Custom parameters are passed through as JSON; the operation validates them itself. A committed act wakes whom its operation wakes; links proposed-by file:<view path>@<revision> name the records a view's acts made.
+Only these tools can be proposed: ${proposable.join(", ")}. Use ordinary send (no requests, answers or decision advice), local spawn, or fork with name and entry. For task, supply id and action: rename with title, draft, ready, block with reason and optional refs, or close with completion (success, failure or cancelled) and optional result, refs and expected. For record, supply body with optional subject, refs and expected, or from, relation and to with optional note. Use expected for an array of state or decision revision pins; a conflict refuses the act. A view cannot join, leave, read task results, update a decision or change direct-action permission through these actions.
+A committed act wakes whom its operation wakes; links proposed-by file:<view path>@<revision> name the records a view's acts made.
 State /acts holds the view's acts on the human's page, read-only, in the order proposed: [{operation, params, status: "pending", "recorded" or "refused", record?, refusal?, event?}], event being the value the proposing event carried. A Board move, Table edit or Form submit bound to propose waits in the composer only, drawn in place. The human can let one revision act directly: its acts are then done at once, and a rewritten file asks again. That permission is the current person's latest human link allows-acts or revokes-acts to file:<view path>@<revision>. Trust & open separately remembers source review for that person, owner, path, revision and action setting. It never authorizes direct actions on its own.
 An event that carries a value writes it to state at /event before its action runs: a Board's move {item, column, from}, a Table's edit {row, column, from, to}. A Form's submit reads its values from the state its inputs bind.
 Choice controls, including item queues, stay in the view. Publishing one does not notify people or add to Needs You. If you need an answer, use elicit with a title instead. A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose"; on a view in your own directory, you get it as a message from the human. Read the choices back with introspect: SELECT to_revision, to_fragment, note, person_id, person_name FROM links LEFT JOIN link_people ON link_id=links.id WHERE relation = 'chose' AND author_id IS NULL AND to_kind = 'file' AND to_key = '<view path>' ORDER BY id; the latest per option or item counts. A message the human writes, such as a review or a form you drafted for them, wakes the agents it reaches unless sent quietly.
@@ -178,7 +178,14 @@ The page has applePi:
 - applePi.view: {path, revision, owner, task, dir} of this page; a path it names is relative to dir.
 - applePi.theme: "light" or "dark".
 - applePi.sql(query, params?): a promise of rows [{column: value}] from introspect, params bound to its ? placeholders; it rejects with the host's error.
-- applePi.file(path, as?), applePi.files(glob, as?), applePi.run(command, args?): promises of the file, files and run sources' values, with their rules; they reject with the source's error.
+- applePi.file(path, as?), applePi.files(glob, as?), applePi.run(command, args?, input?): promises of the file, files and run sources' values, with their rules; they reject with the source's error.
+  For an ordinary local script, keep the command fixed and pass input separately. The optional third argument (HTML only) writes one JSON value to standard input. For example, call \`await applePi.run("node instruments/totals.mjs", [], {items: [2, 3]})\` with this script in instruments/totals.mjs:
+
+      import { readFileSync } from "node:fs";
+      const { items } = JSON.parse(readFileSync(0, "utf8"));
+      console.log(JSON.stringify({ total: items.reduce((sum, n) => sum + n, 0) }));
+
+  This returns {total: 5}. It runs as the owner, not as a proposed human act. Keep side effects behind an explicit user action, not in onChange.
 - applePi.state(): a promise of the host state the interface draws: host, model, trajectories (each agent's name, state, purpose, cost and more), tasks (with participants), elicitations (free-text and structured questions and their disposition), consultations (rounds of task-participant advice and human decisions), commands, terminals, views. The human's picks in other views are not in it.
 - applePi.acts(): a promise of this page's acts, as /acts in a JSON view, each with its id.
 - applePi.onChange(fn): fn runs at each host change, each change of a file a file or files read, each change of this page's acts and of the theme; read again then. Runs of fn do not overlap.

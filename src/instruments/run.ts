@@ -8,7 +8,7 @@ import { parse, type Format } from "./parse.ts";
 export type Outcome = { value: unknown } | { error: string } | { stopped: string };
 
 type Home = { task: Task | null; agent: Trajectory | null; dir: string };
-type Command = { home: () => Promise<Home>; key: string; command: string; args: string[] };
+type Command = { home: () => Promise<Home>; key: string; command: string; args: string[]; input?: string };
 
 // One run at a time per stored row: a run waits for the one before it on its key, and starts only if still wanted.
 const queues = new Map<string, Promise<unknown>>();
@@ -44,7 +44,12 @@ async function launch(host: Host, view: Command, signal: AbortSignal, onStdout?:
   const run = await host.viewCommand(
     owner,
     view.key,
-    { command: view.command, args: view.args, cwd: home.dir },
+    {
+      command: view.command,
+      args: view.args,
+      cwd: home.dir,
+      input: view.input,
+    },
     signal,
     onStdout,
   );

@@ -1,3 +1,4 @@
+import { canPropose } from "../instruments/catalog.ts";
 import { operationPath } from "../core/operation-names.ts";
 import { proposal } from "../instruments/validate.ts";
 import { commitAct } from "./api.ts";
@@ -10,6 +11,7 @@ const unknown = "Outcome unknown. Check the host record before removing this ste
 export const checking = (act: Act) => ({ ...act, refused: unknown, uncertain: true });
 export async function commitViewAct(act: Act) {
   if (act.uncertain) return { error: unknown, uncertain: true };
+  if (!canPropose(act.operation)) return { error: "This action is no longer available. Remove it from the draft." };
   // Before the namespaces were unified, task and record could name custom operations.
   if (act.endpoint ? act.endpoint !== operationPath(act.operation) : ["task", "record"].includes(act.operation))
     return { error: "This action’s destination changed. Remove it and ask the view for a new proposal." };

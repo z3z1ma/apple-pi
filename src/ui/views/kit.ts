@@ -65,7 +65,7 @@ kit??=ask({type:"apple-pi:kit"}).then(({js,css})=>{const style=document.createEl
 const code=document.createElement("script");code.textContent=js;document.head.append(code);applePiKit.ask=ask;parts.splice(0).forEach(([node,spec])=>applePiKit.render(node,spec))})};
 return{view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);post({type:"apple-pi:sql",id,sql,params})}),
-file:(path,as)=>ask({type:"apple-pi:read",source:{file:path,as}}),files:(glob,as)=>ask({type:"apple-pi:read",source:{files:glob,as}}),run:(command,args=[])=>ask({type:"apple-pi:read",source:{run:command,args}}),
+file:(path,as)=>ask({type:"apple-pi:read",source:{file:path,as}}),files:(glob,as)=>ask({type:"apple-pi:read",source:{files:glob,as}}),run:(command,args=[],input)=>ask({type:"apple-pi:read",source:{run:command,args,input}}),
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},
 draft:(text,{refs,to}={})=>post({type:"apple-pi:draft",text,refs,to}),propose:(operation,params,more={})=>ask({type:"apple-pi:propose",operation,params,...more}),

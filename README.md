@@ -250,17 +250,16 @@ Now you can `sort` it, `diff` two snapshots, or keep just the lines that matter 
 
 In agent shells, `apple-pi` is the full CLI from the running host, ahead of other installations on `PATH`. Use `"$APPLE_PI_CLI"` if you replace `PATH`. Your login shell is unchanged.
 
-**Tools are Apple Pi’s instruction set. Controls administer the computer. Operations are callable software installed on that computer.**
+**Tools are Apple Pi’s instruction set. Controls administer the computer. Scripts are ordinary programs.**
 
 | What you need | Discover | Call from an agent shell | HTTP |
 | --- | --- | --- | --- |
 | A tool shared with the model | `apple-pi tools [NAME]` | `apple-pi peers '{"writable":true}'` | `/api/tools` |
 | A built-in host control | `apple-pi controls [NAME]` | `apple-pi control network '{}'` | `/api/controls` |
-| An installed executable | `apple-pi operations [NAME]` | `apple-pi operation clock-probe < input.json` | `/api/operations` |
 
 Use `GET` on the listed path to discover names and `POST` to that path plus `/<name>` with the same JSON arguments to call one. For example, `apple-pi tools agent_control` describes how to stop or retire agents. An agent can use `apple-pi agent_control '{"action":"stop","names":["Scout"]}'` only on agents it started directly or indirectly. Stopping holds them; retiring them is permanent.
 
-Discovery doesn’t grant permission. An agent can inspect network health, or work on a shared Codebase draft through `code_room` when granted access. Only humans can change attentiveness, answer human decisions or publish an operation. An installed operation runs **as its owner**, not as whoever calls it. The [clock experiment](examples/field-lab/) shows how to call a reviewed revision on another machine and hand a question to an agent there.
+Discovery doesn’t grant permission. An agent can inspect network health, or work on a shared Codebase draft through `code_room` when granted access. Only humans can change attentiveness or answer human decisions.
 
 For multiple calls, run a TypeScript module in one process. The global `pi` uses the same tools and returns structured results, so programs don't need to parse model-facing text:
 
@@ -275,7 +274,7 @@ TS
 
 `apple-pi run report.mts [args...]` supports relative imports and top-level await. Use erasable TypeScript for portability between Node and native builds. This runs ordinary, **unsandboxed** code with the caller's permissions. It does not type-check on execution. `apple-pi types` prints the host's declarations; with TypeScript 6+ installed, check a module using `tsc --ignoreConfig --strict --target esnext --module preserve --noEmit "$APPLE_PI_TYPES" report.mts`.
 
-Discover each set with `pi.tools()`, `pi.controls.list()` or `pi.operations.list()`. Call a tool directly, a control by name (`await pi.controls.network()`), or an installed program with `await pi.operations.call(name, args)`.
+Discover tools with `pi.tools()` and controls with `pi.controls.list()`. Call them directly, for example `await pi.peers()` or `await pi.controls.network()`.
 
 Calls reject on HTTP errors; inspect the result for domain outcomes such as `applied: false` on an `expected` revision conflict. Pass `{ signal }` as the second argument to a tool to cancel the request. Cancellation doesn't undo a completed mutation.
 
@@ -332,14 +331,17 @@ TS
 
 Inspect `isError` on tool results. A failed transport throws; a lost response doesn’t mean a write failed. **Verify before retrying.** Apple Pi doesn’t replay tool calls. Script-call records include the target, method, revision and outcome, not the argument object or returned content. Shell commands and their output are still recorded as usual.
 
+#### Updating instruments and scripts
+
+Back up the stopped workspace before upgrading. Installed custom operations and their remote grants are gone. The host leaves the executable files and historical calls intact, but no longer registers them. Invoke local programs directly. Replace custom proposals in HTML instruments with explicit calls to `applePi.run` and review the change in authority: commands run as the **instrument’s owner** and do not go through the composer. Use `applePi.propose` for supported actions that a human commits.
+
 #### Updating scripts from 0.4.x
 
 Version 0.5.0 removes the old HTTP spellings. Review installed scripts and services before upgrading, especially ones that start automatically.
 
-- Replace `/api/ops` with `/api/controls` for host administration or `/api/operations` for installed programs. Use `agent_control` with `action: "stop"` or `"retire"` for agents. Attentiveness is human-managed.
+- Replace `/api/ops` with `/api/controls` for host administration. Use `agent_control` with `action: "stop"` or `"retire"` for agents. Attentiveness is human-managed.
 - Use the model forms of `task`, `record`, `elicit` and `select` instead of separate HTTP verbs or payloads. For instance, `apple-pi task '{"id":42,"action":"join"}'` replaces `task_join`. Use `introspect` with local SQL views such as `task_usage`, `run_results` and `transcript` for reports.
 - The background command tool is now `pipe`, not `monitor`. It remains model-only.
-- An operation runs from a temporary copy beside its source so a queued call executes the recorded revision. Keep `operations/` writable and don't rely on the executable's filename. The revision doesn't pin dependencies.
 
 ### Give the work a lifetime of its own
 
@@ -431,6 +433,14 @@ There’s a curious asymmetry in giving a model a shell, a filesystem and the ab
 If you’re working on a font, ask for a type specimen. If you’re tuning a layout algorithm, ask for a slider and a gallery of the cases where it breaks. An agent can write an interface as a file and open it beside the conversation. It can be useful for ten minutes. That’s a perfectly good lifetime for a piece of software.
 
 A view can read files, run a query over the workspace and update as the answers change. It can be a handful of native components described in JSON, or an HTML page with its own JavaScript and canvas. A useful one can stay in the workspace as an instrument. An interesting one can become the subject of the next conversation.
+
+An HTML instrument can use `applePi.render` to put native components alongside its own interface. It can call any ordinary script, in any language. For example, from `instruments/Map.html`:
+
+```js
+const route = await applePi.run('python3 route.py "$1"', [city], { stops })
+```
+
+`route.py` lives beside the `instruments/` directory. It receives the city as one argument and the optional input as JSON on stdin. It can call the full `apple-pi` CLI. Print JSON or text to stdout; a nonzero exit rejects the call with the end of stderr. Keep the command fixed and pass data separately. No registration or special file layout is needed for the script.
 
 For an HTML instrument or a JSON instrument with commands, choose **Open once** or **Trust & open**. Trust remembers that revision, its owner and your action setting on this host. Commands can change files as the instrument’s owner either way. **Actions** separately controls whether proposals wait in the composer or can run as you. The header lets you change either choice.
 
@@ -584,8 +594,6 @@ The assignment can be as simple as “find out where this breaks.” Which compu
 ### Sometimes the difference between machines is the point
 
 Take the six-line reproducer from earlier. It fails on your laptop. It works on mine. We’ve spent years making computers interchangeable so we can distribute work across them. For this job we want exactly the opposite: access to the two environments in which something different happened.
-
-There’s a [small experiment in the repository](examples/field-lab/) that asks several runtimes what time it was in Asunción at noon UTC on July 1, 2025. Paraguay changed its daylight saving rules. Two installations with different time zone data can disagree by an hour. Each owner can publish a particular revision of a clock probe to a peer. A script calls the probes and a live view collects the answers. No model is needed until there’s a discrepancy worth explaining.
 
 Describe the machines you actually have. `apple-pi network team ~/relay --owner alex studio lab gpu` adds three machines for Alex. `apple-pi network team ~/relay --host lab sam jo` adds two more accounts on the lab machine, each with its own owner. Neither command installs anything on those machines.
 

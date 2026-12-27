@@ -117,7 +117,6 @@ ${inputs(agentControls)}
 
 type Exact<I, Allowed> = Allowed extends unknown ? I extends Allowed ? Record<Exclude<keyof I, keyof Allowed>, never> : never : never;
 interface Descriptor { name: string; description: string; parameters: Record<string, unknown>; callerScope: string }
-interface InstalledOperation { name: string; description: string; revision: string; parameters: Record<string, unknown>; owner?: string | null; task?: number | null; state?: string }
 export interface ApplePi {
 ${methods(tools, "Tool")}
   mcp: McpClient;
@@ -126,10 +125,6 @@ ${methods(tools, "Tool")}
   controls: {
     list(options?: CallOptions): Promise<Descriptor[]>;
 ${methods(agentControls, "Control")}
-  };
-  operations: {
-    list(options?: CallOptions & {host?: string}): Promise<InstalledOperation[]>;
-    call(name: string, args?: unknown, options?: CallOptions & ({host: string; revision: string} | {host?: never; revision?: string})): Promise<{text: string; ref?: string; [key: string]: unknown}>;
   };
 }
 declare global { const pi: ApplePi }

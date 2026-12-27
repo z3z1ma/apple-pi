@@ -435,7 +435,6 @@ export interface ControlResults {
   decision_invite: { text: string; invitation: DecisionEntry & { to: DecisionAuthor } };
   consultation_decide: ConsultationResult;
   consultation_cancel: ConsultationResult;
-  publish_operation: { text: string; name: string; revision: string; audience: string };
 }
 
 // Narrow by supplied arguments. A variable with optional action fields still needs

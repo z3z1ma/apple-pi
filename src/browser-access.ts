@@ -44,7 +44,7 @@ export function browserAccess(people: Person[]) {
   };
 }
 
-// Opt in, never out: a new route, a new operation, and an agent-installed script are owner-only
+// Opt in, never out: new routes, tools and controls are owner-only
 // until deliberately reviewed. Agent tokens have their own, separate operation-level policy.
 const sharedReads = [
   /^\/api\/canvases(?:\/[a-zA-Z0-9_-]{1,80})?$/,
