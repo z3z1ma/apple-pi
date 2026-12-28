@@ -32,9 +32,9 @@ type Gesture = {
 // capture target. In work, Needs you and Running are observations, not statuses.
 function destination(page: HTMLElement, event: PointerEvent, gesture: Gesture) {
   const hit = document.elementFromPoint(event.clientX, event.clientY);
-  const target = hit?.closest<HTMLElement>(".task-lane, .task-group, .ended, .task-drop-strip [data-group]");
+  const target = hit?.closest<HTMLElement>(".task-lane, .task-group, .task-drop-strip [data-group]");
   if (!target || !page.contains(target)) return;
-  const name = target.matches(".ended") ? "closed" : target.dataset.group;
+  const name = target.dataset.group;
   const status = destinations.find((item) => item === name);
   return { target, status: status === gesture.task.status ? undefined : status };
 }

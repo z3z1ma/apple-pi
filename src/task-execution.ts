@@ -64,12 +64,17 @@ export function taskExecutionStore(db: DatabaseSync) {
     activeRuns,
     // A single range over runs_by_return, then primary-key owner lookups. Do not
     // join participation: a task can own work after every participant leaves.
-    activeCounts: () =>
-      db
-        .prepare(`SELECT o.task_id AS id, count(*) AS count
+    activeCounts() {
+      const runs = db
+        .prepare(`SELECT o.task_id AS id, r.trajectory_id AS owner
       FROM coordination_runs r CROSS JOIN run_task_owners o ON o.run_id=r.id
-      WHERE r.ended_at IS NULL AND o.task_id IS NOT NULL GROUP BY o.task_id ORDER BY o.task_id`)
-        .all() as unknown as { id: number; count: number }[],
+      WHERE r.ended_at IS NULL AND o.task_id IS NOT NULL ORDER BY o.task_id, r.id`)
+        .all() as { id: number; owner: string }[];
+      return Array.from(
+        Map.groupBy(runs, (r) => r.id),
+        ([id, rows]) => ({ id, count: rows.length, owners: rows.map((r) => r.owner) }),
+      );
+    },
     activeCommands,
     // A run may finish long after a higher ID. Count by recorded outcome, link
     // the latest by finish time, and leave the report itself on /api/returns.

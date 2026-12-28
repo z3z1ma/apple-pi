@@ -1,6 +1,6 @@
 import type { TaskInfo } from "./api.ts";
 
-export const GROUPS = ["in work", "ready", "blocked", "draft"] as const;
+export const GROUPS = ["in work", "blocked", "ready", "draft"] as const;
 
 // Membership outlives execution. Only a live run displaces a ready task or draft.
 export function taskLane(task: TaskInfo, running: boolean) {

@@ -68,10 +68,17 @@ export function moveTask(event: KeyboardEvent, rows: () => HTMLButtonElement[]) 
 }
 
 // Each word matches the start of a word of the task's name, of an agent on it, of one of its views, or of its state.
-export function matches(task: TaskInfo, group: string, views: Instrument[], words: string[]) {
+export function matches(
+  task: TaskInfo,
+  group: string,
+  views: Instrument[],
+  words: string[],
+  owners?: { name: string }[],
+) {
   if (!words.length) return true;
   const parts = [
     task.title,
+    ...(owners ?? []).map((owner) => owner.name),
     ...task.participants.map((p) => p.name),
     ...views.map((v) => viewTitle(v.path)),
     group,
@@ -139,10 +146,12 @@ function taskGroups(tasks: TaskInfo[], facts: ReturnType<typeof useCardFacts>, f
   const groups = GROUPS.map((name) => ({
     name,
     items: tree.filter(
-      (task) => taskLane(task, !!facts.get(task.id)?.running) === name && matches(task, name, [], words),
+      (task) =>
+        taskLane(task, !!facts.get(task.id)?.running) === name &&
+        matches(task, name, [], words, facts.get(task.id)?.owners),
     ),
   }));
-  const closed = recentFamilies(tree).filter((t) => matches(t, "closed", [], words));
+  const closed = recentFamilies(tree).filter((t) => matches(t, "closed", [], words, facts.get(t.id)?.owners));
   return { groups, closed };
 }
 function Chooser({ state, current, close }: SwitchProps & { close: () => void }) {

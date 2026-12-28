@@ -10,7 +10,7 @@ import { useTaskRead } from "./task-read.ts";
 import type { ExplicitTaskOutcome, LocalTaskCompletion as TaskCompletion } from "../core/task-outcome.ts";
 import { leaveRegister, registerOrigin, registerAddress, useRegisterPlace } from "./task-register-place.ts";
 import { LedgerHeading, outcomeLabel } from "./task-register-facts.tsx";
-import { scopeResults, taskScope, TaskScopes, type TaskScope } from "./task-register-scopes.tsx";
+import { scopeLabels, scopeResults, taskScope, TaskScopes, type TaskScope } from "./task-register-scopes.tsx";
 import {
   CardHeading,
   CardPeople,
@@ -18,7 +18,6 @@ import {
   StageIcon,
   useCardFacts,
   crossLane,
-  stageOf,
   type CardFacts,
 } from "./task-board.tsx";
 import { GROUPS, taskLane } from "./task-lane.ts";
@@ -1269,7 +1268,7 @@ function Tabs({
 
 // The list the human opened a task from, so Escape on the task returns to it.
 function backToTasks(task: TaskInfo) {
-  go(registerOrigin(task) ?? `${paths.tasks}?at=${task.id}${task.status === "closed" ? "&closed=1" : ""}`);
+  go(registerOrigin(task) ?? `${paths.tasks}?at=${task.id}${task.status === "closed" ? "&scope=closed" : ""}`);
 }
 
 // Indent only through parents present in this group, preserving its preorder.
@@ -1313,7 +1312,7 @@ function TaskContextMenu({
   const live = useContext(Live);
   const [open, setOpen] = useState(false);
   const action = task.status === "closed" ? "Reopen as" : "Set";
-  // The register can move a task to another group, or fold it out of sight.
+  // The register can move a task to another group, or filter it out of sight.
   useLayoutEffect(() => {
     const row = document.getElementById(id)?.closest(".task-line");
     const list = row?.closest(".task-list");
@@ -1323,9 +1322,8 @@ function TaskContextMenu({
       queueMicrotask(() => {
         if (!list.isConnected || document.activeElement !== document.body || !document.hasFocus()) return;
         const moved = page.querySelector<HTMLElement>(`.task-line[data-id="${task.id}"] > .t`);
-        const fold = page.querySelector<HTMLElement>(".ended > .fold");
         if (!moved && !new URLSearchParams(location.search).has("at")) return;
-        (moved ?? fold ?? page.querySelector<HTMLElement>(".filter input"))?.focus();
+        (moved ?? page.querySelector<HTMLElement>(".filter input"))?.focus();
       });
     };
   }, [id, task.id]);
@@ -1463,9 +1461,10 @@ function TaskViewLinks({ views, task, onSelect }: LineViews) {
 }
 
 function rowTitle(task: TaskInfo, facts: CardFacts | null) {
-  return facts && task.participants.length
-    ? `${task.title}\nJoined: ${task.participants.map((p) => p.name).join(", ")}`
-    : task.title;
+  if (!facts) return task.title;
+  const owners = facts.owners.map((p) => p.name).join(", ");
+  const joined = task.participants.map((p) => p.name).join(", ");
+  return [task.title, owners && `Run owners: ${owners}`, joined && `Joined: ${joined}`].filter(Boolean).join("\n");
 }
 const noViews: Instrument[] = [];
 const TaskLine = memo(function TaskLine({
@@ -1533,9 +1532,7 @@ const TaskLine = memo(function TaskLine({
           </>
         )}
       </button>
-      {pending && <TaskAttention pending={pending} />}
-      <TaskLineViews views={views} task={task.id} onSelect={onSelect} />
-      {!task.participants.length && outcomeLabel(task) && (
+      {!facts && !task.participants.length && outcomeLabel(task) && (
         <span className="ledger-outcome" data-outcome={task.outcome}>
           {outcomeLabel(task)}
         </span>
@@ -1545,13 +1542,15 @@ const TaskLine = memo(function TaskLine({
       ) : (
         <Fits className="on">
           {task.participants.map((p) => (
-            <span key={p.name} data-fit data-agent={p.name} title={p.name}>
-              <Mark state={state} name={p.name} size="xs" />
+            <span key={p.id} data-fit data-agent={p.name} title={p.name}>
+              <Mark state={state} name={p.name} id={p.id} size="xs" />
               <span className="participant-name">{p.name}</span>
             </span>
           ))}
         </Fits>
       )}
+      <TaskLineViews views={views} task={task.id} onSelect={onSelect} />
+      {pending && <TaskAttention pending={pending} />}
       <When at={moved} />
       <button
         className="task-row-actions"
@@ -1585,12 +1584,12 @@ function TaskAttention({ pending }: { pending: Need[] }) {
 function TaskListEmpty({
   visible,
   total,
-  all,
+  alternative,
   reset,
 }: {
   visible: number;
   total: number;
-  all: number;
+  alternative: string;
   reset: () => void;
 }) {
   if (visible) return null;
@@ -1602,7 +1601,7 @@ function TaskListEmpty({
           {" "}
           ·{" "}
           <button className="link" onClick={reset}>
-            {all ? `Show ${resultCount(all)} in All` : "Clear filters"}
+            {alternative}
           </button>
         </>
       )}
@@ -1625,11 +1624,6 @@ function resultCount(count: number) {
   return `${count} ${count === 1 ? "task" : "tasks"}`;
 }
 
-// A board and a register over the same results. Keep the archive compact even in board mode.
-function laneOrder(name: TaskScope) {
-  return ["in work", "blocked", "ready", "draft", "closed"].indexOf(name);
-}
-
 // Keep every writable lane in place, even when the last card leaves it.
 // Never add artificial results to a search, scoped view, or empty board.
 function dropLanes(draggable: boolean, scope: TaskScope, words: string[], open: TaskInfo[]) {
@@ -1642,20 +1636,19 @@ function TaskGroup({
   board,
   lines,
 }: {
-  name: TaskScope;
+  name: (typeof GROUPS)[number] | "closed";
   group: TaskInfo[];
   board: boolean;
   lines: (group: TaskInfo[], cards?: boolean) => ReactNode;
 }) {
-  const stage = stageOf(name, board);
   return (
-    <div className={stage ? "task-lane" : "task-group"} data-group={name}>
+    <div className={board ? "task-lane" : "task-group"} data-group={name}>
       <h2 className="group-h label">
-        {stage && <StageIcon stage={stage} />}
-        {name} <span className="count">{group.length}</span>
-        {name === "closed" && <span className="count">by parent · recent first</span>}
+        <StageIcon stage={name} />
+        {scopeLabels[name]} <span className="count">{group.length}</span>
+        {name === "closed" && <span className="archive-order">By parent · recent first</span>}
       </h2>
-      {stage ? (
+      {board ? (
         <div className="task-cards">
           {group.length ? lines(group, true) : <span className="task-drop-hint">Drag a task here</span>}
         </div>
@@ -1663,7 +1656,7 @@ function TaskGroup({
         <>
           <div className="task-column-head label" aria-hidden="true">
             <span>Views</span>
-            <span>{name === "closed" ? "Outcome" : "Agents"}</span>
+            <span>{name === "closed" ? "Outcome" : "Joined"}</span>
             <span>Updated</span>
           </div>
           {lines(group)}
@@ -1673,7 +1666,7 @@ function TaskGroup({
   );
 }
 
-type RegisterChange = { layout?: string; scope?: TaskScope | ""; q?: string; at?: number | null; closed?: boolean };
+type RegisterChange = { layout?: string; scope?: TaskScope | ""; q?: string; at?: number | null };
 
 // App renders us on route/popstate (including a reused split frame). Our own
 // replace doesn't emit either event. Keep the same visit while typing or moving
@@ -1688,7 +1681,7 @@ function useRegisterRoute() {
     const url = new URL(location.href);
     const previous = registerAddress(url.searchParams);
     for (const [key, value] of Object.entries(next))
-      value ? url.searchParams.set(key, value === true ? "1" : String(value)) : url.searchParams.delete(key);
+      value ? url.searchParams.set(key, String(value)) : url.searchParams.delete(key);
     const address = registerAddress(url.searchParams);
     if (address === previous) return;
     writeRoute(url, true);
@@ -1699,29 +1692,20 @@ function useRegisterRoute() {
     filter: params.get("q") ?? "",
     at: Number(params.get("at")) || null,
     scope: taskScope(params.get("scope")),
-    closedOpen: params.get("closed") === "1",
     visit: `${paneGeneration()}:${visit.id}`,
     remember,
   };
 }
 
 export function TasksPage({ state, needs }: { state: HostState; needs: Need[] }) {
-  const { board, filter, at, scope, closedOpen, visit, remember } = useRegisterRoute();
+  const { board, filter, at, scope, visit, remember } = useRegisterRoute();
   // Keep the open form (and its original task) independent of the register below it.
   const [edit, begin] = useState<RegisterEdit | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const closedToggle = useRef<HTMLButtonElement>(null);
   const words = useMemo(() => taskWords(filter), [filter]);
   const roster = useMarkRoster(state);
   const open = useMemo(() => state.tasks.filter((task) => task.status !== "closed"), [state.tasks]);
-  // Reveal an unambiguous archived result immediately. Broad searches keep the archive folded
-  // until requested, avoiding hundreds of directory reads on the first keystroke.
-  const closedHits = useMemo(
-    () =>
-      words.length ? state.tasks.filter((task) => task.status === "closed" && matches(task, "closed", [], words)) : [],
-    [state.tasks, words],
-  );
-  const showFold = scope === "all" && closedHits.length !== 1;
+  const searching = words.length > 0;
   const waiting = useMemo(() => Map.groupBy(needs, (need) => need.task), [needs]);
   const tree = useMemo(() => taskTree(state.tasks), [state.tasks]);
   const facts = useCardFacts(state, tree);
@@ -1734,10 +1718,18 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     if (scope === "failed") return state.tasks.filter((task) => task.outcome === "failure");
     if (scope === "paused") return state.tasks.filter((task) => task.execution_mode === "paused");
     if (scope === "running") return state.tasks.filter(running);
-    if (scope === "closed" || (scope === "all" && closedOpen)) return state.tasks;
+    if (scope === "closed") return state.tasks;
     if (scope === "needs") return state.tasks.filter((task) => waiting.has(task.id));
-    return scope === "all" && closedHits.length === 1 ? [...open, ...closedHits] : open;
-  }, [scope, closedOpen, state.tasks, waiting, closedHits, open, facts]);
+    // Don't scan hundreds of directories on the first keystroke. Discover
+    // archived views on Closed, a precise match or return to a selected hit.
+    if (scope === "all" && searching) {
+      const hits = state.tasks.filter(
+        (t) => t.status === "closed" && (t.id === at || matches(t, "closed", [], words, facts.get(t.id)?.owners)),
+      );
+      return [...open, ...(hits.length === 1 ? hits : hits.filter((t) => t.id === at))];
+    }
+    return open;
+  }, [scope, searching, at, state.tasks, waiting, words, open, facts]);
   const views = useTaskViews(state, viewTasks);
   const viewsOf = (task: TaskInfo) => views.get(task.id) ?? noViews;
 
@@ -1760,14 +1752,14 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const lines = (group: TaskInfo[], cards = false) => {
     const depths = groupDepths(group);
     const entries = group.map((task) => ({ task, facts: cards ? facts.get(task.id)! : null }));
-    if (cards) {
+    if (cards && group[0]?.status !== "closed") {
       const rank = ({ task, facts }: (typeof entries)[number]) => (waiting.has(task.id) ? 0 : facts?.running ? 1 : 2);
       entries.sort((a, b) => rank(a) - rank(b));
     }
     return entries.map(({ task, facts: card }) => (
       <TaskLine
         key={task.id}
-        state={roster}
+        state={card?.owners.length ? state : roster}
         facts={card}
         runs={state.taskRuns ? (facts.get(task.id)?.running ?? 0) : 0}
         begin={begin}
@@ -1782,22 +1774,23 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     ));
   };
   const archive = useMemo(() => recentFamilies(tree), [tree]);
-  const closed = archive.filter((task) => matches(task, "closed", viewsOf(task), words));
+  const closed = archive.filter((task) => matches(task, "closed", viewsOf(task), words, facts.get(task.id)?.owners));
   const groups = GROUPS.map(
     (name) =>
       [
         name,
-        tree.filter((task) => taskLane(task, running(task)) === name && matches(task, name, viewsOf(task), words)),
+        tree.filter(
+          (task) =>
+            taskLane(task, running(task)) === name &&
+            matches(task, name, viewsOf(task), words, facts.get(task.id)?.owners),
+        ),
       ] as const,
   );
-  const { visible, counts, count } = scopeResults([...groups, ["closed", closed]], waiting, scope, running);
-  const activeClosed = closed.filter(running).length;
+  const { visible, counts, count } = scopeResults([...groups, ["closed", closed]], waiting, scope, running, searching);
   const keepLanes = dropLanes(drag.enabled, scope, words, open);
-  const displayed = visible.filter(([name, tasks]) => {
-    if (name === "closed") return tasks.length && !showFold;
-    return tasks.length || (keepLanes && name !== "in work");
-  });
-  if (board) displayed.sort(([a], [b]) => laneOrder(a) - laneOrder(b));
+  const displayed = visible.filter(
+    ([name, tasks]) => tasks.length || (keepLanes && name !== "in work" && name !== "closed"),
+  );
   function changeLayout(next: boolean) {
     remember({ layout: next ? "" : "list" });
     const current = list.current;
@@ -1810,14 +1803,6 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   function chooseScope(next: TaskScope) {
     remember({ scope: next === "all" ? "" : next, at: null });
     list.current?.scrollTo(0, 0);
-  }
-  function openFirstMatch() {
-    const first = rows()[0];
-    if (first) first.click();
-    else if (closedToggle.current && !closedOpen) {
-      closedToggle.current.click();
-      closedToggle.current.focus();
-    }
   }
   function updateFilter(value: string) {
     remember({ q: value, at: null });
@@ -1843,8 +1828,8 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         <div className="titles">
           <h1>
             Tasks{" "}
-            <span className="task-open-count" role="status">
-              {showFold && !words.length ? `${open.length} open` : resultCount(count)}
+            <span className="task-count" role="status">
+              {searching ? resultCount(count) : `${state.tasks.length} total`}
             </span>
           </h1>
         </div>
@@ -1855,20 +1840,27 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
           placeholder="Task, agent or ID…"
           value={filter}
           update={updateFilter}
-          openFirst={openFirstMatch}
-          focusResult={(index) => (rows().at(index) ?? closedToggle.current)?.focus()}
+          openFirst={() => rows()[0]?.click()}
+          focusResult={(index) => rows().at(index)?.focus()}
         />
         <TaskEditor />
         {drag.strip}
-        <TaskScopes legacy={!state.taskRuns} scope={scope} counts={counts} choose={chooseScope} />
+        <TaskScopes searching={searching} legacy={!state.taskRuns} scope={scope} counts={counts} choose={chooseScope} />
       </header>
       <div key={visit} className="task-list" ref={list}>
         <TaskListEmpty
           visible={count}
           total={state.tasks.length}
-          all={counts.get("all")!}
+          alternative={
+            counts.get("all")
+              ? `Show ${resultCount(counts.get("all")!)}`
+              : closed.length
+                ? `Show ${closed.length} closed`
+                : "Clear filters"
+          }
           reset={() => {
             if (counts.get("all")) chooseScope("all");
+            else if (closed.length) chooseScope("closed");
             else remember({ q: "", scope: "", at: null });
             list.current?.closest(".tasks-page")?.querySelector<HTMLInputElement>(".filter input")?.focus();
           }}
@@ -1876,28 +1868,6 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         {displayed.map(([name, group]) => (
           <TaskGroup key={name} name={name} group={group} lines={lines} board={board} />
         ))}
-        {showFold && closed.length > 0 && (
-          <div className="ended">
-            <button
-              className="fold"
-              ref={closedToggle}
-              aria-expanded={closedOpen}
-              onClick={() => remember({ closed: !closedOpen })}
-            >
-              <svg className="archive-chevron" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="m6 3 5 5-5 5" />
-              </svg>
-              <span>{closed.length} closed</span>
-              <span className="ledger-runs" hidden={!activeClosed}>
-                {activeClosed} still running
-              </span>
-              <span className="count" hidden={!closedOpen}>
-                by parent · recent first
-              </span>
-            </button>
-            {closedOpen && lines(closed)}
-          </div>
-        )}
       </div>
       {edit && (
         <RegisterDialog edit={edit} tasks={state.tasks} close={() => begin((open) => (open === edit ? null : open))} />

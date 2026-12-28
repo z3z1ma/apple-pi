@@ -404,7 +404,7 @@ export interface HostState {
   commands: Command[];
   tasks: TaskInfo[];
   /** Directly owned active runs, keyed by task ID. Older hosts omit this projection. */
-  taskRuns?: { id: number; count: number }[];
+  taskRuns?: { id: number; count: number; owners?: string[] }[];
   /** Owner-only invalidations since host startup; an empty list also advertises batch discovery. */
   taskViewChanges?: { id: number; revision: number }[];
   views: ViewInfo[];

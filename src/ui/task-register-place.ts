@@ -7,7 +7,7 @@ import { paths } from "./route.ts";
 // changed while inspecting a task; go() will retain the current ones.
 export function registerAddress(params: URLSearchParams) {
   const own = new URLSearchParams();
-  for (const key of ["q", "layout", "scope", "at", "closed"]) {
+  for (const key of ["q", "layout", "scope", "at"]) {
     const value = params.get(key);
     if (value !== null) own.set(key, value);
   }
@@ -33,12 +33,16 @@ export function leaveRegister(id: number) {
 }
 export function registerOrigin(task: TaskInfo) {
   const mark = marks.get(paneSlot());
-  if (!mark || mark.closed || task.status !== "closed") return mark?.path;
-  // A just-closed task can leave its lane while it is open. Reveal it under
-  // the fold on return, but never silently discard a chosen scope or query.
+  if (!mark || mark.closed === (task.status === "closed")) return mark?.path;
+  // Follow a closure from Open (or a reopen from Closed), retaining explicit
+  // filters and the query. Unscoped search already includes both.
   const url = new URL(mark.path, location.origin);
-  if (!url.searchParams.has("scope") && url.searchParams.get("at") === String(task.id))
-    url.searchParams.set("closed", "1");
+  const params = url.searchParams;
+  if (params.get("at") === String(task.id)) {
+    if (mark.closed) {
+      if (params.get("scope") === "closed") params.delete("scope");
+    } else if (!params.has("scope") && !params.get("q")?.trim()) params.set("scope", "closed");
+  }
   return url.pathname + url.search;
 }
 

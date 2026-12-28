@@ -2,14 +2,14 @@ import type { TaskInfo } from "./api.ts";
 import { GROUPS } from "./task-lane.ts";
 import { isQuiet } from "./task-register-facts.tsx";
 
-const scopes = ["all", "needs", "running", ...GROUPS, "closed", "paused", "quiet", "failed"] as const;
+const scopes = ["all", "closed", "needs", "running", ...GROUPS, "paused", "quiet", "failed"] as const;
 export type TaskScope = (typeof scopes)[number];
 
 export function taskScope(value: string | null) {
   return scopes.find((scope) => scope === value) ?? "all";
 }
 
-const labels: Record<TaskScope, string> = {
+export const scopeLabels: Record<TaskScope, string> = {
   all: "All",
   needs: "Needs you",
   running: "Running",
@@ -26,7 +26,7 @@ const labels: Record<TaskScope, string> = {
 export function taskRegisterLabel(params: URLSearchParams) {
   const scope = taskScope(params.get("scope"));
   const query = params.get("q")?.trim();
-  return ["Tasks", scope !== "all" && labels[scope], query && `“${query}”`].filter(Boolean).join(" · ");
+  return ["Tasks", scope !== "all" && scopeLabels[scope], query && `“${query}”`].filter(Boolean).join(" · ");
 }
 
 type Group = readonly [(typeof GROUPS)[number] | "closed", TaskInfo[]];
@@ -37,10 +37,13 @@ export function scopeResults(
   waiting: ReadonlyMap<number | null, unknown>,
   scope: TaskScope,
   running: (task: TaskInfo) => boolean,
+  searching: boolean,
 ) {
   const counts = new Map<TaskScope, number>();
   const visible: Group[] = [];
   const checks = {
+    // Search includes closed tasks; the unfiltered register starts with open work.
+    all: (t: TaskInfo) => searching || t.status !== "closed",
     needs: (t: TaskInfo) => waiting.has(t.id),
     running,
     paused: (t: TaskInfo) => t.execution_mode === "paused",
@@ -49,8 +52,7 @@ export function scopeResults(
   };
   for (const [name, tasks] of groups) {
     counts.set(name, tasks.length);
-    counts.set("all", (counts.get("all") ?? 0) + tasks.length);
-    if (scope === "all" || name === scope) visible.push([name, tasks]);
+    if (name === scope) visible.push([name, tasks]);
     for (const key of Object.keys(checks) as (keyof typeof checks)[]) {
       const subset = tasks.filter(checks[key]);
       counts.set(key, (counts.get(key) ?? 0) + subset.length);
@@ -75,16 +77,19 @@ export function TaskScopes({
   counts,
   choose,
   legacy,
+  searching,
 }: {
   scope: TaskScope;
   counts: Map<TaskScope, number>;
   legacy: boolean;
+  searching: boolean;
   choose: (next: TaskScope) => void;
 }) {
   const shown = scopes.filter(
     (key) => key === scope || !["paused", "quiet", "failed"].includes(key) || counts.get(key),
   );
-  const label = (key: TaskScope) => (key === "running" && legacy ? "Focused & running" : labels[key]);
+  const label = (key: TaskScope) =>
+    key === "all" && !searching ? "Open" : key === "running" && legacy ? "Focused & running" : scopeLabels[key];
   return (
     <>
       <div className="task-scopes" role="group" aria-label="Show tasks">
