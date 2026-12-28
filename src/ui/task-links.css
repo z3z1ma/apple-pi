@@ -1,0 +1,116 @@
+.task-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+  min-width: 0;
+  font: 420 var(--sans)/1.5 var(--f-sans);
+  overflow-wrap: anywhere;
+  & .link {
+    justify-self: start;
+    min-height: 26px;
+  }
+  & .task-section-head:only-child {
+    color: var(--fg-2);
+  }
+}
+.task-relation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  & h3 {
+    font: 530 var(--sans)/1.6 var(--f-sans);
+    color: var(--fg-2);
+  }
+}
+@container (width >= 32rem) {
+  .task-relation {
+    grid-template-columns: minmax(0, 18%) minmax(0, 1fr);
+    gap: var(--s3);
+  }
+}
+.task-edge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  min-width: 0;
+  & + .task-edge {
+    margin-top: var(--s3);
+  }
+  & > .ref {
+    max-width: 100%;
+    min-width: 0;
+  }
+  & > p {
+    flex: 1 0 100%;
+    white-space: pre-wrap;
+    color: var(--fg-2);
+  }
+  & .edge-by {
+    font: 425 var(--sans-s)/1.5 var(--f-sans);
+    color: var(--fg-3);
+    margin-inline-start: auto;
+  }
+  & .link-verbatim {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    font: 420 var(--mono-s)/1.5 var(--f-mono);
+  }
+  & .linked-task {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--s2);
+    white-space: normal;
+    text-align: start;
+    color: var(--fg);
+    text-decoration: none;
+  }
+  & .linked-task:hover bdi {
+    text-decoration: underline;
+  }
+  & .linked-task span {
+    font: 430 var(--mono-s)/1.4 var(--f-mono);
+    color: var(--fg-2);
+  }
+}
+.task-mentions {
+  color: var(--fg-2);
+  & summary {
+    cursor: pointer;
+    font-weight: 510;
+    min-height: 28px;
+  }
+  & .task-edge > p {
+    font-size: var(--sans-s);
+  }
+}
+.task-link-dialog {
+  overflow-wrap: anywhere;
+  & .form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+  }
+  & h2 {
+    font: 550 var(--sans-l)/1.4 var(--f-sans);
+  }
+  & p {
+    color: var(--fg-2);
+    font: 420 var(--sans)/1.45 var(--f-sans);
+  }
+  & [role="alert"] {
+    color: var(--fail);
+  }
+  & :is(input, textarea) {
+    width: 100%;
+    min-width: 0;
+  }
+  & textarea {
+    background: var(--bg);
+    padding: var(--s2);
+    border: 1px solid var(--line-2);
+    border-radius: var(--control-radius);
+    resize: vertical;
+  }
+}

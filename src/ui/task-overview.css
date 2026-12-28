@@ -489,3 +489,106 @@ dialog.task-chooser {
     }
   }
 }
+.task-needs {
+  grid-column: 1/-1;
+  margin-bottom: var(--s4);
+  & h2 {
+    color: var(--attn);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  & h2::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    background: var(--attn-mark);
+    border-radius: 50%;
+  }
+  & > button.link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s1) var(--s3);
+    white-space: normal;
+    text-align: start;
+    font: 500 var(--sans-l)/1.5 var(--f-sans);
+    overflow-wrap: anywhere;
+    min-height: var(--control-height);
+  }
+  & > button span {
+    color: var(--fg-3);
+    font: 425 var(--sans-s)/1.5 var(--f-sans);
+  }
+}
+.task-execution {
+  grid-column: 1/-1;
+  min-width: 0;
+  font: 500 var(--sans)/1.55 var(--f-sans);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--s5);
+  & summary {
+    cursor: pointer;
+  }
+  & > summary {
+    padding-block: var(--s2) var(--s3);
+  }
+  & > summary span {
+    margin-inline-start: var(--s2);
+    color: var(--fg-2);
+    font-weight: 420;
+    font-variant-numeric: tabular-nums;
+  }
+  & .coord-log {
+    margin-block: var(--s4);
+  }
+}
+.task-view .task-admission[data-mode="idle"] {
+  color: var(--fg-2);
+}
+.task-overview {
+  flex: none;
+  & .task-paper {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .task-description > .link {
+    justify-self: start;
+    font-size: var(--sans);
+    min-height: 26px;
+  }
+  & .task-conclusion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+  }
+  & .task-conclusion > pre {
+    max-height: 16rem;
+    overflow: auto;
+    padding: var(--s3);
+    background: var(--bg-2);
+    font: 415 var(--mono-s)/1.5 var(--f-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  & .task-conclusion > .task-result {
+    margin: 0;
+  }
+  & .task-conclusion > .task-result .task-outcome {
+    font-size: var(--sans-l);
+    line-height: 1.6;
+  }
+  & .task-paper[data-closed="true"] > .task-description {
+    order: 1;
+    border-top: 1px solid var(--line);
+    padding-top: var(--s4);
+  }
+}
+@container (width<800px) {
+  .task-overview > .task-desk {
+    grid-row: auto;
+    margin: 0 0 var(--s5);
+  }
+  .task-overview > .task-paper {
+    order: 1;
+  }
+}

@@ -1,5 +1,8 @@
 import { unchangedTask, useTaskDrag } from "./task-drag.tsx";
 import { Files } from "./task-files.tsx";
+import { TaskLinksPanel } from "./task-links.tsx";
+import { TaskReading, useOverviewReading, useTaskFold } from "./task-reading.ts";
+import { TaskReturn } from "./task-return.tsx";
 import { TaskUsage } from "./task-usage.tsx";
 import { useTaskRead } from "./task-read.ts";
 import type { ExplicitTaskOutcome, LocalTaskCompletion as TaskCompletion } from "../core/task-outcome.ts";
@@ -47,7 +50,6 @@ import {
   instruments,
   operation,
   showRefusal,
-  PAGE,
   taskFile,
   taskLinks,
   taskSummary,
@@ -59,12 +61,12 @@ import {
   type TaskInfo,
   type TaskSummary,
 } from "./api.ts";
-import type { Need } from "./attention.ts";
+import { needsOf, type Need } from "./attention.ts";
 import { InstrumentView, openView, Path, taskHome, Workspace } from "./instruments.tsx";
 import { Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
-import { agentStyle, HumanMark, Mark, viewTitle } from "./marks.tsx";
+import { Mark, viewTitle } from "./marks.tsx";
 import { workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
 import { When } from "./shell.tsx";
 import { EvidenceRefs, WorkspaceChip } from "./ref-chip.tsx";
@@ -99,7 +101,7 @@ function StatusFact({ summary }: { summary: TaskSummary }) {
 // Keep long completion reports available without pushing every view below the fold.
 function TaskOutcome({ note }: { note: string }) {
   const [expanded, setExpanded] = useState(false);
-  const preview = note.slice(0, 210).split("\n", 3).join("\n");
+  const preview = note.slice(0, 520).split("\n", 7).join("\n");
   const long = preview.length < note.length;
   return (
     <div className="task-result">
@@ -124,6 +126,7 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
   const effects = useId();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [evidence, setEvidence] = useState("");
   const [outcome, setOutcome] = useState("");
   const [completion, setCompletion] = useState<ExplicitTaskOutcome | "">("");
   const ready = live && !saving && !!completion;
@@ -155,7 +158,16 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
           setSaving(true);
           try {
             if (
-              await operation("task", { id: task.id, action: "close", completion, result: outcome.trim() || undefined })
+              await operation("task", {
+                id: task.id,
+                action: "close",
+                completion,
+                result: outcome.trim() || undefined,
+                refs: evidence
+                  .split("\n")
+                  .map((line) => line.trim())
+                  .filter(Boolean),
+              })
             ) {
               if (dialog.current) close();
             } else setError("The host refused this change. Your note is still here.");
@@ -200,6 +212,16 @@ function TaskCloseDialog({ task, close }: { task: TaskInfo; close: () => void })
               value={outcome}
               onChange={(e) => setOutcome(e.target.value)}
               placeholder="What changed, or why is work ending?"
+            />
+          </label>
+          <label>
+            Evidence (optional, one reference per line)
+            <textarea
+              rows={2}
+              disabled={saving}
+              value={evidence}
+              onChange={(e) => setEvidence(e.target.value)}
+              placeholder="observation:42 or a pull request URL"
             />
           </label>
         </div>
@@ -474,12 +496,11 @@ function OutcomeHistory({ latest, closed }: { latest: TaskCompletion; closed: bo
   const owner = hostOwner();
   return (
     <div className="task-history">
-      {closed && <RecordedResult record={latest} />}
       <div className="task-status-line">
         <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? "Hide outcomes" : owner ? "Outcome history" : "Last outcome"}
         </button>
-        {closed && owner && (
+        {expanded && closed && owner && (
           <p className="status-fact">Reopening keeps outcomes but won’t restore assignments or cancelled decisions.</p>
         )}
       </div>
@@ -561,20 +582,64 @@ function outcomeNote(summary: TaskSummary) {
 
 function TaskStatus({ task, summary }: { task: TaskInfo; summary: TaskSummary | undefined }) {
   if (!summary) return null;
-  // The live task can change before its status record catches up.
-  const status = summary.status?.status === task.status ? summary.status : null;
+  return (
+    <div className="task-status-line">
+      {summary.status?.status === task.status && <StatusFact summary={summary} />}
+      <AdmissionNotice task={task} summary={summary} />
+    </div>
+  );
+}
+
+function Result({ task, summary }: { task: TaskInfo; summary: TaskSummary }) {
+  const record = summary.completion;
+  if (!record || record.task !== task.id) return null;
+  const closed = task.status === "closed" && summary.status?.status === "closed";
   const note = outcomeNote(summary);
   return (
-    <>
-      <div className="task-status-line">
-        {status && <StatusFact summary={summary} />}
-        <AdmissionNotice task={task} summary={summary} />
-      </div>
-      {status && note && <TaskOutcome key={status.created_at} note={note} />}
-      {summary.completion?.task === task.id && (
-        <OutcomeHistory key={summary.completion.id} latest={summary.completion} closed={status?.status === "closed"} />
+    <section className="task-conclusion">
+      {closed && (
+        <>
+          <header className="task-section-head">
+            <h2>Result · {record.outcome}</h2>
+            <RefChip value={`task:${task.id}@${record.id}`} />
+          </header>
+          {note && <TaskOutcome note={note} />}
+          {record.result != null && typeof record.result !== "string" && (
+            <pre>{JSON.stringify(record.result, null, 2)}</pre>
+          )}
+          <EvidenceRefs refs={record.refs} />
+        </>
       )}
-    </>
+      <OutcomeHistory latest={record} closed={closed} />
+    </section>
+  );
+}
+
+function workNeeds(task: TaskInfo, state: HostState | undefined) {
+  return state ? needsOf(state).filter((need) => need.task === task.id) : [];
+}
+function TaskNeeds({ pending }: { pending: Need[] }) {
+  const [all, expand] = useState(false);
+  if (!pending.length) return null;
+  return (
+    <section className="task-needs">
+      <header className="task-section-head">
+        <h2>Needs you</h2>
+        {pending.length > 2 && (
+          <button className="link" aria-expanded={all} onClick={() => expand(!all)}>
+            {all ? "Show fewer" : `All ${pending.length}`}
+          </button>
+        )}
+      </header>
+      {pending.slice(0, all ? pending.length : 2).map((need) => (
+        <button key={need.key} className="link" onClick={need.act}>
+          <bdi>{need.what}</bdi>
+          <span>
+            {need.who} · <When at={need.at} />
+          </span>
+        </button>
+      ))}
+    </section>
   );
 }
 
@@ -593,6 +658,8 @@ function workLabel(execution: TaskSummary["execution"]) {
 function revealControls(view: HTMLElement | null) {
   const controls = view?.querySelector<HTMLElement>(".coord-limits");
   if (!controls || !view) return false;
+  const panel = controls.closest("details");
+  if (panel) panel.open = true;
   controls.focus({ preventScroll: true });
   const tabs = view.querySelector(".tabs")?.clientHeight ?? 0;
   view.scrollTop += controls.getBoundingClientRect().top - view.getBoundingClientRect().top - tabs - 12;
@@ -611,16 +678,16 @@ function useTaskViewport(part: string | null, folder: string | null, ready: bool
 }
 function AdmissionNotice({ task, summary }: { task: TaskInfo; summary: TaskSummary }) {
   const { execution } = summary;
-  if (execution.mode === "enabled" && execution.idle) return null;
+  const active = execution.idle ? "No active work" : workLabel(execution);
   return (
     <button
       className="link task-admission"
-      data-mode={execution.mode}
+      data-mode={execution.idle && execution.mode === "enabled" ? "idle" : execution.mode}
       onClick={(event) => {
         if (!revealControls(event.currentTarget.closest(".task-view"))) go(taskPartPath(task, "execution"));
       }}
     >
-      {execution.mode === "enabled" ? workLabel(summary.execution) : `Admission ${execution.mode}`}
+      {execution.mode === "enabled" ? active : `Admission ${execution.mode} · ${active}`}
     </button>
   );
 }
@@ -707,7 +774,7 @@ export function TaskView({
   );
   const list = views.data ?? [];
   const reading = useTaskRead(state, () => taskSummary(task.id), String(task.id));
-  const summary = reading.data;
+  const summary = reading.failed ? undefined : reading.data;
   const open = list.find((i) => i.path === instrument);
   const here = {
     ...workspace,
@@ -808,41 +875,75 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
   return <Overview {...props} />;
 }
 function Overview({ task, state, summary, list }: TaskPageProps) {
+  const { page, visit } = useOverviewReading(task.id);
+  const [count, show] = useState(100);
+  const links = useTaskRead(state, () => taskLinks(task.id, count), `${task.id}:${count}`, 3000);
+  const pending = useMemo(() => workNeeds(task, state), [task, state]);
   return (
-    <div className="task-overview task-coordination">
-      {summary && <TaskUsage summary={summary} />}
-      {summary && <AdmissionControls summary={summary} />}
-      <div className="task-paper">
-        {hostOwner() ? (
-          <Description dir={task.dir} title={task.title} />
-        ) : (
-          <p className="task-private">The brief is in task.md, visible only to host owners.</p>
-        )}
-        {hostOwner() && <Outputs task={task} list={list} />}
-        <Subtasks task={task.id} state={state} />
-        <Links task={task.id} state={state} />
-        {summary && <TaskRecords summary={summary} />}
+    <TaskReading.Provider value={visit}>
+      <div ref={page} className="task-overview task-coordination">
+        <TaskNeeds pending={pending} />
+        <TaskReturn task={task} state={state} summary={summary} links={links.failed ? undefined : links.data} />
+        {summary && <Execution summary={summary} />}
+        <div className="task-paper" data-closed={task.status === "closed"}>
+          {summary && <Result key={summary.completion?.id} task={task} summary={summary} />}
+          {hostOwner() ? (
+            <Description dir={task.dir} title={task.title} />
+          ) : (
+            <p className="task-private">The brief is in task.md, visible only to host owners.</p>
+          )}
+          <TaskLinksPanel task={task} state={state} links={links} more={() => show(count + 100)} />
+          {hostOwner() && list.length > 0 && <Outputs task={task} list={list} />}
+          <Subtasks task={task.id} state={state} />
+        </div>
+        <aside className="task-desk" aria-label="Task activity">
+          {summary && <ActiveWork execution={summary.execution} state={state} />}
+          {task.participants.length > 0 && <Participants task={task} state={state} />}
+        </aside>
       </div>
-      <aside className="task-desk" aria-label="Task activity">
-        {summary && <ActiveWork execution={summary.execution} state={state} />}
-        {task.participants.length > 0 && <Participants task={task} state={state} />}
-      </aside>
-    </div>
+    </TaskReading.Provider>
+  );
+}
+function Execution({ summary }: { summary: TaskSummary }) {
+  const { direct } = summary.usage;
+  const [expanded, show] = useTaskFold("execution");
+  return (
+    <details open={expanded} className="task-execution" onToggle={(event) => show(event.currentTarget.open)}>
+      <summary>
+        Execution &amp; usage{" "}
+        <span>
+          Admission {summary.execution.mode} · {direct.responses.toLocaleString()} responses · ${direct.usd.toFixed(2)}{" "}
+          recorded{direct.unknown_cost > 0 ? " (partial)" : ""}
+        </span>
+      </summary>
+      <AdmissionControls summary={summary} />
+      {expanded && (
+        <>
+          <TaskUsage summary={summary} />
+          <TaskRecords summary={summary} />
+        </>
+      )}
+    </details>
   );
 }
 function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
-  const [all, expand] = useState(false);
+  const [all, expand] = useTaskFold("outputs");
   return (
     <section className="task-outputs">
       <header className="task-section-head">
-        <h2>Workspace</h2>
+        <h2>Instruments</h2>
         <button className="link" onClick={() => go(taskPartPath(task, "files"))}>
           Browse artifacts →
         </button>
       </header>
       <div>
         {list.slice(0, all ? list.length : 4).map((view) => (
-          <button key={view.path} onClick={() => go(taskPartPath(task, view.path))} title={view.name}>
+          <button
+            key={view.path}
+            data-waypoint={view.path}
+            onClick={() => go(taskPartPath(task, view.path))}
+            title={view.name}
+          >
             <svg viewBox="0 0 18 18" aria-hidden="true">
               <rect x="2" y="2" width="14" height="14" rx="2" />
               <path d="M2 6h14M8 6v10" />
@@ -857,13 +958,12 @@ function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
           {all ? "Show fewer" : `All ${list.length} instruments`}
         </button>
       )}
-      {!list.length && <Path value={task.dir} />}
     </section>
   );
 }
 function Subtasks({ task, state }: { task: number; state: HostState | undefined }) {
   const children = state?.tasks.filter((t) => t.parent_id === task) ?? [];
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useTaskFold("children");
   if (!children.length) return null;
   return (
     <section className="task-children" aria-label="Subtasks">
@@ -874,10 +974,10 @@ function Subtasks({ task, state }: { task: number; state: HostState | undefined 
       <ul>
         {children.slice(0, expanded ? children.length : 5).map((child) => (
           <li key={child.id}>
-            <button className="link" onClick={() => go(paths.task(child.id))}>
-              {child.title}
+            <button className="link" data-waypoint={`child:${child.id}`} onClick={() => go(paths.task(child.id))}>
+              <span className="count">#{child.id}</span> {child.title}
             </button>
-            <span className="count">{child.status}</span>
+            <span className="count">{child.outcome ?? child.status}</span>
           </li>
         ))}
       </ul>
@@ -945,16 +1045,23 @@ function Description({ dir, title }: { dir: string; title: string }) {
     );
   return <Brief file={file} path={path} title={title} />;
 }
-const Brief = memo(function Brief({ file, path, title }: { file: TaskFile; path: string; title: string }) {
+function briefText(file: TaskFile, title: string) {
   let invalid = "";
+  let body = file.text;
   try {
-    parse(file.text, "markdown");
+    body = (parse(file.text, "markdown") as { body: string }).body;
   } catch (error) {
     invalid = `front matter does not parse: ${(error as Error).message}`;
   }
-  const top = /^((?:---\n[\s\S]*?\n---\n)?\s*)#[ \t]+(.*?)[ \t#]*(?:\n|$)/.exec(file.text);
-  const body =
-    top && loose(top[2] ?? "") === loose(title) ? (top[1] ?? "") + file.text.slice(top[0].length) : file.text;
+  const top = /^\s*#[ \t]+(.*?)[ \t#]*(?:\n|$)/.exec(body);
+  if (top && loose(top[1] ?? "") === loose(title)) body = body.slice(top[0].length);
+  const preview = body.trim().split(/\n\s*\n/, 1)[0]!;
+  const long = !invalid && (body.length > 420 || body.split("\n").length > 7);
+  return { invalid, body, preview, long };
+}
+const Brief = memo(function Brief({ file, path, title }: { file: TaskFile; path: string; title: string }) {
+  const [all, expand] = useTaskFold("brief");
+  const { invalid, body, preview, long } = briefText(file, title);
   return (
     <article className="task-description">
       <header className="task-section-head">
@@ -965,94 +1072,28 @@ const Brief = memo(function Brief({ file, path, title }: { file: TaskFile; path:
       </header>
       <div className="task-brief">
         {invalid && <p className="fail-fact fact-line">{invalid}</p>}
-        {body.trim() ? (
+        {long && !all ? (
+          preview.length > 280 ? (
+            <p>{preview.slice(0, 280)}…</p>
+          ) : (
+            <Words text={preview} />
+          )
+        ) : body.trim() ? (
           <Words text={body} />
         ) : (
           <p className="task-private">No brief yet. Add a description in task.md.</p>
         )}
       </div>
+      {long && (
+        <button className="link" aria-expanded={all} onClick={() => expand(!all)}>
+          {all ? "Show less" : "Read full brief"}
+        </button>
+      )}
     </article>
   );
 });
 
 const loose = (text: string) => text.replace(/\s+/g, "").toLowerCase();
-
-// The other end of a link: an agent by its mark, a task by its name, a URL as a link, a record as a chip, the rest as written.
-function LinkEnd({ value, state }: { value: string; state?: HostState | undefined }) {
-  const { open } = useContext(Workspace);
-  const [, kind, key = ""] = /^([a-z][\w+.-]*):([^@#]*)/i.exec(value) ?? [];
-  if (value === "human")
-    return (
-      <span className="end">
-        <HumanMark size="xs" />
-        <b>you</b>
-      </span>
-    );
-  if (kind === "trajectory")
-    return (
-      <button className="ref" style={agentStyle(state, key)} onClick={() => open(`agent:${key}`)}>
-        <Mark state={state} name={key} size="xs" />
-        <b>{key}</b>
-      </button>
-    );
-  if (kind === "task") return <RefChip value={value} />;
-  if (/^(?:https?:\/\/|(?:entry|file|message|observation|state|run):)/i.test(value)) return <RefChip value={value} />;
-  return <span className="end">{value}</span>;
-}
-
-// The links with this task at an end, newest first and a page at a time, grouped by direction and relation.
-function Links({ task, state }: { task: number; state?: HostState | undefined }) {
-  const [pages, setPages] = useState(1);
-  const { data: read } = useTaskRead(state, () => taskLinks(task, PAGE * pages), `${task}:${pages}`, 5000);
-  if (!read?.total) return null;
-  const older = read.total - read.links.length;
-  return (
-    <section className="task-links" aria-label="Links">
-      <header className="task-section-head">
-        <h2 className="label">Links</h2>
-        <span className="count">{read.total}</span>
-      </header>
-      {[1, 0].map((outbound) => {
-        const relations = Object.entries(
-          Object.groupBy(
-            read.links.filter((l) => l.outbound === outbound),
-            (l) => l.relation,
-          ),
-        );
-        if (!relations.length) return null;
-        return (
-          <div key={outbound} className="link-side" data-side={outbound ? "from" : "to"}>
-            <h2 className="group-h">{outbound ? "from this task" : "to this task"}</h2>
-            {relations.map(([relation, links]) => (
-              <div key={relation} className="link-group">
-                <h3 className="relation">{relation}</h3>
-                {links!.map((l) => (
-                  <div key={l.id} className="link-row" data-link={l.id}>
-                    <LinkEnd value={l.other} state={state} />
-                    <span className="by">
-                      {l.author ? (
-                        <Mark state={state} name={l.author} size="xs" />
-                      ) : (
-                        <span className="you-mark" aria-hidden="true" />
-                      )}
-                      {l.author ?? "you"} · <When at={l.created_at} />
-                    </span>
-                    {l.note && <p className="note">{l.note}</p>}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        );
-      })}
-      {older > 0 && (
-        <button className="fold more" onClick={() => setPages(pages + 1)}>
-          {older} older · show more
-        </button>
-      )}
-    </section>
-  );
-}
 
 // A line of items that shows those that fit its width and counts the rest; it is measured, as the bench is.
 function useFit(count: number, dep: unknown = null) {

@@ -232,8 +232,7 @@
 .task-facts:empty {
   display: none;
 }
-.task-facts .label,
-.link-side > .group-h {
+.task-facts .label {
   font: 500 var(--sans-s)/1.4 var(--f-sans);
   letter-spacing: 0;
   text-transform: none;
@@ -479,11 +478,6 @@
   font: 400 var(--mono-s)/1.5 var(--f-mono);
   overflow-wrap: anywhere;
 }
-@container (width < 52rem) {
-  .task-links {
-    border-top: 1px solid var(--line);
-  }
-}
 @container (width < 21rem) {
   .task-view .tabs-builtins .count {
     display: none;
@@ -529,7 +523,7 @@
   --task-inline: var(--s5);
   --task-tab-row: calc(var(--s6) + var(--s2));
 }
-.task-body > :first-child:not(.task-links) {
+.task-body > :first-child {
   width: 100%;
   max-width: calc(730px + 2 * var(--task-inline));
   justify-self: center;
@@ -541,97 +535,6 @@
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
 }
-@container (min-width: 52rem) {
-  .task-body:has(> .task-links) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, min(32%, 420px));
-  }
-  .task-links {
-    position: sticky;
-    top: var(--task-tab-row);
-    align-self: start;
-    max-height: calc(100dvh - var(--bar) * 3);
-    overflow: auto;
-    border-left: 1px solid var(--line);
-  }
-}
-.task-links {
-  display: grid;
-  gap: var(--s4);
-  align-content: start;
-  padding: var(--s5) var(--task-inline) var(--s6);
-  min-width: 0;
-}
-.link-side,
-.link-group {
-  display: grid;
-  gap: var(--s1);
-  min-width: 0;
-}
-.link-side {
-  gap: var(--s3);
-}
-.link-side > .group-h {
-  margin: 0;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: var(--s2);
-}
-.link-group > .relation {
-  font: 500 var(--mono)/1.4 var(--f-mono);
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
-.link-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: var(--s1) var(--s3);
-  min-width: 0;
-  padding-block: var(--s2);
-}
-.link-row + .link-row {
-  border-top: 1px solid var(--line);
-}
-.link-row > .ref,
-.link-row > .end {
-  justify-self: start;
-  height: auto;
-  min-height: var(--s5);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.link-row > .end {
-  display: inline-flex;
-  gap: var(--s1);
-  align-items: center;
-  min-width: 0;
-  font: 400 var(--mono-s)/1.4 var(--f-mono);
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
-.link-row > .by {
-  display: inline-flex;
-  gap: var(--s1);
-  align-items: center;
-  font: 400 var(--mono-s)/1.4 var(--f-mono);
-  color: var(--fg-3);
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-.link-row > .note {
-  grid-column: 1 / -1;
-  margin: 0;
-  font: 400 var(--sans)/1.5 var(--f-sans);
-  color: var(--fg);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.task-links > .fold {
-  justify-self: start;
-}
-
 /* the task's places: its messages and each view by name */
 .tabs.instruments {
   display: flex;

@@ -588,6 +588,7 @@ export const taskSummary = (host: Host, taskId: number) => ({
   status: host.store.latestStatus(taskId),
   completion: host.store.localTaskCompletions(taskId)[0] ?? null,
   execution: host.store.taskExecution.status(taskId),
+  runReturns: host.store.taskExecution.runReturns(taskId),
   usage: host.store.accounting.taskUsage(taskId),
   activity: host.store.accounting.taskActivity(taskId),
   budgets: host.store.accounting.taskBudgetReadings(taskId),

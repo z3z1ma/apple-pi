@@ -71,6 +71,23 @@ export function taskExecutionStore(db: DatabaseSync) {
       WHERE r.ended_at IS NULL AND o.task_id IS NOT NULL GROUP BY o.task_id ORDER BY o.task_id`)
         .all() as unknown as { id: number; count: number }[],
     activeCommands,
+    // A run may finish long after a higher ID. Count by recorded outcome, link
+    // the latest by finish time, and leave the report itself on /api/returns.
+    runReturns(task: number) {
+      return db
+        .prepare(`WITH reports AS (
+        SELECT c.outcome, r.id, r.trajectory_id,
+          count(*) OVER outcomes AS total, row_number() OVER outcomes AS position
+        FROM run_task_owners o CROSS JOIN run_completions c ON c.run_id=o.run_id
+          CROSS JOIN coordination_runs r ON r.id=c.run_id
+        WHERE o.task_id=? AND r.ended_at IS NOT NULL AND (c.outcome='failure' OR
+          (c.outcome='success' AND trim(json_extract(c.metadata,'$.message'))!=''))
+        WINDOW outcomes AS (PARTITION BY c.outcome ORDER BY r.ended_at DESC, r.id DESC
+          ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+      ) SELECT outcome, total, cast(reports.id AS TEXT) AS runId, t.name AS agent
+        FROM reports JOIN trajectories t ON t.id=reports.trajectory_id WHERE position=1`)
+        .all(task) as { outcome: "failure" | "success"; total: number; runId: string; agent: string }[];
+    },
     status(task: number) {
       const runs = activeRuns(task);
       const commands = activeCommands(task);
