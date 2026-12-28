@@ -4,6 +4,7 @@
 import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Elicitation, DecisionPeople } from "./core/elicitation.ts";
 import type { Consultation, ConsultationPhase } from "./core/consultation.ts";
+import type { PageState } from "./core/page-api.d.ts";
 import type { BudgetReading } from "./budgets.ts";
 
 export interface AdmissionReading {
@@ -378,9 +379,10 @@ export const taskViewBatchSize = 128;
 
 export type ReferenceRules = { revision: number; rules: import("./core/reference-rules.ts").ReferenceRule[] };
 
-export interface HostState {
+export interface HostState extends PageState {
   /** Without this, broadcasting as a human could wake every participant. */
   passiveChannel?: true;
+  appApi?: { tools: string[]; controls: string[] };
   referenceRules?: ReferenceRules;
   supervisorSettings?: SupervisorSettings;
   workspaceReport?: string | null;

@@ -424,8 +424,8 @@ async function readApp(host: Host, path: string, real: string, owner: string | T
   }
 }
 
-export async function readTaskFile(host: Host, path: string) {
-  const real = await served(host, path);
+export async function readTaskFile(host: Host, path: string, project?: string) {
+  const real = await served(host, path, await rootsOf(host, project));
   const type = imageTypes[extname(real).toLowerCase()] ?? "text/plain; charset=utf-8";
   const owner = appOwner(host, path);
   if (owner) return { ...(await readApp(host, path, real, owner)), type };

@@ -271,7 +271,7 @@ Between those two builds the library UI shrank. The catalog more than tripled in
 
 Our built-in interfaces call APIs on the Apple Pi host. So can an app you ask for this afternoon. That’s the design ambition: you should be able to tell which tool was made for your particular problem, but you shouldn’t have to guess which one can talk to the rest of the workspace.
 
-An agent can describe a view in JSON using Apple Pi’s own components, write HTML and JavaScript, or mix the two. `applePi.render` puts native widgets inside a custom interface. `applePi.sql` reads the workspace. `applePi.run` calls an ordinary program with the full `apple-pi` CLI on its path. Put the file in `apps/` in a task, an agent’s directory or the shared home.
+An agent can describe a view in JSON using Apple Pi’s own components, write HTML and JavaScript, or mix the two. `applePi.render` puts native widgets inside a custom interface. `applePi.tools.spawn` starts an agent. `applePi.controls` calls host controls, and `applePi.fetch` reads and writes host endpoints as the app’s owner. `applePi.sql` queries the workspace. `applePi.run` calls an ordinary program with the full `apple-pi` CLI on its path. Put the file in `apps/` in a task, an agent’s directory or the shared home.
 
 [Build a small app](GUIDE.md#build-a-small-app) · [Design system](DESIGN.md) · [Trust, drafts and history](GUIDE.md#trust-drafts-and-history)
 

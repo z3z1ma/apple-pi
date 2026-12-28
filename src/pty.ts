@@ -18,7 +18,7 @@ export type { TerminalInfo, ViewerEvent } from "./browser-contract.ts";
 type Controller = { human: string } | { trajectory: string } | null;
 
 interface Viewer {
-  view: string;
+  view: string | null;
   send: (event: ViewerEvent) => void;
   ready: boolean;
 }
@@ -162,7 +162,8 @@ export function createTerminals({
     publish(t);
   }
 
-  const isView = (t: Terminal, view: string) => held(t) && (t.controller as { human: string }).human === view;
+  const isView = (t: Terminal, view: string | null) =>
+    view !== null && held(t) && (t.controller as { human: string }).human === view;
   const isTrajectory = (t: Terminal, name: string) =>
     !!t.controller && "trajectory" in t.controller && t.controller.trajectory === name;
 
@@ -203,7 +204,7 @@ export function createTerminals({
   }
 
   // What a view is shown when it attaches or gains control: while a human holds the terminal, only that view sees the screen.
-  const screenFor = (t: Terminal, view: string) => (held(t) && !isView(t, view) ? "" : t.serializer.serialize());
+  const screenFor = (t: Terminal, view: string | null) => (held(t) && !isView(t, view) ? "" : t.serializer.serialize());
 
   function setOutput(t: Terminal, trajectory: string) {
     const path = join(root, store.requireTrajectory(trajectory).id, "terminals", t.id);
@@ -402,7 +403,7 @@ export function createTerminals({
     return `Terminal ${t.id} on host ${host.hostname}, process ${t.pty.pid}, in ${t.cwd}; its output is appended to ${t.output!.path}. Control: ${label(t.controller) ?? "nobody"}.${input ? ` Typed ${Buffer.byteLength(input)} bytes.` : ""}`;
   }
 
-  function attach(id: string, view: string, send: (event: ViewerEvent) => void) {
+  function attach(id: string, view: string | null, send: (event: ViewerEvent) => void) {
     const t = liveTerminal(id);
     const viewer: Viewer = { view, send, ready: false };
     t.viewers.add(viewer);
@@ -429,7 +430,8 @@ export function createTerminals({
     await flushed(t);
     if (!live.has(t.id)) return;
     for (const viewer of t.viewers)
-      if (viewer.ready && viewer.view === view) viewer.send({ type: "reset", screen: screenFor(t, view) });
+      if (viewer.ready && viewer.view !== null && viewer.view === view)
+        viewer.send({ type: "reset", screen: screenFor(t, view) });
   }
 
   // What the screen showed while the human held the terminal is dropped; agents and other views see only what follows.

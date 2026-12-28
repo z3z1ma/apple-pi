@@ -10,28 +10,14 @@ import { registry } from "./registry.tsx";
 import { useState, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import * as api from "../api.ts";
+import type { PageKit } from "../../core/page-api.d.ts";
 import type { HostState, TaskInfo } from "../api.ts";
 import { Live } from "../facts.ts";
 import { InlineView, Framed } from "../apps.tsx";
 import { provideLibraries } from "./drawing.tsx";
 import { Workspace, type Act, type Partials } from "./host.tsx";
 
-type Page = {
-  view: { path: string; revision: string; owner: string | null; task: number | null; dir: string };
-  theme: "light" | "dark";
-  acts: () => Promise<Act[]>;
-  onChange: (fn: () => unknown) => void;
-  propose: (
-    operation: string,
-    params: Record<string, unknown>,
-    more: { element?: string; event?: unknown },
-  ) => Promise<unknown>;
-  withdraw: (id: string) => void;
-  draft: (text: string, options: { refs?: string[]; to?: string[] }) => void;
-  open: (ref: string) => void;
-  attach: (ref: string) => void;
-};
-const page = (window as unknown as { applePi: Page }).applePi;
+const page = (window as unknown as { applePi: PageKit }).applePi;
 
 // The workspace as the page's components read it: the host state over the relayed event stream, and the page's acts.
 let now = { state: undefined as HostState | undefined, partials: {} as Partials, acts: [] as Act[], live: false };

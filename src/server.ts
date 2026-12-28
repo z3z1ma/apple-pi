@@ -1,3 +1,5 @@
+import { appFetchRoute, apiTarget } from "./core/app-fetch.ts";
+import { appCaller, type AppCaller } from "./apps/fetch.ts";
 import { validateReferenceRules } from "./core/work-object.ts";
 import { supervisorSettings } from "./supervisor-settings.ts";
 import type { ReportArgs, ReportName } from "./reports.ts";
@@ -96,6 +98,7 @@ interface Call {
   body: any;
   // The calling trajectory's name, or null for the human.
   caller: string | null;
+  app?: AppCaller | undefined;
 }
 
 function validRevision(revision: unknown) {
@@ -377,16 +380,16 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "GET",
       /^\/api\/workspace\/history$/,
-      ({ caller, url }) => {
-        if (caller !== null) refuse(403, "Only the human can inspect workspace Git history.");
+      ({ caller, url, app }) => {
+        if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git history.");
         return workspaceHistory(viewRoot(host, url, true), url.searchParams.get("ref") ?? undefined);
       },
     ],
     [
       "GET",
       /^\/api\/workspace\/changes$/,
-      ({ caller, url }) => {
-        if (caller !== null) refuse(403, "Only the human can inspect workspace Git changes.");
+      ({ caller, url, app }) => {
+        if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git changes.");
         return listWorkspaceChanges(viewRoot(host, url, true), changeSource(url.searchParams.get("source")), {
           base: url.searchParams.get("base") ?? "",
           target: url.searchParams.get("target") ?? "",
@@ -404,8 +407,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "GET",
       /^\/api\/workspace\/changes\/attribution$/,
-      ({ caller, url }) => {
-        if (caller !== null) refuse(403, "Only the human can inspect workspace Git attribution.");
+      ({ caller, url, app }) => {
+        if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git attribution.");
         return workspaceAttribution(host, viewRoot(host, url, true), url.searchParams);
       },
     ],
@@ -822,11 +825,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "GET",
       /^\/api\/path$/,
-      ({ url, caller }) =>
+      ({ url, caller, app }) =>
         pathFacts(
           host,
           url.searchParams.get("path") ?? "",
-          caller === null && url.searchParams.has("root") ? viewRoot(host, url) : undefined,
+          (caller === null || app) && url.searchParams.has("root") ? viewRoot(host, url) : app?.project,
         ),
     ],
     [
@@ -972,11 +975,12 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "GET",
       /^\/api\/view$/,
-      ({ url, caller }) =>
+      ({ url, caller, app }) =>
         viewNamed(
           host,
           url.searchParams.get("ref") ?? "",
           url.searchParams.get("from") ??
+            app?.path ??
             (caller ? join(host.agentsRoot, host.store.requireTrajectory(caller).id) : null),
         ),
     ],
@@ -984,8 +988,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "GET",
       /^\/api\/file$/,
-      async ({ url, response }) => {
-        const file = await readTaskFile(host, url.searchParams.get("path") ?? "");
+      async ({ url, response, app }) => {
+        const file = await readTaskFile(host, url.searchParams.get("path") ?? "", app?.project);
         response.writeHead(200, {
           "content-type": file.type,
           "x-revision": file.revision,
@@ -998,9 +1002,10 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "GET",
       /^\/api\/terminals\/([^/]+)\/stream$/,
-      ({ request, response, url, params: [id] }) => {
+      ({ request, response, url, params: [id], caller }) => {
         // Terminal bytes travel only on a view's own stream, never on the shared event stream.
-        request.on("close", host.terminals.attach(id!, url.searchParams.get("view") ?? "", writeEvent(response)));
+        const view = caller === null ? url.searchParams.get("view") : null;
+        request.on("close", host.terminals.attach(id!, view, writeEvent(response)));
         openEvents(response);
       },
     ],
@@ -1047,9 +1052,9 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "POST",
       /^\/api\/browser-agent$/,
-      ({ request, body }) => {
+      ({ request, body, app }) => {
         // A token can be retired while the request body is streaming.
-        const caller = host.trajectoryOf(bearer(request)!);
+        const caller = app?.caller ?? host.trajectoryOf(bearer(request)!);
         return caller ? host.browsers.agent(caller, body) : refuse(403, "An agent identity is required.");
       },
     ],
@@ -1139,7 +1144,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       },
     ],
     ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
-    ["POST", /^\/api\/views\/errors$/, ({ body }) => reportViewError(host, body)],
+    [
+      "POST",
+      /^\/api\/views\/errors$/,
+      ({ body, app }) => reportViewError(host, app ? { ...app, message: String(body.message) } : body),
+    ],
     [
       "POST",
       /^\/api\/views\/read$/,
@@ -1176,8 +1185,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "GET",
       /^\/api\/watch$/,
-      async ({ response, url, caller }) => {
-        const project = caller === null && url.searchParams.has("root") ? viewRoot(host, url) : undefined;
+      async ({ response, url, caller, app }) => {
+        const project = (caller === null || app) && url.searchParams.has("root") ? viewRoot(host, url) : app?.project;
         // One event, naming the path as asked, per change in a directory a page's view reads, for as long as the page asks.
         const paths = [
           ...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })),
@@ -1281,17 +1290,18 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     if (value !== undefined) sendJson(response, 200, value);
   }
 
-  function checkRouteAccess(session: BrowserSession | undefined, method: string, url: URL) {
+  function checkRouteAccess(session: BrowserSession | undefined, method: string, url: URL, app: boolean) {
     if (session) {
       if (session.person.role !== "owner") checkMemberAccess(method, url);
       return;
     }
     const path = url.pathname;
+    if (app && path === "/api/views/errors") return;
     if (["/api/session", "/api/presence", "/api/providers", "/api/mcp-settings"].includes(path))
       refuse(403, "A browser session is required.");
     if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|mcp)\/|browser-agent$)/.test(path))
       refuse(403, "Only the human can do this.");
-    if (path.startsWith("/api/codebase/")) refuse(403, "Only the human can use Codebase.");
+    if (!app && path.startsWith("/api/codebase/")) refuse(403, "Only the human or an app can read Codebase.");
   }
 
   function routeBody(request: IncomingMessage, path: string) {
@@ -1315,6 +1325,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   }
   const bodyLimits = new Map([
     ["/api/presence", 2048],
+    ["/api/views/errors", 65536],
     ["/api/reference-rules", 512 * 1024],
     ["/api/reference-rules/preview", 512 * 1024],
     ["/api/returns/read", 2048],
@@ -1331,7 +1342,30 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/controls/canvas", 4096],
   ]);
 
-  const ownerSession = (session: BrowserSession | undefined) => session?.person.id === "solo";
+  function matchRoute(request: IncomingMessage, url: URL) {
+    for (const [method, pattern, handle] of routes) {
+      const match = request.method === method && pattern.exec(url.pathname);
+      if (match)
+        return {
+          method,
+          handle,
+          params: match.slice(1).map((part) => (part === undefined ? part : decodeURIComponent(part))),
+        };
+    }
+    return refuse(404, "Not found.");
+  }
+
+  // An app borrows the browser's connection, never its identity. Switch to the
+  // app principal before running the ordinary access checks and route handler.
+  function principal(request: IncomingMessage, response: ServerResponse, source: string, url: URL) {
+    const user = identify(request, response, source);
+    const wrapped = appFetchRoute.exec(url.pathname);
+    if (!wrapped) return { ...user, encoded: undefined, project: undefined };
+    if (user.session?.person.role !== "owner") return refuse(403, "An owner session is required to run an app.");
+    url.pathname = wrapped[2]!;
+    return { session: undefined, caller: null, encoded: wrapped[1]!, project: user.session.cwd };
+  }
+
   async function dispatchRoute(
     request: IncomingMessage,
     response: ServerResponse,
@@ -1339,35 +1373,24 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     plain: boolean,
     source: string,
   ) {
-    const path = url.pathname;
-    const { caller, session } = identify(request, response, source);
+    const { caller, session, encoded, project } = principal(request, response, source, url);
     response.setHeader("cache-control", "private, no-store");
-    if (/^\/api\/network(?:\/|$)/.test(path)) {
-      if (!ownerSession(session)) return refuse(403, "A local owner browser session is required.");
+    if (/^\/api\/network(?:\/|$)/.test(url.pathname)) {
+      if (session?.person.id !== "solo") return refuse(403, "A local owner browser session is required.");
       return networkBrowser(host.network, url, request, response);
     }
-    for (const [method, pattern, handle] of routes) {
-      const match = request.method === method && pattern.exec(path);
-      if (!match) continue;
-      checkRouteAccess(session, method, url);
-      const body = await routeBody(request, path);
-      if (response.destroyed) return; // The device may have been revoked during upload.
-      const value = await withSession(session, () =>
-        handle({
-          request,
-          response,
-          url,
-          params: match.slice(1).map((part) => (part === undefined ? part : decodeURIComponent(part))),
-          body,
-          caller,
-        }),
-      );
-      if (response.destroyed || response.headersSent) return;
-      return plain
-        ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`)
-        : sendJson(response, 200, value);
-    }
-    refuse(404, "Not found.");
+    const { method, params, handle } = matchRoute(request, url);
+    checkRouteAccess(session, method, url, !!encoded);
+    const body = await routeBody(request, url.pathname);
+    const app = encoded ? await appCaller(host, encoded, url, project) : undefined;
+    if (response.destroyed) return; // The device may have been revoked during upload.
+    const value = await withSession(session, () =>
+      handle({ request, response, url, params, body, app, caller: app?.caller ?? caller }),
+    );
+    if (response.destroyed || response.headersSent) return;
+    return plain
+      ? send(response, 200, "text/plain; charset=utf-8", `${(value as { text: string }).text}\n`)
+      : sendJson(response, 200, value);
   }
 
   const listeners = await hostListeners(
@@ -1377,9 +1400,10 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       const url = URL.parse(request.url ?? "/", origin);
       if (!url) return sendJson(response, 400, { error: "Invalid request URL." });
       const path = url.pathname;
-      metrics.request(response, path);
+      const target = apiTarget(path);
+      metrics.request(response, target);
       // Both discovery and invocation default to plain text for shell callers.
-      const plain = /^\/api\/(?:tools|controls)(\/|$)/.test(path) && !acceptsJson(request);
+      const plain = /^\/api\/(?:tools|controls)(\/|$)/.test(target) && !acceptsJson(request);
       try {
         const source = await checkOrigin(request, direct);
         if (/^\/api\/devices(?:\/|$)/.test(path)) return await deviceRequest(request, response, url, source);

@@ -511,6 +511,7 @@ export async function createHost({
       workspaceCreatedAt,
       trustRevision,
       passiveChannel: true,
+      appApi,
       referenceRules: store.referenceRules(),
       supervisorPaused: paused,
       supervisorRunning: store.supervisorRunning(),
@@ -2396,8 +2397,11 @@ export async function createHost({
     }),
   ];
   const agentControls = controls.filter(({ name }) => agentControlNames.includes(name));
-  const scriptControls = JSON.stringify(agentControls.map(({ name }) => name));
-  writeFileSync(shellCommands.types, programTypes(sharedTools, agentControls));
+  const appApi = { tools: sharedTools.map(({ name }) => name), controls: agentControls.map(({ name }) => name) };
+  const scriptControls = JSON.stringify(appApi.controls);
+  const declarations = programTypes(sharedTools, agentControls);
+  writeFileSync(shellCommands.types, declarations.script);
+  writeFileSync(join(stateDir, "reference", "views", "apple-pi.d.ts"), declarations.page);
 
   // Processes in terminals keep running; the fact names the terminals that are still live. The workspace's services
   // wait for the human.

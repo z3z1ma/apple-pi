@@ -7,6 +7,7 @@ import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { offlineBrowser, openPreview, type Diagnostic, type Browser, type Page, type Request } from "./offline.ts";
 import { resourceFile, runtimeCommand } from "../layout.ts";
+import { apiTarget } from "../core/app-fetch.ts";
 import { frameHeaders } from "../server-assets.ts";
 
 const { positionals, values } = parseArgs({
@@ -105,7 +106,7 @@ async function prepare(page: Page, error: Diagnostic) {
   await openPreview(page, shell, error, (pathname, request) => {
     if (pathname === "/frame" && request.method() === "POST")
       return { headers: frameHeaders, body: new URLSearchParams(request.postData() ?? "").get("doc") ?? "" };
-    if (pathname.startsWith("/api/")) return offline(pathname, request, error);
+    if (pathname.startsWith("/api/")) return offline(apiTarget(pathname), request, error);
     if (pathname === "/input") return { json: view };
     if (pathname === "/preview.js") return { contentType: "text/javascript", path: bundle };
     return undefined;

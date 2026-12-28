@@ -445,6 +445,43 @@ Read a snapshot with `await applePi.terminal({ id })`. A write doesn’t wait fo
 
 JSON apps can bind `GitHistory` or `GitRefs` to a selected commit and feed it to `GitCompare`. Use `GitWorkspace` to open the full Git interface, `GitPatch` for supplied changes such as a pull request, and `Modal` to show any group of components on demand.
 
+### Call the host from an HTML app
+
+For a host operation, call the tool directly. This button starts a reviewer and shows the agent inside the app. It can spend money, so the example waits for a click and prevents a second launch while the first is pending.
+
+```html
+<button id="start">Review staged changes</button>
+<div id="review" aria-live="polite"></div>
+<script>
+  const start = document.querySelector("#start")
+  const review = document.querySelector("#review")
+  start.onclick = async () => {
+    start.disabled = true
+    try {
+      const agent = await applePi.tools.spawn({ message: "Review the staged changes. Report risks with file and line." })
+      applePi.render(review, { type: "Agent", props: { name: agent.name } })
+    } catch (error) {
+      review.textContent = error.message
+      start.disabled = false
+    }
+  }
+</script>
+```
+
+Use `await applePi.tools.list()` and `await applePi.controls.list()` to see this host’s schemas and caller scopes. For example, `await applePi.controls.network()` reads network health. Discovery includes human-only controls, but the app gets methods only for controls available to agents. Calls use the same parameters and results as the CLI. HTTP errors throw with `status` and `body`; check results like `applied` or individual delivery receipts too.
+
+For other host endpoints, use `applePi.fetch`. It returns a browser `Response`, including on HTTP errors:
+
+```js
+const response = await applePi.fetch("/api/decisions?status=pending")
+if (!response.ok) throw new Error(await response.text())
+const pending = await response.json()
+```
+
+Use `/api/` paths in this workspace. You can POST JSON, read binary files or consume streams such as `/api/events`. Pass `{ signal }` from an `AbortController` to fetch or as the second argument to a tool. Cancellation doesn’t undo work already committed. You don’t need a token, and the frame doesn’t get your browser credentials.
+
+The host runs calls as the app’s owner: its agent, its task’s creator, or the workspace for a shared app or a task you created. **Actions** governs proposals made as you, not calls made as the owner. Use `applePi.draft` to let someone edit and send a message themselves. For the complete API and editor types see `reference/views/html.md` and `reference/views/apple-pi.d.ts` in the host’s state directory.
+
 ### Call an ordinary program
 
 An HTML app can use any language through `applePi.run`. For example, from `apps/Map.html`:
@@ -457,7 +494,7 @@ const route = await applePi.run('python3 route.py "$1"', [city], { stops })
 
 ### Trust, drafts and history
 
-For an HTML app or a JSON app with commands, choose **Open once** or **Trust & open**. Trust remembers that revision, its owner and your action setting on this host. Commands can change files as the app’s owner either way. **Actions** separately controls whether proposals wait in the composer or can run as you. The header lets you change either choice.
+For an HTML app or a JSON app with commands, choose **Open once** or **Trust & open**. Trust remembers that revision, its owner and your action setting on this host. Host calls and commands can start agents and change files as the app’s owner either way. **Actions** separately controls whether proposals wait in the composer or can run as you. The header lets you change either choice.
 
 Choose **Improve** to describe a change and ask an agent to prepare a draft. The agent gets a separate copy, not a separate security boundary: it still has its usual workspace access. Keep using the app, then return to **Improve** to compare the source and any offline screenshots. **Apply draft** replaces the file for everyone. You can discard it instead. A changed original or a changed proposal blocks applying the old comparison.
 

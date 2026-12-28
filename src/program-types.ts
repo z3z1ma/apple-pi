@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
+import { componentNames, proposable } from "./apps/catalog.ts";
 import { resourceFile } from "./layout.ts";
 import { shape, type Described } from "./operations.ts";
-import { ideaFields, recordFields, taskFields } from "./parameters.ts";
+import { ideaFields, parameters, recordFields, taskFields } from "./parameters.ts";
 
 type Properties = Described["parameters"]["properties"];
 
@@ -91,8 +92,7 @@ function inputs(definitions: Described[]) {
   return definitions.map((definition) => `  ${definition.name}: ${input(definition)};`).join("\n");
 }
 
-function methods(definitions: Described[], kind: "Tool" | "Control") {
-  const indent = kind === "Tool" ? "  " : "    ";
+function methods(definitions: Described[], kind: "Tool" | "Control", indent = "    ") {
   return definitions
     .map(({ name, description }) => {
       const key = JSON.stringify(name);
@@ -109,7 +109,7 @@ ${empty}${indent}${name}<const I extends ${args}>(args: I & Exact<I, ${args}>, o
 
 export function programTypes(tools: Described[], agentControls: Described[]) {
   const results = readFileSync(resourceFile("core/tool-results.d.ts"), "utf8");
-  return `${results}
+  const common = `${results}
 ${selectEvents(tools.find((tool) => tool.name === "select")!)}
 export interface ToolInputs {
 ${inputs(tools)}
@@ -120,16 +120,38 @@ ${inputs(agentControls)}
 
 type Exact<I, Allowed> = Allowed extends unknown ? I extends Allowed ? Record<Exclude<keyof I, keyof Allowed>, never> : never : never;
 interface Descriptor { name: string; description: string; parameters: Record<string, unknown>; callerScope: string }
-export interface ApplePi {
-${methods(tools, "Tool")}
+`;
+  const controls = `  controls: {
+    list(options?: CallOptions): Promise<Descriptor[]>;
+${methods(agentControls, "Control")}
+  };`;
+  const script = `${common}export interface ApplePi {
+${methods(tools, "Tool", "  ")}
   mcp: McpClient;
   skills(options?: CallOptions): Promise<Skill[]>;
   tools(options?: CallOptions): Promise<Descriptor[]>;
-  controls: {
-    list(options?: CallOptions): Promise<Descriptor[]>;
-${methods(agentControls, "Control")}
-  };
+${controls}
 }
 declare global { const pi: ApplePi }
 `;
+  // A proposal uses the narrower schemas accepted by the human's composer.
+  const proposals = proposable.map((name) => `  ${name}: ${actionInput(name, parameters[name])};`).join("\n");
+  const page = `${common}${readFileSync(resourceFile("core/page-api.d.ts"), "utf8")}
+interface ProposalInputs {
+${proposals}
+}
+export type ComponentName = ${shape({ enum: componentNames }, true)};
+export interface ApplePi extends PageKit<ProposalInputs, ComponentName> {
+  tools: {
+    list(options?: CallOptions): Promise<Descriptor[]>;
+${methods(tools, "Tool")}
+  };
+${controls}
+}
+declare global {
+  const applePi: ApplePi;
+  interface Window { applePi: ApplePi }
+}
+`;
+  return { script, page };
 }

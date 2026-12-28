@@ -24,13 +24,10 @@ function inTurn<T>(key: string, signal: AbortSignal, work: () => Promise<T>, unw
 
 // The agent a view's commands run as: the agent whose own directory holds the view, the workspace for the shared home,
 // or the agent that created its task, the workspace if the human did.
-function ownerOf(host: Host, home: Home) {
-  if (home.agent) return host.store.trajectoryById(home.agent.id)!;
-  const owner = host.store.trajectoryById(home.task!.created_by ?? WORKSPACE)!;
+export function ownerOf(host: Host, home: Home) {
+  const owner = host.store.trajectoryById(home.agent?.id ?? home.task!.created_by ?? WORKSPACE)!;
   if (owner.retired_at)
-    throw new Error(
-      `${owner.name}, which created task ${home.task!.id}, is retired, so no agent owns the commands of its views; nothing ran`,
-    );
+    throw Object.assign(new Error(`${owner.name} is retired and cannot act for this app.`), { status: 403 });
   return owner;
 }
 

@@ -1,7 +1,7 @@
 import { workObject } from "../../core/work-object.ts";
-import { operationPath } from "../../core/operation-names.ts";
+import { frameFetch } from "./frame-fetch.ts";
 import { safeViews, ViewSource } from "./safe.tsx";
-import { useContext, useEffect, useId, useMemo, useRef, useState, type ContextType } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
 import type { evidence as schemas } from "../../apps/components/evidence.ts";
 import * as api from "../api.ts";
 import type { TaskFile } from "../api.ts";
@@ -41,37 +41,11 @@ export function TaskImage({
   ) : null;
 }
 
-// Agent-made HTML runs in an opaque origin without access to the page, its token or storage. For the network
-// policy see server-assets.ts. The host tells it the theme and when the workspace
-// or its acts changed; it may read the workspace with introspect, one query at a time, and the host state, and report
-// its uncaught errors. On a view's own page it may also read files and run commands as the view's sources do, and, while
-// the human uses it, offer a draft, propose an act, open or attach a reference. The host's components it mounts read
-// through the relay below, which answers only the reads a JSON view's components make.
+// Agent-made HTML runs in an opaque origin. Only the document bootstrapped by
+// this parent gets a private connection, and only an app page has an identity.
 type FrameView = SourceView & { revision: string; owner: string | null; direct: boolean };
 
-const readable =
-  /^\/api\/(state|events|timeline|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/apps)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
-const writable = [operationPath("introspect"), "/api/views/errors"];
-
-type Tell = (message: unknown, transfer?: Transferable[]) => void;
-
-async function relayResponse(id: string | number, response: Response, tell: Tell) {
-  const headers = Object.fromEntries(
-    ["content-type", "x-revision"].flatMap((name) =>
-      response.headers.has(name) ? [[name, response.headers.get(name)!]] : [],
-    ),
-  );
-  if (!headers["content-type"]?.includes("ndjson")) {
-    const bytes = await response.arrayBuffer();
-    return tell({ type: "apple-pi:response", id, status: response.status, headers, body: bytes }, [bytes]);
-  }
-  tell({ type: "apple-pi:response", id, status: response.status, headers, stream: true });
-  const reader = response.body!.getReader();
-  for (let part = await reader.read(); !part.done; part = await reader.read())
-    tell({ type: "apple-pi:chunk", id, bytes: part.value }, [part.value.buffer]);
-  tell({ type: "apple-pi:end", id });
-}
-
+type Tell = (message: unknown) => void;
 type FrameWorkspace = ContextType<typeof Workspace>;
 
 function draftFrame(data: Record<string, any>, view: FrameView, workspace: FrameWorkspace) {
@@ -156,47 +130,45 @@ async function frameKit(library: unknown) {
   return { js, css };
 }
 
-function queueSql(reads: Promise<void>, id: string | number, data: Record<string, any>, tell: Tell) {
+function queueSql(
+  reads: Promise<void>,
+  id: string | number,
+  data: Record<string, any>,
+  tell: Tell,
+  signal: AbortSignal,
+) {
   if (typeof data.sql !== "string") return reads;
   return reads
-    .then(() => api.introspect(data.sql, undefined, Array.isArray(data.params) ? data.params : []))
+    .then(() => api.introspect(data.sql, signal, Array.isArray(data.params) ? data.params : []))
     .catch((error: Error) => ({ error: error.message }))
     .then((result) => tell({ type: "apple-pi:rows", id, ...result }));
 }
 
 type FrameProps = { html: string; title: string; view?: FrameView };
 export function HtmlFrame(props: FrameProps) {
-  return safeViews ? <ViewSource title={props.title} text={props.html} /> : <ActiveFrame {...props} />;
+  const { view, html } = props;
+  // Never carry ports, pending acts or a native panel across app documents.
+  const name = useMemo(
+    () => `app-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`,
+    [html, view?.path, view?.revision, view?.task, view?.owner, view?.dir],
+  );
+  return safeViews ? (
+    <ViewSource title={props.title} text={props.html} />
+  ) : (
+    <ActiveFrame key={name} name={name} {...props} />
+  );
 }
 
-function ActiveFrame({ html, title, view }: FrameProps) {
+function ActiveFrame({ html, title, view, name }: FrameProps & { name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const panel = useFramePanel();
   const workspace = useContext(Workspace);
-  const doc =
-    useMemo(
-      () =>
-        frameHead(
-          view && {
-            path: view.path,
-            revision: view.revision,
-            owner: view.owner,
-            task: view.task ?? null,
-            dir: view.dir,
-          },
-        ),
-      [html],
-    ) + html;
   const latest = useRef({ workspace, view });
   latest.current = { workspace, view };
-  const name = useId();
-  useEffect(() => {
-    postFrame(name, doc);
-  }, [doc]);
+  const channel = useRef<MessagePort | null>(null);
   // The page's proposals waiting for the human, by act: the asks each answers.
   const waiting = useRef(new Map<string, (string | number)[]>());
-  const tell = (message: unknown, transfer: Transferable[] = []) =>
-    frame.current?.contentWindow?.postMessage(message, "*", transfer);
+  const tell: Tell = (message) => channel.current?.postMessage(message);
   const sendTheme = () => tell({ type: "apple-pi:scheme", ...frameTheme() });
   const mine = view ? workspace.acts.filter((a) => a.path === view.path) : [];
   const told = JSON.stringify(mine);
@@ -222,7 +194,7 @@ function ActiveFrame({ html, title, view }: FrameProps) {
     const unwatch = api.onHostEvent((event) => event.type !== "partial" && tell({ type: "apple-pi:changed" }));
     let reads = Promise.resolve();
     const watching = new Map<string, () => void>();
-    const relays = new Map<string | number, AbortController>();
+    const lifetime = new AbortController();
     const readSource = async (id: string | number, source: unknown) => {
       const view = latest.current.view;
       if (!view)
@@ -234,8 +206,6 @@ function ActiveFrame({ html, title, view }: FrameProps) {
           key!,
           api.watchPath(at.path, at.deep, () => tell({ type: "apple-pi:changed" })),
         );
-      const gone = new AbortController();
-      relays.set(id, gone);
       const result = await api.readViewSource(
         {
           path: view.path,
@@ -243,60 +213,21 @@ function ActiveFrame({ html, title, view }: FrameProps) {
           ...(view.task === undefined ? {} : { task: view.task }),
           source,
         },
-        gone.signal,
+        lifetime.signal,
       );
-      relays.delete(id);
-      if (!gone.signal.aborted) tell({ type: "apple-pi:value", id, ...result });
-    };
-    // A read of the host's components in the page, made with the human's token and answered with its status, two headers
-    // and its bytes, or line by line for a stream. Errors are reported as the page's own; nothing else is written.
-    const relay = async (id: string | number, path: unknown, method: unknown, body: unknown) => {
-      const view = latest.current.view!;
-      const url = new URL(String(path), location.origin);
-      const post = method === "POST" && writable.includes(url.pathname) && typeof body === "string";
-      if (url.origin !== location.origin || !(post || (method === "GET" && readable.test(url.pathname))))
-        return tell({
-          type: "apple-pi:response",
-          id,
-          error: `the page reads only what the host's components read, not ${method} ${url.pathname}`,
-        });
-      const sent =
-        url.pathname === "/api/views/errors"
-          ? JSON.stringify({ ...JSON.parse(body as string), task: view.task, path: view.path, revision: view.revision })
-          : (body as string);
-      const gone = new AbortController();
-      relays.set(id, gone);
-      try {
-        const response = await api.request(
-          url.pathname + url.search,
-          post
-            ? {
-                method: "POST",
-                headers: { "content-type": "application/json", accept: "application/json" },
-                body: sent,
-                signal: gone.signal,
-              }
-            : { signal: gone.signal },
-        );
-        await relayResponse(id, response, tell);
-      } catch (error) {
-        tell({ type: "apple-pi:response", id, error: (error as Error).message });
-      } finally {
-        relays.delete(id);
-      }
+      if (!lifetime.signal.aborted) tell({ type: "apple-pi:value", id, ...result });
     };
     const isRequest = (id: unknown): id is string | number => typeof id === "string" || typeof id === "number";
-    const receive = async ({ source, data }: MessageEvent) => {
-      if (source !== frame.current?.contentWindow || !data || typeof data !== "object") return;
+    const receive = async ({ ports, data }: MessageEvent) => {
+      if (!frame.current || lifetime.signal.aborted || !data || typeof data !== "object") return;
       const { workspace, view } = latest.current;
+      const { type, id } = data;
+      if (type === "apple-pi:disconnect") return close();
+      if (type === "apple-pi:fetch" && ports[0]) return frameFetch(view, data, ports[0], lifetime.signal);
       if (!view) return;
       const using = document.activeElement === frame.current;
-      const { type, id } = data;
-      if (type === "apple-pi:abort") return relays.get(id)?.abort();
       handleNotice(data, view, workspace, using);
       if (!isRequest(id)) return;
-      if (type === "apple-pi:panel")
-        return panel.show(using, data.kind, data.request, (value) => tell({ type: "apple-pi:value", id, value }));
       await answer(data, id, view, workspace, using);
     };
     const answer = async (
@@ -307,6 +238,8 @@ function ActiveFrame({ html, title, view }: FrameProps) {
       using: boolean,
     ) => {
       switch (data.type) {
+        case "apple-pi:panel":
+          return panel.show(using, data.kind, data.request, (value) => tell({ type: "apple-pi:value", id, value }));
         case "apple-pi:propose": {
           proposeFrame(data, id, view, workspace, using, tell, waiting.current);
           break;
@@ -320,29 +253,56 @@ function ActiveFrame({ html, title, view }: FrameProps) {
         case "apple-pi:kit":
           tell({ type: "apple-pi:value", id, value: await frameKit(data.library) });
           break;
-        case "apple-pi:fetch":
-          relay(id, data.path, data.method, data.body);
-          break;
         case "apple-pi:sql":
-          reads = queueSql(reads, id, data, tell);
+          reads = queueSql(reads, id, data, tell, lifetime.signal);
           break;
         case "apple-pi:read":
           readSource(id, data.source);
           break;
       }
     };
-    addEventListener("message", receive);
-    return () => {
+    // A WindowProxy survives navigation. Accept exactly one handshake from the
+    // injected head and never post replies to the window itself.
+    const nonce = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    function connect({ source, origin, data, ports }: MessageEvent) {
+      if (
+        source !== frame.current?.contentWindow ||
+        origin !== "null" ||
+        data?.type !== "apple-pi:connect" ||
+        data.nonce !== nonce ||
+        !ports[0]
+      )
+        return;
+      removeEventListener("message", connect);
+      channel.current = ports[0];
+      channel.current.onmessage = receive;
+      channel.current.addEventListener("close", close);
+      sendTheme();
+    }
+    function close() {
+      removeEventListener("message", connect);
+      channel.current?.removeEventListener("close", close);
+      channel.current?.close();
+      channel.current = null;
+      lifetime.abort();
       themed.disconnect();
       unwatch();
       watching.forEach((stop) => stop());
-      relays.forEach((gone) => gone.abort());
-      removeEventListener("message", receive);
+    }
+    addEventListener("message", connect);
+    const identity = view && {
+      path: view.path,
+      revision: view.revision,
+      owner: view.owner,
+      task: view.task ?? null,
+      dir: view.dir,
     };
+    postFrame(name, frameHead(identity, nonce, workspace.state?.appApi) + html);
+    return close;
   }, []);
   return (
     <>
-      <iframe ref={frame} onLoad={sendTheme} name={name} className="html-frame" title={title} sandbox="allow-scripts" />
+      <iframe ref={frame} name={name} className="html-frame" title={title} sandbox="allow-scripts" />
       {panel.surface}
     </>
   );

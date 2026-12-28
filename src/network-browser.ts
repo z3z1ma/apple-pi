@@ -4,6 +4,7 @@
 import { once } from "node:events";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { z } from "zod";
+import { apiTarget } from "./core/app-fetch.ts";
 import { maxCanvasBody } from "./canvas-store.ts";
 import { browserMediaType } from "./browser-contract.ts";
 import { liveRequest } from "./core/collaboration.ts";
@@ -57,9 +58,9 @@ function localPath(origin: string, path: string, method: string) {
     ].includes(url.pathname)
   )
     throw new Error("Nested network routing is disabled.");
-  if (/^\/api\/(devices|supervisor|mcp)/.test(url.pathname)) throw new Error("This API is local only.");
-  if (["/api/providers", "/api/provider-login"].includes(url.pathname))
-    throw new Error("Provider login is local only.");
+  const target = apiTarget(url.pathname);
+  if (/^\/api\/(devices|supervisor|mcp)/.test(target)) throw new Error("This API is local only.");
+  if (["/api/providers", "/api/provider-login"].includes(target)) throw new Error("Provider login is local only.");
   if (method !== "GET" && url.pathname === "/api/session") throw new Error("Session exchange is local only.");
   return url;
 }

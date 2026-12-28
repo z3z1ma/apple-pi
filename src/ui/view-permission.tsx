@@ -271,8 +271,8 @@ function SourceReview({
           <code>{path}</code>
           <ChangeNotice trust={trust} verified={verified} />
           <p>
-            {html && "This sandboxed page can read workspace data. "}Opening this app can run commands as{" "}
-            <strong>{maker ?? "the workspace"}</strong> and change files without asking you.
+            Opening this app lets it act as <strong>{maker ?? "the workspace"}</strong> without asking you. It can read
+            workspace data, run commands, change files and start billable agents.
           </p>
           {commands.map(([name, source]) => (
             <div key={name}>

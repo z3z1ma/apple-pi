@@ -83,10 +83,10 @@ For diagrams the human can edit with you, use Canvas instead: apple-pi controls 
 Build an app when someone needs a tool beyond the reply. Design it as if it were part of Apple Pi itself. A standalone tool such as a data diff is fine. Consider what access to the host and its agents makes possible: a review queue can read workspace records, open the evidence for a row and draft a request for the responsible agent to investigate.
 
 - Use JSON to compose native components, bind them to live data and connect events to actions.
-- Use HTML for custom layouts or behavior. The applePi API connects the page to the host. Mix the two: draw a custom timeline, then call applePi.render to show native components for the selected event. See ${part("html")}.
+- Use HTML for custom layouts or behavior. Call applePi.tools and applePi.controls directly, or applePi.fetch for host endpoints. Mix the two: draw a custom timeline, then call applePi.render to show native components for the selected event. See ${part("html")}.
 
 Put a .json or .html file directly in one of these locations:
-- <open task directory>/apps/ for an app on the task. Closing the task hides its apps. Retiring the task creator leaves them in place but disables their run commands.
+- <open task directory>/apps/ for an app on the task. Closing the task hides its apps. Retiring the task creator leaves them in place but disables their commands and direct API calls.
 - <your stack's directory>/apps/ for an app you own in the workspace's Apps list.
 - ${join(stateDir, "shared", "apps")} for a shared app that outlives you.
 
@@ -164,14 +164,36 @@ ${Object.entries(families as Record<string, Record<string, ComponentDef>>)
 
 ## HTML app
 
-An .html file is a live page in a sandboxed frame; applePi in it reads the workspace, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "reference", "views", "html.md")}.
+An .html file is a live page in a sandboxed frame; applePi in it calls host APIs, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "reference", "views", "html.md")}.
 `;
 
 const html = (stateDir: string) => `# HTML apps
 
 Apps and inline views: ${join(stateDir, "reference", "views.md")}.
 
-An .html file in apps/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run and applePi.terminal launch ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page.
+An .html file in apps/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but the page can call the host and launch ordinary OS commands as its owner. Opening it can start paid work and change files. Keep side effects behind explicit actions, not in startup or onChange.
+
+## Call the host
+
+No import, token, shell or setup script. For editor completion and type checking, include ${join(stateDir, "reference", "views", "apple-pi.d.ts")} alongside your page's JavaScript. It declares applePi and window.applePi from this host's registered operations. Don't load it as a script.
+
+    // In a click handler:
+    const reviewer = await applePi.tools.spawn({message: "Review the staged changes. Report risks with file and line."});
+    applePi.render(document.querySelector("#review"), {type: "Agent", props: {name: reviewer.name}});
+
+- applePi.tools.NAME(params, {signal}?) calls a shared model tool. applePi.controls.NAME(params, {signal}?) calls a host control. Same JSON arguments and structured results as apple-pi run; e.g. await applePi.controls.network(). Check domain outcomes such as state.applied and send.receipts. HTTP refusals throw an Error with status and body. Abort cancels a wait, not a committed effect. No automatic retries.
+- await applePi.tools.list() and await applePi.controls.list() return descriptors with name, description, parameters and callerScope. Discovery includes human-only controls; only the agent controls registered on this host have methods. select waits on this call, not on the owner's model run.
+- applePi.fetch(path, init?) returns a promise of a Response. Use a local /api/ URL or Request. Check response.ok even for JSON. Read text, JSON, binary data or a stream. Pass an AbortSignal for live reads, or cancel the reader. An unread body expires after five minutes without a pull; a pending read can wait longer.
+
+    const response = await applePi.fetch("/api/decisions?status=pending");
+    if (!response.ok) throw new Error(await response.text());
+    const pending = await response.json();
+
+Other GET examples: /api/tasks/42/messages?limit=20, /api/workspace/history, /api/codebase/file?path=README.md, /api/file?path=<encoded absolute path> (bytes and X-Revision), /api/events (newline-delimited JSON). Git and Codebase default to the owner's working directory; specify an absolute root query parameter for another project. Use URLSearchParams for values. Prefer applePi.state() and onChange for a live dashboard.
+
+The bridge carries GET and POST, buffers request bodies and streams replies. Supply Accept and Content-Type as needed; tools and controls default to JSON. Only API headers cross the bridge. No external destinations, redirects, cookies, session exchange or nested workspace tunnels. Remote workspace restrictions still apply. Offline previews use fixtures, never a live host.
+
+The caller is the owning agent, the task's creator, or the workspace for a shared app or human-created task. Each call checks the installed file and revision. A stale revision returns 409; reopen it instead of retrying. These calls bypass the composer but cannot act as the human. Use draft or propose when the human should be the sender. For ordinary programs use run or terminal.
 
 ## Match the interface
 

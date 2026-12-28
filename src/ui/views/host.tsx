@@ -1,3 +1,4 @@
+import type { Act, Proposal } from "../../core/page-api.d.ts";
 import { actions } from "../../apps/catalog.ts";
 import {
   Component,
@@ -34,25 +35,7 @@ export type Draft = {
   refs?: string[];
   source?: string;
 };
-// An act a view proposes: one call of a host operation by the human, done only when the human commits it, or at once when
-// the human lets this revision act directly. element and event name the component and the value its event carried.
-export type Proposal = {
-  task: number | null;
-  path: string;
-  revision: string;
-  operation: string;
-  params: Record<string, unknown>;
-  element?: string;
-  event?: unknown;
-  direct?: boolean;
-};
-// An act on this page: pending until the human commits it, then recorded with the record it made, or refused with the host's words.
-export type Act = Proposal & {
-  id: string;
-  status: "pending" | "recorded" | "refused";
-  record?: string;
-  refusal?: string;
-};
+export type { Act, Proposal };
 
 // Host-owned navigation, selection and drafting, available to every view.
 export type Partials = Record<string, AgentSessionEvent | null>;

@@ -1,3 +1,7 @@
+import type { FrameIdentity } from "../../core/page-api.d.ts";
+import type { HostState } from "../api.ts";
+import { frameClient } from "./frame-client.ts";
+
 // What every agent-made HTML page gets in its head: the interface tokens as CSS variables, quiet styles for plain
 // elements that any style of the page overrides, and `applePi` over the page's one message channel to the host,
 // which also carries the page's uncaught errors out with their line and column in the agent's file.
@@ -60,8 +64,16 @@ const style = `
 
 // applePi asks the host by id and gets one answer per id; a propose is answered when the human commits, removes or the
 // host refuses the act. render loads the host's components into this frame on its first call, from the host page.
-const script = (view: string) => `window.applePi=(()=>{let n=0,kit;const asked=new Map(),changed=[],parts=[];
-const post=(m)=>parent.postMessage(m,"*");
+const script = (
+  view: string,
+  nonce: string,
+  tools: string,
+  controls: string,
+) => `window.applePi=(()=>{let n=0,kit;const asked=new Map(),changed=[],parts=[];
+const {port1:channel,port2}=new MessageChannel();
+parent.postMessage({type:"apple-pi:connect",nonce:${nonce}},"*",[port2]);
+const post=(m)=>channel.postMessage(m);
+addEventListener("pagehide",(e)=>{if(!e.persisted){post({type:"apple-pi:disconnect"});channel.close()}});
 const ask=(m)=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);post({...m,id})});
 const failed=(message)=>post({type:"apple-pi:error",message:String(message)});
 addEventListener("error",(e)=>failed(e.lineno?e.message+" (line "+(e.lineno-1)+", column "+e.colno+")":e.message));
@@ -69,12 +81,12 @@ addEventListener("unhandledrejection",(e)=>failed("unhandled rejection: "+(e.rea
 
 const dark=matchMedia("(prefers-color-scheme: dark)");
 dark.addEventListener("change",()=>{if(meta.content==="light dark")changed.forEach((fn)=>fn())});
-addEventListener("message",({source,data})=>{if(source!==parent||!data)return;
+channel.onmessage=({data})=>{if(!data)return;
 if(data.type==="apple-pi:scheme"&&applyTheme(data))changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:rows"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);
 data.error?no(new Error(data.error)):ok(data.rows.map((row)=>Object.fromEntries(data.columns.map((c,i)=>[c,row[i]]))))}
-if(data.type==="apple-pi:value"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);"error"in data?no(new Error(data.error)):ok(data.value)}});
+if(data.type==="apple-pi:value"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);"error"in data?no(new Error(data.error)):ok(data.value)}};
 const render=(node,spec)=>{if(window.applePiKit)return applePiKit.render(node,spec);parts.push([node,spec]);
 kit??=ask({type:"apple-pi:kit"}).then(({js,css})=>{const style=document.createElement("style");style.textContent="@scope ([data-apple-pi-part]) {"+css+"}";document.head.prepend(style);
 const code=document.createElement("script");code.textContent=js;document.head.append(code);applePiKit.ask=ask;parts.splice(0).forEach(([node,spec])=>applePiKit.render(node,spec))})};
@@ -97,7 +109,7 @@ const modal=({title,body,footer,wide})=>{
   });
   document.body.append(dialog);dialog.showModal();return dialog;
 };
-return{modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
+return{...(${frameClient.toString()})(channel,${tools},${controls}),modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);post({type:"apple-pi:sql",id,sql,params})}),
 file:(path,as)=>ask({type:"apple-pi:read",source:{file:path,as}}),files:(glob,as)=>ask({type:"apple-pi:read",source:{files:glob,as}}),run:(command,args=[],input)=>ask({type:"apple-pi:read",source:{run:command,args,input}}),
 terminal:(terminal={})=>ask({type:"apple-pi:read",source:{terminal}}),
@@ -125,10 +137,13 @@ export function watchFrameTheme(send: () => void) {
 }
 
 // The page's own identity, as applePi.view: its file, revision, owner, task and the directory its paths are relative to.
-export type FrameIdentity = { path: string; revision: string; owner: string | null; task: number | null; dir: string };
+export type { FrameIdentity };
 
-export function frameHead(view?: FrameIdentity) {
-  return isolatedHead(script(JSON.stringify(view ?? null).replaceAll("<", "\\u003c")));
+export function frameHead(view: FrameIdentity | undefined, nonce: string, api: HostState["appApi"]) {
+  const literal = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
+  return isolatedHead(
+    script(literal(view ?? null), literal(nonce), literal(api?.tools ?? []), literal(api?.controls ?? [])),
+  );
 }
 
 export function isolatedHead(bridge: string) {

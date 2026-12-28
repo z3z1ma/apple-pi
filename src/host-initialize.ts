@@ -193,6 +193,8 @@ Set both fields in model.json: {"model":"provider/id","effort":null}. Null inher
 
 Design apps as native parts of Apple Pi. Use host APIs where they help the person do the work. For example, show live task data and let someone draft a message to the team. Compose native components and actions in JSON, or use the applePi API in HTML for custom interactions alongside native components. See ${join(stateDir, "reference", "views.md")}.
 
+In HTML, call shared tools and host controls directly as the app owner: await applePi.tools.peers(), await applePi.controls.network(). Use await applePi.fetch("/api/decisions") for a Response. Types: ${join(stateDir, "reference", "views", "apple-pi.d.ts")}.
+
 An HTML app can call a script as its owner with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing apps/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
 
 ## services/
