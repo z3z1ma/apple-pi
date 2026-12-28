@@ -76,10 +76,12 @@
 }
 .task-mentions {
   color: var(--fg-2);
-  & summary {
-    cursor: pointer;
-    font-weight: 510;
+  & h3 {
+    font: 510 var(--sans)/1.5 var(--f-sans);
     min-height: 28px;
+  }
+  & > button {
+    margin-top: var(--s2);
   }
   & .task-edge > p {
     font-size: var(--sans-s);

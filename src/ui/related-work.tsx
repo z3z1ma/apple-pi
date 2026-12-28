@@ -235,9 +235,26 @@ function SourceLocation({ value }: { value: string }) {
   return <Destination object={object}>{object.url.slice(object.id.length)} ↗</Destination>;
 }
 
+export function WorkOrigin({ source, name, record }: { source: WorkSource; name: string; record: ReactNode }) {
+  const { kind, inbound, relation } = source;
+  if (kind !== "link" && kind !== "message-link")
+    return (
+      <>
+        {source.focused ? "During task · " : "Cited in "}
+        {record}
+      </>
+    );
+  const endpoint = kind === "message-link" ? record : "Task";
+  return (
+    <>
+      {inbound ? name : endpoint} → <bdi>{relation}</bdi> → {inbound ? endpoint : name}
+    </>
+  );
+}
+
 function Source({ source, name, close }: { source: WorkSource; name: string } & Dismiss) {
   const { open } = useContext(Workspace);
-  const { kind, source: ref, author, at, note, inbound, relation, taskRef } = source;
+  const { kind, source: ref, author, at, note, taskRef } = source;
   const pin = /^task:\d+@\d+/i.exec(taskRef)?.[0].toLowerCase();
   function record(value: string) {
     return (
@@ -253,19 +270,12 @@ function Source({ source, name, close }: { source: WorkSource; name: string } & 
       </button>
     );
   }
+
   return (
     <div className="work-source">
       <div>
-        {kind === "link" ? (
-          <>
-            {inbound ? name : "Task"} → <bdi>{relation}</bdi> → {inbound ? "task" : name} <code>{ref}</code>
-          </>
-        ) : (
-          <>
-            {source.focused ? "During task · " : "Cited in "}
-            {record(ref)}
-          </>
-        )}
+        <WorkOrigin source={source} name={name} record={record(ref)} />{" "}
+        {(kind === "link" || source.linkRef) && <code>{source.linkRef ?? ref}</code>}
         {pin && pin !== ref && <> · {record(pin)}</>}
       </div>
       {note && <p>{note}</p>}

@@ -123,6 +123,21 @@ To find changed state reachable through explicit state, message, observation, ta
     SELECT ref,current FROM graph JOIN state_revisions USING(ref)
     WHERE advanced ORDER BY ref
 
+## Linking work
+
+Use a full provider URL, including the exact review comment, page revision or thread if relevant. For a local Git commit use git:<full object ID>. No short hashes, guessed Jira sites or credentials. The written reference stays intact; work_object(ref) in introspect and select gives the grouping identity or NULL. It recognizes local Git, github.com pulls/issues/commits, Jira Cloud browse links, Confluence Cloud pages and Slack permalinks. It makes no provider request. Any other reference kind still works.
+
+    record({from:"task:42",relation:"produces",to:"https://github.com/acme/api/pull/938"})
+    record({from:"task:42",relation:"requires",to:"task:41",note:"Retry window from the trial"})
+
+Use the verb that fits: a task requires an input, produces an output, addresses a problem, cites evidence, follows-up earlier work or supersedes it. Keep a more precise or novel relation when useful. Record one direction; requires never pauses work. Message attachments aren't task outputs. A link is an attributed claim, not fresh external state.
+
+Find links in either direction even when the URL differs. Bind the same reference twice. For exact citations query work_citations by work_object(input).
+
+    SELECT id,from_ref,relation,to_ref,note FROM links
+    WHERE work_object(from_ref)=work_object(?) OR work_object(to_ref)=work_object(?)
+    ORDER BY id DESC
+
 ## Waiting on a query
 
     select({events:[{query:{sql:"SELECT id FROM state_events WHERE scope=? AND key=? AND id>? ORDER BY id",params:["workspace","printer/rows",81]}}]})

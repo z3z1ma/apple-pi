@@ -351,6 +351,30 @@ You can measure and bound work at this level, too. A command stays charged to th
 
 On the task board, owners can drag a card to change its status or use its menu. On touch screens, drag by the grip next to the task number. Blocking asks for a reason and closing asks for an outcome. **In work** shows Ready tasks and Drafts with active runs. When the last run ends, the card returns to Ready or Draft even if agents remain joined. Moving a card cannot start an agent.
 
+Open a task to see who needs you, what’s blocking progress and what came out of it. **Since your last visit** compares readings in this browser tab, not every intervening event. It links to changes like a failed run or a new dependency. **Execution & usage** holds controls and accounting. Pausing stops new admissions, cancelling execution also stops current work, and closing records an outcome without stopping execution.
+
+### Which work led to this pull request?
+
+Paste a standalone PR URL in the composer, or use **Attach commit** in Git. Open the reference to visit that location. Use **•••** to copy the object’s address or inspect linked tasks and their sources. A review comment and the files tab can lead back to the same PR. A short hash or `jira:PI-7` alone doesn’t identify a unique destination.
+
+In **Linked work**, an owner can connect a task to a reference. A `requires` link appears as **Required by** on the other task. It doesn’t change scheduling. A message citing a pull request doesn’t mean the task produced it, and neither tells you whether GitHub merged it. Use any relationship that says what you mean:
+
+```ts
+await pi.record({ from: "task:42", relation: "reproduces", to: "https://acme.atlassian.net/browse/PI-7" })
+```
+
+For an instrument, query the same identities without a provider connection. This looks across all recorded links, not just ones attached to tasks:
+
+```js
+const pr = "https://github.com/acme/api/pull/938/files#discussion_r123"
+const links = await applePi.sql(`
+  SELECT id, from_ref, relation, to_ref, note FROM links
+  WHERE work_object(from_ref) = work_object(?) OR work_object(to_ref) = work_object(?)
+  ORDER BY id DESC`, [pr, pr])
+```
+
+`work_object` returns a canonical HTTPS URL for recognized GitHub, Jira Cloud, Confluence Cloud and Slack links, `git:` plus the full object ID for local commits, or SQL `NULL` when unknown. Local commits open against the selected project; a GitHub URL never picks a local repository. Link records keep the original location. Don’t put secrets in references.
+
 ### What should survive the work?
 
 Suppose you are trying to find the coolest walk to the library. One task measures the shade along each route. Another measures the time people wait at crossings. Both are done. Which route would you take at three in the afternoon?

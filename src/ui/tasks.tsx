@@ -603,7 +603,7 @@ function Result({ task, summary }: { task: TaskInfo; summary: TaskSummary }) {
         <>
           <header className="task-section-head">
             <h2>Result · {record.outcome}</h2>
-            <RefChip value={`task:${task.id}@${record.id}`} />
+            {localOwner() && <RefChip value={`task:${task.id}@${record.id}`} />}
           </header>
           {note && <TaskOutcome note={note} />}
           {record.result != null && typeof record.result !== "string" && (
@@ -881,6 +881,11 @@ function Overview({ task, state, summary, list }: TaskPageProps) {
   const [count, show] = useState(100);
   const links = useTaskRead(state, () => taskLinks(task.id, count), `${task.id}:${count}`, 3000);
   const pending = useMemo(() => workNeeds(task, state), [task, state]);
+  const brief = hostOwner() ? (
+    <Description dir={task.dir} title={task.title} />
+  ) : (
+    <p className="task-private">The brief is in task.md, visible only to host owners.</p>
+  );
   return (
     <TaskReading.Provider value={visit}>
       <div ref={page} className="task-overview task-coordination">
@@ -889,14 +894,11 @@ function Overview({ task, state, summary, list }: TaskPageProps) {
         {summary && <Execution summary={summary} />}
         <div className="task-paper" data-closed={task.status === "closed"}>
           {summary && <Result key={summary.completion?.id} task={task} summary={summary} />}
-          {hostOwner() ? (
-            <Description dir={task.dir} title={task.title} />
-          ) : (
-            <p className="task-private">The brief is in task.md, visible only to host owners.</p>
-          )}
+          {task.status !== "closed" && brief}
           <TaskLinksPanel task={task} state={state} links={links} more={() => show(count + 100)} />
-          {hostOwner() && list.length > 0 && <Outputs task={task} list={list} />}
+          <Outputs task={task} list={list} />
           <Subtasks task={task.id} state={state} />
+          {task.status === "closed" && brief}
         </div>
         <aside className="task-desk" aria-label="Task activity">
           {summary && <ActiveWork execution={summary.execution} state={state} />}
@@ -904,6 +906,19 @@ function Overview({ task, state, summary, list }: TaskPageProps) {
         </aside>
       </div>
     </TaskReading.Provider>
+  );
+}
+function Capacity({ budgets }: { budgets: TaskSummary["budgets"] }) {
+  const full = budgets.some((b) => b.max_concurrent_runs !== null && b.active_runs >= b.max_concurrent_runs);
+  const busy = budgets.some((b) => b.max_active_commands !== null && b.active_commands >= b.max_active_commands);
+  if (!full && !busy) return null;
+  return (
+    <strong>
+      {" "}
+      · {full && "Run cap reached"}
+      {full && busy ? " · " : ""}
+      {busy && "Command cap reached"}
+    </strong>
   );
 }
 function Execution({ summary }: { summary: TaskSummary }) {
@@ -914,8 +929,9 @@ function Execution({ summary }: { summary: TaskSummary }) {
       <summary>
         Execution &amp; usage{" "}
         <span>
-          Admission {summary.execution.mode} · {direct.responses.toLocaleString()} responses · ${direct.usd.toFixed(2)}{" "}
-          recorded{direct.unknown_cost > 0 ? " (partial)" : ""}
+          {direct.responses.toLocaleString()} responses · ${direct.usd.toFixed(2)} recorded
+          {direct.unknown_cost > 0 ? " (partial)" : ""}
+          <Capacity budgets={summary.budgets} />
         </span>
       </summary>
       <AdmissionControls summary={summary} />
@@ -930,6 +946,7 @@ function Execution({ summary }: { summary: TaskSummary }) {
 }
 function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
   const [all, expand] = useTaskFold("outputs");
+  if (!hostOwner() || !list.length) return null;
   return (
     <section className="task-outputs">
       <header className="task-section-head">

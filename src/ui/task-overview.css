@@ -539,6 +539,10 @@ dialog.task-chooser {
     font-weight: 420;
     font-variant-numeric: tabular-nums;
   }
+  & > summary strong {
+    color: var(--attn);
+    font-weight: 530;
+  }
   & .coord-log {
     margin-block: var(--s4);
   }
@@ -578,7 +582,6 @@ dialog.task-chooser {
     line-height: 1.6;
   }
   & .task-paper[data-closed="true"] > .task-description {
-    order: 1;
     border-top: 1px solid var(--line);
     padding-top: var(--s4);
   }

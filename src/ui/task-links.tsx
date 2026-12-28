@@ -2,6 +2,7 @@ import { useContext, useId, useLayoutEffect, useState, useRef } from "react";
 import { workObject } from "../core/work-object.ts";
 import { parseReference } from "../references.ts";
 import { operation, taskWork, type HostState, type TaskInfo, type TaskLinks, type TaskWork } from "./api.ts";
+import { WorkOrigin } from "./related-work.tsx";
 import { Copy } from "./controls.tsx";
 import { localOwner } from "./identity.ts";
 import { isRef, RefChip } from "./ref-chip.tsx";
@@ -68,7 +69,7 @@ function Relation({ rows, state }: { rows: Link[]; state: HostState | undefined 
               {link.author ?? link.person_name ?? "Human"} · <When at={link.created_at} />
             </span>
             {link.note && <p>{link.note}</p>}
-            {link.task_ref.includes("@") && <RefChip value={link.task_ref} />}
+            {link.task_ref?.includes("@") && <RefChip value={link.task_ref} />}
           </div>
         ))}
         {rows.length > 3 && (
@@ -100,7 +101,7 @@ function Mention({ item, start }: { item: TaskWork; start: (ref: string) => void
         Link to task
       </button>
       <p>
-        <RefChip value={first.source} /> {first.focused ? "while focused here · " : ""}
+        <WorkOrigin source={first} name="reference" record={<RefChip value={first.source} />} /> ·{" "}
         {first.author ?? "Human"} · <When at={first.at} />{" "}
         {item.sources.length > 1 && `+${item.sources.length - 1} more`}
       </p>
@@ -117,7 +118,7 @@ function Mentions({
   start: (ref: string) => void;
 }) {
   const { data, failed, retry } = useTaskRead(state, () => taskWork(task), String(task), 5000);
-  const [limit, show] = useState(5);
+  const [limit, show] = useState(2);
   if (failed)
     return (
       <p role="status">
@@ -128,20 +129,20 @@ function Mentions({
       </p>
     );
   // An explicit link already leads to the object's full history. Closure evidence is above.
-  const items = data?.filter((item) => item.sources.every((s) => s.kind === "observation" || s.kind === "message"));
+  const items = data?.filter((item) => item.sources.every((s) => s.kind !== "link" && s.kind !== "completion"));
   if (!items?.length) return null;
   return (
-    <details className="task-mentions">
-      <summary>Also mentioned · {items.length}</summary>
+    <div className="task-mentions">
+      <h3>From messages and observations · {items.length}</h3>
       {items.slice(0, limit).map((item) => (
         <Mention key={item.object.id} item={item} start={start} />
       ))}
       {items.length > limit && (
         <button className="link" onClick={() => show(limit + 10)}>
-          Show more
+          Show more · {items.length - limit} remaining
         </button>
       )}
-    </details>
+    </div>
   );
 }
 function preview(ref: string, state: HostState | undefined) {
@@ -190,6 +191,7 @@ function LinkDialog({
         to,
         note: note.trim() || undefined,
       });
+      if (!dialog.current) return;
       if (done?.ref) close(true);
       else fail("Link not confirmed. Check the references and task links.");
     } catch {
@@ -289,7 +291,7 @@ export function TaskLinksPanel({ state, task, links, more }: Props) {
     <section className="task-links" aria-label="Linked work">
       <header className="task-section-head">
         <h2>Linked work</h2>
-        {data && <span className="count">{data.total}</span>}
+        {data && <LinkCount total={data.total} />}
         {owner && (
           <button className="link" onClick={() => start("")}>
             Add link
@@ -332,4 +334,8 @@ function LinkRows({ data, task, state, more }: Omit<Props, "links"> & { data: Ta
       )}
     </>
   );
+}
+
+function LinkCount({ total }: { total: number }) {
+  return total > 0 ? <span className="count">{total} direct</span> : null;
 }

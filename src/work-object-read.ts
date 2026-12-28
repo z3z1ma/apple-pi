@@ -19,9 +19,9 @@ type TaskWork = { task: number; title: string; object: WorkObject; sources: Work
 type Posting = { task: number; object: WorkObject; source: WorkSource; agent: string | null; pin: number | null };
 
 // A link about a message is the link author's assertion, NOT a citation by
-// the message. Historical sends can have these links but no attachment record.
-// Prefer the real attachment for an exact outgoing cites match, retaining all
-// other relationships, directions and cited locations as separate evidence.
+// the message. Sends can also link references found in prose.
+// Suppress the automatic cites twin of an attachment, never an independent
+// author, a note, or a link from a record call.
 const linkDetails = `l.author_id AS agent,p.person_name AS author,l.created_at AS at,
   iif(length(l.note)>512,substr(l.note,1,511)||'…',l.note) AS note`;
 
@@ -40,7 +40,8 @@ const feeds = [
     WHERE l.id>:links AND (from_kind='message' OR to_kind='message')
       AND iif(from_kind='message',from_ref,to_ref)='message:'||m.id
       AND m.task_id IS NOT NULL AND m.created_at<=l.created_at
-      AND NOT (from_kind='message' AND relation='cites' AND EXISTS
+      AND NOT (from_kind='message' AND relation='cites' AND l.author_id IS m.sender_id
+        AND l.note IS NULL AND l.source_entry_id IS NULL AND l.script_call_id IS NULL AND p.link_id IS NULL AND EXISTS
         (SELECT 1 FROM work_citations c WHERE c.source=l.from_ref AND c.input=l.to_ref))`,
   `SELECT 'completion',c.source,c.source,c.input,'cites',0,0,s.changed_by,NULL,s.created_at,NULL,NULL
     FROM work_citations c NOT INDEXED JOIN task_status s ON s.id=substr(c.source,instr(c.source,'@')+1)
