@@ -470,7 +470,7 @@ For a host operation, call the tool directly. This button starts a reviewer and 
 
 Use `await applePi.tools.list()` and `await applePi.controls.list()` to see this host’s schemas and caller scopes. For example, `await applePi.controls.network()` reads network health. Discovery includes human-only controls, but the app gets methods only for controls available to agents. Calls use the same parameters and results as the CLI. HTTP errors throw with `status` and `body`; check results like `applied` or individual delivery receipts too.
 
-For workspace reads, use the same client as the native interface. The host supplies names, descriptions, paths and parameter schemas through `await applePi.api.list()` or `GET /api/endpoints`. Here’s a complete app that reads the previous week’s costs:
+To try a workspace read, add [API Explorer](apps/api-explorer/) from the App library. Choose a read, set parameters, **Run** it and **Copy JS** to take the call into your own page. The app uses the same client as the native interface. The host supplies names, descriptions, paths and parameter schemas through `await applePi.api.list()` or `GET /api/endpoints`. Here’s a complete app that reads the previous week’s costs:
 
 ```html
 <p id="cost">Reading usage…</p>

@@ -46,4 +46,14 @@ export const catalog = {
     support: [],
     example: "Changes between two versions of a service rollout",
   },
+  "api-explorer": {
+    name: "API Explorer",
+    kind: "Developer · Workspace reads",
+    purpose: "Find a workspace read, try it with real data and copy the JavaScript into your own app.",
+    details:
+      "Opens with the five latest decisions. Reads can show private workspace data. Copy JS copies the call and its parameters, not the results. No agents or setup scripts.",
+    file: "API Explorer.html",
+    support: [],
+    example: "A decision history query, its JavaScript and the returned records",
+  },
 } as const;

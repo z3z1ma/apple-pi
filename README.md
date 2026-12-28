@@ -285,7 +285,7 @@ In [Activity Factory](apps/activity-factory/), a collector can wake Triage when 
 
 Where’s the code that knows how to set up a team like that? In [the app’s own `setup.mjs`](apps/activity-factory/setup.mjs). Neither “triage” nor “pull request” means anything to the scheduler.
 
-Open **Apps → App library** to [browse the collection](apps/). [**Second opinion**](apps/second-opinion/) gives two readers the same brief and brings their findings back together. The readers come and go. The brief, the passages they cited and your notes are still there when you reopen the app. You can read the files, change them or ask an agent to build something else entirely.
+Open **Apps → App library** to [browse the collection](apps/). Try [**API Explorer**](apps/api-explorer/) to run a workspace read and copy the working JavaScript. [**Second opinion**](apps/second-opinion/) gives two readers the same brief and brings their findings back together. The readers come and go. The brief, the passages they cited and your notes are still there when you reopen the app. You can read the files, change them or ask an agent to build something else entirely.
 
 Review what you open. Commands can run with the app owner’s permissions; services and agents can keep working and incur costs after you close a page.
 

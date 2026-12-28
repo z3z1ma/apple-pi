@@ -1,0 +1,824 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>API Explorer</title>
+<style>
+  :root {
+    --paper: var(--bg, light-dark(white, #0d0e10));
+    --wash: var(--bg-2, light-dark(#f7f8fa, #121315));
+    --text: var(--fg, light-dark(#171717, #eee));
+    --quiet: var(--fg-2, light-dark(#525252, #c1c3c8));
+    --meta: var(--fg-3, light-dark(#626262, #9da0a8));
+    --rule: var(--line, light-dark(#e2e4e9, #2b2d32));
+    --edge: var(--line-2, light-dark(#c7cad1, #41444d));
+    --accent: light-dark(#006885, #7dd8ec);
+    --literal: light-dark(#6741ad, #c5acff);
+    --string: light-dark(#087052, #74d6b6);
+    --code: "Geist Mono Variable", Menlo, Consolas, ui-monospace, monospace;
+    --pad: clamp(14px, 3vw, 32px);
+  }
+  :root:not(:has(meta[name="color-scheme"])) {
+    color-scheme: light dark;
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  body {
+    margin: 0 auto;
+    height: 100dvh;
+    max-width: 1300px;
+    display: grid;
+    grid-template-columns: clamp(224px, 26vw, 308px) 1fr;
+    background: var(--paper);
+    color: var(--text);
+    font: 400 13px/1.5 var(--f-sans, system-ui, sans-serif);
+    overflow-wrap: anywhere;
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  pre {
+    margin: 0;
+  }
+  h1 {
+    font-size: 18px;
+    letter-spacing: -0.04em;
+    font-weight: 650;
+  }
+  h2 {
+    font: 600 21px/1.3 var(--f-sans, system-ui, sans-serif);
+    letter-spacing: -0.04em;
+  }
+  h3 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+    color: inherit;
+    margin: 0;
+    height: auto;
+    min-height: 32px;
+    border-radius: 6px;
+    border: 1px solid var(--edge);
+    padding: 4px 10px;
+    background: var(--paper);
+    max-width: 100%;
+  }
+  button,
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-weight: 500;
+  }
+  button:hover,
+  summary:hover {
+    background: var(--wash);
+  }
+  button:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+  :focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 1px;
+  }
+  svg {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  aside {
+    border-right: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  header {
+    padding: 20px 16px 12px;
+  }
+  #search {
+    width: 100%;
+    padding-left: 30px;
+  }
+  .filter {
+    position: relative;
+    margin-top: 18px;
+  }
+  .filter svg {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--meta);
+  }
+  nav {
+    overflow: auto;
+    padding-bottom: 16px;
+  }
+  nav p {
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--meta);
+    margin: 14px 16px 5px;
+  }
+  nav p:first-child {
+    margin-top: 4px;
+  }
+  nav button {
+    display: flex;
+    width: 100%;
+    padding: 6px 16px;
+    justify-content: start;
+    font: 400 12px/1.5 var(--code);
+    border: none;
+    border-radius: 0;
+    text-align: left;
+  }
+  nav button:focus-visible {
+    outline-offset: -3px;
+  }
+  nav button[aria-current] {
+    font-weight: 600;
+    background: var(--select, color-mix(in srgb, var(--text) 7%, transparent));
+    box-shadow: var(--chosen, inset 2px 0 var(--text));
+  }
+  main {
+    padding: 24px var(--pad);
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+  #description {
+    color: var(--quiet);
+    margin-top: 6px;
+    max-width: 72ch;
+  }
+  #route {
+    font: 12px/1.5 var(--code);
+    color: var(--meta);
+    margin: 6px 0 12px;
+  }
+  #route b,
+  .method {
+    color: var(--accent);
+  }
+  #parameters {
+    margin: 18px 0 12px;
+    align-items: end;
+  }
+  .field {
+    max-width: 100%;
+    font: 12px/1.6 var(--code);
+  }
+  .field label {
+    display: block;
+    margin-bottom: 3px;
+  }
+  .field span {
+    color: var(--meta);
+    font-size: 11px;
+  }
+  .field input,
+  .field select {
+    min-width: 9ch;
+    flex: 1;
+    padding: 4px 7px;
+  }
+  .field div {
+    display: flex;
+  }
+  .field button {
+    border: 0;
+    padding: 2px 6px;
+    color: var(--meta);
+  }
+  #add {
+    color: var(--quiet);
+    border-style: dashed;
+    cursor: pointer;
+  }
+  .request {
+    background: var(--wash);
+    border-radius: 8px;
+    border: 1px solid var(--rule);
+    padding: 14px;
+  }
+  pre,
+  #tree {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 12px/1.75 var(--code);
+    background: none;
+    padding: 0;
+    overflow: visible;
+    tab-size: 2;
+  }
+  pre {
+    cursor: text;
+    user-select: text;
+  }
+  #snippet {
+    font-size: 13px;
+  }
+  .actions {
+    margin-top: 14px;
+  }
+  #run {
+    background: var(--text);
+    color: var(--paper);
+    border-color: var(--text);
+    padding-inline: 14px;
+  }
+  #run:hover {
+    opacity: 0.86;
+  }
+  #run.stop svg {
+    display: none;
+  }
+  .literal {
+    color: var(--literal);
+  }
+  .string {
+    color: var(--string);
+  }
+  .meta {
+    color: var(--meta);
+    font-size: 12px;
+  }
+  #result {
+    margin-top: 24px;
+    padding-bottom: 32px;
+  }
+  #status {
+    font: 11px/1.6 var(--code);
+  }
+  #tree {
+    margin-top: 10px;
+    cursor: text;
+  }
+  #tree details > div {
+    padding-left: 16px;
+    margin-left: 6px;
+    border-left: 1px solid var(--rule);
+  }
+  #tree summary {
+    list-style: none;
+  }
+  #tree summary::-webkit-details-marker {
+    display: none;
+  }
+  #tree summary::before {
+    content: "›";
+    display: inline-block;
+    text-align: center;
+    width: 14px;
+    color: var(--meta);
+    font: 16px/1 var(--f-sans, system-ui);
+  }
+  #tree details[open] > summary::before {
+    transform: rotate(90deg);
+  }
+  #tree .leaf {
+    padding-left: 14px;
+  }
+  #tree button {
+    font: 12px var(--f-sans, system-ui);
+    margin: 4px;
+  }
+  #tree .key {
+    color: var(--accent);
+  }
+  .error {
+    color: var(--fail, light-dark(#b5252c, #ff8c79));
+  }
+  #back,
+  #browse {
+    display: none;
+  }
+  @media (max-width: 680px) {
+    body {
+      grid-template-columns: 100%;
+    }
+    body:not(.browsing) aside,
+    body.browsing main {
+      display: none;
+    }
+    #back,
+    #browse {
+      display: flex;
+      margin-left: auto;
+    }
+    #browse {
+      margin: 0 0 16px;
+    }
+    main {
+      padding-top: 14px;
+    }
+    #tree details > div {
+      padding-left: 8px;
+    }
+  }
+  @media (pointer: coarse) {
+    button,
+    select,
+    input {
+      min-height: 42px;
+    }
+    summary {
+      padding-block: 6px;
+    }
+  }
+  @media (forced-colors: active) {
+    nav button[aria-current] {
+      border-left: 3px solid Highlight;
+    }
+  }
+</style>
+<aside>
+  <header>
+    <div class="row">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <path d="M8 3H5v7l-3 3 3 3v7h3M18 3h3v7l3 3-3 3v7h-3" />
+        <path stroke="var(--accent)" d="m9 16 8-8m-6 0h6v6" />
+      </svg>
+      <h1>API Explorer</h1>
+      <button id="back">Back</button>
+    </div>
+    <div class="filter">
+      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="6.5" cy="6.5" r="5" />
+        <path d="m10 10 4 4" /></svg
+      ><input
+        type="search"
+        id="search"
+        aria-label="Find a read by name, path or description"
+        placeholder="Find a read…"
+        title="Search reads (/)"
+        autocomplete="off"
+        aria-keyshortcuts="/"
+      />
+    </div>
+  </header>
+  <nav aria-label="API reads"></nav>
+</aside>
+<main>
+  <button id="browse">‹ All reads</button>
+  <div id="loading" role="status">Loading reads…</div>
+  <button id="retry" hidden>Retry</button>
+  <section hidden>
+    <h2 tabindex="-1"></h2>
+    <div id="route"></div>
+    <p id="description"></p>
+    <div>
+      <div class="row" id="parameters"><select id="add" aria-label="Add optional parameter"></select></div>
+      <div class="request">
+        <pre id="snippet" tabindex="0" aria-label="JavaScript for an Apple Pi HTML app"></pre>
+        <div class="actions row">
+          <button id="run" title="Run read (⌘/Ctrl Enter)">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M2 1l8 5-8 5z" fill="currentColor" /></svg
+            ><span>Run</span>
+          </button>
+          <button type="button" id="copy">
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="5" y="5" width="9" height="10" rx="1.5" />
+              <path d="M2 11V2h8" /></svg
+            >Copy JS
+          </button>
+          <span class="meta" id="feedback" role="status"></span>
+        </div>
+      </div>
+    </div>
+    <div id="result">
+      <div class="row">
+        <h3>Response</h3>
+        <span class="meta" role="status" id="status"></span>
+      </div>
+      <div id="tree"></div>
+    </div>
+  </section>
+</main>
+<script>
+  const $ = (selector) => document.querySelector(selector);
+  const el = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const span = (text, cls) => el("span", text, cls);
+  const search = $("#search"),
+    add = $("#add"),
+    snippet = $("#snippet"),
+    tree = $("#tree"),
+    statusLine = $("#status");
+  const first = ["decisionHistory", "state", "taskMessages", "workspaceHistory", "codebaseSearch"];
+  let reads = [],
+    current,
+    active,
+    args;
+  const fields = new Map();
+  const narrow = matchMedia("(max-width:680px)");
+  function browse() {
+    document.body.classList.toggle("browsing", narrow.matches);
+    search.focus();
+    search.select();
+  }
+  function detail() {
+    document.body.classList.remove("browsing");
+    $("h2").focus({ preventScroll: true });
+  }
+  narrow.onchange = () => document.body.classList.remove("browsing");
+  $("#browse").onclick = browse;
+  $("#back").onclick = detail;
+  function catalog() {
+    const nav = $("nav");
+    const query = search.value.trim().toLowerCase();
+    const matches = reads.filter((r) => [r.name, r.path, r.description].join(" ").toLowerCase().includes(query));
+    nav.replaceChildren();
+    function group(title, items) {
+      if (!items.length) return;
+      nav.append(el("p", title));
+      for (const r of items) {
+        const button = el("button", r.name);
+        button.title = r.description;
+        button.tabIndex = -1;
+        button.onfocus = () => {
+          nav.querySelector('[tabindex="0"]')?.setAttribute("tabindex", "-1");
+          button.tabIndex = 0;
+        };
+        if (r === current) button.setAttribute("aria-current", "true");
+        button.onclick = () => {
+          if (current !== r) choose(r);
+          nav.querySelector("[aria-current]")?.removeAttribute("aria-current");
+          button.setAttribute("aria-current", "true");
+          if (narrow.matches || document.activeElement === search) detail();
+        };
+        nav.append(button);
+      }
+    }
+    if (query) group(`Reads · ${matches.length}`, matches);
+    else {
+      group("Try first", first.map((name) => reads.find((r) => r.name === name)).filter(Boolean));
+      group(
+        "More reads",
+        reads.filter((r) => !first.includes(r.name)),
+      );
+    }
+    if (!matches.length) nav.append(el("p", "No matching reads."));
+    else (nav.querySelector("[aria-current]") ?? nav.querySelector("button")).tabIndex = 0;
+    nav.scrollTop = 0;
+  }
+  search.oninput = catalog;
+  document.addEventListener("keydown", (event) => {
+    const target = event.target;
+    const key = event.key;
+    if (event.isComposing) return;
+    if (key === "/" && current && !target.matches("input,select")) browse();
+    else if (target === search && key === "Enter") $("nav button")?.click();
+    else if (key === "Escape" && target === search && search.value) return;
+    else if (key === "Escape" && current && target.closest("aside")) detail();
+    else if (["ArrowDown", "ArrowUp"].includes(key) && (target === search || target.closest("nav"))) {
+      const list = [search, ...document.querySelectorAll("nav button")];
+      list[list.indexOf(target) + (key === "ArrowDown" ? 1 : -1)]?.focus();
+    } else if (
+      (event.metaKey || event.ctrlKey || target.matches(".field input")) &&
+      key === "Enter" &&
+      current &&
+      $("main").clientWidth
+    )
+      run();
+    else return;
+    event.preventDefault();
+  });
+  function choose(read) {
+    stop();
+    current = read;
+    $("section").hidden = false;
+    $("h2").textContent = read.name;
+    $("#route").replaceChildren(el("b", "GET"), ` ${read.path}`);
+    $("#description").textContent = read.description;
+    for (const field of fields.values()) field.box.remove();
+    fields.clear();
+    const { required = [], properties = {} } = read.parameters;
+    for (const key of required) field(key);
+    if (["decisionHistory", "taskMessages"].includes(read.name) && properties.limit && !fields.has("limit"))
+      field("limit", "5");
+    update();
+    $("main").scrollTop = 0;
+  }
+  function hint(spec) {
+    if (spec.anyOf) return spec.anyOf.map(hint).join(" or ");
+    if ("const" in spec) return String(spec.const);
+    if (spec.type === "array") return spec.items.type + "[]";
+    return spec.enum ? "choice" : spec.type;
+  }
+  function field(key, value = "") {
+    const spec = current.parameters.properties[key];
+    const choices = spec.enum ?? (spec.type === "boolean" ? [true, false] : null);
+    const input = el(choices ? "select" : "input");
+    const box = el("div", undefined, "field");
+    const label = el("label", key);
+    const line = el("div");
+    const type = hint(spec);
+    label.append(span(" " + type));
+    input.id = label.htmlFor = "arg-" + key;
+    box.title = spec.description || "";
+    if (choices) {
+      input.add(new Option("Choose…", ""));
+      for (const item of choices) input.add(new Option(String(item), String(item)));
+    } else {
+      input.placeholder =
+        spec.description || (spec.type === "array" ? (spec.items.type === "integer" ? "[1, 2]" : '["path"]') : type);
+
+      input.size = ["string", "array"].includes(spec.type) ? 20 : 9;
+      if (["integer", "number"].includes(type)) input.inputMode = "decimal";
+    }
+    input.value = value;
+    input.autocomplete = "off";
+    input.required = true;
+    input.spellcheck = false;
+    input.oninput = update;
+    line.append(input);
+    if (!current.parameters.required?.includes(key)) {
+      const remove = el("button", "×");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Remove ${key}`);
+      remove.onclick = () => {
+        box.remove();
+        fields.delete(key);
+        update();
+        add.focus();
+      };
+      line.append(remove);
+    }
+    box.append(label, line);
+    add.before(box);
+    fields.set(key, { input, box, spec, choices });
+    return input;
+  }
+  add.onchange = () => {
+    if (add.value) {
+      field(add.value).focus();
+      update();
+    }
+  };
+  function parse({ input, spec, choices }) {
+    const raw = input.value;
+    if (!raw) throw Error("Enter a value.");
+    if (choices) return choices.find((item) => String(item) === raw);
+    if (spec.pattern && !new RegExp(spec.pattern).test(raw)) throw Error(`Expected ${spec.pattern}`);
+    if (spec.anyOf) {
+      if (spec.anyOf.some((s) => s.const === raw)) return raw;
+      spec = spec.anyOf.find((s) => !("const" in s));
+    }
+    if (spec.type === "integer" || spec.type === "number") {
+      const n = Number(raw);
+      if (!raw.trim() || !Number.isFinite(n) || (spec.type === "integer" && !Number.isSafeInteger(n)))
+        throw Error(`Expected ${spec.type}.`);
+      if (n < spec.minimum) throw Error(`Minimum: ${spec.minimum}`);
+      if (n > spec.maximum) throw Error(`Maximum: ${spec.maximum}`);
+      return n;
+    }
+    if (spec.type === "array") {
+      const list = JSON.parse(raw);
+      if (
+        !Array.isArray(list) ||
+        list.length < spec.minItems ||
+        !list.every((v) =>
+          spec.items.type === "integer"
+            ? Number.isSafeInteger(v) && !(v < spec.items.minimum)
+            : typeof v === spec.items.type,
+        )
+      )
+        throw Error("Expected " + hint(spec));
+      return list;
+    }
+    return raw;
+  }
+  // Keep the snippet and the request on one set of typed values. Escape HTML script terminators in literals.
+  const literal = (value) => JSON.stringify(value).replaceAll("<", "\\u003c");
+  function update() {
+    stop();
+    $("#feedback").textContent = "";
+    add.replaceChildren(new Option("+ Parameter", ""));
+    for (const [key, spec] of Object.entries(current.parameters.properties ?? {})) {
+      if (!fields.has(key)) add.add(new Option(`${key} · ${hint(spec)}`, key));
+    }
+    add.hidden = add.length === 1;
+    $("#parameters").hidden = add.hidden && !fields.size;
+    args = Object.create(null);
+    const json = current.result === "json";
+    snippet.replaceChildren(
+      span("const", "literal"),
+      json ? " data = " : " response = ",
+      span("await", "literal"),
+      " applePi.api.",
+      span(current.name, "method"),
+      "(",
+    );
+    if (fields.size) snippet.append("{ ");
+    let valid = true,
+      i = 0;
+    for (const [key, field] of fields) {
+      if (i++) snippet.append(", ");
+      snippet.append(key + ": ");
+      try {
+        const value = parse(field);
+        args[key] = value;
+        snippet.append(span(literal(value), typeof value === "string" ? "string" : "literal"));
+        field.input.setCustomValidity("");
+      } catch (error) {
+        field.input.setCustomValidity(error.message);
+        snippet.append(span("…", "error"));
+        valid = false;
+      }
+    }
+    if (fields.size) snippet.append(" }");
+    snippet.append(");");
+    if (!json)
+      snippet.append(
+        "\nif (!response.ok) {\n  await response.body?.cancel();\n  throw Error(`HTTP ${response.status}`);\n}\nconst reader = response.body?.getReader();\nconst chunk = await reader?.read();\nawait reader?.cancel();",
+      );
+    $("#copy").disabled = !valid;
+    tree.replaceChildren();
+    statusLine.textContent = valid
+      ? `Run to inspect ${json ? "JSON" : current.result}.`
+      : "Complete the parameters to run.";
+  }
+  $("#copy").onclick = () => {
+    // Clipboard API is restricted inside a sandbox. Leave a real selection on failure.
+    const selection = getSelection();
+    selection.selectAllChildren(snippet);
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {}
+    if (copied) selection.removeAllRanges();
+    $("#feedback").textContent = copied
+      ? "Copied · paste in an async function or module"
+      : "Selected — press ⌘C or Ctrl+C";
+  };
+  // Open a single path through the first record. Build siblings in batches, only on demand.
+  function inspect(value, key = "", open = 3) {
+    const prefix = span(key ? key + ": " : "", "key");
+    if (value === null || typeof value !== "object") {
+      const line = el("div", undefined, "leaf");
+      const long = typeof value === "string" && value.length > 600;
+      const text = span(
+        JSON.stringify(long ? value.slice(0, 600) + "…" : value),
+        typeof value === "string" ? "string" : "literal",
+      );
+      line.append(prefix, text);
+      if (long) {
+        const show = el("button", "Show more");
+        let end = 600;
+        show.onclick = () => {
+          end += 4096;
+          text.textContent = JSON.stringify(end >= value.length ? value : value.slice(0, end) + "…");
+          if (end >= value.length) show.remove();
+        };
+        line.append(show);
+      }
+      return line;
+    }
+    const array = Array.isArray(value);
+    const keys = array ? null : Object.keys(value);
+    const count = array ? value.length : keys.length;
+    const details = el("details"),
+      title = el("summary"),
+      children = el("div");
+    title.append(prefix, span(array ? `Array · ${count}` : `Object · ${count}`, "meta"));
+    if (!count) {
+      const line = el("div", undefined, "leaf");
+      line.append(prefix, span(array ? "[]" : "{}", "meta"));
+      return line;
+    }
+    details.append(title, children);
+    let i = 0;
+    const more = el("button");
+    function batch() {
+      const end = Math.min(i + 50, count);
+      more.remove();
+      while (i < end) {
+        const name = array ? String(i) : keys[i];
+        children.append(inspect(value[name], array ? name : JSON.stringify(name), i === 0 ? open - 1 : 0));
+        i++;
+      }
+      if (i < count) {
+        more.textContent = `Show more · ${count - i} left`;
+        children.append(more);
+      }
+    }
+    more.onclick = batch;
+    details.ontoggle = () => {
+      if (details.open && !i) batch();
+    };
+    details.open = open > 0 && count > 0;
+    return details;
+  }
+  function running(controller) {
+    active = controller;
+    $("#run span").textContent = active ? "Stop" : "Run";
+    $("#run").classList.toggle("stop", !!active);
+  }
+  function stop() {
+    if (!active) return;
+    active.abort();
+    running(null);
+    statusLine.textContent = "Stopped";
+  }
+  async function run() {
+    if (active) return stop();
+    for (const { input } of fields.values()) if (!input.reportValidity()) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    running(controller);
+    const start = performance.now();
+    const { name, result } = current;
+    tree.replaceChildren();
+    statusLine.textContent = result === "stream" ? "Waiting for first chunk…" : "Reading…";
+    try {
+      const data = await applePi.api[name](args, { signal });
+      if (signal.aborted) return;
+      let info = "JSON";
+      if (result === "json") tree.append(inspect(data));
+      else {
+        if (!data.ok) {
+          await data.body?.cancel();
+          throw Object.assign(Error(data.statusText || "Request failed"), { status: data.status });
+        }
+        const reader = data.body?.getReader();
+        const block = await reader?.read();
+        await reader?.cancel();
+        if (signal.aborted) return;
+        if (!block || block.done) info = "Empty response";
+        else {
+          const bytes = block.value.subarray(0, result === "bytes" ? 256 : 4096);
+          info = `First chunk · ${bytes.length} B shown · closed`;
+          const text =
+            result === "bytes"
+              ? Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ")
+              : new TextDecoder().decode(bytes);
+          tree.append(el("pre", text));
+        }
+      }
+      statusLine.textContent = `${info} · ${Math.round(performance.now() - start)} ms`;
+    } catch (error) {
+      if (signal.aborted) return;
+      statusLine.textContent = error.status ? `HTTP ${error.status}` : "Read failed";
+      tree.replaceChildren(el("div", error.message, "error"));
+      if (
+        error.body != null &&
+        error.body !== error.message &&
+        !(error.body.error === error.message && Object.keys(error.body).length === 1)
+      )
+        tree.append(inspect(error.body));
+    } finally {
+      if (active === controller) running(null);
+    }
+  }
+  $("#run").onclick = run;
+  window.addEventListener("pagehide", stop);
+  async function load() {
+    $("#retry").hidden = true;
+    $("#loading").textContent = "Loading reads…";
+    try {
+      if (!window.applePi?.api) throw Error("Open in an Apple Pi HTML app with applePi.api support.");
+      reads = (await applePi.api.list()).filter((r) => r.method === "GET").sort((a, b) => a.name.localeCompare(b.name));
+      if (!reads.length) throw Error("No reads available.");
+      const initial = reads.find((r) => r.name === "decisionHistory") ?? reads.find((r) => r.name === "state");
+      choose(initial ?? reads[0]);
+      catalog();
+      $("#loading").hidden = true;
+      if (initial && !$("#copy").disabled) run();
+    } catch (error) {
+      $("#loading").textContent = `Could not load the API. ${error.message}`;
+      $("#retry").hidden = false;
+    }
+  }
+  $("#retry").onclick = load;
+  load();
+</script>

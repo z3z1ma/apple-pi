@@ -10,6 +10,8 @@
   },
   "files": [
     "bin/",
+    "apps/api-explorer/API Explorer.html",
+    "apps/api-explorer/preview.webp",
     "apps/data-diff/Data diff.html",
     "apps/data-diff/preview.webp",
     "apps/github-reviews/Reviews.html",
