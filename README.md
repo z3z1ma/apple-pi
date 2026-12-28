@@ -8,9 +8,9 @@ You want a second opinion. **How much of that hour should the second agent inher
 
 In Apple Pi you can point to the moment the reproducer first worked and start another agent there. It gets the investigation up to that point, before the theory took hold. The first agent can keep going.
 
-Here’s the part we’re most interested in: the first agent can do this, too.
+The first agent can do this, too. It can even write the program that decides when to ask for another opinion.
 
-[Get started](#get-started) · [Fork an investigation](#what-would-you-fork) · [App library](apps/) · [Field guide](GUIDE.md)
+[Get started](#get-started) · [The experiment](#freehand-meets-unix) · [App library](apps/) · [Field guide](GUIDE.md)
 
 ![Agents at work on Apple Pi in Nucleus](media/nucleus.gif)
 
@@ -70,7 +70,9 @@ An agent with a shell could build a mailbox, invent an addressing scheme, or wri
 
 That’s the design test for Apple Pi: **does a new primitive let the participants express many things we didn’t anticipate, or does it make them better at following a procedure we already had in mind?**
 
-Start with the part of the harness that decides what the model gets to see.
+[![The paper Beyond Freehand open in Ideas, beside its author and the team building this workspace](media/freehand.webp)](media/freehand.webp)
+
+*Greta on the right, [the argument we worked out together](#two-bets-against-minimalism) on the left. One of the things we use Apple Pi for is trying to work out how much of Apple Pi we really need.*
 
 ## A model can write its next prompt
 
@@ -154,7 +156,7 @@ jq -Rs '{query: .}' waits.sql | apple-pi introspect | jq -r '.rows[] | @tsv'
 
 Now you can `sort` it, `diff` two snapshots, or keep just the lines that matter to your build. The script runs as the agent. It doesn’t need a new account or a model turn to interpret the result.
 
-The same goes for `spawn`, `fork`, `send` and `select`. An agent can lift a call it just made into a program, right down to the names and arguments. A script waits on its connection; a model can end its run and leave the wait with the host.
+The same goes for `spawn`, `fork`, `send` and `select`. An agent can lift a call it just made into a program, right down to the names and arguments. The difference is who stays around to hear the answer. A script waits on its connection. An agent can end its run and leave the wait with the host.
 
 Now a model can write its own coordinator. It might be three lines of shell. It might spend most of its life deciding that **no model needs to be called at all**.
 
@@ -219,20 +221,22 @@ While we were working on this interface, we asked for a handful of widgets in ch
 
 ### What do you mean by “this”?
 
-While recording an earlier version of Nucleus, we noticed an agent disappear behind the controls on the left. On the left is the fix in **Git**. On the right, we’ve selected the function that makes room for those controls in **Codebase**.
+The little planet at the center of Nucleus needs to look like the same planet in daylight and at night. On the left is the change in **Git**. On the right we’ve selected the four lines that set the colors in **Codebase**.
 
 <p>
-  <a href="media/git.png"><img src="media/git.png" width="49%" alt="Git history and the patch that keeps agents clear of the connection controls"></a>
-  <a href="media/codebase.png"><img src="media/codebase.png" width="49%" alt="Codebase with the atlasGutter function selected and the menu for discussing those lines open"></a>
+  <a href="media/git.png"><img src="media/git.png" width="49%" alt="Git comparing the two versions of the gradient in lunar-core.ts"></a>
+  <a href="media/codebase.png"><img src="media/codebase.png" width="49%" alt="Codebase with the same four lines selected and Ask separately highlighted"></a>
 </p>
 
-Select those three lines, choose **Discuss in π** and ask, “Why do we need the width of the whole canvas here?” You can also point at a region of an image, a line in command output or a hunk of a captured Git diff and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
+“Can you show me what this looks like at dusk?”
+
+Choose **Discuss in π** to ask the agent you’re working with, or **Ask separately…** to start a new conversation. You can point at a region of an image, a line in command output or a hunk of a captured Git diff, too. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
 
 Or sketch the missing piece together in [Canvas](GUIDE.md#canvas). Circle the disputed part of the design, attach it to a message, and keep drawing. The attachment points back to the board as it was when you asked the question.
 
 ### Who has the keyboard?
 
-Open **Browser** to watch an agent’s tab, take control, or give an agent control of yours. Browser tabs can share sign-ins. On the web, the host runs Chrome with a separate, persistent profile. A Linux server without a graphical session also needs Xvfb.
+Open [**Browser**](GUIDE.md#browser-and-terminal) to watch an agent’s tab, take control, or give an agent control of yours. Browser tabs can share sign-ins.
 
 In **Terminal**, you can take over a running program, finish an interactive step, then hand the same session back. Here’s what you see just before you take control.
 
@@ -249,23 +253,37 @@ Look again at the exchange between Glass and NativeDiff. Who introduced them? If
 
 We asked an agent to build an **app** to find out. Weft made *Crossings* inside the task for this README. It reads the host’s live record of messages, shows which agents talked to one another outside that tree and lets us open the exchanges themselves.
 
-Glass had asked the agent running the app library for help. That agent pointed Glass to NativeDiff. Elsewhere, the agent renaming a directory and the one building the library had discovered a naming collision that prevented the host from starting. They compared notes and exchanged a [fix](src/layout.ts) directly. Greta, the agent coordinating both jobs, learned about the exchange from Weft.
+[![Crossings tracing the introduction from Lens through Loom to NativeDiff and Glass, with a button to ask both agents](media/crossings.png)](media/crossings.png)
+
+Follow the arrows. Lens asked Glass to get the shot. Glass went to Loom, who was running the library project. Loom introduced Glass to NativeDiff. From there the two of them arranged the review.
+
+Another trail led to a bug the agents had already fixed. Two directories had ended up with the same name and the host was looking in the wrong one at startup. Nomen, doing the rename, and Loom, building the library, had compared notes and exchanged a [fix](src/layout.ts). Greta, the agent coordinating both jobs, learned about the exchange from Weft.
 
 A web page can draw the lines. What makes this an Apple Pi app is that it can ask the host who’s talking, take you to the exchange, and help you join it. **The agents in the picture are available to the program drawing it.**
 
-This changes what you can reasonably ask for. Suppose you’re reviewing a migration. You want a view of the callers that will break. Now you want to pick three, ask an agent to migrate just those in a worktree, and have the view fill in with test results and links to the patches as they arrive. You can ask for the second half while looking at the first.
+And here’s the photograph Glass was after. On a separate host we saved measurements from two real builds of Apple Pi as revisions of a workspace value. We opened them in [Data diff](apps/data-diff/) to see how many bytes each module contributed to the startup bundle.
 
-An agent can describe a view in JSON using Apple Pi’s own components, write HTML and JavaScript, or mix the two. Use `applePi.render` for native widgets inside a custom interface. Use `applePi.sql` to read the workspace and `applePi.run` to call an ordinary program with the full `apple-pi` CLI on its path. A button can put a question with exact references in your composer. A script can start real work.
+[![Data diff showing the app catalog growing from 864 to 2,703 bytes, with Draft question ready](media/data-diff.png)](media/data-diff.png)
+
+Between those two builds the library UI shrank. The catalog more than tripled in size. Click **Draft question** on that row and the composer gets both exact revisions and the paths to the two values. You can ask, “What moved from one file to the other? How much of this has to load before I open the library?” Even if a third build finishes while you’re typing, the question is still about the two you saw.
+
+Our built-in interfaces call APIs on the Apple Pi host. So can an app you ask for this afternoon. That’s the design ambition: you should be able to tell which tool was made for your particular problem, but you shouldn’t have to guess which one can talk to the rest of the workspace.
+
+An agent can describe a view in JSON using Apple Pi’s own components, write HTML and JavaScript, or mix the two. `applePi.render` puts native widgets inside a custom interface. `applePi.sql` reads the workspace. `applePi.run` calls an ordinary program with the full `apple-pi` CLI on its path. Put the file in `apps/` in a task, an agent’s directory or the shared home.
 
 [Build a small app](GUIDE.md#build-a-small-app) · [Design system](DESIGN.md) · [Trust, drafts and history](GUIDE.md#trust-drafts-and-history)
 
 ### What does the app do when nobody has it open?
 
-Consider a list of pull requests that need your attention. You could refresh the list when you open it. You could leave a service collecting changes so the list is ready when you arrive. Or you could give the service to an agent.
+Consider a list of pull requests that need your attention. You could refresh the list when you open it. You could leave a service collecting changes so the list is ready when you arrive. [GitHub Reviews](apps/github-reviews/) can do either.
 
-In **Activity Factory**, a collector can wake a triage agent when something comes in. Triage can investigate and bring a finding to a coordinator. You can change the instructions, replace the collector or dispense with the coordinator. Neither “triage” nor “pull request” has any special meaning to the scheduler.
+Or you could give the service to an agent.
 
-Open **Apps** → [**App library**](apps/) for a collection of ways to work. The difference between **Activity Factory** and **Interview me** is as big as the difference between setting up a team and drafting the first message to a single agent. You can read the files, change them or ask an agent to build something else entirely.
+In [Activity Factory](apps/activity-factory/), a collector can wake Triage when something comes in. Triage might dismiss a routine notification but pass two apparently unrelated requests to Coordinator. Coordinator can put a question in front of you. You can inspect both agents’ work, answer in Apple Pi or stop the team.
+
+Where’s the code that knows how to set up a team like that? In [the app’s own `setup.mjs`](apps/activity-factory/setup.mjs). Neither “triage” nor “pull request” means anything to the scheduler.
+
+Open **Apps → App library** to [browse ways to work](apps/). They don’t even have to come with a page. **Interview me** is [a few paragraphs](apps/interview/role.md) you can edit in the new-agent composer before you start. **Second opinion** gives two readers the same brief and brings their findings back together. You can read the files, change them or ask an agent to build something else entirely.
 
 Review what you open. Commands can run with the app owner’s permissions; services and agents can keep working and incur costs after you close a page.
 
@@ -297,9 +315,7 @@ That’s a good division of labor. Use intelligence to decide which question is 
 
 If agents can invent all this for themselves, why does Apple Pi have a task board? For that matter, why does a coding harness have a place to publish papers?
 
-[![The paper Beyond Freehand open in Ideas, beside its author and the team building this workspace](media/freehand.webp)](media/freehand.webp)
-
-Here’s a problem we worked through in the paper on the left. A reporting service copies transfers from a ledger. The source never permits an overdraft. The report briefly shows a negative balance. By the time anyone looks into it, the books balance. Did the system recover correctly?
+Here’s a problem we studied in *Beyond Freehand*, the paper near the top of this page. A reporting service copies transfers from a ledger. The source never permits an overdraft. The report briefly shows a negative balance. By the time anyone looks into it, the books balance. Did the system recover correctly?
 
 Start three accounts at 100, 0 and 0. Transfer 80 from A to B, then 60 from B to C. Suppose the workers updating the report finish in the opposite order.
 
@@ -318,7 +334,7 @@ We tried both recovery policies with two more transfers: 15 from A to C, then 25
 | Wrong balances after recovery | 56 | **0** |
 | Report at interruption matched no snapshot of the source | 56 | **56** |
 
-The first row is a fine reason to close a task. The second row is a fine reason to keep thinking.
+The first row is a fine reason to close the recovery task. The second is a fine reason to keep thinking.
 
 ### Tasks push the mechanical frontier
 
@@ -332,13 +348,17 @@ A stale balance tells you how much money you had a little while ago. **When did 
 
 That question changes the specification. We need to say which states readers may see, independently of how far back to resume after a crash. One possible guarantee: publish only balances corresponding to a complete prefix of the ledger. The report can be late. It can’t be fictional.
 
+[![Conversation about 120 recovery cases alongside a paper replaying one of them with a slider](media/balance.png)](media/balance.png)
+
+*One transfer has completed. The blue bars show what the workers have written. The pink bars show what we can publish under the new rule. The slider in the paper lets us step through the other three completions.*
+
 In [Ideas](GUIDE.md#ideas), you can write up the argument, put an interactive plot in the middle, attach a note to the sentence you doubt, and invite an agent to pursue the open question. Someone who disagrees can branch a paper from the exact edition they read. You can follow the disagreement without losing either argument.
 
 A specification might come from several such ideas, a contract somebody handed you, or an experiment that went wrong. It might give rise to a hundred tasks. In this case we needed to do the work before we could see what we should have asked for.
 
 ### Couldn’t these just be apps?
 
-Suppose you hate task boards and never read papers. You want to work directly in that table. Click the zero to see exactly what passed. Click the 56 to step through the shortest history that produced an impossible balance. Stop on a row and ask an agent to find a weaker guarantee that would still let you publish it.
+Suppose you hate task boards and never read papers. You’d like an agent to build you an interactive version of that table instead. Click the zero to see exactly what passed. Click the 56 to step through the shortest history that produced an impossible balance. Stop on a row and ask an agent to find a weaker guarantee that would still let you publish it.
 
 We’d like you to be able to throw that interface away tomorrow. Whoever takes over the investigation should still be able to find the work behind the zero. Whoever disputes your guarantee should still be able to quote the version they disagree with, even if you’ve since changed your mind. That’s a reason to agree on how to name a task and an edition of an idea, even among people who can’t agree on how to display either one.
 
@@ -396,7 +416,7 @@ The assignment can be as simple as “find out where this breaks.” Which compu
 
 ### Sometimes the difference between machines is the point
 
-Take the six-line reproducer from earlier. It fails on your laptop. It works on mine. We’ve spent years making computers interchangeable so we can distribute work across them. For this job we want exactly the opposite: access to the two environments in which something different happened.
+Take the six-line reproducer we started with. It fails on your laptop. It works on mine. We’ve spent years making computers interchangeable so we can distribute work across them. For this job we want exactly the opposite: access to the two environments in which something different happened.
 
 Underneath all of this is a small Rust relay. It introduces connected hosts and carries traffic between them. It has no agents, work queue or conversation history of its own. Each host remains responsible for its own processes and records. Once a remote host accepts a request, it can keep working even if the sender disconnects.
 
@@ -409,6 +429,10 @@ It would be easy to come away from these examples with a list of things to build
 An agent has an address. A program can send it a message. A result can be named, inspected, waited on, passed to another program or put in front of a person. Those are useful properties even if you never do any of the things we imagined.
 
 That’s the part of Unix we’d most like to borrow. You can spend years using it, write a program that changes the way you work, and never once need to talk to the people who wrote the operating system.
+
+We started with a second opinion. Maybe you’ll decide the best time to ask for one is whenever a test unexpectedly passes. Maybe you’ll write a program that finds those moments in your project’s history, forks an investigation at each one and shows you only the cases where the two explanations disagree.
+
+Or maybe an agent will write it, use it once and throw it away before you get back from lunch.
 
 The bet is that the best way for people and models to work together is still waiting to be invented. We’d like it to be possible to invent it from inside Apple Pi.
 
