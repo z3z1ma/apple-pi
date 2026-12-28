@@ -1,20 +1,44 @@
 # App library
 
-In **Apps → App library**, select a preview to see what the app does and what it will put in the shared home. A host owner can add and remove bundled apps. Browsing doesn’t run them. **Open** goes through the same source review and trust controls as any other HTML app.
+Open **Apps → App library** as a host owner. Try **Activity Factory** to see how an inbox can turn into a working team. Or choose **Interview me** to start with nothing more than a good first question.
 
-| App | Try it | Requirements |
-| --- | --- | --- |
-| [Data diff](data-diff/) | Match two snapshots by service name instead of position. Inspect the field that changed from a string to a number. | Runs in the page. The bundled version doesn’t store or send your inputs. |
-| [GitHub Reviews](github-reviews/) | In Demo, find the pull request that changed after your review and snooze it. | Node.js 26+ on the host PATH. Snapshot and Live also use the host’s authenticated `gh` and share private metadata. Live starts a polling service. |
+![Six ways to work, with Activity Factory showing how a review request became a question for a person](../media/library.png)
 
-## What gets added
+_Activity Factory sample preview in the App library. No agents are running for the sample._
 
-An app is a copy, not a link to the checkout. Apple Pi won’t install over an existing app, script directory or service, or adopt a manual install. It keeps a receipt in the app history database. Host upgrades don’t replace your copy. If the bundled version changes, the library will say so. To update, remove and add the page again, or restore Reviews from its saved data.
+## Choose a starting point
 
-Use **Remove** in the library. A local edit blocks removal: copy or move it aside first. With a modified page or script you can still stop an unchanged polling service. Never move a service to another visible executable name in `services/`: it would run there, too. After an interrupted change, refresh the library. Remove an incomplete installation before trying again. Erasing Reviews data is a separate action; it doesn't remove host history, revoke credentials or stop agents.
+| If you want to… | Try this |
+| --- | --- |
+| Catch the important changes without reading every update | [Activity Factory](activity-factory/): follow one sample from Triage to Coordinator. Set up a team to take local notes or read GitHub activity. Questions arrive in **Decisions**. |
+| Test a plan against two independent readings | [Second opinion](second-opinion/): give two agents one brief. Check the lines they cite and record what would change your mind. |
+| Find a review that needs another pass | [GitHub Reviews](github-reviews/): try the demo, then choose a one-time read or ongoing sync. A new commit can bring a snoozed request back. |
+| Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
+| Turn a rough idea into a brief | [Interview me](interview/role.md): edit the first message, add your idea and have an agent interview you one decision at a time. |
+| Recover the reasoning behind a choice | [Decision trail](decision-trail/role.md): give the agent a task or decision number. Ask for the dissent as well as the outcome. |
 
-## Adding a page to this repository
+**Draft message** opens the normal new-agent composer. Choose a model and working directory, attach context or change the instructions. Nothing is installed. Sending starts a model run.
 
-Most apps don’t need to be bundled. To make a shared tool for your own host, put it directly in the shared `apps/` directory.
+**Add to Apps** copies a page to `shared/apps/` and any supporting scripts to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. Scripted examples need Node.js 26+ on the host PATH. GitHub connections use the host's authenticated `gh`.
 
-For a bundled, self-contained page, put the HTML and a real, synthetic-data `preview.webp` (850 × 500) in `apps/<id>/`. Give it a unique, stable filename. Add the page and preview paths to `files` in [package.json](../package.json) and describe the app in the [catalog](../src/core/app-library.ts). No installer or tool definition is needed. Don’t bundle credentials, personal data or live configuration. For a tool with side effects, explicitly design setup, consent, stopping and recovery; the library never runs an installer supplied by a workspace file.
+Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges. Closing a page doesn't stop agents or services.
+
+## Stop, change or remove a copy
+
+Pause the team or stop polling in the app first. If you can't trust the page anymore, open its entry in **App library** instead. **Stop service** can unregister an unchanged shared service without running the app. For Activity Factory, stop both named agents and move the collector out of Triage's `services/` directory. Follow **Stop without opening the app** for recovery. Never just rename an executable inside `services/`: it may run under the new name.
+
+**Remove** deletes the recorded page and scripts, not your data, decisions, history or independent agents. Move edited files aside to keep them. After an interruption, refresh and remove any incomplete copy before adding again. Host upgrades don't overwrite installed copies. To pick up a new version, remove and add again. The library doesn't adopt a manual installation.
+
+## Make another one
+
+You don't need a catalog entry. Put a JSON or HTML app in the `apps/` directory of a workspace, task or agent. A shared page can call an ordinary script like this:
+
+```js
+const inbox = await applePi.run("node activity-factory/setup.mjs", [], { action: "status" });
+```
+
+The command starts in the home containing `apps/`. The object arrives as JSON on stdin. Write the result to stdout. The full `apple-pi` CLI is on PATH with the app owner's identity. [Activity Factory's setup](activity-factory/setup.mjs) uses it to start two agents and give one a service. [Second opinion](second-opinion/setup.mjs) reserves a brief in workspace state before it spends anything. `setup.mjs` is a naming convention, not an automatic installer.
+
+For a bundled entry, add the files to `apps/<id>/` here, the [catalog](../src/core/app-library.ts) and `files` in [package.json](../package.json). Use a stable page filename, simple lowercase script names and a `preview.webp` captured with sample data. A role needs only `role.md`. Keep credentials and live data out of the bundle.
+
+For background work, show the scope and cost before starting. Claim `<id>/.active` exclusively before starting work, recheck that setup is still installed and release the file only after stopping. Library removal claims the same file. A shared service can use its exact executable bytes as the marker for emergency stop. Provide a recovery path that doesn't require trusting a broken page.

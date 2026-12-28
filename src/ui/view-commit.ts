@@ -8,7 +8,14 @@ import { viewRef, type Proposal } from "./views/host.tsx";
 export const grants = (act: Proposal) =>
   act.operation === "record" && /^(allows|revokes)-acts$/.test(String(act.params.relation));
 const unknown = "Outcome unknown. Check the host record before removing this step. It won’t run again.";
-export const checking = (act: Act) => ({ ...act, refused: unknown, uncertain: true });
+// The replay guard is not a refusal while a sender still owns the draft.
+export function checking(act: Act) {
+  const pending = { ...act, uncertain: true };
+  delete pending.refused;
+  return pending;
+}
+export const actRefusal = (act: Act, sending: boolean) =>
+  act.refused ?? (act.uncertain && !sending ? unknown : undefined);
 export async function commitViewAct(act: Act) {
   if (act.uncertain) return { error: unknown, uncertain: true };
   if (!canPropose(act.operation)) return { error: "This action is no longer available. Remove it from the draft." };

@@ -1,16 +1,41 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
 // Keep file operations in this install's directory even if it's moved during a sync.
-process.chdir(import.meta.dirname);
+if (!lstatSync("github-reviews").isDirectory()) throw Error("Expected a local github-reviews folder");
+process.chdir("github-reviews");
+if (process.cwd() !== import.meta.dirname) throw Error("Open the installed copy of Reviews.");
+
+export function local(path) {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (info && (!info.isFile() || info.nlink !== 1)) throw Error(`Check linked or irregular file: ${path}`);
+  return info;
+}
+
+// No lock contents are needed. Process death, including host cancellation,
+// releases a writer or watcher without leaving a stale PID to recover.
+export function acquire(name) {
+  const path = `${name}.sqlite`;
+  for (const suffix of ["", "-journal", "-shm", "-wal"]) local(path + suffix);
+  const lock = new DatabaseSync(path, { timeout: 5000 });
+  try {
+    lock.exec("BEGIN IMMEDIATE");
+    return lock;
+  } catch {
+    lock.close();
+    throw Error("Another operation is still running. Try again shortly.");
+  }
+}
+
 const file = "desk.json";
 function load() {
   try {
+    local(file);
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
-    throw Error("Review snapshot unavailable. Check the app library.");
+    throw Error("Review snapshot unavailable. Reopen Reviews.");
   }
 }
 function read(instance) {
@@ -23,18 +48,21 @@ const key = (p) => `${p.repo}#${p.number}`;
 // Serialize the service and concurrent desk actions, including across crashes.
 // The JSON rename is the only commit point. No GitHub call under the lock.
 function change(instance, edit) {
-  const lock = new DatabaseSync("writer.sqlite", { timeout: 5000 });
+  const lock = acquire("writer");
   try {
-    lock.exec("BEGIN IMMEDIATE");
     const desk = read(instance);
     edit(desk);
-    // A previous writer may have died before renaming. Never follow its temporary path.
-    rmSync(file + ".next", { force: true });
-    writeFileSync(file + ".next", JSON.stringify(desk), { mode: 0o600, flag: "wx", flush: true });
-    renameSync(file + ".next", file);
+    save(desk);
   } finally {
     lock.close();
   }
+}
+
+export function save(desk) {
+  // A previous writer may have died before renaming. Never follow its temporary path.
+  if (local(file + ".next")) rmSync(file + ".next");
+  writeFileSync(file + ".next", JSON.stringify(desk), { mode: 0o600, flag: "wx", flush: true });
+  renameSync(file + ".next", file);
 }
 
 const query = `query($search:String!, $login:String!, $cursor:String){
@@ -52,7 +80,9 @@ const query = `query($search:String!, $login:String!, $cursor:String){
  }
 }`;
 
-function fetchPage(login, qualifier, cursor) {
+function fetchPage(login, qualifier, cursor, deadline) {
+  const remaining = Math.floor(deadline - performance.now());
+  if (remaining <= 0) throw Error("Timed out");
   const search = `is:open is:pr -author:@me ${qualifier}:@me sort:updated-desc`;
   const args = [
     "api",
@@ -69,7 +99,8 @@ function fetchPage(login, qualifier, cursor) {
   if (cursor) args.push("-f", `cursor=${cursor}`);
   const { data, errors } = JSON.parse(
     execFileSync("gh", args, {
-      timeout: 45000,
+      timeout: Math.min(45000, remaining),
+      killSignal: "SIGKILL",
       maxBuffer: 4194304,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -121,12 +152,12 @@ function mergePR(prs, node, qualifier) {
 }
 
 // Track completeness per query, independently of overlaps between queries.
-function collectQueue(login, qualifier, prs) {
+function collectQueue(login, qualifier, prs, deadline) {
   let cursor = null;
   let partial = false;
   const ids = new Set();
   for (let page = 0; page < 10; page++) {
-    const result = fetchPage(login, qualifier, cursor);
+    const result = fetchPage(login, qualifier, cursor, deadline);
     for (const node of result.nodes) {
       if (!node?.repository || !node.headRefOid) partial = true;
       else ids.add(mergePR(prs, node, qualifier));
@@ -140,9 +171,10 @@ function collectQueue(login, qualifier, prs) {
 
 function fetchDesk(login) {
   const prs = new Map();
+  const deadline = performance.now() + 120000;
   let partial = false;
   for (const qualifier of ["user-review-requested", "reviewed-by", "review-requested"]) {
-    if (collectQueue(login, qualifier, prs)) partial = true;
+    if (collectQueue(login, qualifier, prs, deadline)) partial = true;
   }
   const order = ["requested", "return", "team", "watching", "draft"];
   return {
@@ -181,35 +213,37 @@ function collect(login, onFailure) {
   } catch (error) {
     const mismatch = error.message === "account";
     const reason = mismatch
-      ? "The gh account has changed. Switch back to the account shown above."
+      ? "The gh account doesn’t match. Check the username and the active account on the host."
       : "GitHub sync failed. Check gh authentication, organization access, network and rate limits.";
-    console.error(reason);
-    onFailure(reason, mismatch ? 2 : 1);
+    onFailure(reason);
     return null;
   }
 }
 
-function sync(instance, once) {
+function sync(instance) {
   const { login, mode, syncedAt } = read(instance);
   if (mode === "demo") throw Error("Demo is offline");
-  const result = collect(login, (reason, code) => {
+  const result = collect(login, (reason) => {
+    console.error(reason);
     change(instance, (d) => {
       if (d.syncedAt === syncedAt) d.error = reason;
     });
-    if (once) process.exitCode = code;
   });
   if (!result) return;
   change(instance, (d) => {
-    if (d.syncedAt !== syncedAt) return; // Another poll already completed.
-    const old = new Map(d.prs.map((p) => [key(p), p]));
-    for (const p of result.prs) {
-      const prior = old.get(key(p));
-      const keep = prior?.head === p.head && !(p.direct && !prior.direct) && !(prior.draft && !p.draft);
-      p.seen = keep && prior.seen;
-      p.snoozedUntil = keep ? prior.snoozedUntil : null;
-    }
-    Object.assign(d, result);
+    if (d.syncedAt === syncedAt) merge(d, result);
   });
+}
+
+function merge(d, result) {
+  const old = new Map(d.prs.map((p) => [key(p), p]));
+  for (const p of result.prs) {
+    const prior = old.get(key(p));
+    const keep = prior?.head === p.head && !(p.direct && !prior.direct) && !(prior.draft && !p.draft);
+    p.seen = keep && prior.seen;
+    p.snoozedUntil = keep ? prior.snoozedUntil : null;
+  }
+  Object.assign(d, result);
 }
 
 function githubURL(mode, p, action, from) {
@@ -324,41 +358,45 @@ function demo() {
   return { syncedAt: ago(0), error: null, partial: false, prs };
 }
 
-const [, , command, arg, login, instance] = process.argv;
-switch (command) {
-  case "prepare": {
-    if (!["demo", "snapshot", "live"].includes(arg) || !/^[-\w]+$/.test(login ?? "") || !instance)
-      throw Error("Expected mode, GitHub login and install ID");
-    const data =
-      arg === "demo"
-        ? demo()
-        : collect(login, (_, code) => {
-            process.exitCode = code;
-          });
-    if (data) console.log(JSON.stringify({ mode: arg, login, instance, ...data }));
-    break;
-  }
-  case "act":
-    try {
-      act(JSON.parse(readFileSync(0, "utf8")));
-    } catch (error) {
-      console.error(error.message);
-      process.exitCode = 1;
-    }
-    break;
-  case "sync":
-    sync(load().instance, true);
-    break;
-  case "watch": {
-    const d = read(arg);
+// Setup can also refresh a saved snapshot without losing local triage.
+export function populate(desk) {
+  const result =
+    desk.mode === "demo"
+      ? demo()
+      : collect(desk.login, (reason) => {
+          throw Error(reason);
+        });
+  merge(desk, result);
+}
+
+async function watch(instance) {
+  const lock = acquire("watch");
+  try {
+    const d = read(instance);
     if (d.mode !== "live") throw Error("Not a live desk");
     const interval = 600000;
     await delay(Math.max(0, Math.min(interval, Date.parse(d.syncedAt) + interval - Date.now())));
-    for (;;) {
-      sync(arg, false);
+    while (
+      local(".active") &&
+      local("../services/github-reviews") &&
+      readFileSync(".active", "utf8") === readFileSync("../services/github-reviews", "utf8")
+    ) {
+      sync(instance);
       await delay(interval);
     }
+  } finally {
+    lock.close();
   }
-  default:
-    throw Error("Expected prepare, sync, watch or act");
+}
+
+if (import.meta.main) {
+  try {
+    const [, , command, instance] = process.argv;
+    if (command === "act") act(JSON.parse(readFileSync(0, "utf8")));
+    else if (command === "watch") await watch(instance);
+    else throw Error("Expected watch or act");
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

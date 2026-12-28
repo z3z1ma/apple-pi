@@ -1,0 +1,233 @@
+// A private, local inbox. Host mail is the transport; SQLite owns review state.
+import { randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export const home = join(import.meta.dirname, "..");
+const data = join(home, "activity-factory-data");
+export const marker = join(import.meta.dirname, ".active");
+export const stat = (path) => lstatSync(path, { throwIfNoEntry: false });
+export class Refusal extends Error {}
+export function check(ok, message = "Activity data changed. Refresh and check the installation.") {
+  if (!ok) throw new Refusal(message);
+}
+export function directory(path, create = false) {
+  if (!stat(path) && create) mkdirSync(path, { mode: 0o700 });
+  check(stat(path)?.isDirectory(), "Missing or linked Activity directory. Check the installation.");
+}
+export function regular(path) {
+  const info = stat(path);
+  if (info) check(info.isFile() && info.nlink === 1, "Linked or irregular Activity file. Check the installation.");
+  return info;
+}
+export function bytes(path) {
+  const info = regular(path);
+  if (!info) return null;
+  check(info.size < 16384);
+  return readFileSync(path, "utf8");
+}
+export const uuid = (s) => typeof s === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(s);
+export function text(value, limit) {
+  check(
+    typeof value === "string" && value.trim() && value.length <= limit && !value.includes("\0"),
+    `Enter 1–${limit} characters.`,
+  );
+  return value.trim();
+}
+export const iso = (time = Date.now()) => new Date(time).toISOString();
+
+function database(name) {
+  const path = join(data, name);
+  for (const suffix of ["", "-journal", "-shm", "-wal"]) regular(path + suffix);
+  const db = new DatabaseSync(path, { timeout: 5000 });
+  db.exec("PRAGMA trusted_schema=OFF");
+  return db;
+}
+
+// Keep the process lock separate: setup must durably save intermediate steps,
+// including a partial pair of agent IDs, while excluding a concurrent pause.
+export function open(create, exclusive) {
+  if (!stat(data) && !create) return null;
+  directory(data, create);
+  const mutex = exclusive ? database("setup.sqlite") : null;
+  mutex?.exec("BEGIN IMMEDIATE");
+  const path = join(data, "ledger.sqlite");
+  if (!regular(path) && !create) return null;
+  const db = database("ledger.sqlite");
+  db.mutex = mutex; // Keep the lock alive for the lifetime of this connection.
+  if (create)
+    db.exec(`
+    BEGIN IMMEDIATE;
+    CREATE TABLE IF NOT EXISTS installation(id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS items(
+      seq INTEGER PRIMARY KEY, source TEXT NOT NULL, event TEXT NOT NULL, revision TEXT NOT NULL,
+      title TEXT NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL,
+      batch TEXT, review TEXT, note TEXT, receipt INTEGER, question TEXT,
+      UNIQUE(source,event,revision)
+    ) STRICT;
+    COMMIT;`);
+  return db;
+}
+export function atomic(db, work) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+export function load(db) {
+  const row = db?.prepare("SELECT config FROM installation WHERE id=1").get();
+  if (!row) return null;
+  const c = JSON.parse(row.config);
+  check(
+    uuid(c.team) &&
+      uuid(c.version) &&
+      uuid(c.grant) &&
+      [c.triage, c.coordinator].every((id) => id === null || uuid(id)),
+  );
+  return c;
+}
+export function save(db, c) {
+  db.prepare("INSERT OR REPLACE INTO installation VALUES(1,?)").run(JSON.stringify(c));
+}
+export const approval = ({ team, grant, account, start, until }) =>
+  JSON.stringify({ team, grant, account, start, until });
+export function active(c) {
+  return c?.state === "active" && iso() >= c.start && iso() < c.until && bytes(marker) === approval(c);
+}
+export function insert(db, source, { id, revision, title, kind, at }) {
+  db.prepare(`INSERT INTO items(source,event,revision,title,kind,at) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(source,event,revision) DO NOTHING`).run(source, id, revision, title, kind, at);
+}
+
+// A batch is offered only once per grant. Pause/start re-offers unfinished
+// reviews. A completed batch has at most one handoff, even across retries.
+export function offer(db, c) {
+  if (c.wakes >= 12) return;
+  const batch = randomUUID();
+  const { changes } = db
+    .prepare(`UPDATE items SET batch=? WHERE seq IN
+    (SELECT seq FROM items WHERE batch IS NULL ORDER BY seq LIMIT 10)`)
+    .run(batch);
+  if (changes) {
+    c.wakes++;
+    return batch;
+  }
+}
+const follow = "review IN ('ask','consider')";
+export function needsRecovery(db, c, pi) {
+  // Stop may have landed after acceptance but before storing the receipt.
+  // Repair that window before deciding whether Coordinator needs a wake.
+  const missing = db.prepare(`SELECT DISTINCT batch FROM items WHERE ${follow} AND receipt IS NULL`).all();
+  for (const { batch } of missing) {
+    check(uuid(batch));
+    const { rows } = pi("introspect", {
+      query: `SELECT m.id FROM messages m JOIN deliveries d ON d.message_id=m.id WHERE m.sender_id=? AND m.send_id=? AND d.trajectory_id=?`,
+      params: [c.triage, `activity:${batch}`, c.coordinator],
+    });
+    if (rows.length) delivered(db, batch, rows[0][0]);
+  }
+  return !!db.prepare(`SELECT 1 FROM items WHERE ${follow} AND receipt IS NOT NULL AND question IS NULL`).get();
+}
+export function route(db, c, pi) {
+  const next = db.prepare(`SELECT batch FROM items WHERE ${follow} AND receipt IS NULL ORDER BY seq LIMIT 1`).get();
+  if (!next) return;
+  const { batch } = next;
+  check(uuid(batch));
+  const result = pi("send", {
+    to: [c.coordinator],
+    wake: true,
+    id: `activity:${batch}`,
+    message: `Activity handoff ${batch}. Assess pending items via the local queue. No work authorized.`,
+  });
+  check(result.status === "accepted" && Number.isSafeInteger(result.id), "Coordinator delivery unconfirmed.");
+  delivered(db, batch, result.id);
+}
+function delivered(db, batch, receipt) {
+  db.prepare(`UPDATE items SET receipt=? WHERE batch=? AND ${follow} AND receipt IS NULL`).run(receipt, batch);
+}
+
+export function review(db, input, caller, pi) {
+  // Reserve the question locally before calling elicit, which has no retry
+  // key. An uncertain publication is visible, never retried automatically.
+  const result = atomic(db, () => {
+    const c = load(db);
+    check(active(c) && [c.triage, c.coordinator].includes(caller), "No active Activity assignment.");
+    const triage = caller === c.triage;
+    const pending = triage
+      ? "review IS NULL AND batch IS NOT NULL"
+      : `${follow} AND receipt IS NOT NULL AND question IS NULL`;
+    const batch = db.prepare(`SELECT batch FROM items WHERE ${pending} ORDER BY seq LIMIT 1`).get()?.batch;
+    if (!batch) return { items: [] };
+    const items = db
+      .prepare(
+        `SELECT seq,source,title,kind,at,review,note,receipt FROM items WHERE ${pending} AND batch=? ORDER BY seq`,
+      )
+      .all(batch);
+    if (input.action === "next") return { items, batch };
+    const rows = input.rows;
+    check(
+      input.action === "record" && input.batch === batch && Array.isArray(rows) && rows.length === items.length,
+      "Re-read the pending batch.",
+    );
+    rows.forEach((row, i) => {
+      check(row.seq === items[i].seq, "Use the exact sequence numbers in order.");
+      if (triage) {
+        check(["ask", "consider", "pass"].includes(row.review));
+        db.prepare("UPDATE items SET review=?,note=? WHERE seq=?").run(row.review, text(row.note, 300), row.seq);
+      } else {
+        db.prepare("UPDATE items SET question=? WHERE seq=?").run(text(row.question, 500), row.seq);
+      }
+    });
+    if (triage) return { recorded: rows.length };
+    return { recorded: rows.length, receipt: items[0].receipt, grant: c.grant };
+  });
+  if (!result.receipt) return result;
+  const c = load(db);
+  check(active(c) && c.grant === result.grant);
+  const { ref } = pi("elicit", {
+    title: "Activity · What should happen next?",
+    description:
+      "Coordinator’s assessment of unverified activity. Your answers record preferences only. No work, messages or changes will be started.",
+    refs: [`message:${result.receipt}`],
+    fields: input.rows.map(({ seq, question }) => ({
+      id: `item_${seq}`,
+      kind: "text",
+      label: `Activity #${seq}`,
+      description: question,
+      required: true,
+    })),
+  });
+  return { recorded: result.recorded, ref };
+}
+
+// Never copy human answers into the inbox. Only the host can resolve a
+// decision. The handoff message links the two even after a lost CLI reply.
+export function inbox(db, c, pi, before, questions) {
+  db.exec("CREATE TEMP TABLE IF NOT EXISTS decisions(receipt INTEGER PRIMARY KEY,decision INTEGER,answer TEXT)");
+  if (db.prepare("SELECT 1 FROM items WHERE question IS NOT NULL LIMIT 1").get()) {
+    const { rows } = pi("introspect", {
+      query: `SELECT substr(json_extract(spec,'$.refs[0]'),9),id,status FROM elicitations
+        WHERE requester_id=? AND json_extract(spec,'$.refs[0]') GLOB 'message:[0-9]*' ORDER BY id`,
+      params: [c.coordinator],
+    });
+    const add = db.prepare("INSERT OR IGNORE INTO decisions VALUES(?,?,?)");
+    for (const [receipt, id, status] of rows)
+      if (/^\d+$/.test(receipt)) add.run(Number(receipt), id, status === "pending" ? null : status);
+  }
+  const pending = "question IS NOT NULL AND answer IS NULL";
+  const source = "FROM items LEFT JOIN decisions USING(receipt)";
+  const items = db
+    .prepare(`SELECT seq,source,title,kind,at,review,note,receipt,question,decision,answer ${source}
+    WHERE seq<? ${questions ? `AND ${pending}` : ""} ORDER BY seq DESC LIMIT 100`)
+    .all(before);
+  const { total, unanswered } = db
+    .prepare(`SELECT count(*) total,count(*) FILTER (WHERE ${pending}) unanswered ${source}`)
+    .get();
+  return { items, total, unanswered };
+}

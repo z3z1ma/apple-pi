@@ -3,7 +3,7 @@ import { workObject } from "../core/work-object.ts";
 import { canPropose } from "../apps/catalog.ts";
 import { operationPath } from "../core/operation-names.ts";
 import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
-import { checking, commitViewAct, grants } from "./view-commit.ts";
+import { actRefusal, checking, commitViewAct, grants } from "./view-commit.ts";
 import { PromptStash, draftTarget } from "./prompt-stash.tsx";
 import { NewSpawn, spawnIssues, useLaunchCatalog } from "./new-spawn.tsx";
 import { ContextFinder } from "./context-finder.tsx";
@@ -72,7 +72,9 @@ import {
   ComposerAttachments,
   useComposerAttachments,
 } from "./composer-attachments.tsx";
-import { Workspace, RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./apps.tsx";
+import { Workspace, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./views/host.tsx";
+import { RefChip } from "./words.tsx";
+import { short } from "./views/evidence.tsx";
 import { revealCodebaseComposer, useCodebaseAudience } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
@@ -723,6 +725,19 @@ export function prepareChatDraft(agent: api.TrajectoryInfo | undefined, root: st
     },
   };
 }
+// Roles are ordinary, editable first messages. Never merge a library choice
+// into an existing launch, its attachments, recipients or uncertain send.
+export function draftAgentRole(text: string) {
+  const store = draftStore(LAUNCH);
+  const { sending, uploading, message, earlier } = store.snapshot();
+  const draft = draftFor(LAUNCH, session()!.cwd, message);
+  if (sending || uploading || earlier || !draft.fresh || !untouchedLaunch(draft, draft.fresh))
+    throw new Error("Finish or stash your new-agent draft first. Your draft hasn’t changed.");
+  store.save({ ...draft, text: `${text}\n\n` });
+  releaseComposer();
+  focusFor = LAUNCH;
+  go(`${paths.home}?compose=new`);
+}
 function openLaunch(cwd: string | undefined, fallback: string) {
   const root = cwd ?? fallback;
   const draft = draftFor(LAUNCH, root);
@@ -1317,6 +1332,7 @@ export function Composer({
     setDone((d) => d.map((x) => (x.act.id === act.id ? answer : x)));
   }
 
+  const pendingActs = message.acts.map((act) => ({ act, refused: actRefusal(act, sending) }));
   const viewActs: ViewAct[] = [
     ...done.map(({ act, status, ref, refused }) => ({
       ...act,
@@ -1324,7 +1340,7 @@ export function Composer({
       ...(ref !== undefined && { record: ref }),
       ...(refused !== undefined && { refusal: refused }),
     })),
-    ...message.acts.map(({ refused, ...act }) => ({
+    ...pendingActs.map(({ act, refused }) => ({
       ...act,
       status: refused ? ("refused" as const) : ("pending" as const),
       ...(refused !== undefined && { refusal: refused }),
@@ -2330,8 +2346,8 @@ export function Composer({
       <>
         {acts > 0 && (
           <ol className="acts" aria-label="Pending acts">
-            {message.acts.map((act) => (
-              <li key={act.id} data-refused={act.refused ? "" : undefined}>
+            {pendingActs.map(({ act, refused }) => (
+              <li key={act.id} data-refused={refused ? "" : undefined}>
                 <div className="act-inspect">
                   <details>
                     <summary>
@@ -2341,9 +2357,9 @@ export function Composer({
                     <div className="act-origin">{viewRef(act.path, act.revision)}</div>
                     <pre>{JSON.stringify(act.params, null, 2)}</pre>
                   </details>
-                  {act.refused && (
+                  {refused && (
                     <span role="alert" className="act-refused">
-                      {act.refused}
+                      {refused}
                     </span>
                   )}
                 </div>

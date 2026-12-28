@@ -348,7 +348,7 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
         )}
       </div>
       <div className="places-footer">
-        <AppLibraryButton open={openApp} />
+        <AppLibraryButton open={openApp} onDraft={close} />
         {!!all.length && <span className="places-hints fact-line">↑↓ Move · Enter Open · ⇧↵ Split · P Pin</span>}
         {session()?.person.role === "owner" && (
           <button className="btn small" onClick={() => setDeleted(true)}>

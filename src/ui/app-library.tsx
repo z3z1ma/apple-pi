@@ -1,271 +1,192 @@
-// A bundled app becomes an ordinary shared app. Only Open enters the app trust flow.
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { catalog, githubLogin } from "../core/app-library.ts";
+import { catalog } from "../core/app-library.ts";
 import { appLibrary, changeApp, type AppChange, type LibraryApp } from "./api.ts";
+import { draftAgentRole } from "./composer.tsx";
 import { localOwner } from "./identity.ts";
 import { Live } from "./time.tsx";
-import { fileName } from "./views/file-facts.ts";
 import "./app-library.css";
 
-const modes = {
-  demo: ["Demo", "Sample requests only. No GitHub access."],
-  snapshot: ["Snapshot", "Read GitHub once when you add the app."],
-  live: ["Live", "Read now and every 10 minutes, even with the app closed."],
-} as const;
-const actions = { add: "Add", remove: "Remove", stop: "Stop polling", restore: "Restore", erase: "Erase data" };
-type Mode = keyof typeof modes;
 type Open = (agent: string, path: string) => void;
-
-function appStatus(app: LibraryApp) {
-  if (app.status === "incomplete" && !app.mode && !app.actions.length) return "";
-  const status = { available: "", added: "Added", saved: "Data saved", incomplete: "Incomplete" }[app.status];
-  return [
-    status,
-    app.mode && modes[app.mode][0],
-    app.login && `@${app.login}`,
-    app.service && `Service: ${app.service}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+type Id = LibraryApp["id"];
+function status(app: LibraryApp) {
+  if (app.issue) return "Needs attention";
+  if (app.service) return `Service: ${app.service}`;
+  if (app.active) return "Setup active";
+  if (app.update) return "Update available";
+  if (app.status === "added") return "Added";
+  return "";
 }
-
-function Preview({ app }: { app: LibraryApp }) {
-  const [failed, setFailed] = useState(false);
-  if (failed || !app.preview) return <span className="app-preview empty">Preview unavailable</span>;
+function Shelf({ apps, selected, choose }: { apps: LibraryApp[]; selected: Id; choose: (id: Id) => void }) {
   return (
-    <img
-      className="app-preview"
-      src={app.preview}
-      alt={`Example: ${catalog[app.id].example}`}
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
-function Browse({ apps, choose }: { apps: LibraryApp[]; choose: (id: LibraryApp["id"]) => void }) {
-  if (!apps.length) return null;
-  return (
-    <>
-      <p>Add a built-in app as a shared app. Browsing these previews doesn’t run the apps.</p>
-      <div className="app-shelf">
-        {apps.map((app) => (
-          <button key={app.id} data-app={app.id} onClick={() => choose(app.id)}>
-            <Preview app={app} />
-            <span className="app-shelf-line">
-              <strong>{catalog[app.id].name}</strong>
-              <span>Details →</span>
+    <nav aria-label="Ways to work" className="app-shelf">
+      {apps.map((app) => {
+        const entry = catalog[app.id];
+        return (
+          <button
+            key={app.id}
+            data-app={app.id}
+            aria-current={selected === app.id || undefined}
+            onClick={() => choose(app.id)}
+          >
+            {app.preview ? (
+              <img src={app.preview} alt="" />
+            ) : (
+              <span className="role-glyph" aria-hidden="true">
+                “
+              </span>
+            )}
+            <span>
+              <strong>{entry.name}</strong>
+              <span>{entry.kind}</span>
+              {status(app) && <span className={app.issue ? "fail-fact" : ""}>{status(app)}</span>}
             </span>
-            <span>{catalog[app.id].purpose}</span>
-            <span className="fact-line">{app.issue ? "Needs attention" : appStatus(app)}</span>
           </button>
-        ))}
-      </div>
-    </>
+        );
+      })}
+    </nav>
   );
 }
-
-function useSetup() {
-  const [mode, setMode] = useState<Mode>("demo");
-  const [login, setLogin] = useState("");
-  const invalid = mode !== "demo" && !githubLogin.test(login.trim());
-  return { mode, setMode, login, setLogin, invalid };
-}
-function Setup({ mode, setMode, login, setLogin, invalid }: ReturnType<typeof useSetup>) {
-  const group = useId();
+function SharedFiles({ app, file }: { app: LibraryApp; file: string }) {
   return (
-    <>
-      <fieldset className="app-modes">
-        <legend>Data source</legend>
-        {(["demo", "snapshot", "live"] as const).map((id) => (
-          <label key={id}>
-            <input type="radio" name={group} checked={mode === id} onChange={() => setMode(id)} />
-            <span>
-              <strong>{modes[id][0]}</strong> {modes[id][1]}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      {mode !== "demo" && (
-        <label className="app-login">
-          GitHub username
-          <input
-            type="text"
-            value={login}
-            aria-invalid={!!login && invalid}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            onChange={(event) => setLogin(event.target.value)}
-          />
-          {login && invalid ? (
-            <span className="fail-fact">
-              Enter a username of up to 39 letters, digits or internal hyphens, without @.
-            </span>
-          ) : (
-            <span>
-              Must match the account signed in to <code>gh</code> on this host. No @ or token.
-            </span>
-          )}
-        </label>
+    <details>
+      <summary>Shared files{app.support.length ? " · Node.js 26+" : ""}</summary>
+      <code>apps/{file}</code>
+      {app.support.map((name) => (
+        <code key={name}>
+          {app.id}/{name}
+        </code>
+      ))}
+      {!!app.support.length && (
+        <p>The page calls these scripts with host access. Review local changes before running.</p>
       )}
-    </>
+    </details>
   );
 }
-
-function AppInfo({ app }: { app: LibraryApp }) {
-  const github = app.id === "github-reviews";
+function About({ app }: { app: LibraryApp }) {
+  const entry = catalog[app.id];
   return (
-    <>
-      <p className="fact-line">{appStatus(app)}</p>
+    <div className="app-reading">
+      <h3 tabIndex={-1}>{entry.name}</h3>
+      <p>{entry.purpose}</p>
       {app.issue && (
-        <p className="fail-fact" role="alert">
+        <p role="alert" className="fail-fact">
           {app.issue}
         </p>
       )}
-      {app.update && (
-        <p>
-          New version bundled.{" "}
-          {app.status === "saved"
-            ? "Restore to update."
-            : `Remove, then ${github ? "restore" : "add again"} to update.`}
-        </p>
-      )}
-      {app.status === "saved" && (
-        <p>
-          Your snapshot, review marks and snoozes are saved. Restore the same setup or erase the data to choose a new
-          source.
-        </p>
-      )}
-      <p>{catalog[app.id].details}</p>
-      <p className="fact-line">Shared · Apps / {fileName(app.path)}</p>
-    </>
-  );
-}
 
-function Details({
-  app,
-  review,
-  open,
-  disabled,
-  config,
-}: {
-  app: LibraryApp;
-  review: (input: AppChange) => void;
-  open: Open;
-  disabled: boolean;
-  config: ReturnType<typeof useSetup>;
-}) {
-  const { mode, login } = config;
-  const setup = app.id === "github-reviews" && app.actions.includes("add");
-  const invalid = setup && config.invalid;
-  function propose(action: AppChange["action"]) {
-    const input = { id: app.id, expected: app.expected, action };
-    review(setup && action === "add" ? { ...input, mode, ...(mode !== "demo" && { login: login.trim() }) } : input);
-  }
-  return (
-    <div className="app-details">
-      <div>
-        <Preview app={app} />
-        <p>{catalog[app.id].purpose}</p>
-      </div>
-      <div>
-        <AppInfo app={app} />
-        {setup && <Setup {...config} />}
-        <div className="app-buttons">
-          {app.actions.map((action) => (
-            <button
-              className={`btn ${action === "add" || action === "restore" ? "primary" : ""}`}
-              key={action}
-              data-action={action}
-              disabled={disabled || (action === "add" && invalid)}
-              onClick={() => propose(action)}
-            >
-              {actions[action]}…
-            </button>
-          ))}
-          {app.status === "added" && (
-            <button className="btn primary" disabled={disabled} onClick={() => open("workspace", app.path)}>
-              Open
-            </button>
+      {"file" in entry ? (
+        <>
+          {app.preview && <img className="app-preview" src={app.preview} alt={`Example: ${entry.example}`} />}
+          <p>{entry.details}</p>
+          {app.update && <p>A newer copy is available. Remove this one and add again to update.</p>}
+          {app.active && (
+            <p>
+              <strong>{app.service ? `Service: ${app.service}.` : "Setup active or interrupted."}</strong> Stop in the
+              app before removal.
+            </p>
           )}
-        </div>
-      </div>
+          {"stop" in entry && (app.active || app.issue) && (
+            <details>
+              <summary>Stop without opening the app</summary>
+              {entry.stop}
+            </details>
+          )}
+          <SharedFiles app={app} file={entry.file} />
+        </>
+      ) : (
+        <>
+          <div className="app-role">
+            <strong>First message</strong>
+            {app.role.split("\n\n").map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
-
-function Consequences({ app, input }: { app: LibraryApp; input: AppChange }) {
-  const { action } = input;
-  const github = app.id === "github-reviews";
-  if (action === "erase")
-    return (
-      <>
-        Permanently delete the shared GitHub snapshot, local review marks, snoozes and desk files. This can’t be undone.
-        Host history and GitHub credentials are unaffected.
-      </>
-    );
-  if (action === "stop") return <>Unregister the polling service. Any saved data will stay on this host.</>;
-  if (action === "remove")
-    return (
-      <>
-        Remove <strong>{fileName(app.path)}</strong> from shared Apps.
-        {app.mode === "live" && " Stop the polling service."}
-        {github && " Any snapshot, review marks and snoozes stay on this host. Running review agents won’t stop."}
-      </>
-    );
-  return <Install app={app} input={input} />;
-}
-function Install({ app, input }: { app: LibraryApp; input: AppChange }) {
-  const github = app.id === "github-reviews";
-  const { action } = input;
-  const mode = input.mode ?? app.mode;
+type Controls = {
+  app: LibraryApp;
+  disabled: boolean;
+  open: Open;
+  draft: () => void;
+  change: (input: AppChange) => void;
+};
+function Confirm({
+  id,
+  action,
+  disabled,
+  cancel,
+  run,
+}: {
+  id: Id;
+  action: "remove" | "stop";
+  disabled: boolean;
+  cancel: () => void;
+  run: (action: AppChange["action"]) => void;
+}) {
+  const stop = action === "stop";
   return (
-    <>
+    <footer>
       <p>
-        Add <strong>{fileName(app.path)}</strong> to shared Apps. This doesn’t open the page or grant trust.
+        {stop
+          ? `Unregister shared/services/${id}? Saved data stays here.`
+          : "Remove the shared page and its scripts? Saved data and independent agents stay here."}
       </p>
-      {github && (
-        <p>
-          Install the desk script on the host. Review marks and snoozes are shared, not personal. Treat the snapshot as
-          visible to workspace users and agents.
-        </p>
-      )}
-      {mode === "demo" && <p>Use {action === "restore" ? "saved" : "sample"} demo data. No GitHub access.</p>}
-      {(mode === "snapshot" || mode === "live") && (
-        <>
-          <p>
-            <strong>
-              {modes[mode][0]} · @{input.login ?? app.login}
-            </strong>{" "}
-            —{" "}
-            {action === "restore"
-              ? "Reuse the saved snapshot."
-              : "Read github.com now using the host’s gh credentials."}{" "}
-            {mode === "live" &&
-              "Register a host service to read with gh every 10 minutes, even when closed. Polling may start immediately."}
-          </p>
-          <p>
-            Only use a trusted private workspace. This shares private PR titles, authors, paths, review and commit
-            metadata. The collector doesn’t download code or store credentials.
-          </p>
-          <p>
-            Requesting an agent review is optional. It can incur model costs and share private code with the model
-            provider.
-          </p>
-        </>
-      )}
-    </>
+      <button className="btn" onClick={cancel}>
+        Cancel
+      </button>
+      <button className="btn primary stop" disabled={disabled} onClick={() => run(action)}>
+        {stop ? "Stop service" : "Remove"}
+      </button>
+    </footer>
   );
 }
-
-function confirmLabel(input: AppChange, app: LibraryApp) {
-  if (input.action === "restore" && app.mode === "live") return "Restore & resume sync";
-  if (input.mode === "demo") return "Add demo";
-  if (input.mode === "snapshot") return "Read once & add";
-  if (input.mode === "live") return "Start sync & add";
-  return actions[input.action];
+function Actions({ app, disabled, open, draft, change }: Controls) {
+  const [confirm, ask] = useState<"remove" | "stop">();
+  const run = (action: AppChange["action"]) => change({ action, id: app.id, expected: app.expected });
+  if (confirm)
+    return <Confirm id={app.id} action={confirm} disabled={disabled} cancel={() => ask(undefined)} run={run} />;
+  if (app.role)
+    return (
+      <footer>
+        <p>Review and edit before sending. Sending starts a paid agent. Nothing is installed.</p>
+        <button className="btn primary" disabled={disabled} onClick={draft}>
+          Draft message
+        </button>
+      </footer>
+    );
+  if (app.actions.includes("add"))
+    return (
+      <footer>
+        <p>Add an editable copy to shared Apps. Nothing runs or gains trust.</p>
+        <button className="btn primary" data-action="add" disabled={disabled} onClick={() => run("add")}>
+          Add to Apps
+        </button>
+      </footer>
+    );
+  if (!app.actions.length && app.status !== "added") return null;
+  return (
+    <footer>
+      {app.actions.includes("stop") && (
+        <button className="btn" disabled={disabled} onClick={() => ask("stop")}>
+          Stop service…
+        </button>
+      )}
+      {app.actions.includes("remove") && (
+        <button className="btn" disabled={disabled} onClick={() => ask("remove")}>
+          Remove…
+        </button>
+      )}
+      {app.status === "added" && (
+        <button className="btn primary" disabled={disabled} onClick={() => open("workspace", app.path)}>
+          Open
+        </button>
+      )}
+    </footer>
+  );
 }
-
 function useApps() {
   const [apps, setApps] = useState<LibraryApp[]>([]);
   const [busy, setBusy] = useState(true);
@@ -286,87 +207,19 @@ function useApps() {
   }, []);
   return { apps, busy, error, load };
 }
-
-function Consent({
-  app,
-  input,
-  title,
-  busy,
-  submit,
-  back,
-}: {
-  app: LibraryApp;
-  input: AppChange;
-  title: string;
-  busy: boolean;
-  submit: () => void;
-  back: () => void;
-}) {
+function loadMessage(live: boolean, busy: boolean, error: string) {
+  return !live ? "Disconnected." : busy ? "Working…" : error;
+}
+function LibraryDialog({ close, open, onDraft }: { close: () => void; open: Open; onDraft: (() => void) | undefined }) {
+  const title = useId();
   const live = useContext(Live);
-  return (
-    <div className="form">
-      <h2 tabIndex={-1} id={title}>
-        {actions[input.action]} · {catalog[app.id].name}
-      </h2>
-      <div className="app-impact">
-        <Consequences {...{ app, input }} />
-        {busy && <p role="status">Closing won’t cancel the request. Reopen the library to check the result.</p>}
-        {!live && <strong role="alert">Disconnected.</strong>}
-      </div>
-      <div className="row">
-        <button className="btn" onClick={back}>
-          {busy ? "Close" : "Cancel"}
-        </button>
-        <button
-          className={`btn primary ${input.action === "erase" ? "stop" : ""}`}
-          disabled={!live || busy}
-          onClick={submit}
-        >
-          {busy ? "Working…" : confirmLabel(input, app)}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function LibraryHeading({
-  app,
-  title,
-  busy,
-  back,
-  close,
-  refresh,
-}: {
-  app: LibraryApp | undefined;
-  title: string;
-  busy: boolean;
-  back: () => void;
-  close: () => void;
-  refresh: () => void;
-}) {
-  return (
-    <header>
-      {app && (
-        <button className="link" onClick={back}>
-          ‹ App library
-        </button>
-      )}
-      <h2 tabIndex={-1} id={title}>
-        {app ? catalog[app.id].name : "App library"}
-      </h2>
-      <button className="btn small" disabled={busy} onClick={refresh}>
-        Refresh
-      </button>
-      <button className="places-clear" aria-label="Close app library" onClick={close}>
-        ×
-      </button>
-    </header>
-  );
-}
-
-function useLibraryFocus(selected: LibraryApp["id"] | undefined, input: AppChange | undefined) {
+  const { apps, busy, error, load } = useApps();
+  const [selected, choose] = useState<Id>();
+  const [showing, show] = useState(false);
+  const [draftError, refused] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-  const previous = useRef<string>("");
+  const app = apps.find((a) => a.id === selected) ?? apps[0];
+  const disabled = busy || !live;
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
@@ -374,84 +227,87 @@ function useLibraryFocus(selected: LibraryApp["id"] | undefined, input: AppChang
   }, []);
   useLayoutEffect(() => {
     const modal = dialog.current!;
-    const target = previous.current && modal.querySelector<HTMLElement>(previous.current);
-    (target || modal.querySelector<HTMLElement>("h2"))?.focus();
-    previous.current = input ? `[data-action="${input.action}"]:enabled` : `[data-app="${selected}"]`;
-  }, [selected, input]);
-  return dialog;
-}
-
-function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
-  const title = useId();
-  const live = useContext(Live);
-  const { apps, busy, error, load } = useApps();
-  const [selected, choose] = useState<LibraryApp["id"]>();
-  const app = apps.find((a) => a.id === selected);
-  const [input, review] = useState<AppChange>();
-  const config = useSetup();
-  const dialog = useLibraryFocus(selected, input);
+    if (!selected) return;
+    const target = showing
+      ? modal.querySelector<HTMLElement>("h3")
+      : modal.querySelector<HTMLElement>(`[data-app="${selected}"]`);
+    target?.focus();
+  }, [selected, showing]);
+  function draft() {
+    try {
+      draftAgentRole(app!.role);
+      close();
+      onDraft?.();
+    } catch (e) {
+      refused((e as Error).message);
+    }
+  }
+  const message = loadMessage(live, busy, error || draftError);
   function back() {
-    if (input) {
-      if (busy) close();
-      else review(undefined);
-    } else if (selected) choose(undefined);
+    if (showing && dialog.current?.querySelector<HTMLElement>(".app-back")?.offsetWidth) show(false);
     else close();
   }
-  function reset() {
-    config.setMode("demo");
-    config.setLogin("");
-  }
-  async function submit() {
-    await load(input);
-    review(undefined);
-  }
-  const status = !live ? "Disconnected." : busy ? "Reading library…" : error;
   return (
     <dialog
-      className={input ? "confirm app-consent" : "app-library"}
+      className="app-library"
+      data-detail={showing}
       ref={dialog}
       aria-labelledby={title}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-          e.preventDefault();
-          if (!e.repeat) back();
-        }
-      }}
+      onKeyDown={(e) => e.stopPropagation()}
       onCancel={(e) => {
         e.preventDefault();
-        if (e.cancelable) back();
-        else close();
+        back();
       }}
     >
-      {input && app ? (
-        <Consent {...{ app, input, title, busy, submit, back }} />
-      ) : (
-        <>
-          <LibraryHeading {...{ app, title, back, close }} busy={!live || busy} refresh={() => load()} />
-          <div className="app-body" key={selected}>
-            <div role="status" className={error ? "fail-fact" : undefined}>
-              {status}
-            </div>
-            {app ? (
-              <Details {...{ app, config, open, review }} disabled={!!status} />
-            ) : (
-              <Browse
-                apps={apps}
-                choose={(id) => {
-                  reset();
-                  choose(id);
-                }}
-              />
-            )}
-          </div>
-        </>
+      <header>
+        {showing && (
+          <button className="link app-back" onClick={() => show(false)}>
+            ‹ All
+          </button>
+        )}
+        <h2 id={title} tabIndex={-1}>
+          App library
+        </h2>
+        <button
+          className="btn small"
+          disabled={disabled}
+          onClick={() => {
+            refused("");
+            void load();
+          }}
+        >
+          Refresh
+        </button>
+        <button className="places-clear" aria-label="Close app library" onClick={close}>
+          ×
+        </button>
+      </header>
+      {message && (
+        <p className={error || draftError ? "fail-fact" : ""} role="status">
+          {message}
+        </p>
+      )}
+      {app && (
+        <div className="app-body">
+          <Shelf
+            apps={apps}
+            selected={app.id}
+            choose={(id) => {
+              refused("");
+              choose(id);
+              show(true);
+            }}
+          />
+          <section key={app.id} className="app-details">
+            <About app={app} />
+            <Actions key={app.expected} {...{ app, open, draft, disabled }} change={load} />
+          </section>
+        </div>
       )}
     </dialog>
   );
 }
-
-export function AppLibraryButton({ open }: { open: Open }) {
+export function AppLibraryButton({ open, onDraft }: { open: Open; onDraft?: () => void }) {
   const [shown, setShown] = useState(false);
   if (!localOwner()) return null;
   return (
@@ -479,6 +335,7 @@ export function AppLibraryButton({ open }: { open: Open }) {
       </button>
       {shown && (
         <LibraryDialog
+          onDraft={onDraft}
           close={() => setShown(false)}
           open={(agent, path) => {
             setShown(false);

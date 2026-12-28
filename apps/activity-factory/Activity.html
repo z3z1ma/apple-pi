@@ -1,0 +1,816 @@
+<title>Activity Factory</title>
+<style>
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  body {
+    margin: 0;
+    height: 100dvh;
+    min-height: 27rem;
+    display: flex;
+    flex-direction: column;
+    --pad: clamp(14px, 3vw, 26px);
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  h1 {
+    font-size: 18px;
+  }
+  h2 {
+    font-size: 20px;
+    line-height: 1.32;
+  }
+  h3 {
+    font-size: var(--sans-l);
+  }
+  button,
+  input,
+  textarea {
+    height: auto;
+    min-height: 32px;
+    max-width: 100%;
+    border-radius: var(--control-radius);
+    padding: 6px 10px;
+  }
+  button:focus-visible {
+    outline-offset: -3px;
+  }
+  .pi-primary:focus-visible {
+    outline-color: var(--on-ink);
+  }
+  header {
+    padding: 14px var(--pad);
+    border-bottom: 1px solid var(--line);
+  }
+  .end {
+    margin-left: auto;
+  }
+  .meta {
+    color: var(--fg-2);
+  }
+  .meta {
+    font-size: var(--sans-s);
+  }
+  .warn {
+    color: var(--attn);
+  }
+  .error {
+    color: var(--fail);
+  }
+  #mode {
+    font-weight: 600;
+    color: var(--cyan);
+    font-size: var(--sans-s);
+  }
+  #banner:not(:empty),
+  #problem:not(:empty) {
+    padding: 8px var(--pad);
+    background: var(--bg-2);
+    max-height: 18vh;
+    overflow: auto;
+  }
+  main {
+    display: grid;
+    grid-template-columns: clamp(295px, 38%, 430px) 1fr;
+    min-height: 16rem;
+    flex: 1;
+  }
+  aside {
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--line);
+    min-height: 0;
+  }
+  nav {
+    padding: 10px var(--pad);
+    border-bottom: 1px solid var(--line);
+  }
+  nav button {
+    border-color: transparent;
+    padding: 4px 8px;
+  }
+  nav button[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--select);
+  }
+  nav small {
+    margin-left: 6px;
+  }
+  #list,
+  article {
+    overflow: auto;
+  }
+  #pages:not(:empty) {
+    padding: 8px var(--pad);
+    border-top: 1px solid var(--line);
+  }
+  .item {
+    width: 100%;
+    display: grid;
+    gap: 5px;
+    text-align: left;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    padding: 14px var(--pad);
+    line-height: 1.45;
+  }
+  .item[aria-current="true"] {
+    background: var(--select);
+    box-shadow: var(--chosen);
+  }
+  .item .meta {
+    font-weight: 400;
+  }
+  .item strong {
+    font-weight: 550;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .need::before {
+    content: "";
+    display: inline-block;
+    border-radius: 50%;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    background: var(--attn-mark);
+  }
+  article {
+    padding: var(--pad);
+  }
+  #record {
+    max-width: var(--prose);
+    margin: auto;
+  }
+  #record h2 {
+    margin: 8px 0 22px;
+  }
+  .step {
+    position: relative;
+    padding: 0 0 20px 28px;
+  }
+  .step:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 14px;
+    bottom: -8px;
+    width: 1px;
+    background: var(--line-2);
+  }
+  .step::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 1px;
+    border: 2px solid var(--fg-2);
+    background: var(--bg);
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+  }
+  .step.pending::after {
+    border-style: dotted;
+  }
+  .step.ask::after {
+    background: var(--attn-mark);
+    border-color: var(--bg);
+    outline: 1px solid var(--attn);
+  }
+  .step p {
+    white-space: pre-wrap;
+    margin-top: 5px;
+  }
+  .action {
+    margin-top: 12px;
+  }
+  .link {
+    border: none;
+    color: var(--cyan);
+    padding: 2px;
+    background: transparent;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    min-height: 24px;
+  }
+  #summary {
+    flex: 1;
+  }
+  #hours {
+    border-radius: var(--control-radius);
+    min-height: 32px;
+    height: auto;
+    padding: 6px 8px;
+  }
+  footer {
+    padding: 8px var(--pad);
+    border-top: 1px solid var(--line);
+    background: var(--bg-2);
+  }
+  .blank {
+    padding: var(--pad);
+    color: var(--fg-2);
+  }
+  dialog {
+    width: min(38rem, 96vw);
+    max-height: 94dvh;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line-2);
+    border-radius: 12px;
+    padding: var(--pad);
+  }
+  #failure:empty {
+    display: none;
+  }
+  dialog::backdrop {
+    background: var(--scrim);
+  }
+  dialog .pi-stack {
+    gap: 10px;
+  }
+  dialog p {
+    color: var(--fg-2);
+  }
+  label {
+    display: block;
+  }
+  input:not([type="checkbox"]),
+  textarea {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    resize: vertical;
+  }
+  input[type="checkbox"] {
+    vertical-align: middle;
+    margin: 0 6px 0 0;
+    min-height: 0;
+  }
+  #back {
+    display: none;
+  }
+  @media (max-width: 665px) {
+    main {
+      display: block;
+    }
+    aside,
+    article {
+      height: 100%;
+      border: 0;
+    }
+    body:not(.reading) article,
+    .reading aside {
+      display: none;
+    }
+    #back {
+      display: block;
+      margin-bottom: 14px;
+    }
+    header {
+      padding-block: 10px;
+    }
+    #summary {
+      flex: 1;
+    }
+    #hours {
+      border-radius: var(--control-radius);
+      min-height: 32px;
+      height: auto;
+      padding: 6px 8px;
+    }
+    footer {
+      padding-block: 6px;
+    }
+    .item[aria-current="true"] {
+      box-shadow: none;
+      background: var(--bg);
+    }
+  }
+  @media (pointer: coarse) {
+    button,
+    #hours,
+    .link {
+      min-height: 42px;
+    }
+    input:not([type="checkbox"]),
+    textarea {
+      font-size: 16px;
+    }
+  }
+  @media (forced-colors: active) {
+    .item[aria-current="true"] {
+      border-left: 3px solid Highlight;
+    }
+    nav button[aria-pressed="true"] {
+      text-decoration: underline;
+    }
+  }
+</style>
+<header class="pi-row">
+  <svg
+    aria-hidden="true"
+    width="26"
+    height="26"
+    viewBox="0 0 26 26"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+  >
+    <path d="M2 5h6c7 0 4 16 11 16h5M2 21h6c7 0 4-16 11-16h5M2 13h22" />
+    <circle cx="13" cy="13" r="4" fill="var(--bg)" />
+    <circle cx="13" cy="13" r="1" stroke="var(--cyan)" />
+  </svg>
+  <h1>Activity Factory</h1>
+  <span id="mode"></span>
+  <div class="pi-row end" id="controls"></div>
+</header>
+<div id="problem" class="error" role="alert"></div>
+<div id="banner" class="warn" role="status"></div>
+<main>
+  <aside>
+    <nav class="pi-row" aria-label="Ledger">
+      <button id="all">Inbox<small></small></button><button id="questions">Questions<small></small></button>
+    </nav>
+    <div id="list"></div>
+    <div id="pages" class="pi-row"></div>
+  </aside>
+  <article tabindex="-1">
+    <button id="back">← Inbox</button>
+    <div id="record"></div>
+  </article>
+</main>
+<footer class="pi-row meta">
+  <span id="summary">Reading local status…</span><button class="end" id="refresh">Refresh</button>
+</footer>
+<dialog aria-labelledby="heading">
+  <form class="pi-stack">
+    <h2 id="heading"></h2>
+    <div class="pi-stack" id="fields"></div>
+    <div class="error" id="failure" role="alert"></div>
+    <div class="pi-row">
+      <button type="button" class="end" id="cancel">Cancel</button
+      ><button class="pi-primary" id="commit" type="button"></button>
+    </div>
+  </form>
+</dialog>
+<script>
+  const $ = (selector) => document.querySelector(selector);
+  const sample = [
+    {
+      seq: 5,
+      source: "github",
+      kind: "review requested",
+      title: "Switch checkout to the new tax service",
+      at: "09:42",
+      review: "consider",
+      note: "The rollout starts today. This review could change the amount customers pay.",
+      question:
+        "Should we ask Billing to check rounding before the rollout? I’d leave the change on hold until they confirm.",
+    },
+    {
+      seq: 4,
+      source: "local",
+      kind: "note",
+      title: "Who can cover Friday’s release?",
+      at: "09:36",
+      review: "ask",
+      note: "The on-call roster doesn’t establish who owns the release.",
+      question: "Should we ask the release lead for a name? I won’t assign anyone.",
+    },
+    {
+      seq: 3,
+      source: "github",
+      kind: "subscribed",
+      title: "Refresh the sandbox seed data",
+      at: "09:31",
+      review: "pass",
+      note: "Routine maintenance. No request for review.",
+    },
+    {
+      seq: 2,
+      source: "github",
+      kind: "mention",
+      title: "Confirm the API freeze date",
+      at: "09:18",
+      review: "ask",
+      note: "A date is needed before the migration can be scheduled.",
+      question: "Keep Thursday as the target? I’d wait for your confirmation.",
+      answer: "Leave the date open until the build passes.",
+    },
+    {
+      seq: 1,
+      source: "local",
+      kind: "note",
+      title: "Staging restored after maintenance",
+      at: "08:54",
+      review: "pass",
+      note: "Resolved. No follow-up requested.",
+    },
+  ];
+  const dialog = $("dialog"),
+    narrow = matchMedia("(max-width:665px)");
+  let desk,
+    rows = [],
+    selected,
+    questions = false,
+    busy = false,
+    pages = [];
+  const demo = () => desk.state === "new";
+  const active = () => desk.state === "active" && Date.parse(desk.until) > Date.now();
+  const needs = (item) => item.question && !item.answer;
+  const source = (item) => (item.source === "github" ? "GitHub" : "Local");
+  const time = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const date = (at) => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  function label(item) {
+    if (item.answer) return demo() ? "Noted" : item.answer === "answered" ? "Answered" : "Cancelled";
+    if (item.question) return "Question";
+    if (item.review === "pass") return "Passed";
+    if (item.receipt) return "With Coordinator";
+    return item.review ? "Awaiting delivery" : "Unreviewed";
+  }
+  function button(label, onclick, style = "") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.onclick = onclick;
+    b.className = style;
+    return b;
+  }
+  function showItem(item) {
+    const target = $("#record");
+    target.replaceChildren();
+    if (!item) {
+      target.textContent = questions ? "No unanswered questions in this view." : "No activity to show.";
+      return;
+    }
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = `${source(item)} · ${item.kind} · ${demo() ? item.at : date(item.at)}  ·  #${item.seq}`;
+    const title = document.createElement("h2");
+    title.textContent = item.title;
+    target.append(meta, title);
+    function step(role, status, note, style = "") {
+      const block = document.createElement("section");
+      block.className = "step " + style;
+      block.innerHTML = '<div class="pi-row"><h3></h3><span class="meta"></span></div><p></p>';
+      block.querySelector("h3").textContent = role;
+      block.querySelector("span").textContent = status;
+      block.querySelector("p").textContent = note;
+      target.append(block);
+      return block;
+    }
+    const triage = step(
+      "Triage",
+      { ask: "Ask", consider: "Consider", pass: "Pass" }[item.review] || "Not reviewed",
+      item.note || "No review recorded yet.",
+      item.review ? "" : "pending",
+    );
+    if (item.receipt)
+      triage.append(button("Handoff · message:" + item.receipt, () => applePi.open("message:" + item.receipt), "link"));
+    if (!item.review || item.review === "pass") return;
+    const coord = step(
+      "Coordinator",
+      item.answer && !demo()
+        ? label(item)
+        : item.question
+          ? "Question"
+          : item.receipt
+            ? "Delivered"
+            : "Awaiting delivery",
+      item.question || "No question recorded yet.",
+      item.question ? (item.answer ? "" : "ask") : "pending",
+    );
+    if (!item.question) return;
+    if (demo() && item.answer) step("Your note", "Sample only", item.answer);
+    const actions = document.createElement("div");
+    actions.className = "pi-row action";
+    if (demo() && !item.answer) actions.append(button("Try a note", () => write(item), "pi-primary"));
+    if (item.decision)
+      actions.append(
+        button("Open decision:" + item.decision, () => applePi.open("decision:" + item.decision), "pi-primary"),
+      );
+    else if (!demo()) {
+      const warning = document.createElement("p");
+      warning.className = "warn";
+      warning.textContent = "Publication unconfirmed. Check Decisions before following up.";
+      coord.append(warning);
+    }
+    if (active() && !item.answer)
+      actions.append(
+        button("Draft to Coordinator", () => {
+          if (!active()) {
+            run();
+            return;
+          }
+          applePi.draft(
+            `Let’s discuss Activity #${item.seq}. What should I consider before deciding? No work authorized.`,
+            { to: [desk.coordinator], refs: item.receipt ? ["message:" + item.receipt] : [] },
+          );
+        }),
+      );
+    if (actions.childElementCount) {
+      coord.append(actions);
+      const hint = document.createElement("p");
+      hint.className = "meta";
+      hint.textContent = demo()
+        ? "In a live team, answer in Apple Pi Decisions. This note disappears on reload."
+        : "One shared decision per batch. Answering doesn’t authorize work." +
+          (active() && !item.answer ? " Sending a draft can wake Coordinator and incur model costs." : "");
+      coord.append(hint);
+    }
+  }
+  function select(seq, open = false) {
+    selected = seq;
+    for (const row of $("#list").querySelectorAll("button"))
+      row.setAttribute("aria-current", String(Number(row.dataset.seq) === seq));
+    showItem(rows.find((i) => i.seq === seq));
+    $("article").scrollTop = 0;
+    if (open && narrow.matches) {
+      document.body.classList.add("reading");
+      $("#back").focus();
+    }
+  }
+  function ledger() {
+    const items = questions ? rows.filter(needs) : rows;
+    $("#all small").textContent = demo() ? rows.length : desk.total;
+    $("#questions small").textContent = demo() ? rows.filter(needs).length : desk.unanswered;
+    const pager = $("#pages");
+    pager.replaceChildren();
+    if (pages.length) pager.append(button("← Newer", () => run({ action: "status" }, pages.slice(0, -1))));
+    if (rows.length === 100 && rows.at(-1).seq > 1 && (pages.length || !questions || desk.unanswered > 100))
+      pager.append(button("Older →", () => run({ action: "status" }, [...pages, rows.at(-1).seq]), "end"));
+    $("#all").setAttribute("aria-pressed", String(!questions));
+    $("#questions").setAttribute("aria-pressed", String(questions));
+    const list = $("#list");
+    list.replaceChildren();
+    for (const item of items) {
+      const row = button("", () => select(item.seq, true), "item");
+      row.dataset.seq = item.seq;
+      row.innerHTML =
+        '<span class="pi-row meta"><span></span><small class="end"></small></span><strong></strong><span class="meta"></span>';
+      row.querySelector("span span").textContent = source(item);
+      row.querySelector("small").textContent = demo() ? item.at : time(item.at);
+      row.querySelector("strong").textContent = item.title;
+      row.lastChild.textContent = label(item);
+      if (needs(item)) row.lastChild.className = "meta warn need";
+      list.append(row);
+    }
+    if (!items.length) {
+      list.innerHTML = '<p class="blank"></p>';
+      list.firstChild.textContent = questions
+        ? "No unanswered questions in this view."
+        : active()
+          ? "Add a local entry for Triage to review."
+          : "No activity recorded.";
+    }
+    select(items.some((i) => i.seq === selected) ? selected : (items.find(needs) || items[0])?.seq);
+  }
+  function back() {
+    document.body.classList.remove("reading");
+    ($("#list [aria-current=true]") || $("#all")).focus();
+  }
+  $("#back").onclick = back;
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !dialog.open && document.body.classList.contains("reading")) back();
+  });
+  for (const id of ["all", "questions"])
+    $("#" + id).onclick = () => {
+      if (!desk) return;
+      if (!demo()) {
+        run({ action: "status" }, [], id === "questions");
+        return;
+      }
+      questions = id === "questions";
+      selected = null;
+      $("#list").scrollTop = 0;
+      document.body.classList.remove("reading");
+      ledger();
+    };
+  function draw(data) {
+    if (!desk || demo() !== (data.state === "new")) {
+      selected = null;
+      questions = false;
+      pages = [];
+      document.body.classList.remove("reading");
+    }
+    desk = data;
+    rows = demo() ? sample : desk.items;
+    const controls = $("#controls");
+    controls.replaceChildren();
+    $("#mode").textContent = {
+      new: "Sample",
+      paused: "Paused",
+      active: "Active",
+      expired: "Expired",
+      interrupted: "Interrupted",
+    }[desk.state];
+    if (!demo()) controls.append(button("Team", team));
+    if (demo() || desk.state === "paused")
+      controls.append(button(demo() ? "Set up team" : "Start again", setup, "pi-primary"));
+    else {
+      if (active()) controls.append(button("Add entry", () => write()));
+      controls.append(button("Pause", () => run({ action: "pause" }), "pi-primary"));
+    }
+    const recovery =
+      desk.state === "expired"
+        ? "Reads and new collector wakes have ended. Pause to stop running turns before restarting."
+        : desk.state === "interrupted"
+          ? "Pause to stop both agents and remove the collector before restarting."
+          : "";
+    $("#banner").textContent = [desk.issue, recovery].filter(Boolean).join(" ");
+    $("#summary").textContent = demo()
+      ? "Sample data only · No agents, provider reads or model costs."
+      : `${desk.total} recorded · ${desk.wakes}/12 batches${active() ? " · until " + date(desk.until) : ""} · checked ${time(Date.now())}`;
+    $("#refresh").textContent = "Refresh";
+    ledger();
+  }
+  function form(heading, content, submit, action) {
+    $("#heading").textContent = heading;
+    $("#fields").innerHTML = content;
+    $("#failure").textContent = "";
+    $("#cancel").textContent = submit ? "Cancel" : "Close";
+    $("#commit").hidden = !submit;
+    $("#commit").textContent = submit;
+    $("#commit").onclick = () => {
+      if (!busy && action && $("form").reportValidity()) action();
+    };
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+  $("#cancel").onclick = () => dialog.close();
+  dialog.oncancel = (e) => {
+    if (busy) e.preventDefault();
+  };
+  function team() {
+    form(
+      "Team & collector",
+      `<div id="roles" class="pi-row"></div><p id="scope"></p><p id="poll"></p>
+ <p>Triage owns the collector and reviews entries. Coordinator publishes shared decisions in Apple Pi. Open an agent to inspect its record and costs.</p>
+ <p>Pause stops both agents and removes the collector. For a stalled review, inspect Services, then pause and start again. Unfinished items return to the queue. Missed GitHub history won’t be imported.</p>
+ <p>Decisions remain in Apple Pi. Pause before removal. Removing the app leaves agents, transcripts and <code>shared/activity-factory-data</code> behind.</p>`,
+    );
+    for (const name of [desk.triage, desk.coordinator])
+      if (name) $("#roles").append(button(name, () => applePi.open("agent:" + name), "link"));
+    $("#scope").textContent =
+      `${active() ? "Current" : "Last"} session · ${desk.account ? "GitHub @" + desk.account + " and local entries" : "Local entries only"} · ${desk.wakes}/12 batches · cutoff ${date(desk.until)}`;
+    $("#poll").textContent = desk.account
+      ? "Last successful GitHub read: " + (desk.success ? date(desk.success) : "none confirmed") + "."
+      : "";
+  }
+  function setup() {
+    form(
+      demo() ? "Start a team" : "Restart this team",
+      `
+ <p><strong>Triage</strong> runs a collector and reviews local entries. <strong>Coordinator</strong> publishes shared questions in Apple Pi Decisions. ${demo() ? "Sample items stay out." : "Reuse this team and retry unfinished reviews, including earlier GitHub items."}</p>
+ <label class="pi-row">Run collector for<select id="hours"><option value="1">1 hour</option><option value="8">8 hours</option><option value="24">24 hours</option></select></label>
+ <label><input type="checkbox" id="github">Also read GitHub notifications</label>
+ <div id="scope" hidden><label>Exact github.com login<input id="login" disabled pattern="[a-zA-Z0-9][a-zA-Z0-9_\\x2d]{0,38}" autocomplete="off" placeholder="Login, not a token"></label>
+ <p>Uses the host’s <code>gh</code> credentials every minute from now. Includes read and unread notifications, private repositories, titles, reasons, IDs and times. No backfill. This inbox locks to one login.</p></div>
+ <p><strong>Unattended model costs.</strong> Up to 12 batches of 10 entries can wake both agents, plus recovery. No hard cap on model spend or turns. Closing this page doesn’t stop them.</p>
+ <p>Entries enter model context and transcripts. Shared decisions and data persist after pause and removal. Instructions limit agents to review and questions, not work or provider writes; they aren’t a sandbox.</p>
+ <p>At expiry, collection and new collector wakes end. Use <strong>Pause</strong> to stop both agents and the service, including running turns.</p>
+ <label><input type="checkbox" required>I approve this access and model use in a trusted, single-owner workspace.</label>`,
+      "Start for 1 hour",
+      () =>
+        run({
+          action: "start",
+          consent: true,
+          hours: Number($("#hours").value),
+          account: $("#github").checked ? $("#login").value.trim() : null,
+        }),
+    );
+    if (desk.login) {
+      $("#login").value = desk.login;
+      $("#login").readOnly = true;
+    }
+    const resetConsent = () => ($("form input[required][type=checkbox]").checked = false);
+    $("#hours").onchange = () => {
+      resetConsent();
+      $("#commit").textContent = "Start for " + $("#hours").selectedOptions[0].textContent;
+    };
+    $("#login").oninput = resetConsent;
+    $("#github").onchange = () => {
+      $("#login").disabled = !$("#github").checked;
+      $("#scope").hidden = !$("#github").checked;
+      $("#login").required = $("#github").checked;
+      resetConsent();
+    };
+  }
+  function write(item) {
+    form(
+      item ? "Record a note" : "Add a local entry",
+      `<p id="prompt"></p><label>${item ? "Your note" : "Entry"}<textarea required rows="4" maxlength="${item ? 500 : 300}" autofocus></textarea></label><p id="hint"></p>`,
+      item ? "Save note" : "Add for review",
+      () => {
+        const text = $("textarea").value.trim();
+        if (!text) {
+          $("#failure").textContent = "Enter some text first.";
+          return;
+        }
+        if (item) {
+          item.answer = text;
+          dialog.close();
+          ledger();
+          if (narrow.matches) back();
+          else ($("#list [aria-current=true]") || $("#questions")).focus();
+          return;
+        }
+        run({ action: "add", title: text });
+      },
+    );
+    $("#prompt").textContent = item
+      ? item.question
+      : "Triage may wake and send this to Coordinator. Both can incur costs. Don’t include secrets.";
+    $("#hint").textContent = demo()
+      ? "This sample resets on reload."
+      : "Stored in the shared ledger and may enter model transcripts.";
+  }
+  function command(input) {
+    return applePi.run("node activity-factory/setup.mjs", [], input);
+  }
+  async function run(input = { action: "status" }, next = pages, filter = questions) {
+    if (busy) return;
+    busy = true;
+    $("#problem").textContent = "";
+    $("#failure").textContent = "";
+    const focus = document.activeElement,
+      commit = $("#commit").textContent;
+    $("#refresh").textContent = "Checking…";
+    $("#commit").textContent = "Working…";
+    $("main").inert = true;
+    $("header").inert = true;
+    $("#fields").inert = true;
+    $("#commit").disabled = $("#cancel").disabled = true;
+    try {
+      const status = input.action === "status";
+      const data = await command(
+        status ? { ...input, before: next.at(-1), questions: filter } : { ...input, version: desk.version },
+      );
+      if (!Array.isArray(data?.items)) throw Error("No Activity ledger returned. Check the installation.");
+      if (dialog.open) dialog.close();
+      if (!status || next !== pages) {
+        pages = status ? next : [];
+        selected = null;
+        $("#list").scrollTop = 0;
+        document.body.classList.remove("reading");
+        questions = status && filter;
+      }
+      draw(data);
+    } catch (error) {
+      if (!desk) $("#summary").textContent = "Local status unavailable";
+      else {
+        $("#mode").textContent = "Status unverified";
+        if (demo()) $("#summary").textContent = "Showing sample data. Refresh to check whether the team started.";
+      }
+      $(dialog.open ? "#failure" : "#problem").textContent =
+        `${error.message || error} Refresh to verify the current state before retrying.`;
+    } finally {
+      busy = false;
+      $("#commit").textContent = commit;
+      $("#refresh").textContent = "Refresh";
+      $("main").inert = false;
+      $("header").inert = false;
+      $("#fields").inert = false;
+      $("#commit").disabled = $("#cancel").disabled = false;
+      if (document.activeElement === document.body && focus !== document.body)
+        (dialog.open ? $("#cancel") : focus.isConnected && !focus.closest("dialog") ? focus : $("#refresh")).focus();
+    }
+  }
+  $("#refresh").onclick = () => run();
+  run();
+  // Never replace the item under a pointer, or touch a draft, on a timer.
+  setInterval(async () => {
+    if (busy || desk?.state !== "active" || document.hidden || dialog.open) return;
+    const snapshot = desk;
+    try {
+      const data = await command({ action: "status", before: pages.at(-1), questions });
+      if (snapshot !== desk || busy || dialog.open) return;
+      if (
+        data.state !== "active" ||
+        data.issue !== desk.issue ||
+        data.wakes !== desk.wakes ||
+        JSON.stringify(data.items) !== JSON.stringify(rows) ||
+        data.total !== desk.total ||
+        data.unanswered !== desk.unanswered
+      ) {
+        $("#refresh").textContent = "Updates · Refresh";
+        if (data.state !== "active") $("#mode").textContent = "Status changed";
+      }
+    } catch {
+      if (desk === snapshot && !busy) {
+        $("#mode").textContent = "Status unverified";
+        $("#refresh").textContent = "Check failed · Retry";
+      }
+    }
+  }, 30000);
+</script>

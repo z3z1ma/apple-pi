@@ -63,7 +63,7 @@ export function discoverOperations(host: Host, call: Call, namespace: Namespace)
 }
 
 function proposal(namespace: Namespace, view: string, caller: string | null, name: string, body: unknown) {
-  if (caller !== null || !/^(file:\/\S+@sha256:[0-9a-f]{64}|(entry|message):\S+)$/.test(view))
+  if (caller !== null || !/^(file:\/[\S ]+@sha256:[0-9a-f]{64}|(entry|message):\S+)$/.test(view))
     refuse(
       400,
       "proposed_by names a view revision as file:<path>@sha256:<hex>, or the entry or message a view is written in, and only the human commits a proposal; nothing was done.",
