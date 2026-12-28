@@ -126,8 +126,9 @@ function delivery(task: number, message: Message) {
   const id = message.deliveryCheck?.payload === payload ? message.deliveryCheck.id : undefined;
   return { params, payload, id };
 }
-function audienceHint({ live, stale, recipients, members }: ReturnType<typeof useChannel>) {
+function audienceHint({ supported, live, stale, recipients, members }: ReturnType<typeof useChannel>) {
   if (!live) return "Offline · draft only";
+  if (!supported) return "Update host to post quietly";
   if (stale.length) return `Remove or retype ${stale.map(([name]) => "@" + name).join(", ")} — agent changed`;
   if (recipients.length) return `Wake ${recipients.map(([name]) => "@" + name).join(", ")}`;
   return members.size ? "Quiet · @mention to wake" : "No participants · @mention to wake";
@@ -159,7 +160,12 @@ function useChannel({ task, state, posted }: Source) {
     draft.save(edit(draft.snapshot().message, text, agents));
   };
   const disabled =
-    !live || !!sending || !!stale.length || files.uploading || (!message.text.trim() && !message.attachments.length);
+    !state.passiveChannel ||
+    !live ||
+    !!sending ||
+    !!stale.length ||
+    files.uploading ||
+    (!message.text.trim() && !message.attachments.length);
   const request = delivery(task, message);
   async function send() {
     if (disabled) return;
@@ -197,6 +203,7 @@ function useChannel({ task, state, posted }: Source) {
     files,
     write,
     disabled,
+    supported: state.passiveChannel,
     live,
     sending,
     send,

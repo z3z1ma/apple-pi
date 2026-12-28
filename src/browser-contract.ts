@@ -379,6 +379,8 @@ export const taskViewBatchSize = 128;
 export type ReferenceRules = { revision: number; rules: import("./core/reference-rules.ts").ReferenceRule[] };
 
 export interface HostState {
+  /** Without this, broadcasting as a human could wake every participant. */
+  passiveChannel?: true;
   referenceRules?: ReferenceRules;
   supervisorSettings?: SupervisorSettings;
   workspaceReport?: string | null;

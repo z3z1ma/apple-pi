@@ -1382,8 +1382,11 @@ export function Composer({
   function displacedAnchor() {
     return anchor && (message.fresh || message.portable || placed?.to);
   }
+  function channelSupported() {
+    return !broadcast || state?.passiveChannel;
+  }
   function deliveryBlocked(explicitIdle = idleLaunch) {
-    if (!stillShowing() || idleLaunch !== explicitIdle) return true;
+    if (!stillShowing() || idleLaunch !== explicitIdle || !channelSupported()) return true;
     return Boolean(displacedAnchor() || message.launchCheck || invalidLaunch || pageStale || delivery.stale.length);
   }
   async function send(advance = false, explicitIdle = false) {
@@ -1880,7 +1883,7 @@ export function Composer({
               onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}
             >
               <option value="quiet">Record only</option>
-              <option value="broadcast">Channel · passive</option>
+              <option value="broadcast">{state?.passiveChannel ? "Channel · passive" : "Update host to post"}</option>
             </select>
             {message.task === task && base?.kind !== "task" && (
               <button

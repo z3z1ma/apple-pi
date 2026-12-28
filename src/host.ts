@@ -510,6 +510,7 @@ export async function createHost({
       host: identity,
       workspaceCreatedAt,
       trustRevision,
+      passiveChannel: true,
       referenceRules: store.referenceRules(),
       supervisorPaused: paused,
       supervisorRunning: store.supervisorRunning(),
