@@ -27,9 +27,9 @@ export const catalog = {
     name: "GitHub Reviews",
     kind: "Review · Optional service",
     purpose:
-      "See which pull requests need another look. Find new commits since your review and snooze requests until tomorrow.",
+      "Find pull requests that need another look. Read diffs and discussion together, then ask an agent for a second pass.",
     details:
-      "Try a demo, read once or keep a shared queue in sync. Connecting uses gh on this host and shares private metadata. Agent reviews are optional and can incur model costs.",
+      "Try sample PRs or connect gh on this host. Details can share private code and discussion. Agents you ask to review post findings by default. You can choose comments yourself or ask for a read-only review.",
     file: "Reviews.html",
     support: ["desk.mjs", "setup.mjs"],
     example: "Review queue with a changed pull request selected",

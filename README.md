@@ -277,7 +277,7 @@ An agent can describe a view in JSON using Apple Pi’s own components, write HT
 
 ### What does the app do when nobody has it open?
 
-Consider a list of pull requests that need your attention. You could refresh the list when you open it. You could leave a service collecting changes so the list is ready when you arrive. [GitHub Reviews](apps/github-reviews/) can do either.
+Consider a list of pull requests that need your attention. You could refresh the list when you open it. You could leave a service collecting changes so the list is ready when you arrive. [GitHub Reviews](apps/github-reviews/) can do either. Open a diff, follow a thread back to the line it’s about, or start a review. **Review & comment** lets the agent post findings on GitHub directly. You can also pick which comments to post or request a read-only review.
 
 Or you could give the service to an agent.
 

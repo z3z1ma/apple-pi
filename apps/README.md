@@ -12,7 +12,7 @@ _Activity Factory sample preview in the App library. No agents are running for t
 | --- | --- |
 | Catch the important changes without reading every update | [Activity Factory](activity-factory/): follow one sample from Triage to Coordinator. Set up a team to take local notes or read GitHub activity. Questions arrive in **Decisions**. |
 | Test a plan against two independent readings | [Second opinion](second-opinion/): give two agents one brief. Check the lines they cite and record what would change your mind. |
-| Find a review that needs another pass | [GitHub Reviews](github-reviews/): try the demo, then choose a one-time read or ongoing sync. A new commit can bring a snoozed request back. |
+| Find a review that needs another pass | [GitHub Reviews](github-reviews/): read the diff alongside the discussion. **Review & comment** lets an agent post findings directly. Choose comments yourself or switch to read-only if you prefer. |
 | Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
 
 **Add to Apps** copies a page to `shared/apps/` and any supporting scripts to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. Scripted examples need Node.js 26+ on the host PATH. GitHub connections use the host's authenticated `gh`.
