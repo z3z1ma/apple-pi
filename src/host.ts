@@ -2561,6 +2561,11 @@ export async function createHost({
       trustRevision++;
       emitState();
     },
+    refreshSharedService(path: string) {
+      shared.refresh();
+      made!.reconcile();
+      return made!.stopping(path);
+    },
     refreshInstrument(trajectory: string, name: string) {
       if (trajectory === WORKSPACE) shared.refresh();
       else views.refresh(trajectory, name);

@@ -181,6 +181,10 @@ export function createServices({
   return {
     initialize,
     reconcile: sync,
+    stopping: (path: string) => {
+      const run = running.get(path);
+      return run?.controller.signal.aborted ? run.ran : undefined;
+    },
     serve: () => {
       serving = true;
     },

@@ -19,6 +19,7 @@ import type { Host } from "../host.ts";
 import { parseReference } from "../references.ts";
 import { refuse } from "../server-http.ts";
 import { WORKSPACE } from "../store.ts";
+import { checkAppDeletion } from "./apps.ts";
 import { revisionOf } from "./files.ts";
 
 const deletion = z.strictObject({ path: z.string(), agent: z.string(), revision: z.string() });
@@ -111,6 +112,7 @@ export function deleteInstrument(host: Host, input: unknown) {
   const { trajectory } = view;
   const name = basename(path);
   if (location(host, trajectory, name) !== path || checkHome(host, trajectory, path) !== agent) return changed();
+  checkAppDeletion(host, path);
   const info = verified(path, revision);
   const undo = randomUUID();
   const dir = join(root(host), undo);

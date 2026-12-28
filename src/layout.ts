@@ -27,7 +27,7 @@ export const resourceFile = (path: string) =>
   native?.[path] ??
   (native
     ? join(runtimeRoot, "missing-resource", path)
-    : path.startsWith("dist/")
+    : path.startsWith("dist/") || path.startsWith("apps/")
       ? join(packageRoot, path)
       : join(runtimeRoot, path));
 const nativeCommand = {

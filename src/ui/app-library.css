@@ -1,0 +1,240 @@
+/* Keep the entry point near the instruments, outside the rows that open files. */
+.places-preview > .apps-button {
+  flex: none;
+  gap: var(--s2);
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  margin-top: var(--s2);
+  height: 38px;
+  font-size: var(--sans);
+  background: var(--bg-2);
+  color: var(--fg-2);
+}
+@media (width > 760px) {
+  .rail[data-context="place"] .rail-scroll:has(.apps-button) {
+    scroll-padding-bottom: 48px;
+  }
+  .places-preview > .apps-button {
+    position: sticky;
+    bottom: calc(-1 * var(--s4));
+  }
+}
+.places-preview > .apps-button:hover {
+  color: var(--fg);
+  background: var(--bg-3);
+}
+.places-footer > .apps-button {
+  margin-left: 0;
+}
+.places-footer .places-hints {
+  font-size: var(--mono-s);
+  margin-inline: auto;
+}
+.app-library {
+  width: min(980px, 100vw - var(--s5));
+  padding: 0;
+  container: app-library / inline-size;
+}
+.app-library[open] {
+  display: flex;
+  flex-direction: column;
+}
+.app-library > header {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex-wrap: wrap;
+  padding: var(--s4) var(--dialog-pad);
+  padding-right: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.app-library h2 {
+  margin-right: auto;
+  font: 600 18px/1.3 var(--f-sans);
+  letter-spacing: -0.025em;
+}
+:is(.app-library, .app-consent) h2:focus {
+  outline: none;
+}
+.app-body {
+  padding: var(--dialog-pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.app-body > p {
+  font-size: var(--sans-l);
+  margin-bottom: var(--s4);
+}
+.app-body [role="status"]:not(:empty) {
+  font: 400 var(--mono)/1.5 var(--f-mono);
+  margin-bottom: var(--s3);
+}
+.app-shelf,
+.app-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s5);
+}
+.app-shelf button {
+  background: none;
+  border: none;
+  padding: 0;
+  display: grid;
+  align-content: start;
+  text-align: left;
+  gap: var(--s2);
+  white-space: normal;
+  border-radius: var(--control-radius);
+}
+.app-shelf button:focus-visible {
+  outline-offset: var(--s2);
+}
+.app-preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.7;
+  object-fit: contain;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--control-radius);
+}
+.app-shelf button:hover .app-preview {
+  border-color: var(--ink);
+}
+.app-shelf-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: var(--s2);
+  color: var(--fg);
+}
+.app-shelf-line strong {
+  font: 600 var(--sans-l)/1.3 var(--f-sans);
+  letter-spacing: -0.015em;
+}
+.app-shelf-line span {
+  font-weight: 500;
+}
+.app-shelf button:hover .app-shelf-line span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.app-shelf .fact-line:empty,
+.app-details .fact-line:empty {
+  display: none;
+}
+.app-details {
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  gap: var(--s6);
+}
+.app-details > div {
+  display: grid;
+  align-content: start;
+  gap: var(--s3);
+}
+.app-details > div:first-child p {
+  font-size: var(--sans-l);
+  color: var(--fg);
+}
+.app-modes {
+  padding: 0;
+  margin: 0;
+  border: none;
+  min-width: 0;
+}
+.app-modes legend,
+.app-login,
+.app-modes strong {
+  color: var(--fg);
+  font-weight: 550;
+  padding: 0;
+}
+.app-modes label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  cursor: pointer;
+  padding-block: var(--s1);
+}
+.app-modes input {
+  margin: 0;
+  align-self: start;
+  margin-top: 3px;
+}
+.app-login {
+  display: grid;
+  gap: var(--s1);
+}
+.app-login span:not(.fail-fact) {
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.app-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding-top: var(--s2);
+}
+.app-buttons .btn {
+  height: var(--s6);
+}
+.app-impact {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--dialog-pad);
+}
+.app-impact p {
+  color: var(--fg);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+}
+.app-impact p + p {
+  margin-top: var(--s3);
+}
+@container app-library (width < 38rem) {
+  .app-shelf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container app-library (width < 46rem) {
+  .app-details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s5);
+  }
+  .app-library > header {
+    gap: var(--s2);
+    padding-block: var(--s2);
+  }
+}
+@container app-library (28rem <= width < 46rem) {
+  .app-details > div:first-child {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--s4);
+  }
+}
+@container app-library (width < 28rem) {
+  .app-library header:has(.link) h2 {
+    width: 100%;
+    order: 1;
+  }
+  .app-library header .link {
+    margin-right: auto;
+  }
+}
+@media (pointer: coarse) {
+  .app-library :is(.btn, .link, .places-clear, input[type="text"]),
+  .app-consent .row .btn,
+  .app-modes label,
+  .places-preview > .apps-button {
+    min-height: 44px;
+  }
+  .app-library input[type="text"] {
+    font-size: 16px;
+  }
+}

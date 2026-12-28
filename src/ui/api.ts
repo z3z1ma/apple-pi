@@ -652,6 +652,15 @@ export const taskPreview = (task: number, path: string) =>
 export const taskFiles = (task: number, path: string, count: number) =>
   get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
+export type LibraryApp = import("../instruments/apps.ts").LibraryApp;
+export type AppChange = import("../instruments/apps.ts").AppChange;
+export const appLibrary = () => get<LibraryApp[]>("/api/instruments/apps", { cache: "no-store" });
+export const changeApp = (input: AppChange) =>
+  get<LibraryApp[]>("/api/instruments/apps", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
 export type InstrumentChange = import("../instruments/improve.ts").InstrumentChange;
 export const changeInstrument = (view: InstrumentChange["view"], action: InstrumentChange["action"]) =>
   get<Awaited<ReturnType<typeof import("../instruments/improve.ts").changeInstrument>>>("/api/instruments/change", {

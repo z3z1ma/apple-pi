@@ -60,6 +60,7 @@ function layer(file) {
   if (file === "src/stack-validation.ts") return "sdk-contract";
   if (file.startsWith("src/")) return "host";
   if (file.startsWith("extensions/")) return "native";
+  if (file.startsWith("apps/")) return "app";
   if (file.startsWith("examples/")) return "example";
   return "outside";
 }
@@ -70,11 +71,12 @@ const dependencies = {
   "sdk-contract": ["pure"],
   native: ["pure", "sdk-contract"],
   host: ["pure", "sdk-contract"],
+  app: [],
   example: [],
 };
 
 function sameLayer(file, target, owner) {
-  return owner !== "outside" && (owner !== "example" || file.split("/")[1] === target.split("/")[1]);
+  return owner !== "outside" && (!["example", "app"].includes(owner) || file.split("/")[1] === target.split("/")[1]);
 }
 
 function localAllowed(file, target, typeOnly) {
@@ -91,6 +93,7 @@ const packagePolicy = {
   pure: purePackages,
   "sdk-contract": new Set([...sdkPackages, ...purePackages]),
   native: new Set([...sdkPackages, ...purePackages]),
+  app: new Set(),
   example: new Set(["playwright-core"]),
   host: new Set([
     ...sdkPackages,
@@ -106,7 +109,7 @@ const packagePolicy = {
     "fzf",
   ]),
 };
-const nodeLayers = new Set(["native", "example", "host"]);
+const nodeLayers = new Set(["native", "example", "app", "host"]);
 // Markdown extensions use parser types without adding parser imports to the page.
 const browserTypes = new Set(["micromark-extension-math", "micromark-util-types", "remark-parse", "unified"]);
 const sdkTypeLayers = new Set(["browser", "pure"]);
@@ -221,7 +224,7 @@ function checkFile(root, path) {
 const root = realpathSync(process.argv[2] ?? fileURLToPath(new URL("..", import.meta.url)));
 let failures = 0;
 let checked = 0;
-for (const directory of ["src", "extensions", "examples"]) {
+for (const directory of ["src", "extensions", "examples", "apps"]) {
   for (const path of files(join(root, directory))) {
     checked++;
     failures += checkFile(root, path);

@@ -171,6 +171,7 @@ export function createExtensions({
     },
     list,
     answer: services.answer,
+    stopping: services.stopping,
     pause: services.pause,
     async close() {
       closing = true;

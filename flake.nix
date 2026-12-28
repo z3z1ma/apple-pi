@@ -31,7 +31,7 @@
           apple-pi = pkgs.buildNpmPackage {
             pname = "apple-pi";
             inherit version;
-            src = source [ ./package.json ./package-lock.json ./bin ./extensions ./scripts ./src ];
+            src = source [ ./package.json ./package-lock.json ./apps ./bin ./extensions ./scripts ./src ];
             nodejs = pkgs.nodejs_26;
             npmDeps = pkgs.importNpmLock { npmRoot = ./.; };
             npmConfigHook = pkgs.importNpmLock.npmConfigHook;
@@ -47,7 +47,7 @@
               runHook preInstall
               app="$out/lib/apple-pi"
               mkdir -p "$app" "$out/bin"
-              cp -r bin dist extensions src node_modules package.json "$app/"
+              cp -r apps bin dist extensions src node_modules package.json "$app/"
               platform=$(node -p 'process.platform + "-" + process.arch')
               ln -s ${hub}/bin/apple-pi-hub "$app/dist/runtime/hub-$platform"
               # Avoid stripping foreign binaries during fixup.

@@ -1,5 +1,6 @@
 // The rail and the title switcher browse the same host listing, without opening any files.
 import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { AppLibraryButton } from "./app-library.tsx";
 import { session } from "./identity.ts";
 import { useLibraryTrust } from "./view-trust.ts";
 import { DeleteInstrument, DeletedInstruments } from "./place-trash.tsx";
@@ -14,10 +15,11 @@ import { When, fullTime } from "./time.tsx";
 import "./places.css";
 
 type Place = HostState["views"][number];
+type Address = Pick<Place, "agent" | "path">;
 type Actions = { open: (agent: string, path: string) => void; pin: (view: Place) => void };
 const old = (view: Place) => (!view.pinned && Date.now() - Date.parse(view.changed) > 7 * 864e5) || undefined;
 const modified = (event: KeyboardEvent) => event.metaKey || event.ctrlKey || event.altKey;
-const address = (view: Place) => paths.place(view.agent, view.path);
+const address = (view: Address) => paths.place(view.agent, view.path);
 export const ownerLabel = (view: Place) => (view.agent === "workspace" ? "Shared" : view.agent);
 export const formatLabel = (view: Place) => (/\.html$/i.test(view.path) ? "HTML" : "JSON");
 
@@ -134,8 +136,8 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
     (v) => v.path,
   );
   const { place } = useRoute();
-  const here = (v: Place) => place.view === "place" && paths.place(place.agent, place.name) === address(v);
-  function visit(v: Place | undefined, split = false) {
+  const here = (v: Address) => place.view === "place" && paths.place(place.agent, place.name) === address(v);
+  function visit(v: Address | undefined, split = false) {
     if (!v) return;
     close();
     if (split) openSplit(address(v));
@@ -264,7 +266,8 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
       )}
     </>
   );
-  return { all, pinned: pinned.rows, recent: recent.rows, here, visit, link, layer, place };
+  const openApp = (agent: string, path: string) => visit({ agent, path });
+  return { all, pinned: pinned.rows, recent: recent.rows, here, visit, openApp, link, layer, place };
 }
 
 function sortRows(rows: Place[], order: string) {
@@ -274,7 +277,7 @@ function sortRows(rows: Place[], order: string) {
 }
 
 function LibraryContents({ actions, close }: { actions: Actions; close: () => void }) {
-  const { all, pinned, recent, visit, link, layer } = usePlaceRows(actions, close);
+  const { all, pinned, recent, visit, openApp, link, layer } = usePlaceRows(actions, close);
   const [deleted, setDeleted] = useState(false);
   const [query, setQuery] = useState("");
   const [pinsOnly, setPinsOnly] = useState(false);
@@ -347,7 +350,8 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
         )}
       </div>
       <div className="places-footer">
-        <span className="places-hints fact-line">↑ ↓ Move · Enter Open · ⇧ Enter Split · P Pin</span>
+        <AppLibraryButton open={openApp} />
+        {!!all.length && <span className="places-hints fact-line">↑↓ Move · Enter Open · ⇧↵ Split · P Pin</span>}
         {session()?.person.role === "owner" && (
           <button className="btn small" onClick={() => setDeleted(true)}>
             Deleted

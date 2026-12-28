@@ -1,46 +1,47 @@
-# GitHub review desk
+# GitHub Reviews
 
-An Apple Pi workspace instrument for the question **what needs another look?** It watches github.com for one reviewer. Open **Reviews** in the workspace, not in a standalone browser. No npm dependencies, webhook, checkout or ongoing model use required.
+**What needs another look?** A shared Apple Pi desk for one GitHub.com reviewer. See direct requests, changes since your last review and team requests without opening every pull request. No repository checkout, webhook or ongoing model use is required.
 
-**For you** puts direct requests and changed heads after your own review ahead of team traffic. Pick a PR to see checks, your previous review, the current head, the base branch and the size of the *whole* PR. Compare the two Git commits on GitHub when the head changed. A changed SHA can mean a rebase; it doesn't prove the author addressed your feedback. Use **All** to search across queues. Drafts have their own queue.
+![Demo queue with a changed head selected](preview.webp)
 
-- **Mark reviewed locally** and **Snooze** are shared desk state, never GitHub reviews. Snooze ends at 09:00 tomorrow in the host's time zone. A new head, transition out of draft or new direct request clears both on the next sync. A stale button targeting an older cached SHA is refused. PRs leaving the snapshot lose their local state.
-- **Open** and **Compare** launch the host's browser (`open` on macOS, `xdg-open` on Linux). On another machine, use the copyable GitHub links instead.
-- **Ask agent to review** proposes a paid agent run for that exact head. The brief asks for a read-only review and a head check before and after, not a GitHub submission. Use only with repositories you're authorized to share with the model provider. It's a prompt, not a permissions sandbox. The latest matching agent is linked from that revision. Review the proposed action in the composer; granting direct actions can skip confirmation.
+## Add the desk
 
-## Install
+On the host, open **Instruments → App library → GitHub Reviews**, choose a data source, then choose **Add** and review the confirmation. Choose **Open** to inspect and trust the instrument separately. After that, find **Reviews** in shared Instruments. The page needs Apple Pi; it doesn't run as a standalone website.
 
-From this directory, on the host with Node.js 26+, Apple Pi with `applePi.run` and a **trusted private workspace**. Pick **one** mode. The default profile's shared home is shown here; substitute the real one if different. To inspect the generated files without registering anything, use a fresh temporary directory instead.
+All modes need `node` (Node.js 26 or newer) on the host PATH. Pick one:
 
-```sh
-home="$HOME/.apple-pi/shared"
-node install.mjs demo "$home"                     # synthetic, no gh or agent reviews
-# OR, with gh authenticated to github.com on the host:
-node install.mjs snapshot "$home" YOUR_GITHUB_LOGIN # one read
-# OR:
-node install.mjs live "$home" YOUR_GITHUB_LOGIN     # read now, then every 10 minutes
-```
+- **Demo** uses five synthetic PRs. Try marking one reviewed or snoozing it. No GitHub access, host links or agent reviews.
+- **Snapshot** reads GitHub once when added. Local triage remains available, but the data doesn't follow later changes.
+- **Live** reads now, then polls about every ten minutes, even when nobody has Reviews open.
 
-Private PR metadata (titles, authors, file paths and stats, review and commit metadata) is visible to workspace users and agents. The collector never stores credentials or fetches code. `gh` must be on the host service PATH with access to the intended organizations. Each page checks the authenticated viewer against the supplied login. An account mismatch or request failure keeps the previous snapshot and shows an error. Loss of partial access can also look like missing PRs. Check the freshness stamp if a service stops. Like other workspace services, it can require human approval to resume after a crash or Stop all.
+For Snapshot or Live, sign in to GitHub.com with `gh` on the host. The host service must be able to find `gh` and read the intended organizations. Enter the account's GitHub username, **not a token**. The collector checks the viewer on every page. It doesn't save credentials or fetch code.
 
-## What gets installed
+**Use a trusted private workspace.** The snapshot includes private PR titles, authors, paths, file stats, checks, review and commit metadata. Only the owner can use this HTML page. Assume the underlying data and local triage are accessible to other workspace users and agents. Verify that sharing this information is allowed before connecting GitHub.
 
-The installer copies the runtime, so the checkout and creating agent can go away. It refuses overwrites. No automatic software updates.
+## Work through the queue
 
-| Relative to the shared home | Role |
+- **For you** shows direct requests and PRs whose head changed since your review. Drafts have their own queue. Team-only requests without a changed review stay out of For you. Use **All** to search across queues by repository, title, author or number.
+- Select a PR to see why it's here, its checks, your review, the current head and the base branch. The file stats describe the **whole PR**, not just the work since your review. A different SHA could be a rebase; it doesn't prove your feedback was addressed. When the queue changes while you're reading, choose **Show updates** to load the new snapshot.
+- **Open PR on host** and **Compare on host** launch GitHub in the host's browser (`open` on macOS or `xdg-open` on Linux). Compare uses the previously reviewed commit and the current head. To open on another machine, expand **GitHub links** and copy the URL.
+- **Mark reviewed locally** and **Snooze** change the shared desk, never GitHub. Snoozes end tomorrow at 09:00 in the host's time zone. A new head, transition out of draft or new direct request clears both marks on the next sync. PRs that leave the snapshot lose local state. An action targeting a superseded cached head is refused.
+- **Ask agent to review** proposes a paid agent run for this revision. The brief asks for read-only inspection, head checks before and after, and findings in the conversation rather than a GitHub submission. It's a prompt, not a permissions sandbox. Use only with repositories you're authorized to share with the model provider. Review the proposal in the composer; direct actions can skip confirmation. The desk links to the latest matching agent for that head.
+
+## Coverage and failures
+
+The collector unions `user-review-requested:@me`, `reviewed-by:@me` and `review-requested:@me` for open PRs by other authors. It infers team requests by subtracting direct requests. Only the latest submitted review by the viewer counts; issue comments aren't reviews. It reads up to 250 most recently updated results per query, flags detected truncation and previews the first 20 files per PR. It doesn't mark notifications read.
+
+GitHub indexing can lag, and partial loss of access can look like missing PRs. An account mismatch or failed query keeps the previous snapshot and shows an error. Check `gh` authentication, organization access, network and rate limits. Check the sync timestamp if a service stops. Like other workspace services, polling can require human approval to resume after a crash or Stop all.
+
+## Files, removal and updates
+
+The app library installs an independent copy under the shared home. No checkout or creating agent needs to stay around.
+
+| Path | Purpose |
 | --- | --- |
-| `instruments/Reviews.html` | Sandboxed page; reads a local snapshot and looks up matching agent conversations. |
-| `services/github-reviews` | Live mode only. Host-managed polling process; a healthy loop emits no agent messages. |
-| `github-reviews/` | Local script `desk.mjs`, `desk.json`, writer lock and uninstall records. |
+| `instruments/Reviews.html` | Sandboxed instrument. Reads the snapshot and looks up matching agent conversations. |
+| `services/github-reviews` | Live mode only. Host-managed polling process. |
+| `github-reviews/` | Local script `desk.mjs`, snapshot and triage in `desk.json`, and the writer lock. |
 
-The page asks for confirmation before changing shared triage or opening a host link. It passes `{repo, number, head, action}` to `applePi.run` as a single argument. A fixed command pipes that JSON to `node github-reviews/desk.mjs act` from the shared home; no PR data goes into the command text. This confirmation is part of the page, not an access restriction on the script. Agent reviews still use the composer.
+The page asks for confirmation before changing shared triage or opening a host link. It calls `applePi.run` with a fixed command, `node github-reviews/desk.mjs act`, passing the install ID, target and action as JSON on standard input. No PR data goes into command text. The command runs with host authority; the page's confirmation isn't an access restriction on the script.
 
-The collector unions `user-review-requested:@me`, `reviewed-by:@me` and `review-requested:@me` for open PRs by other authors; team requests are inferred by subtracting direct requests. It reads up to 250 newest-updated results per query and previews the first 20 files per PR. The desk flags detected truncation. GitHub search indexing can lag. Only the latest submitted review by the viewer counts; issue comments aren't reviews. Team-only requests with no changed review stay outside **For you**. No GitHub notifications are marked read.
-
-## Stop and remove
-
-```sh
-node install.mjs remove "$home"
-```
-
-After the service stops, delete **only** `$home/github-reviews/` to erase the runtime and snapshot or make room for a fresh install. The command refuses to unlink modified registrations. Removing the app doesn't erase host history, stop separately spawned agents or revoke GitHub credentials.
+In **App library → GitHub Reviews**, **Remove** stops polling and removes the page and script, keeping the shared snapshot and triage. **Restore** reuses those data with the currently bundled app. Use Remove then Restore to update; installed copies don't update automatically. To change source or account, Remove, **Erase data**, then add again. Erasing is permanent. It doesn't erase host history, stop separately spawned agents or revoke GitHub credentials. The library won't overwrite unrelated files; check any conflicts or modified registrations before moving them aside.

@@ -39,6 +39,7 @@ import {
   viewNamed,
   watchPaths,
 } from "./instruments/files.ts";
+import { appLibrary, changeApp } from "./instruments/apps.ts";
 import { changeInstrument } from "./instruments/improve.ts";
 import { changeTrust } from "./instruments/trust.ts";
 import { deleteInstrument, deletedInstruments, restoreInstrument } from "./instruments/trash.ts";
@@ -937,6 +938,22 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ],
     [
       "GET",
+      /^\/api\/instruments\/apps$/,
+      ({ caller }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        return appLibrary(host);
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/instruments\/apps$/,
+      ({ caller, body, response }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        return connected(response, (signal) => changeApp(host, body, signal));
+      },
+    ],
+    [
+      "GET",
       /^\/api\/instruments\/deleted$/,
       ({ caller }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
@@ -1304,6 +1321,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/desktop-preferences", maxPreferenceBytes],
     ["/api/instruments/trust", 32768],
     ["/api/instruments/change", 65536],
+    ["/api/instruments/apps", 1024],
     ["/api/instruments/delete", 32768],
     ["/api/instruments/restore", 1024],
     ["/api/attachments", Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096],

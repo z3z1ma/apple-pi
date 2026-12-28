@@ -303,7 +303,7 @@
   padding: var(--s2) var(--s2) 0;
   border-top: 1px solid var(--line);
 }
-.places-footer button {
+.places-footer > button {
   margin-left: auto;
 }
 .place-deleted {
@@ -354,7 +354,7 @@
   .places-footer:not(:has(button)) {
     display: none;
   }
-  .places-footer button.btn.small,
+  .places-footer > button.btn.small,
   .place-deleted button.btn.small,
   .place-delete .form .row button.btn {
     min-height: 40px;

@@ -28,6 +28,7 @@ function openHistory(path: string) {
   const db = new DatabaseSync(path);
   try {
     db.exec(`PRAGMA journal_mode=WAL;
+      CREATE TABLE IF NOT EXISTS app_installs (id TEXT PRIMARY KEY, epoch INTEGER NOT NULL DEFAULT 0, receipt TEXT);
       CREATE TABLE IF NOT EXISTS drafts (
         person TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, id TEXT PRIMARY KEY,
         agent TEXT NOT NULL, request TEXT NOT NULL, base TEXT NOT NULL, UNIQUE(person,path,owner)

@@ -1,4 +1,5 @@
 // Pins and a short preview stay in the rail; search reaches the entire directory.
+import { AppLibraryButton } from "./app-library.tsx";
 import { useState } from "react";
 import { useDesktopRail } from "./layout.tsx";
 import { openPlace, pinPlace } from "./instruments.tsx";
@@ -103,6 +104,7 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
               </svg>
             </button>
           )}
+          <AppLibraryButton open={directory.openApp} />
         </div>
       )}
       {layer}

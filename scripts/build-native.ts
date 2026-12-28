@@ -47,6 +47,8 @@ try {
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
   for (const name of ["example.json", "live.json"]) file(`instruments/${name}`, join(root, "src/instruments", name));
+  for (const name of require(join(root, "package.json")).files)
+    if (name.startsWith("apps/")) file(name, join(root, name));
   tree("prompts", join(root, "src/prompts"));
   tree("dist/ui", join(root, "dist/ui"));
   // Pi's Bun distribution detects a binary and searches for these resources.

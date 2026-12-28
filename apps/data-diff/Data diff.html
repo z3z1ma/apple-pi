@@ -1,0 +1,1043 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Data diff</title>
+<style>
+  :root {
+    --paper: var(--bg, light-dark(#fff, #0d0e10));
+    --wash: var(--bg-2, light-dark(#f7f8fa, #151618));
+    --text: var(--fg, light-dark(#171717, #eee));
+    --quiet: var(--fg-2, light-dark(#57585e, #c1c3c8));
+    --rule: var(--line, light-dark(#e2e4e9, #2b2d32));
+    --edge: var(--line-2, light-dark(#c7cad1, #41444d));
+    --blue: light-dark(#0f6582, #75cfe8);
+    --plus: light-dark(#08724e, #69ceab);
+    --minus: light-dark(#ad3940, #ff9d98);
+    --code: "Geist Mono Variable", Menlo, Consolas, ui-monospace, monospace;
+  }
+  :root:not(:has(meta[name="color-scheme"])) {
+    color-scheme: light dark;
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  body {
+    margin: 0 auto;
+    max-width: 1240px;
+    background: var(--paper);
+    color: var(--text);
+    font: 400 13px/1.5 var(--f-sans, system-ui, sans-serif);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    --gutterX: clamp(12px, 3vw, 32px);
+  }
+  h1,
+  h2,
+  p,
+  pre {
+    margin: 0;
+  }
+  h1 {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.04em;
+  }
+  h2 {
+    font-size: 16px;
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    height: auto;
+    min-height: 32px;
+    padding: 5px 10px;
+    margin: 0;
+  }
+  button,
+  select {
+    font-weight: 500;
+    cursor: pointer;
+  }
+  button:hover,
+  summary:hover {
+    background: var(--wash);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .primary {
+    background: var(--text);
+    border-color: var(--text);
+    color: var(--paper);
+  }
+  .primary:hover {
+    background: color-mix(in srgb, var(--text) 88%, var(--paper));
+  }
+  :focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  .line,
+  header,
+  nav {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  header {
+    padding: 18px var(--gutterX) 16px;
+    border-bottom: 1px solid var(--rule);
+    gap: 12px;
+  }
+  .end {
+    margin-left: auto;
+  }
+  .brand {
+    gap: 10px;
+  }
+  .example {
+    font-size: 12px;
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 9%, transparent);
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-weight: 550;
+  }
+  .bar {
+    padding: 14px var(--gutterX) 12px;
+    gap: 12px;
+  }
+  .bar label {
+    color: var(--quiet);
+    gap: 8px;
+  }
+  select {
+    max-width: min(240px, 60vw);
+    color: var(--text);
+    padding-left: 8px;
+  }
+  input[type="search"] {
+    width: 100%;
+    padding-left: 31px;
+  }
+  .search {
+    position: relative;
+    width: 224px;
+    max-width: 100%;
+    margin-left: auto;
+  }
+  .search svg {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    left: 10px;
+    pointer-events: none;
+  }
+  .quiet,
+  .note {
+    color: var(--quiet);
+    font-size: 12px;
+  }
+  nav {
+    margin: 0 var(--gutterX);
+    gap: 6px 18px;
+    padding-bottom: 12px;
+  }
+  nav button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 7px;
+    background: transparent;
+    border-color: transparent;
+    color: var(--quiet);
+  }
+  nav button[aria-pressed="true"] {
+    border-color: var(--text);
+    color: var(--text);
+    background: var(--wash);
+  }
+  .amount {
+    font: 500 12px var(--code);
+    color: var(--quiet);
+  }
+  .glyph {
+    display: inline-grid;
+    place-content: center;
+    font: 600 15px/1 var(--code);
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: color-mix(in srgb, currentColor 11%, transparent);
+  }
+  .changed {
+    color: var(--blue);
+  }
+  .added {
+    color: var(--plus);
+  }
+  .removed {
+    color: var(--minus);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr) minmax(0, 1fr) 12px;
+    align-items: center;
+    column-gap: 20px;
+    padding: 9px var(--gutterX);
+  }
+  .head {
+    color: var(--quiet);
+    font-size: 12px;
+    font-weight: 550;
+    background: var(--wash);
+    border-block: 1px solid var(--rule);
+    padding-block: 6px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .group {
+    padding: 9px var(--gutterX);
+    background: color-mix(in srgb, var(--blue) 5%, var(--paper));
+    gap: 5px;
+    font: 500 13px/1.45 var(--code);
+  }
+  .group b {
+    color: var(--blue);
+    font-weight: 600;
+  }
+  .group .quiet {
+    font: 400 12px var(--f-sans, system-ui, sans-serif);
+  }
+  summary {
+    cursor: pointer;
+    list-style: none;
+    font: 400 13px/1.55 var(--code);
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:focus-visible {
+    outline-offset: -2px;
+  }
+  summary:after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border: solid var(--quiet);
+    border-width: 1.5px 1.5px 0 0;
+    transform: rotate(45deg);
+    justify-self: end;
+    margin-right: 3px;
+  }
+  details[open] summary:after {
+    transform: rotate(135deg);
+  }
+  details[open] {
+    background: var(--wash);
+    box-shadow: inset 2px 0 var(--text);
+  }
+  details {
+    border-bottom: 1px solid var(--rule);
+  }
+  .field {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-weight: 500;
+  }
+  .field .glyph {
+    flex: none;
+    align-self: center;
+  }
+  .value,
+  .field span:last-child,
+  .group b {
+    white-space: pre-wrap;
+    unicode-bidi: isolate;
+  }
+  .gap {
+    color: var(--quiet);
+    font: italic 13px var(--f-sans, system-ui, sans-serif);
+  }
+  mark {
+    padding: 1px 2px;
+    margin-inline: -1px;
+    border-radius: 2px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    font-weight: 550;
+  }
+  mark:empty {
+    padding: 0;
+    border-left: 2px solid currentColor;
+  }
+  @media (min-width: 641px) {
+    .side {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  .detail {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 4px var(--gutterX) 18px;
+  }
+  .detail .identity {
+    grid-column: 1/-1;
+    max-height: 120px;
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+  .detail p {
+    font-size: 12px;
+    color: var(--quiet);
+    margin-bottom: 6px;
+  }
+  .detail pre {
+    font: 12px/1.6 var(--code);
+    white-space: pre-wrap;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    max-height: 280px;
+    padding: 10px;
+    overflow: auto;
+    tab-size: 2;
+  }
+  .detail code {
+    font: 12px var(--code);
+    color: var(--text);
+    white-space: pre-wrap;
+    user-select: all;
+  }
+  .note {
+    padding: 14px var(--gutterX) 24px;
+  }
+  .empty {
+    text-align: center;
+    padding: 54px var(--gutterX);
+    color: var(--quiet);
+  }
+  .empty h2 {
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+  #more {
+    display: block;
+    margin: 18px auto;
+  }
+  #editor {
+    padding: 20px var(--gutterX);
+  }
+  #editor h2 {
+    margin-bottom: 4px;
+  }
+  .sources {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-block: 20px 14px;
+  }
+  .sources label {
+    font-weight: 600;
+    font-size: 15px;
+  }
+  textarea {
+    display: block;
+    width: 100%;
+    padding: 12px;
+    height: clamp(180px, 48vh, 600px);
+    margin-top: 8px;
+    resize: vertical;
+    font: 13px/1.55 var(--code);
+    tab-size: 2;
+    white-space: pre;
+    overflow: auto;
+    overflow-wrap: normal;
+  }
+  .drag textarea {
+    outline: 2px dashed var(--blue);
+    outline-offset: -4px;
+  }
+  textarea[aria-invalid="true"] {
+    border-color: var(--minus);
+  }
+  .error {
+    color: var(--minus);
+    margin-top: 6px;
+  }
+  .error:empty {
+    display: none;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @media (max-width: 640px) {
+    header {
+      padding-block: 12px;
+    }
+    .bar {
+      padding-block: 12px;
+      gap: 8px;
+    }
+    .search {
+      flex: 1 1 220px;
+    }
+    nav {
+      gap: 4px;
+    }
+    nav button {
+      padding-inline: 4px;
+      font-size: 12px;
+      gap: 4px;
+    }
+    .grid {
+      grid-template-columns: 1fr 1fr 12px;
+      gap: 7px 12px;
+    }
+    .field {
+      grid-column: 1/3;
+      grid-row: 1;
+    }
+    .value {
+      grid-row: 2;
+    }
+    .value.before {
+      grid-column: 1;
+    }
+    .value.after {
+      grid-column: 2/4;
+    }
+    summary:after {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    .head {
+      display: none;
+    }
+    .side {
+      display: block;
+      font: 500 12px/1.5 var(--f-sans, system-ui, sans-serif);
+      color: var(--quiet);
+      margin-bottom: 2px;
+    }
+    .sources,
+    .detail {
+      grid-template-columns: 1fr;
+    }
+    textarea {
+      height: clamp(115px, 22vh, 220px);
+    }
+    #editor {
+      padding-top: 14px;
+    }
+    #actions {
+      justify-content: end;
+    }
+    .subject {
+      display: none;
+    }
+  }
+  @media (pointer: coarse) {
+    button,
+    input,
+    select {
+      min-height: 40px;
+    }
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+  @media (forced-colors: active) {
+    nav button[aria-pressed="true"],
+    details[open] summary {
+      border: 2px solid Highlight;
+    }
+    mark {
+      text-decoration: underline;
+    }
+  }
+</style>
+<header>
+  <div class="line brand">
+    <svg
+      width="30"
+      height="30"
+      viewBox="0 0 30 30"
+      aria-hidden="true"
+      fill="none"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M10 3H4v24h6M20 3h6v24h-6" stroke="currentColor" />
+      <path d="M9 10h7" stroke="var(--minus)" />
+      <path d="M14 19h7m-3.5-3.5v7" stroke="var(--plus)" />
+    </svg>
+    <h1>Data diff</h1>
+    <span class="example" id="badge">Example<span class="subject"> · Services</span></span>
+  </div>
+  <div class="line end" id="actions">
+    <button id="edit">Edit JSON</button><button class="primary" id="fresh">New comparison</button>
+  </div>
+</header>
+<main id="result">
+  <div class="line bar">
+    <label class="line" id="matching"
+      >Match by
+      <select id="key"></select
+    ></label>
+    <span class="quiet" id="method"></span>
+    <label class="search">
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        aria-hidden="true"
+      >
+        <circle cx="6.5" cy="6.5" r="5" />
+        <path d="m10 10 4 4" />
+      </svg>
+      <input
+        id="search"
+        type="search"
+        placeholder="Filter paths or values"
+        aria-label="Filter paths or values"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+  </div>
+  <nav aria-label="Filter differences" id="filters"></nav>
+  <div class="sr" role="status" id="status"></div>
+  <div id="head" class="grid head"><span>Field</span><span>Before</span><span>After</span></div>
+  <div id="rows"></div>
+  <button id="more" hidden></button>
+  <div class="note" id="foot"></div>
+</main>
+<main id="editor" hidden>
+  <h2>Compare JSON</h2>
+  <p class="quiet">Paste JSON or drop one UTF-8 file per side. Nothing is uploaded or saved.</p>
+  <div class="sources"></div>
+  <div class="line">
+    <span class="quiet">Up to 500,000 characters per side</span>
+    <div class="line end"><button id="cancel">Cancel</button><button id="compare" class="primary">Compare</button></div>
+  </div>
+</main>
+<template id="source">
+  <section>
+    <div class="line">
+      <label></label><button class="end">Open file…</button
+      ><input hidden type="file" accept=".json,.txt,application/json,text/plain" />
+    </div>
+    <textarea
+      spellcheck="false"
+      autocapitalize="off"
+      autocomplete="off"
+      autocorrect="off"
+      placeholder="Paste JSON here"
+    ></textarea>
+    <p class="error" role="alert"></p>
+  </section>
+</template>
+<script>
+  const $ = (id) => document.getElementById(id);
+  function el(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  }
+  const limit = 500000;
+  const sample = [
+    [
+      { service: "checkout", image: "checkout:2.14.0", replicas: 4, env: { CACHE_TTL: "60" } },
+      { service: "catalog", image: "catalog:1.8.0", replicas: 2 },
+      { service: "search", replicas: 4, timeout_ms: 800, region: "us-east-1" },
+      { service: "legacy", replicas: 1 },
+    ],
+    [
+      { service: "search", replicas: 4, timeout_ms: null, region: "us-west-2" },
+      { service: "checkout", image: "checkout:2.15.0", replicas: 8, env: { CACHE_TTL: 60, TRACING: true } },
+      { service: "catalog", image: "catalog:1.8.0", replicas: 2 },
+      { service: "events", replicas: 2 },
+    ],
+  ].map((value) => JSON.stringify(value, null, 2));
+
+  // Compare decimal values without rounding long IDs or large exponents through JS Number.
+  function decimal(raw) {
+    const [base, exponent = "0"] = raw.toLowerCase().split("e");
+    if (exponent.length > 32) throw Error("Use a number exponent of at most 32 characters.");
+    const digits = base.replace(/[-.]/g, "").replace(/^0+/, "");
+    if (!digits) return "0";
+    let end = digits.length;
+    while (digits[end - 1] === "0") end--;
+    const places = (base.split(".")[1] || "").length;
+    return (
+      (base.startsWith("-") ? "-" : "") +
+      digits.slice(0, end) +
+      "e" +
+      (BigInt(exponent) + BigInt(digits.length - end - places))
+    );
+  }
+  function parse(source) {
+    if (source.length > limit) throw Error("Too much data. Use at most 500,000 characters.");
+    if (!source.trim()) throw Error("Paste or open JSON first.");
+    // Let the platform check syntax. Walk the validated tokens for exact spellings and duplicate names.
+    JSON.parse(source);
+    const tokens = /"(?:[^"\\]|\\.)*"|[\[\]{}]|[^\s,:\[\]{}]+/g;
+    let count = 0,
+      pathBudget = 4000000;
+    function read(depth, token, pathLength = 0) {
+      if (depth > 64 || ++count > 30000) throw Error("Use at most 64 levels and 30,000 JSON values.");
+      // A single huge ancestor key must not expand into gigabytes of searchable paths.
+      if ((pathBudget -= pathLength) < 0)
+        throw Error("Combined paths too long. Shorten field names or split the data.");
+      const raw = token[0];
+      if (raw !== "[" && raw !== "{") {
+        const kind = raw[0] === '"' ? "string" : raw === "null" ? "null" : /[tf]/.test(raw[0]) ? "boolean" : "number";
+        const text = kind === "string" ? JSON.stringify(JSON.parse(raw)) : raw;
+        return { kind, raw, text, id: kind === "number" ? decimal(raw) : text };
+      }
+      const array = raw === "[",
+        children = new Map();
+      for (;;) {
+        const next = tokens.exec(source);
+        if (next[0] === "]" || next[0] === "}") break;
+        const key = array ? children.size : JSON.parse(next[0]);
+        if (children.has(key)) throw Error(`Duplicate field ${short(JSON.stringify(key))}. Keep one value per name.`);
+        children.set(
+          key,
+          read(depth + 1, array ? next : tokens.exec(source), pathLength + (array ? 6 : next[0].length)),
+        );
+      }
+      return { kind: array ? "array" : "object", children, raw: source.slice(token.index, tokens.lastIndex) };
+    }
+    return read(0, tokens.exec(source));
+  }
+  function keysFor(pair) {
+    if (!pair.every((n) => n.kind === "array")) return [];
+    const first = pair[0].children.get(0) ?? pair[1].children.get(0);
+    if (first?.kind !== "object") return [];
+    return [...first.children.keys()].filter((key) =>
+      pair.every((array) => {
+        const ids = new Set();
+        for (const row of array.children.values()) {
+          const field = row.children?.get(key);
+          if (!field || !["string", "number"].includes(field.kind) || ids.has(field.id)) return false;
+          ids.add(field.id);
+        }
+        return true;
+      }),
+    );
+  }
+  function diff([before, after], key) {
+    const changes = [];
+    function walk(a, b, path, group) {
+      if (a && b && a.kind === b.kind) {
+        if (a.children) {
+          for (const name of new Set([...a.children.keys(), ...b.children.keys()]))
+            walk(a.children.get(name), b.children.get(name), [...path, name], group);
+          return;
+        }
+        if (a.id === b.id) return;
+      }
+      changes.push({ a, b, path, group, type: !a ? "added" : !b ? "removed" : "changed" });
+    }
+    if (key === undefined) walk(before, after, []);
+    else {
+      const groups = new Map();
+      for (const [side, source] of [before, after].entries()) {
+        for (const [index, row] of source.children) {
+          const { id, text } = row.children.get(key);
+          if (!groups.has(id)) groups.set(id, { key, text, at: [] });
+          groups.get(id).at[side] = index;
+        }
+      }
+      for (const group of groups.values())
+        walk(before.children.get(group.at[0]), after.children.get(group.at[1]), [], group);
+    }
+    return changes;
+  }
+  const lowSurrogate = (c) => c >= "\udc00" && c <= "\udfff";
+  function short(text, length = 54) {
+    if (text.length <= length) return text;
+    const end = length - 1;
+    return text.slice(0, lowSurrogate(text[end]) ? end - 1 : end) + "…";
+  }
+  const fieldName = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : `[${JSON.stringify(name)}]`);
+  const fieldPath = (path) =>
+    path
+      .map((name, i) => {
+        if (typeof name === "number") return `[${name}]`;
+        const part = fieldName(name);
+        return i && !part.startsWith("[") ? "." + part : part;
+      })
+      .join("");
+  const types = { changed: "~", added: "+", removed: "−" };
+  function glyph(type) {
+    const icon = el("span", types[type], "glyph " + type);
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  }
+  const sides = ["Before", "After"];
+  function pairLabel(group) {
+    const label = el("div", undefined, "group line");
+    const [a, b] = group.at;
+    label.append(
+      el("span", short(fieldName(group.key), 24)),
+      "=",
+      el("b", short(group.text, 80)),
+      el("span", a === undefined ? `After [${b}]` : b === undefined ? `Before [${a}]` : `[${a}] → [${b}]`, "quiet end"),
+    );
+    return label;
+  }
+  function value(node, other, i) {
+    const box = el("span", undefined, "value " + sides[i].toLowerCase());
+    box.append(el("span", sides[i], "side"));
+    if (!node) box.append(el("span", "Missing", "gap"));
+    else if (node.children)
+      box.append(
+        el(
+          "span",
+          `${node.kind} · ${node.children.size} ${node.kind === "array" ? "item" : "field"}${node.children.size === 1 ? "" : "s"}`,
+        ),
+      );
+    else {
+      const s = node.text,
+        t = other?.text;
+      let left = 0,
+        right = s.length;
+      if (
+        node.kind === other?.kind &&
+        (node.kind === "string" || (node.kind === "number" && Math.max(s.length, t.length) > 12))
+      ) {
+        while (left < s.length && s[left] === t[left]) left++;
+        while (
+          right > left &&
+          t.length - (s.length - right) > left &&
+          s[right - 1] === t[t.length - (s.length - right) - 1]
+        )
+          right--;
+        if (lowSurrogate(s[left])) left--;
+        if (lowSurrogate(s[right])) right++;
+      }
+      const lead = s.slice(0, left),
+        tail = s.slice(right);
+      box.append(
+        lead.length > 22 ? "…" + lead.slice(lowSurrogate(lead.at(-21)) ? -22 : -21) : lead,
+        el("mark", short(s.slice(left, right), 48), i ? "added" : "removed"),
+        short(tail, 22),
+      );
+    }
+    return box;
+  }
+  function detailsFor(change) {
+    const { path, group, a, b, type } = change;
+    const row = el("details");
+    const summary = el("summary", undefined, "grid");
+    const field = el("span", undefined, "field");
+    field.append(
+      glyph(type),
+      el("span", type + ": ", "sr"),
+      el("span", short(fieldPath(path), 80) || (group ? "Record" : "Root")),
+    );
+    summary.append(field, value(a, b, 0), value(b, a, 1));
+    row.append(summary);
+    row.ontoggle = () => {
+      if (!row.open || row.childElementCount > 1) return;
+      const detail = el("div", undefined, "detail");
+      if (group && (group.text.length > 80 || fieldName(group.key).length > 24)) {
+        detail.append(el("code", fieldName(group.key) + " = " + group.text, "identity"));
+      }
+      for (const [i, node] of [a, b].entries()) {
+        const panel = el("div");
+        const meta = el("p", sides[i] + " · " + (node?.kind ?? "missing"));
+        if (node) {
+          const parts = group ? [group.at[i], ...path] : path;
+          const pointer = parts.map((k) => "/" + String(k).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
+          meta.append(" · ", el("code", pointer || "(root)"));
+        }
+        panel.append(meta);
+        if (node) panel.append(el("pre", node.raw));
+        detail.append(panel);
+      }
+      row.append(detail);
+    };
+    return row;
+  }
+  const controls = new Map();
+  let active = "all",
+    changes = [],
+    filtered = [],
+    shown = 0,
+    data,
+    sources;
+  for (const type of ["all", ...Object.keys(types)]) {
+    const button = el("button");
+    if (type !== "all") button.append(glyph(type));
+    const count = el("span", undefined, "amount");
+    button.append(type[0].toUpperCase() + type.slice(1), count);
+    button.onclick = () => {
+      active = type;
+      filter();
+    };
+    controls.set(type, { button, count });
+    $("filters").append(button);
+  }
+  function appendRows() {
+    const batch = document.createDocumentFragment();
+    const stop = Math.min(filtered.length, shown + 80);
+    for (; shown < stop; shown++) {
+      const item = filtered[shown];
+      if (item.group && item.group !== filtered[shown - 1]?.group) batch.append(pairLabel(item.group));
+      batch.append(detailsFor(item));
+    }
+    $("rows").append(batch);
+    $("more").hidden = shown === filtered.length;
+    $("more").textContent = `Show more · ${filtered.length - shown} left`;
+    $("status").textContent = `Showing ${shown} of ${filtered.length} matching differences`;
+  }
+  function filter() {
+    const q = $("search").value.toLowerCase();
+    const cache = new Map();
+    function includes(text) {
+      if (!text) return false;
+      if (!cache.has(text)) cache.set(text, text.toLowerCase().includes(q));
+      return cache.get(text);
+    }
+    const matches = !q
+      ? changes
+      : changes.filter(
+          ({ a, b, group, path }) =>
+            includes(group?.text) ||
+            includes(group?.key) ||
+            includes(a?.text ?? a?.raw) ||
+            includes(b?.text ?? b?.raw) ||
+            path.some((k) => includes(String(k))) ||
+            includes(fieldPath(path)),
+        );
+    for (const [type, { button, count }] of controls) {
+      button.setAttribute("aria-pressed", type === active);
+      count.textContent = type === "all" ? matches.length : matches.filter((c) => c.type === type).length;
+    }
+    filtered = active === "all" ? matches : matches.filter((c) => c.type === active);
+    shown = 0;
+    $("rows").replaceChildren();
+    $("head").hidden = $("foot").hidden = !filtered.length;
+    if (!filtered.length) {
+      const empty = el("div", undefined, "empty");
+      if (changes.length) {
+        empty.append(el("h2", "No matching differences"));
+        const reset = el("button", "Clear filters");
+        reset.onclick = () => {
+          active = "all";
+          $("search").value = "";
+          filter();
+          $("search").focus();
+        };
+        empty.append(reset);
+      } else {
+        empty.append(
+          el("h2", "No differences"),
+          el(
+            "p",
+            $("key").value
+              ? "The records match by key, ignoring their order."
+              : "JSON values match. Formatting and object field order are ignored.",
+          ),
+        );
+      }
+      $("rows").append(empty);
+    }
+    appendRows();
+  }
+  $("search").oninput = filter;
+  $("more").onclick = () => {
+    const last = $("rows").lastElementChild;
+    appendRows();
+    (
+      last.nextElementSibling.querySelector("summary") ??
+      last.nextElementSibling.nextElementSibling.querySelector("summary")
+    ).focus();
+  };
+  function compare() {
+    const key = $("key").value ? JSON.parse($("key").value) : undefined;
+    changes = diff(data, key);
+    $("method").textContent =
+      key !== undefined
+        ? "Row order ignored"
+        : $("matching").hidden
+          ? "Objects by field · Arrays by index"
+          : "Choose a field to ignore order";
+    $("foot").textContent = "Open a row for source values and JSON pointers. Each added or removed branch counts once.";
+    active = "all";
+    filter();
+  }
+  $("key").onchange = compare;
+  function load(text, pair, key) {
+    data = pair;
+    sources = text;
+    const fields = keysFor(data);
+    $("matching").hidden = !fields.length;
+    const select = $("key");
+    select.replaceChildren(new Option("Array index", ""));
+    for (const field of fields) select.append(new Option(fieldName(field), JSON.stringify(field)));
+    if (fields.includes(key)) select.value = JSON.stringify(key);
+    $("search").value = "";
+    compare();
+    if (
+      !fields.length &&
+      data.every((n) => n.kind === "array") &&
+      data.some((n) => n.children.get(0)?.kind === "object")
+    )
+      $("method").textContent = "By index · No shared field with unique string or number IDs";
+    else if (key !== undefined && !fields.includes(key) && data.every((n) => n.kind === "array"))
+      $("method").textContent = `By index · ${short(fieldName(key))} is no longer a unique ID on both sides`;
+  }
+
+  const inputs = sides.map((name) => {
+    const part = $("source").content.firstElementChild.cloneNode(true);
+    const area = part.querySelector("textarea"),
+      file = part.querySelector("input"),
+      label = part.querySelector("label"),
+      msg = part.querySelector("p");
+    area.id = label.htmlFor = name.toLowerCase();
+    msg.id = area.id + "-message";
+    area.setAttribute("aria-describedby", msg.id);
+    label.textContent = name;
+    const open = part.querySelector("button");
+    open.setAttribute("aria-label", `Open file for ${name}`);
+    open.onclick = () => file.click();
+    document.querySelector(".sources").append(part);
+    let version = 0;
+    function error(message) {
+      msg.textContent = message;
+      area.setAttribute("aria-invalid", Boolean(message));
+    }
+    function changed() {
+      version++;
+      error("");
+      area.removeAttribute("aria-busy");
+      $("badge").hidden = true;
+    }
+    area.oninput = changed;
+    async function readFile(files) {
+      changed();
+      const item = files[0],
+        ticket = version;
+      if (files.length !== 1 || item.size > limit * 4)
+        return error("Choose one UTF-8 JSON file of up to 500,000 characters.");
+      area.setAttribute("aria-busy", "true");
+      msg.textContent = "Reading…";
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await item.arrayBuffer());
+        if (ticket !== version) return;
+        if (text.length > limit) return error("File too long. Use at most 500,000 characters.");
+        msg.textContent = "";
+        area.value = text;
+        area.setSelectionRange(0, 0);
+        area.scrollTop = area.scrollLeft = 0;
+      } catch {
+        if (ticket === version) error("Could not read file. Choose UTF-8 text.");
+      } finally {
+        if (ticket === version) area.removeAttribute("aria-busy");
+      }
+    }
+    file.onchange = () => {
+      if (file.files.length) readFile(file.files);
+      file.value = "";
+    };
+    part.ondragover = (e) => {
+      if (e.dataTransfer.types.includes("Files")) {
+        e.preventDefault();
+        part.classList.add("drag");
+      }
+    };
+    part.ondragleave = () => part.classList.remove("drag");
+    part.ondrop = (e) => {
+      part.classList.remove("drag");
+      if (e.dataTransfer.files.length) {
+        e.preventDefault();
+        readFile(e.dataTransfer.files);
+      }
+    };
+    return { area, error, changed };
+  });
+  for (const type of ["dragover", "drop"])
+    document.addEventListener(type, (e) => {
+      if (e.dataTransfer.types.includes("Files") || !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+    });
+  let fresh = false,
+    scroll = 0;
+  function edit(blank) {
+    fresh = blank;
+    scroll = window.scrollY;
+    inputs.forEach(({ area, changed }, i) => {
+      changed();
+      area.value = blank ? "" : sources[i];
+      area.setSelectionRange(0, 0);
+      area.scrollTop = area.scrollLeft = 0;
+    });
+    $("badge").hidden = blank || sources !== sample;
+    $("editor").hidden = false;
+    $("actions").hidden = $("result").hidden = true;
+    inputs[0].area.focus();
+  }
+  function closeEditor(cancel) {
+    inputs.forEach(({ area, changed }) => {
+      changed();
+      area.value = "";
+    });
+    $("badge").hidden = sources !== sample;
+    $("editor").hidden = true;
+    $("actions").hidden = $("result").hidden = false;
+    $(cancel && fresh ? "fresh" : "edit").focus({ preventScroll: true });
+    window.scrollTo(0, cancel ? scroll : 0);
+  }
+  $("fresh").onclick = () => edit(true);
+  $("edit").onclick = () => edit(false);
+  $("cancel").onclick = () => closeEditor(true);
+  $("compare").onclick = () => {
+    const text = inputs.map(({ area }) => area.value);
+    const pair = inputs.map(({ area, error }, i) => {
+      if (area.hasAttribute("aria-busy") || area.getAttribute("aria-invalid") === "true") return;
+      try {
+        return parse(text[i]);
+      } catch (e) {
+        error(e.message);
+      }
+    });
+    const failed = pair.indexOf(undefined);
+    if (failed !== -1) return inputs[failed].area.focus();
+    const key = !fresh && $("key").value ? JSON.parse($("key").value) : undefined;
+    load(text.every((s, i) => s === sample[i]) ? sample : text, pair, key);
+    closeEditor(false);
+  };
+  load(sample, sample.map(parse), "service");
+</script>
