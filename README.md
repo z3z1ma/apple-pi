@@ -351,11 +351,13 @@ You can measure and bound work at this level, too. A command stays charged to th
 
 On the task board, owners can drag a card to change its status or use its menu. On touch screens, drag by the grip next to the task number. Blocking asks for a reason and closing asks for an outcome. **In work** shows Ready tasks and Drafts with active runs. When the last run ends, the card returns to Ready or Draft even if agents remain joined. Moving a card cannot start an agent.
 
-Open a task to see who needs you, what’s blocking progress and what came out of it. **Since your last visit** compares readings in this browser tab, not every intervening event. It links to changes like a failed run or a new dependency. **Execution & usage** holds controls and accounting. Pausing stops new admissions, cancelling execution also stops current work, and closing records an outcome without stopping execution.
+The board and list start with **Open** tasks. Choose **Closed** at the top for finished work, or search across both.
+
+Open a task to see who needs you, what’s blocking progress and what came out of it. **Since your last visit** compares readings in this browser tab, not every intervening event. It links to changes like a failed run or a new dependency. The overview shows direct usage. Expand the activity charts, compare with subtasks, or open **Execution & budget** for controls. Pausing stops new admissions, cancelling execution also stops current work, and closing records an outcome without stopping execution.
 
 ### Which work led to this pull request?
 
-Paste a standalone PR URL in the composer, or use **Attach commit** in Git. Open the reference to visit that location. Use **•••** to copy the object’s address or inspect linked tasks and their sources. A review comment and the files tab can lead back to the same PR. A short hash or `jira:PI-7` alone doesn’t identify a unique destination.
+Paste a standalone PR URL in the composer, or use **Attach commit** in Git. Open the reference to visit that location. Use the adjacent info button to copy the object’s address or inspect linked tasks and their sources. A review comment and the files tab can lead back to the same PR. A short hash or `jira:PI-7` alone doesn’t identify a unique destination.
 
 In **Linked work**, an owner can connect a task to a reference. A `requires` link appears as **Required by** on the other task. It doesn’t change scheduling. A message citing a pull request doesn’t mean the task produced it, and neither tells you whether GitHub merged it. Use any relationship that says what you mean:
 
@@ -373,7 +375,15 @@ const links = await applePi.sql(`
   ORDER BY id DESC`, [pr, pr])
 ```
 
-`work_object` returns a canonical HTTPS URL for recognized GitHub, Jira Cloud, Confluence Cloud and Slack links, `git:` plus the full object ID for local commits, or SQL `NULL` when unknown. Local commits open against the selected project; a GitHub URL never picks a local repository. Link records keep the original location. Don’t put secrets in references.
+`work_object` returns a canonical HTTPS URL for recognized GitHub, Jira Cloud, Confluence Cloud and Slack links, `git:` plus the full object ID for local commits, or SQL `NULL` when unknown. Local commits open against the selected project; a GitHub URL never picks a local repository. Link records keep the original URL. Don’t put secrets in references.
+
+### Teach the workspace a new reference
+
+In **Settings → References**, give an example like `INC-1842`, name it *Incident* and paste `https://incidents.example.com/incidents/1842`. Apple Pi infers the varying number. Try another key or the exact address, then **Check workspace** before saving. That samples the last 5,000 rows each of links, citations and observation subjects, not every conversation. Only owners can edit. The definitions, including hosts and descriptions, are visible to everyone in the workspace and their agents.
+
+For other formats, **Customize pattern** accepts a literal prefix and up to four named RE2 captures, like `INC-(?<number>[0-9]+)`. Use each capture once as a whole HTTPS path segment: `https://incidents.example.com/incidents/{number}`. Keys start with a letter, use ASCII letters, digits, `_` or `-`, and need at least one nonletter. Matching is exact in both directions: `/timeline` is not an alias. Built-ins take precedence. Overlapping custom matches remain unresolved.
+
+Use the key in conversation, paste it into the composer, or link it to a task. A new structured link stores the URL, so a later edit can change how old text displays but cannot redirect that saved link. Agents can discover the current definitions with `SELECT rules FROM reference_rules` and check a key with `SELECT work_object(?)`. This resolves an address locally. It neither checks the incident exists nor grants access to it.
 
 ### What should survive the work?
 

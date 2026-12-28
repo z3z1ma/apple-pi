@@ -125,7 +125,15 @@ To find changed state reachable through explicit state, message, observation, ta
 
 ## Linking work
 
-Use a full provider URL, including the exact review comment, page revision or thread if relevant. For a local Git commit use git:<full object ID>. No short hashes, guessed Jira sites or credentials. The written reference stays intact; work_object(ref) in introspect and select gives the grouping identity or NULL. It recognizes local Git, github.com pulls/issues/commits, Jira Cloud browse links, Confluence Cloud pages and Slack permalinks. It makes no provider request. Any other reference kind still works.
+Use a full provider URL, including the exact review comment, page revision or thread if relevant. For a local Git commit use git:<full object ID>. No short hashes, guessed Jira sites or credentials. The written URL stays intact; work_object(ref) in introspect and select gives the grouping identity or NULL. It recognizes local Git, github.com pulls/issues/commits, Jira Cloud browse links, Confluence Cloud pages and Slack permalinks. It makes no provider request. Any other reference kind still works.
+
+Owners can define workspace shorthand in Settings → References. Discover current examples and meanings with introspect:
+
+    SELECT value->>'name' AS name, value->>'description' AS description,
+           value->>'example' AS example, work_object(value->>'example') AS address
+    FROM reference_rules, json_each(rules)
+
+Use a known key like INC-1842 in prose or refs. Verify the destination with SELECT work_object(?) before linking. This checks the rule, not whether that incident exists. Structured links expand shorthand to the canonical URL when written. Older prose remains verbatim; how it displays can change. Built-ins win; ambiguous shorthand has no destination. Never include secrets.
 
     record({from:"task:42",relation:"produces",to:"https://github.com/acme/api/pull/938"})
     record({from:"task:42",relation:"requires",to:"task:41",note:"Retry window from the trial"})
