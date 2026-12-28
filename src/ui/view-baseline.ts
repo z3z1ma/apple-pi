@@ -15,8 +15,26 @@ export const baselineScope = () => personalKey(`apple-pi-view-baselines:${sessio
 
 function database(scope: string) {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open(scope, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("views").createIndex("time", "at");
+    const open = indexedDB.open(scope, 2);
+    open.onupgradeneeded = ({ oldVersion }) => {
+      if (!oldVersion) {
+        open.result.createObjectStore("views").createIndex("time", "at");
+        return;
+      }
+      const views = open.transaction!.objectStore("views");
+      // Move comparison baselines atomically. Never replace a newer app baseline.
+      const keys = views.getAllKeys();
+      keys.onsuccess = () => {
+        for (const key of keys.result) {
+          if (typeof key !== "string") continue;
+          const app = key.replace(/\/instruments\/(?=[^/]+$)/, "/apps/");
+          if (keys.result.includes(app)) continue;
+          const prior = views.get(key);
+          prior.onsuccess = () => views.add(prior.result, app);
+          views.delete(key);
+        }
+      };
+    };
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
   });

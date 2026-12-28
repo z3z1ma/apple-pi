@@ -134,7 +134,14 @@ function recent(state?: HostState): Record<string, number> {
   const used = decodePreference(localStorage.getItem(personalKey(RECENT)), numberMap, {});
   // Legacy preference IDs identify agents by reusable names. A visit in this
   // session is the only reliable signal for agent and task recency.
-  for (const id of Object.keys(used)) if (workItem(id) || id.startsWith("draft:")) delete used[id];
+  for (const id of Object.keys(used)) {
+    if (workItem(id) || id.startsWith("draft:")) delete used[id];
+    if (!id.startsWith("view:")) continue;
+    const app = id.replace(/\/instruments\/(?=[^/]+$)/, "/apps/");
+    if (app === id) continue;
+    used[app] ??= used[id]!;
+    delete used[id];
+  }
   if (state) for (const { id, at } of recentWork(state)) used[id] = at;
   return used;
 }
