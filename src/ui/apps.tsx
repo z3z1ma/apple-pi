@@ -44,8 +44,8 @@ import { Copy } from "./controls.tsx";
 import "./apps.css";
 
 export { Linked, RefChip };
-export { isImage, short } from "./views/evidence.tsx";
-export { viewRef, Workspace, type Act, type Draft, type Proposal } from "./views/host.tsx";
+export { isImage } from "./views/evidence.tsx";
+export { Workspace, type Act, type Draft, type Proposal } from "./views/host.tsx";
 
 const isHtml = (path: string) => /\.html$/i.test(path);
 

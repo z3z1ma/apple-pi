@@ -479,6 +479,41 @@
       text-decoration: underline;
     }
   }
+  dialog {
+    width: min(580px, 94vw);
+    background: var(--paper);
+    color: var(--text);
+    padding: 20px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+  }
+  dialog::backdrop {
+    background: #0005;
+  }
+  dialog p,
+  dialog label {
+    display: block;
+    margin: 12px 0;
+  }
+  dialog select {
+    display: block;
+    width: 100%;
+    max-width: none;
+    margin-top: 4px;
+  }
+  #pins {
+    padding: 12px var(--gutterX) 0;
+    gap: 8px 24px;
+  }
+  #pins > div {
+    flex: 1 1 300px;
+    min-height: 32px;
+    max-width: 100%;
+    overflow: auto;
+  }
+  .ask {
+    grid-column: 1/-1;
+  }
 </style>
 <header>
   <div class="line brand">
@@ -501,9 +536,29 @@
   </div>
   <div class="line end" id="actions">
     <button id="edit">Edit JSON</button><button class="primary" id="fresh">New comparison</button>
+    <button id="history" class="primary" hidden>Workspace history</button>
   </div>
 </header>
+<dialog id="picker" aria-labelledby="title">
+  <h2 id="title">Workspace history</h2>
+  <p class="quiet">Compare two revisions of a shared state key. Only keys with at least two revisions appear.</p>
+  <div class="line">
+    <input id="term" style="flex: 1" placeholder="Filter keys" aria-label="Filter state keys" autocomplete="off" />
+    <button id="find">Search</button>
+  </div>
+  <label>State key<select id="keys"></select></label>
+  <label>Before<select id="older"></select></label>
+  <label>After<select id="newer"></select></label>
+  <p id="progress" class="quiet" role="status"></p>
+  <div class="line">
+    <button id="back" class="end">Cancel</button><button id="pick" class="primary" disabled>Compare</button>
+  </div>
+</dialog>
 <main id="result">
+  <div id="pins" class="line" hidden>
+    <div></div>
+    <div></div>
+  </div>
   <div class="line bar">
     <label class="line" id="matching"
       >Match by
@@ -641,7 +696,7 @@
     return read(0, tokens.exec(source));
   }
   function keysFor(pair) {
-    if (!pair.every((n) => n.kind === "array")) return [];
+    if (!pair.every((n) => n?.kind === "array")) return [];
     const first = pair[0].children.get(0) ?? pair[1].children.get(0);
     if (first?.kind !== "object") return [];
     return [...first.children.keys()].filter((key) =>
@@ -659,6 +714,7 @@
   function diff([before, after], key) {
     const changes = [];
     function walk(a, b, path, group) {
+      if (!a && !b) return;
       if (a && b && a.kind === b.kind) {
         if (a.children) {
           for (const name of new Set([...a.children.keys(), ...b.children.keys()]))
@@ -775,17 +831,34 @@
       if (group && (group.text.length > 80 || fieldName(group.key).length > 24)) {
         detail.append(el("code", fieldName(group.key) + " = " + group.text, "identity"));
       }
+      const pointers = ["missing", "missing"];
       for (const [i, node] of [a, b].entries()) {
         const panel = el("div");
         const meta = el("p", sides[i] + " · " + (node?.kind ?? "missing"));
         if (node) {
           const parts = group ? [group.at[i], ...path] : path;
           const pointer = parts.map((k) => "/" + String(k).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
+          pointers[i] = JSON.stringify(pointer);
           meta.append(" · ", el("code", pointer || "(root)"));
         }
         panel.append(meta);
         if (node) panel.append(el("pre", node.raw));
         detail.append(panel);
+      }
+      if (pins) {
+        const refs = pins.map((pin) => pin.ref);
+        const ask = el("div", undefined, "line ask");
+        const draft = el("button", "Draft question");
+        draft.onclick = () =>
+          applePi.draft(
+            `What explains this change, and what should we check? Compare the attached revisions by JSON Pointer:\nBefore ${refs[0]}: ${pointers[0]}\nAfter ${refs[1]}: ${pointers[1]}`,
+            { refs },
+          );
+        ask.append(
+          draft,
+          el("span", "Adds both revisions and paths to the composer. You decide whether to send.", "quiet"),
+        );
+        detail.append(ask);
       }
       row.append(detail);
     };
@@ -869,7 +942,9 @@
             "p",
             $("key").value
               ? "The records match by key, ignoring their order."
-              : "JSON values match. Formatting and object field order are ignored.",
+              : !data[0]
+                ? "Both revisions removed the key."
+                : "JSON values match. Formatting and object field order are ignored.",
           ),
         );
       }
@@ -900,7 +975,25 @@
     filter();
   }
   $("key").onchange = compare;
-  function load(text, pair, key) {
+  let pins;
+  function load(text, pair, key, evidence) {
+    if (pins || evidence) {
+      pins = evidence;
+      $("pins").hidden = !pins;
+      $("edit").hidden = !!pins;
+      $("badge").hidden = text !== sample;
+      Array.from($("pins").children).forEach((node, i) => {
+        applePi.render(
+          node,
+          pins
+            ? {
+                type: "Ref",
+                props: { label: sides[i], target: { kind: "state", id: pins[i].ref.slice("state:".length) } },
+              }
+            : null,
+        );
+      });
+    }
     data = pair;
     sources = text;
     const fields = keysFor(data);
@@ -913,11 +1006,11 @@
     compare();
     if (
       !fields.length &&
-      data.every((n) => n.kind === "array") &&
+      data.every((n) => n?.kind === "array") &&
       data.some((n) => n.children.get(0)?.kind === "object")
     )
       $("method").textContent = "By index · No shared field with unique string or number IDs";
-    else if (key !== undefined && !fields.includes(key) && data.every((n) => n.kind === "array"))
+    else if (key !== undefined && !fields.includes(key) && data.every((n) => n?.kind === "array"))
       $("method").textContent = `By index · ${short(fieldName(key))} is no longer a unique ID on both sides`;
   }
 
@@ -1039,5 +1132,118 @@
     load(text.every((s, i) => s === sample[i]) ? sample : text, pair, key);
     closeEditor(false);
   };
+  // Read only on demand. A new search, key change or dismissal supersedes any pending read.
+  if (window.applePi) {
+    $("fresh").textContent = "New JSON";
+    $("fresh").classList.remove("primary");
+    $("history").hidden = false;
+    const picker = $("picker"),
+      keys = $("keys"),
+      before = $("older"),
+      after = $("newer"),
+      pick = $("pick");
+    let request = 0;
+    function status(message, error = false) {
+      $("progress").className = error ? "error" : "quiet";
+      $("progress").textContent = message;
+    }
+    function validate() {
+      pick.disabled = !before.value || before.value === after.value;
+      if (before.value)
+        status(
+          pick.disabled
+            ? "Choose two different revisions."
+            : "Showing up to 100 recent keys and 200 revisions per key.",
+        );
+    }
+    async function read(sql, params, next) {
+      const token = ++request;
+      pick.disabled = true;
+      status("Reading workspace history…");
+      try {
+        const rows = await applePi.sql(sql, params);
+        if (picker.open && token === request) next(rows);
+      } catch (e) {
+        if (picker.open && token === request) {
+          pick.disabled = !before.value || before.value === after.value;
+          status(e.message, true);
+        }
+      }
+    }
+    function revisions() {
+      before.replaceChildren();
+      after.replaceChildren();
+      read(
+        `SELECT e.id, e.created_at, t.name, e.value IS NULL AS removed
+        FROM state_events e LEFT JOIN trajectories t ON t.id=e.changed_by
+        WHERE e.scope='workspace' AND e.key=? ORDER BY e.id DESC LIMIT 200`,
+        [keys.value],
+        (rows) => {
+          for (const row of rows) {
+            const label = `@${row.id} · ${new Date(row.created_at).toLocaleString()}${row.name ? " · " + row.name : ""}${row.removed ? " · removed" : ""}`;
+            for (const select of [before, after]) select.add(new Option(label, row.id));
+          }
+          before.selectedIndex = 1;
+          validate();
+        },
+      );
+    }
+    function resetSearch() {
+      request++;
+      keys.replaceChildren();
+      before.replaceChildren();
+      after.replaceChildren();
+      pick.disabled = true;
+      status("Press Search to find matching keys.");
+    }
+    $("term").oninput = resetSearch;
+    function search() {
+      resetSearch();
+      read(
+        `SELECT key, count(*) AS n FROM state_events WHERE scope='workspace' AND instr(lower(key),lower(?))
+        GROUP BY key HAVING count(*)>1 ORDER BY max(id) DESC LIMIT 100`,
+        [$("term").value],
+        (rows) => {
+          if (!rows.length)
+            return status("No matching keys with two revisions. Try another search or compare local JSON.");
+          for (const row of rows) keys.add(new Option(`${row.key} · ${row.n} revisions`, row.key));
+          if (pins && rows.some((row) => row.key === pins[0].key)) keys.value = pins[0].key;
+          revisions();
+        },
+      );
+    }
+    $("history").onclick = () => {
+      picker.showModal();
+      search();
+    };
+    $("find").onclick = search;
+    $("term").onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) search();
+    };
+    $("back").onclick = () => picker.close();
+    keys.onchange = revisions;
+    before.onchange = after.onchange = () => {
+      request++;
+      validate();
+    };
+    pick.onclick = () => {
+      const ids = [before.value, after.value].map(Number);
+      read(
+        `SELECT id,key,ref,substr(value,1,${limit + 1}) AS value FROM state_events
+        WHERE scope='workspace' AND key=? AND id IN (?,?)`,
+        [keys.value, ...ids],
+        (rows) => {
+          if (rows.length !== 2) throw Error("Revisions unavailable. Search again.");
+          const evidence = ids.map((id) => rows.find((row) => row.id === id));
+          const text = evidence.map((row) => row.value);
+          const pair = text.map((value) => (value === null ? undefined : parse(value)));
+          const key = pins?.[0].key === keys.value && $("key").value ? JSON.parse($("key").value) : undefined;
+          load(text, pair, key, evidence);
+          picker.close();
+          window.scrollTo(0, 0);
+        },
+      );
+    };
+  }
   load(sample, sample.map(parse), "service");
 </script>

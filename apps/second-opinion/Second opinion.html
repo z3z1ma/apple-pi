@@ -1,0 +1,738 @@
+<title>Second opinion</title>
+<style>
+  body {
+    margin: 0;
+    overflow-wrap: anywhere;
+    --value: var(--cyan);
+    --risk: light-dark(#804392, #d5a3ed);
+  }
+  main {
+    max-width: 58rem;
+    margin: auto;
+    padding: 0 clamp(var(--s3), 3vw, var(--s6)) var(--s6);
+  }
+  header {
+    padding: var(--s3) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  header strong {
+    font-size: var(--sans-l);
+    letter-spacing: -0.02em;
+    margin-right: auto;
+  }
+  button {
+    height: auto;
+    min-height: var(--control-height);
+    border-radius: var(--control-radius);
+    padding: var(--s1) var(--s3);
+  }
+  .plain {
+    background: transparent;
+    border: none;
+    padding: 0;
+    text-decoration: underline;
+    text-decoration-color: var(--line-2);
+    text-underline-offset: 3px;
+    color: var(--fg-2);
+  }
+  .plain:hover {
+    text-decoration-color: currentColor;
+  }
+  h1 {
+    font-size: clamp(1.3rem, 3.4vw, 2rem);
+    margin: var(--s3) 0 var(--s5);
+    text-wrap: balance;
+  }
+  h2 {
+    margin: 0;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  .meta {
+    margin-top: var(--s3);
+    color: var(--fg-2);
+  }
+  .meta span + span:before {
+    content: "·";
+    margin-right: var(--s2);
+  }
+  .push {
+    margin-left: auto;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s5);
+  }
+  .Value {
+    --accent: var(--value);
+  }
+  .Risk {
+    --accent: var(--risk);
+  }
+  article {
+    border-top: 2px solid var(--accent);
+    padding-top: var(--s3);
+    font-size: var(--sans-l);
+  }
+  .lens {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  article .call {
+    font-size: var(--display);
+    line-height: 1.1;
+    margin: var(--s2) 0;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+  article .test {
+    color: var(--fg-2);
+    font-size: var(--sans);
+    margin-bottom: 0;
+  }
+  .cite {
+    font: 500 var(--mono)/1.2 var(--f-mono);
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+    color: var(--accent);
+    border: 1px solid transparent;
+    padding: 0 var(--s2);
+    white-space: nowrap;
+  }
+  .cite:hover {
+    border-color: currentColor;
+  }
+  .section {
+    margin: var(--s4) 0 var(--s2);
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+  }
+  #lines {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 3.5em minmax(0, 1fr) auto;
+    gap: var(--s2);
+    align-items: baseline;
+    padding: var(--s1) 0;
+    scroll-margin: var(--s5);
+  }
+  li:focus {
+    background: var(--select);
+    box-shadow: var(--chosen);
+    outline: none;
+  }
+  .number {
+    font: var(--mono)/1.6 var(--f-mono);
+    color: var(--fg-3);
+    text-align: right;
+  }
+  .marks {
+    display: flex;
+    gap: var(--s1);
+    flex-wrap: wrap;
+    justify-content: end;
+  }
+  .marks button {
+    font-size: var(--sans-s);
+    min-height: 24px;
+  }
+  .marks:empty {
+    display: none;
+  }
+  label {
+    font-weight: 600;
+  }
+  textarea,
+  input {
+    display: block;
+    width: 100%;
+    border-radius: var(--control-radius);
+    margin-top: var(--s1);
+    font-size: var(--sans-l);
+    line-height: 1.45;
+    padding: var(--s2);
+    resize: vertical;
+  }
+  input:not([type="checkbox"]) {
+    height: auto;
+    padding: var(--s2);
+  }
+  #form {
+    margin: var(--s5) auto;
+    max-width: var(--prose);
+  }
+  #form h1 {
+    margin-bottom: 0;
+  }
+  #form .pi-muted,
+  #form label {
+    font-size: var(--sans-l);
+  }
+  #warning,
+  #problem {
+    color: var(--fail);
+  }
+  #warning:empty,
+  #problem:empty,
+  #notice:empty {
+    display: none;
+  }
+  #notice,
+  #problem {
+    margin-top: var(--s3);
+  }
+  dialog {
+    box-sizing: border-box;
+    width: min(29rem, 95vw);
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line-2);
+    border-radius: var(--s2);
+    padding: var(--s5);
+    box-shadow: var(--shadow);
+  }
+  dialog::backdrop {
+    background: var(--scrim);
+  }
+  dialog h2 {
+    margin-bottom: var(--s3);
+    font-size: var(--sans-l);
+  }
+  #check {
+    max-height: 30vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    background: var(--bg-2);
+    padding: var(--s3);
+  }
+  #list button {
+    width: 100%;
+    text-align: left;
+    display: grid;
+    gap: var(--s1);
+    padding: var(--s2);
+    border: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+  #list button[aria-current="true"] {
+    box-shadow: var(--chosen);
+    background: var(--select);
+  }
+  #notes p {
+    white-space: pre-wrap;
+    font-size: var(--sans-l);
+  }
+  [hidden] {
+    display: none !important;
+  }
+  @media (max-width: 36rem) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    header strong {
+      flex-basis: calc(100% - 4rem);
+    }
+    header {
+      padding: var(--s3) 0;
+    }
+    .marks {
+      grid-column: 2;
+      justify-content: start;
+    }
+    li {
+      grid-template-columns: 2.8em minmax(0, 1fr);
+      gap: var(--s1);
+    }
+    .meta {
+      margin-top: var(--s4);
+    }
+  }
+  @media (pointer: coarse) {
+    button,
+    .marks button {
+      min-height: 40px;
+    }
+  }
+  @media (forced-colors: active) {
+    .cite {
+      border-color: ButtonText;
+    }
+    li:focus {
+      outline: 2px solid Highlight;
+    }
+  }
+</style>
+<main>
+  <header class="pi-row">
+    <svg width="30" height="26" viewBox="0 0 30 26" fill="none" stroke-width="2" aria-hidden="true">
+      <path stroke="var(--value)" d="M20 7V3H2v13h4v5l6-5h3" />
+      <path stroke="var(--risk)" d="M11 13V9h17v12h-4v4l-5-4h-8v-2" />
+    </svg>
+    <strong>Second opinion</strong>
+    <button id="example">Example</button><button id="history">History</button
+    ><button id="new" class="pi-primary">New question</button>
+  </header>
+  <p id="notice" role="status"></p>
+  <p id="problem" role="alert"></p>
+  <section id="comparison">
+    <div class="pi-row meta">
+      <span id="kind"></span><span id="summary" aria-live="polite"></span
+      ><button id="revise" class="plain push">Edit a copy</button>
+    </div>
+    <h1 id="question" tabindex="-1"></h1>
+    <div class="pair">
+      <article id="Value" class="Value"></article>
+      <article id="Risk" class="Risk"></article>
+    </div>
+    <div class="pi-row section">
+      <h2>Source lines</h2>
+      <button id="original" class="plain push">Open brief</button>
+    </div>
+    <ol id="lines"></ol>
+    <section id="human">
+      <div class="pi-row section"><h2>Your call</h2></div>
+      <div id="notes"></div>
+      <div class="pi-stack">
+        <label>What should happen, and why?<textarea id="note" rows="2" maxlength="2000"></textarea></label>
+        <div class="pi-row">
+          <span class="pi-muted"
+            >Adds a shared observation with the brief and available run references. Direct actions can save
+            immediately.</span
+          ><button id="record">Record note</button>
+        </div>
+        <p id="noteStatus" role="status"></p>
+      </div>
+    </section>
+  </section>
+  <form id="form" hidden class="pi-stack">
+    <h1>Ask two readers</h1>
+    <p class="pi-muted">
+      One weighs the benefits and the cost of waiting. The other looks at what could go wrong. Either can say yes, no or
+      unsure.
+    </p>
+    <label
+      >What’s your yes-or-no question?<input
+        required
+        maxlength="240"
+        id="ask"
+        placeholder="Should we extend Friday library hours?"
+    /></label>
+    <label
+      >What should they read?<textarea
+        required
+        id="source"
+        maxlength="6000"
+        rows="9"
+        placeholder="Paste the plan, data or constraints. Put each point on its own line so the readers can cite it."
+      ></textarea>
+    </label>
+    <p>
+      Use trusted text only. Don’t include secrets. The brief goes to the workspace and the model provider. Identical
+      briefs reopen their original reviews.
+    </p>
+    <div class="pi-row">
+      <button type="button" id="back">Back</button
+      ><button type="button" id="review" class="pi-primary push">Review before starting</button>
+    </div>
+  </form>
+</main>
+<dialog id="consent" aria-labelledby="action">
+  <h2 id="action"></h2>
+  <p id="check" tabindex="0"></p>
+  <p id="warning"></p>
+  <p>
+    Runs a host command and starts ordinary workspace agents on the default model. Each is asked to use only this brief
+    and reply once. That’s a request, not a sandbox or spending limit. Model charges may apply.
+  </p>
+  <p>Closing or removing this app won’t stop agents or erase history. Stop agents from their workspace controls.</p>
+  <div class="pi-row"><button id="cancel">Cancel</button><button id="launch" class="pi-primary push"></button></div>
+</dialog>
+<dialog id="archive" aria-labelledby="archiveTitle">
+  <div class="pi-row">
+    <h2 id="archiveTitle">Shared history</h2>
+    <button id="close" class="push">Close</button>
+  </div>
+  <div id="list"></div>
+  <button id="more" hidden>Older questions</button>
+</dialog>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const element = (tag, text, cls = "") =>
+    Object.assign(document.createElement(tag), { textContent: text, className: cls });
+  function button(text, click, cls = "plain") {
+    const b = element("button", text, cls);
+    b.onclick = click;
+    return b;
+  }
+  function jump(id) {
+    $(id).focus();
+    $(id).scrollIntoView({ block: "nearest" });
+  }
+  const sample = {
+    question: "Should we extend Friday library hours?",
+    lines: {
+      1: "The branch wants to stay open until 9 pm instead of 6 pm for eight weeks.",
+      2: "During two late openings, 74 of 110 visitors said they couldn’t come earlier.",
+      3: "The trial costs $3,200. The branch has $4,000 left in its events budget.",
+      4: "Both late openings had author talks. Ordinary Fridays have no events.",
+    },
+  };
+  const demo = [
+    {
+      lens: "Value",
+      call: "Yes",
+      reason: "The trial reaches people who can’t visit during the day, if the turnout holds.",
+      line: 2,
+      test: "Count first-time visitors on the first two Fridays.",
+    },
+    {
+      lens: "Risk",
+      call: "No",
+      reason: "An author talk could explain the crowd. We’d spend most of the budget on a guess.",
+      line: 4,
+      test: "Try one quiet Friday before funding all eight.",
+    },
+  ];
+  let brief,
+    reads = [],
+    pending,
+    busy = false,
+    generation = 0,
+    snapshot = 0,
+    timer;
+  const drafts = new Map();
+  function edit(open) {
+    $("form").hidden = !open;
+    $("comparison").hidden = open;
+    $("new").disabled = open;
+    $("new").textContent = !open && ($("source").value || $("ask").value) ? "Resume draft" : "New question";
+    $("problem").textContent = $("notice").textContent = "";
+    if (open) $("ask").focus();
+    else {
+      jump("question");
+      if (!busy) refresh();
+    }
+  }
+  $("new").onclick = () => edit(true);
+  $("back").onclick = () => edit(false);
+  $("example").onclick = () => {
+    show(sample, demo);
+    edit(false);
+  };
+  $("revise").onclick = () => {
+    if ($("source").value || $("ask").value) {
+      edit(true);
+      $("notice").textContent = "Your draft is still here. Clear both fields before editing a copy.";
+      return;
+    }
+    $("ask").value = brief.question;
+    $("source").value = Object.values(brief.lines).join("\n");
+    edit(true);
+  };
+  $("original").onclick = () => applePi.open(brief.ref);
+  function confirmStart(input) {
+    pending = input;
+    const lens = input.replace?.lens;
+    $("action").textContent = lens ? `Replace the ${lens} read?` : "Start two independent reads?";
+    $("warning").textContent = lens
+      ? "This starts one new agent. An earlier attempt may still be running. It won’t be stopped or erased."
+      : "";
+    $("check").textContent = `${input.question}\n\n${input.source}`;
+    $("launch").textContent = lens ? "Start 1 agent" : "Start 2 agents";
+    $("consent").showModal();
+    $("cancel").focus();
+    $("check").scrollTop = 0;
+  }
+  $("ask").onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      $("source").focus();
+    }
+  };
+  $("review").onclick = () => {
+    for (const id of ["ask", "source"]) {
+      const field = $(id);
+      field.setCustomValidity(field.value.trim() ? "" : "Please enter some text.");
+    }
+    if (!$("form").reportValidity()) return;
+    const question = $("ask").value.trim(),
+      source = $("source").value.trim();
+    confirmStart({ question, source });
+  };
+  $("cancel").onclick = () => $("consent").close();
+  $("consent").oncancel = (e) => {
+    if (busy) e.preventDefault();
+  };
+  $("launch").onclick = async () => {
+    if (busy) return;
+    busy = $("launch").disabled = $("cancel").disabled = true;
+    const input = pending;
+    $("launch").textContent = "Starting…";
+    try {
+      const reply = await applePi.run("node second-opinion/setup.mjs", [], input);
+      if (!reply?.key) throw new Error("No receipt returned.");
+      await load(reply.key);
+      $("notice").textContent = reply.existing ? "Opened the existing review. No new agents started." : "";
+      if (reply.errors?.length)
+        $("problem").textContent = `Check History before replacing a read. ${reply.errors.join(" ")}`;
+      if (!input.replace) {
+        $("form").reset();
+        $("new").textContent = "New question";
+      }
+    } catch (error) {
+      $("problem").textContent = `Could not verify the launch. Check History before trying again. ${error.message}`;
+    } finally {
+      busy = $("launch").disabled = $("cancel").disabled = false;
+      $("consent").close();
+      if ($("problem").textContent) $("problem").scrollIntoView({ block: "nearest" });
+      else jump("question");
+    }
+  };
+  function show(next, rows) {
+    generation++;
+    clearTimeout(timer);
+    timer = null;
+    delete $("notes").dataset.ref;
+    brief = next;
+    reads = [];
+    $("question").textContent = brief.question;
+    $("example").hidden = $("human").hidden = $("original").hidden = !brief.ref;
+    $("kind").textContent = brief.ref ? `Review #${brief.revision}` : "Example · No agents running";
+    $("note").value = drafts.get(brief.ref) || "";
+    $("notes").replaceChildren();
+    $("noteStatus").textContent = "";
+    $("lines").replaceChildren(
+      ...Object.entries(brief.lines).map(([n, line]) => {
+        const li = element("li", "");
+        li.id = `line${n}`;
+        li.tabIndex = -1;
+        li.append(element("span", `L${n}`, "number"), element("span", line), element("div", "", "marks"));
+        return li;
+      }),
+    );
+    compare(rows);
+  }
+  function compare(rows) {
+    const changed = rows.filter((r, i) => JSON.stringify(r) !== JSON.stringify(reads[i]));
+    if (!changed.length) return;
+    reads = rows;
+    const [a, b] = rows;
+    $("summary").textContent =
+      a.call && b.call
+        ? a.call === b.call
+          ? `Both say ${a.call}`
+          : "Readers disagree"
+        : `${rows.filter((r) => r.call).length} of 2 reads ready`;
+    for (const r of changed) {
+      $("lines").querySelector(`.${r.lens}`)?.remove();
+      const box = $(r.lens);
+      box.tabIndex = -1;
+      const head = element("div", "", "pi-row");
+      head.append(element("span", r.lens, "lens"));
+      if (r.id) head.append(button(r.name, () => applePi.open(r.run_id ? `run:${r.run_id}` : `agent:${r.id}`)));
+      box.replaceChildren(head);
+      if (r.call) {
+        const id = `line${r.line}`;
+        head.append(button(`Line ${r.line} ↓`, () => jump(id), "push cite"));
+        $(id).lastChild.append(button(`↑ ${r.lens}`, () => jump(r.lens), `${r.lens} cite`));
+        const test = element("p", "", "test");
+        test.append(element("strong", "Check: "), r.test);
+        box.append(element("p", r.call, "call"), element("p", r.reason), test);
+      } else {
+        box.append(element("p", r.status));
+        if (!r.running)
+          box.append(
+            button(
+              "Replace read…",
+              () =>
+                confirmStart({
+                  question: brief.question,
+                  source: Object.values(brief.lines).join("\n"),
+                  replace: { lens: r.lens, revision: brief.revision, previous: r.previous },
+                }),
+              "",
+            ),
+          );
+      }
+    }
+  }
+  function interpret(r, lines) {
+    const running = r.state === "running" && !r.outcome;
+    const status = !r.id
+      ? "No agent visible yet."
+      : r.held
+        ? "Agent stopped."
+        : r.retired_at
+          ? "Agent retired."
+          : running
+            ? "Reading…"
+            : !r.outcome
+              ? "Waiting for a run."
+              : r.outcome === "success"
+                ? "No usable citation. Inspect the run."
+                : `Run ended: ${r.outcome}.`;
+    let answer;
+    try {
+      answer = JSON.parse(r.result);
+    } catch {}
+    delete r.result;
+    if (
+      r.outcome !== "success" ||
+      !["Yes", "No", "Unsure"].includes(answer?.call) ||
+      !Number.isInteger(answer.line) ||
+      !Object.hasOwn(lines, answer.line) ||
+      ![answer.reason, answer.test].every((v) => typeof v === "string" && v.trim())
+    )
+      return { ...r, running, status };
+    return { ...r, call: answer.call, line: answer.line, reason: answer.reason, test: answer.test };
+  }
+  // A workspace-authored first message identifies the read even after rename
+  // or retirement. A subsequent conversation must not replace its first run.
+  async function fetchReads(b) {
+    const rows = await applePi.sql(
+      `with lens(lens) as (values ('Value'),('Risk'))
+ select lens, s.revision previous,t.id,t.name,t.held,t.retired_at,t.state,r.run_id,r.outcome,
+ case when length(r.result)<8000 then r.result end result
+ from lens left join state_current s on s.scope='workspace' and s.key=?||'/'||lens and s.changed_by='workspace'
+ left join trajectories t on t.started_by='workspace' and t.purpose='Second opinion · '||lens||' · '||coalesce(s.revision,cast(? as integer))
+ left join run_results r on r.run_id=(select min(id) from coordination_runs where trajectory_id=t.id)
+ order by lens desc`,
+      [b.key, b.revision],
+    );
+    if (rows.length !== 2) throw new Error("Ambiguous review. Check the agent records.");
+    return rows.map((r) => interpret(r, b.lines));
+  }
+  const base = `from state_current where scope='workspace' and changed_by='workspace' and key glob 'second-opinion/*' and length(key)=79`;
+  async function load(key) {
+    const request = ++generation;
+    const [row] = await applePi.sql(`select key,revision,ref,value ${base} and key=?`, [key]);
+    if (!row) throw new Error("Brief missing or changed.");
+    const { question, lines } = JSON.parse(row.value);
+    if (
+      typeof question !== "string" ||
+      !lines ||
+      !Object.keys(lines).length ||
+      !Object.entries(lines).every(([key, v], i) => key === String(i + 1) && typeof v === "string")
+    )
+      throw new Error("Invalid brief.");
+    const next = { question, lines, key, revision: row.revision, ref: row.ref };
+    const rows = await fetchReads(next);
+    if (request !== generation) return;
+    show(next, rows);
+    edit(false);
+    if (busy) refresh();
+  }
+  async function refresh() {
+    const b = brief;
+    if (!b?.ref || !$("form").hidden || document.hidden) return;
+    const request = ++snapshot;
+    try {
+      const [rows, notes] = await Promise.all([
+        fetchReads(b),
+        applePi.sql(`select id,body from observations where subject=? and author_id is null order by id desc limit 5`, [
+          b.ref,
+        ]),
+      ]);
+      if (b !== brief || request !== snapshot) return;
+      compare(rows);
+      if ($("notes").dataset.rows !== JSON.stringify(notes) || $("notes").dataset.ref !== b.ref) {
+        $("notes").dataset.rows = JSON.stringify(notes);
+        $("notes").dataset.ref = b.ref;
+        $("notes").replaceChildren(
+          ...notes.map((n) => {
+            const p = element("p", n.body);
+            p.append(
+              " ",
+              button(`Note #${n.id}`, () => applePi.open(`observation:${n.id}`)),
+            );
+            return p;
+          }),
+        );
+      }
+    } catch (error) {
+      if (b === brief && request === snapshot)
+        $("problem").textContent = `Showing the last snapshot. Reopen from History to refresh. ${error.message}`;
+    }
+  }
+  document.addEventListener("visibilitychange", refresh);
+  applePi.onChange(() => {
+    if (!brief?.ref || timer || !$("form").hidden || document.hidden) return;
+    timer = setTimeout(() => {
+      timer = null;
+      refresh();
+    }, 700);
+  });
+  $("note").oninput = () => drafts.set(brief.ref, $("note").value);
+  $("record").onclick = async () => {
+    const b = brief,
+      body = $("note").value.trim();
+    if (!body) return $("note").focus();
+    $("record").disabled = true;
+    $("noteStatus").textContent = "Waiting for Apple Pi… Check the composer to approve the note.";
+    try {
+      const ref = await applePi.propose("record", {
+        subject: b.ref,
+        body,
+        refs: [b.ref, ...reads.filter((r) => r.run_id).map((r) => `run:${r.run_id}`)],
+      });
+      if (ref && drafts.get(b.ref)?.trim() === body) drafts.delete(b.ref);
+      if (b.ref !== brief.ref) return;
+      if (ref && $("note").value.trim() === body) $("note").value = "";
+      $("noteStatus").textContent = ref ? "Saved." : "No record returned. Check the workspace before retrying.";
+      await refresh();
+    } catch (error) {
+      if (brief.ref === b.ref) $("noteStatus").textContent = error.message;
+    } finally {
+      $("record").disabled = false;
+    }
+  };
+  let historyRequest = 0;
+  $("history").onclick = () => {
+    $("archive").showModal();
+    $("list").replaceChildren();
+    historyPage();
+  };
+  $("close").onclick = () => $("archive").close();
+  $("archive").onclose = () => generation++;
+  $("more").onclick = historyPage;
+  async function historyPage() {
+    const request = ++historyRequest;
+    $("more").hidden = true;
+    try {
+      const rows = await applePi.sql(
+        `select key,revision,substr(value->>'question',1,240) question ${base} order by revision desc limit 31 offset ?`,
+        [$("list").childElementCount],
+      );
+      if (request !== historyRequest) return;
+      for (const r of rows.slice(0, 30)) {
+        const b = button(
+          "",
+          async () => {
+            try {
+              await load(r.key);
+              $("archive").close();
+              jump("question");
+            } catch (error) {
+              $("list").prepend(element("p", error.message));
+            }
+          },
+          "",
+        );
+        b.append(element("small", `Review #${r.revision}`), String(r.question));
+        b.setAttribute("aria-current", String(brief.key === r.key));
+        $("list").append(b);
+      }
+      $("more").hidden = rows.length <= 30;
+      if (!$("list").childElementCount) $("list").textContent = "No questions yet. Use New question to start a review.";
+    } catch (error) {
+      if (request === historyRequest) $("list").append(element("p", error.message));
+    }
+  }
+  show(sample, demo);
+</script>

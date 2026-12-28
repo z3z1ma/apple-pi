@@ -15,7 +15,7 @@
     "src/ui/drawing/*.ts",
     "extensions/apple-pi.ts",
     "scripts/*.{ts,mjs}",
-    "apps/github-reviews/desk.mjs",
+    "apps/*/*.mjs",
     "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
   ],
   "project": [
