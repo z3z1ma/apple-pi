@@ -1,8 +1,8 @@
 # App library
 
-Open **Apps → App library** as a host owner. Try **Activity Factory** to see how an inbox can turn into a working team. Or choose **Interview me** to start with nothing more than a good first question.
+Open **Apps → App library** as a host owner. Try **Activity Factory** to see how an inbox can turn into a working team.
 
-![Six ways to work, with Activity Factory showing how a review request became a question for a person](../media/library.png)
+![Activity Factory in the App library showing how a review request became a question for a person](../media/library.png)
 
 _Activity Factory sample preview in the App library. No agents are running for the sample._
 
@@ -14,10 +14,6 @@ _Activity Factory sample preview in the App library. No agents are running for t
 | Test a plan against two independent readings | [Second opinion](second-opinion/): give two agents one brief. Check the lines they cite and record what would change your mind. |
 | Find a review that needs another pass | [GitHub Reviews](github-reviews/): try the demo, then choose a one-time read or ongoing sync. A new commit can bring a snoozed request back. |
 | Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
-| Turn a rough idea into a brief | [Interview me](interview/role.md): edit the first message, add your idea and have an agent interview you one decision at a time. |
-| Recover the reasoning behind a choice | [Decision trail](decision-trail/role.md): give the agent a task or decision number. Ask for the dissent as well as the outcome. |
-
-**Draft message** opens the normal new-agent composer. Choose a model and working directory, attach context or change the instructions. Nothing is installed. Sending starts a model run.
 
 **Add to Apps** copies a page to `shared/apps/` and any supporting scripts to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. Scripted examples need Node.js 26+ on the host PATH. GitHub connections use the host's authenticated `gh`.
 
@@ -39,6 +35,6 @@ const inbox = await applePi.run("node activity-factory/setup.mjs", [], { action:
 
 The command starts in the home containing `apps/`. The object arrives as JSON on stdin. Write the result to stdout. The full `apple-pi` CLI is on PATH with the app owner's identity. [Activity Factory's setup](activity-factory/setup.mjs) uses it to start two agents and give one a service. [Second opinion](second-opinion/setup.mjs) reserves a brief in workspace state before it spends anything. `setup.mjs` is a naming convention, not an automatic installer.
 
-For a bundled entry, add the files to `apps/<id>/` here, the [catalog](../src/core/app-library.ts) and `files` in [package.json](../package.json). Use a stable page filename, simple lowercase script names and a `preview.webp` captured with sample data. A role needs only `role.md`. Keep credentials and live data out of the bundle.
+For a bundled entry, add the files to `apps/<id>/` here, the [catalog](../src/core/app-library.ts) and `files` in [package.json](../package.json). Use a stable page filename, simple lowercase script names and a `preview.webp` captured with sample data. Keep credentials and live data out of the bundle.
 
 For background work, show the scope and cost before starting. Claim `<id>/.active` exclusively before starting work, recheck that setup is still installed and release the file only after stopping. Library removal claims the same file. A shared service can use its exact executable bytes as the marker for emergency stop. Provide a recovery path that doesn't require trusting a broken page.

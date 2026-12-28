@@ -725,19 +725,6 @@ export function prepareChatDraft(agent: api.TrajectoryInfo | undefined, root: st
     },
   };
 }
-// Roles are ordinary, editable first messages. Never merge a library choice
-// into an existing launch, its attachments, recipients or uncertain send.
-export function draftAgentRole(text: string) {
-  const store = draftStore(LAUNCH);
-  const { sending, uploading, message, earlier } = store.snapshot();
-  const draft = draftFor(LAUNCH, session()!.cwd, message);
-  if (sending || uploading || earlier || !draft.fresh || !untouchedLaunch(draft, draft.fresh))
-    throw new Error("Finish or stash your new-agent draft first. Your draft hasn’t changed.");
-  store.save({ ...draft, text: `${text}\n\n` });
-  releaseComposer();
-  focusFor = LAUNCH;
-  go(`${paths.home}?compose=new`);
-}
 function openLaunch(cwd: string | undefined, fallback: string) {
   const root = cwd ?? fallback;
   const draft = draftFor(LAUNCH, root);

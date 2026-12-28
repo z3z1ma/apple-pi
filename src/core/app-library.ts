@@ -1,4 +1,4 @@
-// Editorial copy and the exact files we ship. Settings, roles and setup belong to the apps.
+// Editorial copy and the exact files we ship. Settings and setup belong to the apps.
 export const catalog = {
   "activity-factory": {
     name: "Activity Factory",
@@ -45,17 +45,5 @@ export const catalog = {
     file: "Data diff.html",
     support: [],
     example: "Changes between two versions of a service rollout",
-  },
-  interview: {
-    name: "Interview me",
-    kind: "Brief · Agent role",
-    purpose:
-      "Turn a rough idea into a brief through a few pointed questions. Keep the choices you made separate from the agent’s suggestions.",
-  },
-  "decision-trail": {
-    name: "Decision trail",
-    kind: "Research · Agent role",
-    purpose:
-      "Trace a decision through proposals, dissent and evidence. See what changed between the original request and the result.",
   },
 } as const;

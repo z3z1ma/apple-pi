@@ -1,7 +1,6 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { catalog } from "../core/app-library.ts";
 import { appLibrary, changeApp, type AppChange, type LibraryApp } from "./api.ts";
-import { draftAgentRole } from "./composer.tsx";
 import { localOwner } from "./identity.ts";
 import { Live } from "./time.tsx";
 import "./app-library.css";
@@ -28,13 +27,7 @@ function Shelf({ apps, selected, choose }: { apps: LibraryApp[]; selected: Id; c
             aria-current={selected === app.id || undefined}
             onClick={() => choose(app.id)}
           >
-            {app.preview ? (
-              <img src={app.preview} alt="" />
-            ) : (
-              <span className="role-glyph" aria-hidden="true">
-                “
-              </span>
-            )}
+            {app.preview ? <img src={app.preview} alt="" /> : <span />}
             <span>
               <strong>{entry.name}</strong>
               <span>{entry.kind}</span>
@@ -74,35 +67,22 @@ function About({ app }: { app: LibraryApp }) {
         </p>
       )}
 
-      {"file" in entry ? (
-        <>
-          {app.preview && <img className="app-preview" src={app.preview} alt={`Example: ${entry.example}`} />}
-          <p>{entry.details}</p>
-          {app.update && <p>A newer copy is available. Remove this one and add again to update.</p>}
-          {app.active && (
-            <p>
-              <strong>{app.service ? `Service: ${app.service}.` : "Setup active or interrupted."}</strong> Stop in the
-              app before removal.
-            </p>
-          )}
-          {"stop" in entry && (app.active || app.issue) && (
-            <details>
-              <summary>Stop without opening the app</summary>
-              {entry.stop}
-            </details>
-          )}
-          <SharedFiles app={app} file={entry.file} />
-        </>
-      ) : (
-        <>
-          <div className="app-role">
-            <strong>First message</strong>
-            {app.role.split("\n\n").map((p) => (
-              <p key={p}>{p}</p>
-            ))}
-          </div>
-        </>
+      {app.preview && <img className="app-preview" src={app.preview} alt={`Example: ${entry.example}`} />}
+      <p>{entry.details}</p>
+      {app.update && <p>A newer copy is available. Remove this one and add again to update.</p>}
+      {app.active && (
+        <p>
+          <strong>{app.service ? `Service: ${app.service}.` : "Setup active or interrupted."}</strong> Stop in the app
+          before removal.
+        </p>
       )}
+      {"stop" in entry && (app.active || app.issue) && (
+        <details>
+          <summary>Stop without opening the app</summary>
+          {entry.stop}
+        </details>
+      )}
+      <SharedFiles app={app} file={entry.file} />
     </div>
   );
 }
@@ -110,7 +90,6 @@ type Controls = {
   app: LibraryApp;
   disabled: boolean;
   open: Open;
-  draft: () => void;
   change: (input: AppChange) => void;
 };
 function Confirm({
@@ -143,20 +122,11 @@ function Confirm({
     </footer>
   );
 }
-function Actions({ app, disabled, open, draft, change }: Controls) {
+function Actions({ app, disabled, open, change }: Controls) {
   const [confirm, ask] = useState<"remove" | "stop">();
   const run = (action: AppChange["action"]) => change({ action, id: app.id, expected: app.expected });
   if (confirm)
     return <Confirm id={app.id} action={confirm} disabled={disabled} cancel={() => ask(undefined)} run={run} />;
-  if (app.role)
-    return (
-      <footer>
-        <p>Review and edit before sending. Sending starts a paid agent. Nothing is installed.</p>
-        <button className="btn primary" disabled={disabled} onClick={draft}>
-          Draft message
-        </button>
-      </footer>
-    );
   if (app.actions.includes("add"))
     return (
       <footer>
@@ -210,13 +180,12 @@ function useApps() {
 function loadMessage(live: boolean, busy: boolean, error: string) {
   return !live ? "Disconnected." : busy ? "Working…" : error;
 }
-function LibraryDialog({ close, open, onDraft }: { close: () => void; open: Open; onDraft: (() => void) | undefined }) {
+function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
   const title = useId();
   const live = useContext(Live);
   const { apps, busy, error, load } = useApps();
   const [selected, choose] = useState<Id>();
   const [showing, show] = useState(false);
-  const [draftError, refused] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const app = apps.find((a) => a.id === selected) ?? apps[0];
   const disabled = busy || !live;
@@ -233,16 +202,7 @@ function LibraryDialog({ close, open, onDraft }: { close: () => void; open: Open
       : modal.querySelector<HTMLElement>(`[data-app="${selected}"]`);
     target?.focus();
   }, [selected, showing]);
-  function draft() {
-    try {
-      draftAgentRole(app!.role);
-      close();
-      onDraft?.();
-    } catch (e) {
-      refused((e as Error).message);
-    }
-  }
-  const message = loadMessage(live, busy, error || draftError);
+  const message = loadMessage(live, busy, error);
   function back() {
     if (showing && dialog.current?.querySelector<HTMLElement>(".app-back")?.offsetWidth) show(false);
     else close();
@@ -268,14 +228,7 @@ function LibraryDialog({ close, open, onDraft }: { close: () => void; open: Open
         <h2 id={title} tabIndex={-1}>
           App library
         </h2>
-        <button
-          className="btn small"
-          disabled={disabled}
-          onClick={() => {
-            refused("");
-            void load();
-          }}
-        >
+        <button className="btn small" disabled={disabled} onClick={() => void load()}>
           Refresh
         </button>
         <button className="places-clear" aria-label="Close app library" onClick={close}>
@@ -283,7 +236,7 @@ function LibraryDialog({ close, open, onDraft }: { close: () => void; open: Open
         </button>
       </header>
       {message && (
-        <p className={error || draftError ? "fail-fact" : ""} role="status">
+        <p className={error ? "fail-fact" : ""} role="status">
           {message}
         </p>
       )}
@@ -293,21 +246,20 @@ function LibraryDialog({ close, open, onDraft }: { close: () => void; open: Open
             apps={apps}
             selected={app.id}
             choose={(id) => {
-              refused("");
               choose(id);
               show(true);
             }}
           />
           <section key={app.id} className="app-details">
             <About app={app} />
-            <Actions key={app.expected} {...{ app, open, draft, disabled }} change={load} />
+            <Actions key={app.expected} {...{ app, open, disabled }} change={load} />
           </section>
         </div>
       )}
     </dialog>
   );
 }
-export function AppLibraryButton({ open, onDraft }: { open: Open; onDraft?: () => void }) {
+export function AppLibraryButton({ open }: { open: Open }) {
   const [shown, setShown] = useState(false);
   if (!localOwner()) return null;
   return (
@@ -335,7 +287,6 @@ export function AppLibraryButton({ open, onDraft }: { open: Open; onDraft?: () =
       </button>
       {shown && (
         <LibraryDialog
-          onDraft={onDraft}
           close={() => setShown(false)}
           open={(agent, path) => {
             setShown(false);

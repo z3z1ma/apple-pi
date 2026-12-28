@@ -25,8 +25,6 @@
     "apps/second-opinion/Second opinion.html",
     "apps/second-opinion/setup.mjs",
     "apps/second-opinion/preview.webp",
-    "apps/interview/role.md",
-    "apps/decision-trail/role.md",
     "hub/Cargo.toml",
     "hub/Cargo.lock",
     "hub/src/",

@@ -20,7 +20,6 @@ export type LibraryApp = {
   id: Id;
   path: string;
   preview: string;
-  role: string;
   support: string[];
   stopRevision: string | null;
   expected: string;
@@ -46,7 +45,6 @@ function installation(host: Host, id: Id) {
 }
 function bundle(host: Host, id: Id) {
   const entry = catalog[id];
-  if (!("file" in entry)) return refuse(400, "This entry is an agent draft.");
   const path = join(host.sharedRoot, "apps", entry.file);
   const dir = join(host.sharedRoot, id);
   const view = asset(id, entry.file);
@@ -122,7 +120,6 @@ function listing(host: Host, id: Id, app?: Bundle) {
     path: "",
     support: [],
     stopRevision: null,
-    role: "",
     preview: "",
     expected: "",
     issue: null,
@@ -133,13 +130,8 @@ function listing(host: Host, id: Id, app?: Bundle) {
     actions: [],
   };
   try {
-    if ("file" in catalog[id]) {
-      item.preview = `data:image/webp;base64,${asset(id, "preview.webp").toString("base64")}`;
-      inspect(host, app ?? bundle(host, id), item);
-    } else {
-      item.role = asset(id, "role.md").toString("utf8").trim();
-      item.status = "available";
-    }
+    item.preview = `data:image/webp;base64,${asset(id, "preview.webp").toString("base64")}`;
+    inspect(host, app ?? bundle(host, id), item);
   } catch (error) {
     item.issue = (error as Error).message;
   }
@@ -152,7 +144,7 @@ export function appLibrary(host: Host) {
 export function checkAppDeletion(host: Host, path: string) {
   for (const id of ids) {
     const entry = catalog[id];
-    if ("file" in entry && join(host.sharedRoot, "apps", entry.file) === path && installation(host, id).saved)
+    if (join(host.sharedRoot, "apps", entry.file) === path && installation(host, id).saved)
       refuse(409, `Remove ${entry.name} in the App library so its other files aren’t left behind.`);
   }
 }
