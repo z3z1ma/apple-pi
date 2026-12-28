@@ -375,6 +375,11 @@ type TaskView = Instrument & { task: number };
 
 function reopenDraft(kind: string, value: string) {
   releaseComposer();
+  if (kind === "channel") {
+    go(`${paths.task(Number(value))}?part=messages`);
+    nextPaneFrame(() => document.querySelector<HTMLTextAreaElement>(".channel-compose textarea")?.focus());
+    return;
+  }
   if (kind === "launch") return go(`${paths.home}?compose=new`);
   if (kind === "agent") return writeTo(value);
   if (kind === "codebase" || kind === "changes") go(`${paths[kind]}?${value}`);
@@ -409,11 +414,13 @@ function draftLines(open: boolean): Line[] {
         const to =
           kind === "agent"
             ? value
-            : kind === "task"
-              ? `task ${value}`
-              : draft.fresh
-                ? "a new agent"
-                : [...(draft.fixedTo ?? []), ...draft.to].join(" + ") || "the workspace";
+            : kind === "channel"
+              ? `task ${value} channel`
+              : kind === "task"
+                ? `task ${value}`
+                : draft.fresh
+                  ? "a new agent"
+                  : [...(draft.fixedTo ?? []), ...draft.to].join(" + ") || "the workspace";
         const run = () => reopenDraft(kind, value);
         return {
           id: `draft:${context}`,

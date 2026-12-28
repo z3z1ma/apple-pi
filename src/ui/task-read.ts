@@ -6,7 +6,7 @@ import type { HostState } from "./api.ts";
 export function useTaskRead<T>(version: HostState | undefined, read: () => Promise<T>, key: string, interval = 3000) {
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
-  const refresh = useRef<() => void>(() => {});
+  const refresh = useRef<(immediate?: boolean) => void>(() => {});
   useEffect(() => {
     let active = true,
       dirty = false,
@@ -32,16 +32,24 @@ export function useTaskRead<T>(version: HostState | undefined, read: () => Promi
       }
     }
     function schedule() {
+      if (!active) return;
       dirty = true;
       if (pending || timer !== undefined) return;
       timer = window.setTimeout(run, Math.max(0, after - Date.now()));
     }
-    refresh.current = schedule;
+    refresh.current = (immediate = false) => {
+      if (immediate) {
+        after = 0;
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      schedule();
+    };
     return () => {
       active = false;
       clearTimeout(timer);
     };
   }, [key, interval]);
   useEffect(() => refresh.current(), [key, interval, version]);
-  return { data, failed, retry: () => refresh.current() };
+  return { data, failed, retry: () => refresh.current(true) };
 }

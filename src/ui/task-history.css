@@ -1,44 +1,44 @@
 .task-body > .task-conversation:first-child:not(.task-links) {
   max-width: calc(800px + 2 * var(--task-inline));
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
-  padding-block-start: clamp(20px, 3.4cqi, 34px);
+  gap: var(--s3);
+  padding-block-start: clamp(14px, 2.4cqi, 24px);
 }
 .mail-tools {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: start;
   justify-content: space-between;
-  flex-wrap: wrap;
-  & > div:first-child {
-    margin-inline-end: auto;
+  gap: var(--s2);
+  color: var(--fg-2);
+  font: 450 var(--sans)/1.5 var(--f-sans);
+  min-width: 0;
+}
+.channel-members {
+  min-width: 0;
+  & button {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 8px 14px;
-    font: 430 12px/1.5 var(--f-sans);
-    color: var(--fg-3);
+    gap: 2px;
+    align-items: center;
+    min-height: 34px;
   }
-  & h2 {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin: 0;
-    color: var(--fg);
-    font: 570 17px/1.4 var(--f-sans);
-    letter-spacing: -0.025em;
+  & button span:last-child {
+    margin-inline-start: var(--s2);
   }
-  & h2 span {
-    font: 480 13px var(--f-mono);
-    color: var(--fg-2);
+  & p {
+    max-width: 42ch;
+    overflow-wrap: anywhere;
   }
 }
-.channel-post.btn {
-  height: 40px;
-  padding-inline: 15px;
-  border-radius: 10px;
-  gap: 9px;
-  font: 540 13px/1.4 var(--f-sans);
+.mail-tools .mail-search {
+  min-height: 32px;
+  border-color: var(--line);
+  padding-inline-start: var(--s2);
+  flex: 0 1 248px;
+  border-radius: var(--control-radius);
+  background: transparent;
+  & input {
+    min-height: 32px;
+  }
 }
 .mail-search {
   display: flex;
@@ -136,17 +136,19 @@
     box-shadow: 0 4px 15px #0002;
   }
 }
+
 .mail-results {
   & .task-message-day {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: var(--s3);
     border: 0;
-    font: 525 12px/1.5 var(--f-sans);
-    margin: 10px 0 2px;
-    padding: 5px 0;
+    font: 540 var(--sans-s)/1.5 var(--f-sans);
+    margin: 0 0 var(--s1);
+    padding: var(--s1) 0;
     color: var(--fg-2);
   }
+  & .task-message-day::before,
   & .task-message-day::after {
     content: "";
     height: 1px;
@@ -154,86 +156,160 @@
     background: var(--line);
   }
   & .task-message {
-    border: none;
-    grid-template-columns: minmax(0, 1fr) auto;
+    position: relative;
+    grid-template-columns: auto minmax(0, 1fr);
+    border: 0;
+    gap: var(--s3);
     align-items: start;
-    gap: 10px;
-    padding-block: 15px;
-  }
-  & .task-message + .task-message {
-    border-top: 1px solid var(--line);
-  }
-  & .task-message > .mg {
-    grid-column: 2;
-    grid-row: 1;
-    gap: 4px;
-    text-align: right;
-    align-items: baseline;
-    padding: 2px 0;
-    font: 410 11px/1.45 var(--f-mono);
-  }
-  & .task-message > .mg time {
-    order: -1;
-    color: var(--fg-2);
-  }
-  & .task-message > .mg b {
-    font-weight: 420;
-    color: var(--fg-3);
+    padding: var(--s3) 0;
   }
   & .task-message > .bd {
-    grid-column: 1;
-    grid-row: 1;
-    gap: 7px;
+    gap: 2px;
   }
-  & .task-message .author {
-    display: flex;
-    align-items: center;
-    gap: 5px 8px;
-    flex-wrap: wrap;
-    min-width: 0;
-    font: 425 12.5px/1.55 var(--f-sans);
-    color: var(--fg-2);
-    overflow-wrap: anywhere;
-  }
-  & .task-message .author b {
-    color: var(--fg);
-    font: 555 14px/1.5 var(--f-sans);
+  & .channel-face {
+    width: 30px;
+    padding-top: 2px;
   }
   & .task-message .said {
     color: var(--fg);
-    font: 410 14px/1.62 var(--f-sans);
+    font: 410 var(--sans-l)/1.55 var(--f-sans);
   }
-  & .task-message[data-kind="notice"] {
-    padding-block: 13px;
+  & .task-message .said > .md {
+    color: inherit;
+    font: inherit;
+  }
+  & .task-message:not([data-kind="message"]) {
+    padding-block: var(--s2);
   }
   & .task-message .host-note {
-    box-shadow: none;
-    font: 430 13px/1.55 var(--f-sans);
-    color: var(--fg-2);
-    border: none;
     margin: 0;
+    border: none;
     padding: 0;
+    box-shadow: none;
+    font: 425 var(--sans)/1.5 var(--f-sans);
+    color: var(--fg-2);
   }
 }
-@container (width < 580px) {
-  .mail-search {
-    order: 1;
-    flex: 1 0 100%;
+.channel-author,
+.channel-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px var(--s2);
+  color: var(--fg-3);
+  font: 425 var(--sans-s)/1.5 var(--f-sans);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.channel-author {
+  flex: 1 1 12rem;
+  min-height: 24px;
+  & b {
+    font: 610 var(--sans-l)/1.4 var(--f-sans);
+    color: var(--fg);
+    letter-spacing: -0.015em;
   }
+  & time {
+    font-variant-numeric: tabular-nums;
+  }
+  & .channel-audience {
+    flex-basis: 100%;
+    color: var(--fg-2);
+    padding-block: var(--s1);
+  }
+  & .channel-delivery {
+    display: inline-flex;
+    align-items: center;
+    text-align: start;
+    gap: var(--s1);
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: var(--fg-3);
+  }
+  & [aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+}
+.channel-row-actions {
+  margin-left: auto;
+  font: 425 var(--mono-s)/1.4 var(--f-mono);
+  & .task-follow {
+    font-family: var(--f-sans);
+  }
+  & .link:not(:hover) {
+    text-decoration: none;
+  }
+  & .channel-answer {
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    border: none;
+    background: transparent;
+    color: inherit;
+    border-radius: var(--control-radius);
+  }
+  & .channel-answer:hover {
+    background: var(--select);
+    color: var(--fg);
+  }
+}
+@container (width < 32rem) {
   .mail-tools {
-    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .mail-tools .mail-search {
+    flex: 1 1 100%;
+  }
+  .channel-members button {
+    min-height: 26px;
   }
   .mail-results .task-message {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    gap: var(--s2);
   }
-  .mail-results .task-message > .mg {
-    grid-column: 1;
-    grid-row: auto;
-    display: flex;
-    gap: 10px;
+  .mail-results .task-message-head {
+    gap: 0 var(--s1);
   }
-  .mail-results .task-message > .bd {
-    grid-row: auto;
+  .channel-author {
+    flex-basis: 8rem;
+  }
+  .channel-row-actions .task-follow {
+    font-size: var(--sans-s);
+  }
+}
+@media (pointer: coarse) {
+  .channel-row-actions .channel-answer,
+  .channel-author .channel-delivery {
+    min-height: 36px;
+  }
+  .mail-tools .mail-search input {
+    font-size: 16px;
+    min-height: 40px;
+  }
+}
+.channel-face .human-mark {
+  grid-template-rows: 100%;
+  grid-template-columns: 100%;
+}
+.channel-order {
+  margin-inline-end: auto;
+  font-size: var(--sans-s);
+  color: var(--fg-3);
+  line-height: 34px;
+  padding-inline-start: var(--s2);
+}
+.channel-author .channel-delivery:not(:hover) {
+  text-decoration: none;
+}
+@container (width<32rem) {
+  .channel-order {
+    line-height: 26px;
+    margin-inline-end: 0;
+  }
+}
+@container (width<20rem) {
+  .channel-order {
+    display: none;
   }
 }

@@ -1,0 +1,137 @@
+.channel-compose {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--bg);
+  padding: var(--s3) var(--s3) var(--s2);
+  gap: var(--s2);
+  min-width: 0;
+  &:focus-within {
+    border-color: var(--task-tint);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--task-tint) 12%, transparent);
+  }
+  & textarea {
+    background: transparent;
+    border: 0;
+    padding: 0 var(--s1);
+    min-width: 0;
+    min-height: 2lh;
+    max-height: min(14lh, 35dvh);
+    field-sizing: content;
+    resize: none;
+    outline: none;
+    font: 400 var(--sans-l)/1.5 var(--f-sans);
+  }
+  & textarea::placeholder {
+    color: var(--fg-3);
+    opacity: 1;
+  }
+  & > p {
+    font: 450 var(--sans)/1.5 var(--f-sans);
+    color: var(--fail);
+  }
+}
+.channel-actions,
+.channel-reply {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  color: var(--fg-2);
+  font: 425 var(--sans-s)/1.45 var(--f-sans);
+  min-width: 0;
+  & .composer-attach {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--control-radius);
+    background: transparent;
+    border: none;
+    font: 500 20px var(--f-sans);
+    color: var(--fg-2);
+  }
+  & .composer-attach:hover {
+    color: var(--fg);
+    background: var(--select);
+  }
+  & .composer-tool-label {
+    display: none;
+  }
+  & [role="status"] {
+    margin-inline: var(--s2) auto;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  & .btn.primary {
+    height: 32px;
+    padding-inline: var(--s3);
+    gap: var(--s2);
+    margin-inline-start: auto;
+  }
+}
+.channel-reply {
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.channel-options {
+  position: absolute;
+  left: 0;
+  top: calc(100% + var(--s1));
+  width: min(100%, 360px);
+  background: var(--bg-float);
+  z-index: 2;
+  box-shadow: var(--shadow);
+  border-radius: var(--control-radius);
+  padding-block: var(--s1);
+  max-height: min(260px, 32dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--fg-2);
+  font: 425 var(--sans)/1.45 var(--f-sans);
+  & p {
+    padding: var(--s2) var(--s3);
+  }
+  & button {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: var(--s2);
+    padding: var(--s2) var(--s3);
+    background: transparent;
+    border: none;
+    text-align: start;
+    font: inherit;
+    color: inherit;
+  }
+  & button:hover {
+    background: var(--bg-2);
+  }
+  & button[aria-selected="true"] {
+    background: var(--select);
+    box-shadow: var(--chosen);
+    border-radius: 0;
+  }
+  & b {
+    color: var(--fg);
+    font-weight: 540;
+    overflow-wrap: anywhere;
+  }
+  & button > span:last-child {
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: var(--sans-s);
+  }
+}
+@media (pointer: coarse) {
+  .channel-compose textarea {
+    font-size: 16px;
+  }
+  .channel-actions :is(.btn.primary, .composer-attach),
+  .channel-options button {
+    min-height: 42px;
+    min-width: 40px;
+  }
+}
