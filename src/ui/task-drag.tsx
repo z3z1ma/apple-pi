@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import type { TaskInfo } from "./api.ts";
 import { Live } from "./facts.ts";
+import { TASK_STATUSES } from "./task-lane.ts";
 import { session } from "./identity.ts";
 
 // The same snapshot check protects the interval spent dragging and the interval
@@ -15,7 +16,6 @@ export function unchangedTask(tasks: TaskInfo[], original: TaskInfo) {
     : undefined;
 }
 
-const destinations = ["ready", "draft", "blocked", "closed"] as const;
 type Status = TaskInfo["status"];
 type Gesture = {
   task: TaskInfo;
@@ -35,7 +35,7 @@ function destination(page: HTMLElement, event: PointerEvent, gesture: Gesture) {
   const target = hit?.closest<HTMLElement>(".task-lane, .task-group, .task-drop-strip [data-group]");
   if (!target || !page.contains(target)) return;
   const name = target.dataset.group;
-  const status = destinations.find((item) => item === name);
+  const status = TASK_STATUSES.find((item) => item === name);
   return { target, status: status === gesture.task.status ? undefined : status };
 }
 
@@ -98,9 +98,9 @@ function DropStrip({ task, working }: { task: TaskInfo; working: boolean }) {
     <div className="task-drop-strip" aria-hidden="true">
       <span>
         #{task.id} · {task.status === "closed" ? "Reopen as" : "Set status"}
-        {working && " · Ready and Draft show under “In work”"}
+        {working && " · Draft and Ready show under “In work”"}
       </span>
-      {destinations.map((status) => (
+      {TASK_STATUSES.map((status) => (
         <span key={status} data-group={status} data-current={task.status === status}>
           {status}
           {(status === "blocked" || status === "closed") && "…"}

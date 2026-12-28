@@ -20,7 +20,7 @@ import {
   crossLane,
   type CardFacts,
 } from "./task-board.tsx";
-import { GROUPS, taskLane } from "./task-lane.ts";
+import { GROUPS, TASK_STATUSES, taskLane } from "./task-lane.ts";
 import { matches, moveTask, recentFamilies, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
 import { TaskEditor } from "./task-editor.tsx";
 import { movedAt, useTaskViews } from "./task-views.ts";
@@ -114,8 +114,6 @@ function TaskOutcome({ note }: { note: string }) {
     </div>
   );
 }
-
-const STATUSES = ["draft", "ready", "blocked", "closed"];
 
 const setTaskStatus = (task: TaskInfo, action: "draft" | "ready") => operation("task", { id: task.id, action });
 
@@ -263,7 +261,7 @@ function StatusControl({ task }: { task: TaskInfo }) {
           disabled={!live}
           onChange={(e) => change(e.target.value)}
         >
-          {STATUSES.map((s) => (
+          {TASK_STATUSES.map((s) => (
             <option key={s} value={s}>
               {task.status === "closed" && s !== "closed" ? `Reopen as ${s}` : s}
             </option>
@@ -1385,14 +1383,14 @@ function TaskContextMenu({
             </button>
             {hostOwner() && (
               <>
-                {task.status !== "ready" && (
-                  <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
-                    <span>{action} ready</span>
-                  </button>
-                )}
                 {task.status !== "draft" && (
                   <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "draft"))}>
                     <span>{action} draft</span>
+                  </button>
+                )}
+                {task.status !== "ready" && (
+                  <button role="menuitem" disabled={!live} onClick={() => (close(), void setTaskStatus(task, "ready"))}>
+                    <span>{action} ready</span>
                   </button>
                 )}
                 <button role="menuitem" disabled={!live} onClick={() => (close(), begin({ task, action: "block" }))}>

@@ -441,7 +441,7 @@
   color: var(--fg);
   border-color: var(--line-2);
 }
-.task-scopes :is([data-scope="needs"], [data-scope="in work"], [data-scope="paused"]) {
+.task-scopes :is([data-scope="needs"], [data-scope="draft"], [data-scope="paused"]) {
   margin-inline-start: var(--s3);
 }
 @container task-register (51rem < width < 60rem) {
@@ -452,7 +452,7 @@
     font-size: var(--sans-s);
     padding-inline: var(--s1);
   }
-  .task-scopes :is([data-scope="needs"], [data-scope="in work"], [data-scope="paused"]) {
+  .task-scopes :is([data-scope="needs"], [data-scope="draft"], [data-scope="paused"]) {
     margin-inline-start: var(--s1);
   }
 }
