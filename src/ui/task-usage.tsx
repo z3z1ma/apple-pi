@@ -144,12 +144,11 @@ function readings({ usage, activity }: TaskSummary): Spec {
 export const TaskUsage = memo(function TaskUsage({ summary }: { summary: TaskSummary }) {
   const registry = useContext(ViewRegistry);
   const total = summary.usage.subtree;
-  if (!total.runs && !total.responses && !total.commands && !total.terminals) return null;
+  if (!total.runs && !total.responses && !total.commands && !total.terminals)
+    return <span className="task-private">No usage recorded</span>;
   return (
-    <section className="canvas task-usage" aria-label="Task usage">
-      <JSONUIProvider registry={registry}>
-        <Renderer registry={registry} spec={readings(summary)} />
-      </JSONUIProvider>
-    </section>
+    <JSONUIProvider registry={registry}>
+      <Renderer registry={registry} spec={readings(summary)} />
+    </JSONUIProvider>
   );
 });

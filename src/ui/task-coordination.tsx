@@ -1,8 +1,9 @@
 import { useContext, useState, type ReactNode } from "react";
-import { clock, operation, showRefusal, type HostState, type TaskSummary } from "./api.ts";
+import { clock, operation, showRefusal, type HostState, type TaskInfo, type TaskSummary } from "./api.ts";
 import { TaskBudgetForm } from "./budget.tsx";
 import { ask } from "./controls.tsx";
-import { indexOf, Live } from "./facts.ts";
+import { useRowFacts } from "./rail-facts.tsx";
+import { focusOf, indexOf, Live } from "./facts.ts";
 import { localOwner, session } from "./identity.ts";
 import { Workspace } from "./views/host.tsx";
 import { Mark } from "./marks.tsx";
@@ -35,100 +36,193 @@ export function TaskRecords({ summary }: { summary: TaskSummary }) {
   );
 }
 
-// Task ownership is recorded at dispatch and may differ from current focus or membership.
-// Resolve display names by ID; only the host's execution reading determines which rows belong here.
+// Only the host's execution reading establishes work on this task. Membership and
+// agent activity can both change after dispatch, even before a run finishes.
 type Execution = TaskSummary["execution"];
-type Work = { runs: string[]; commands: number[] };
-function byOwner(execution: Execution) {
-  const owners = new Map<string, Work>();
-  function work(id: string) {
-    const row = owners.get(id) ?? { runs: [], commands: [] };
-    owners.set(id, row);
+type Participant = TaskInfo["participants"][number];
+type Person = { id: string; member?: Participant; runs: string[]; commands: number[] };
+function people(task: TaskInfo, execution: Execution | undefined) {
+  const rows = new Map<string, Person>();
+  function person(id: string): Person {
+    const row = rows.get(id) ?? { id, runs: [], commands: [] };
+    rows.set(id, row);
     return row;
   }
-  for (const run of execution.runs) work(run.trajectoryId).runs.push(run.runId);
-  for (const command of execution.commands) work(command.trajectoryId).commands.push(command.id);
-  return [...owners];
+  for (const run of execution?.runs ?? []) person(run.trajectoryId).runs.push(run.runId);
+  for (const command of execution?.commands ?? []) person(command.trajectoryId).commands.push(command.id);
+  for (const member of task.participants) person(member.id).member = member;
+  return [...rows.values()];
 }
 
-function CommandLine({ id, command }: { id: number; command: HostState["commands"][number] | undefined }) {
+function WorkCounts({ execution }: { execution: Execution | undefined }) {
+  const live = useContext(Live);
+  if (!live) return <span className="coord-counts">Last known</span>;
+  if (!execution) return null;
+  const runs = execution.runs.length;
+  const commands = execution.commands.length;
+  if (execution.idle) return <span className="coord-counts">No active work</span>;
+  if (!runs && !commands) return <span className="coord-counts">Consultation in progress</span>;
   return (
-    <div className="coord-command">
-      <div>
-        Command {id}
-        {command && (
-          <>
-            {" "}
-            · {command.state} · <When at={command.started_at ?? command.queued_at} />
-          </>
-        )}
-      </div>
-      {command && <StateValue value={command.command} />}
-    </div>
-  );
-}
-
-// The roster is live; unlike usage it describes the agent, not the cost or duration of a particular run.
-function AgentInference({ person }: { person: HostState["trajectories"][number] | undefined }) {
-  if (person?.state !== "running" || person.inference?.stop_reason !== null) return null;
-  const inference = person.inference;
-  return (
-    <p className="coord-inference">
-      Inferring · {inference.model} · <When at={inference.created_at} />
-    </p>
-  );
-}
-
-function WorkCounts({ execution }: { execution: Execution }) {
-  return (
-    <span className="coord-counts">
-      {execution.runs.length} {execution.runs.length === 1 ? "run" : "runs"} · {execution.commands.length}{" "}
-      {execution.commands.length === 1 ? "command" : "commands"}
+    <span className="coord-counts" data-active>
+      {[
+        runs && `${runs} ${runs === 1 ? "run" : "runs"}`,
+        commands && `${commands} ${commands === 1 ? "command" : "commands"}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     </span>
   );
 }
 
-export function ActiveWork({ execution, state }: { execution: Execution; state: HostState | undefined }) {
-  const [all, expand] = useState(false);
-  const owners = byOwner(execution);
-  if (execution.idle) return null;
-  if (!owners.length)
+function Relationship({ member, state }: { member: Participant | undefined; state: HostState | undefined }) {
+  if (!member) return "Not joined";
+  if (member.focused) return "Focused here";
+  const focus = state && focusOf(state, member.name);
+  return focus ? <span title={focus.title}>Joined · focused on #{focus.id}</span> : "Joined · not focused here";
+}
+
+type Commands = Map<number, HostState["commands"][number]>;
+function CommandDetails({ ids, commands }: { ids: number[]; commands: Commands }) {
+  if (!ids.length) return null;
+  return (
+    <details className="coord-commands">
+      <summary>{ids.length === 1 ? `Command ${ids[0]}` : `${ids.length} commands`}</summary>
+      {ids.map((id) => {
+        const command = commands.get(id);
+        return (
+          <div className="coord-command" key={id}>
+            {ids.length > 1 && `Command ${id} · `}
+            {command ? (
+              <>
+                {command.state} · <When at={command.started_at ?? command.queued_at} />
+                <pre className="coord-value">{command.command}</pre>
+              </>
+            ) : (
+              "Details unavailable"
+            )}
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
+function Purpose({ person, row }: { person: HostState["trajectories"][number] | undefined; row: Person }) {
+  if (!person || (!row.runs.length && !row.commands.length)) return null;
+  const inference = person.state === "running" && person.inference?.stop_reason === null ? person.inference : null;
+  return (
+    <>
+      {person.purpose && (
+        <p className="coord-purpose" title={person.purpose}>
+          {person.purpose}
+        </p>
+      )}
+      {row.runs.length > 0 && inference && (
+        <p className="coord-inference">
+          {inference.model} · <When at={inference.created_at} />
+        </p>
+      )}
+    </>
+  );
+}
+
+function RunLabel({ row, running }: { row: Person; running: boolean }) {
+  if (row.runs.length) return <span className="coord-run">Run {row.runs.join(", ")}</span>;
+  if (row.commands.length) return <span className="coord-run">Command only</span>;
+  if (running)
     return (
-      <Section title="Active work">
-        <p className="coord-note">Consultation in progress</p>
-      </Section>
+      <span className="coord-run" data-away>
+        No run here
+      </span>
     );
-  const roster = state && indexOf(state).byId;
+  return null;
+}
+
+function useAgentInfo({ id, member }: Person, state: HostState | undefined) {
+  const person = state && indexOf(state).byId.get(id);
+  const name = (person ?? member)?.name ?? id;
+  const agent = useRowFacts(state, person, false)?.doing;
+  if (!agent) return { person, name };
+  const status = agent.needs && person?.state === "running" ? `${agent.word} · needs you` : agent.word;
+  return { person, name, agent, status };
+}
+
+function PersonRow({
+  row,
+  state,
+  commands,
+  known,
+}: {
+  row: Person;
+  state: HostState | undefined;
+  commands: Commands;
+  known: boolean;
+}) {
+  const { id, member } = row;
+  const { person, name, agent, status } = useAgentInfo(row, state);
+  const live = useContext(Live);
+  return (
+    <li>
+      <button className="coord-owner" onClick={() => go(paths.trajectory(id))}>
+        <Mark
+          name={name}
+          id={id}
+          state={state}
+          ring={live && agent ? agent.ring : null}
+          needs={agent?.needs ?? false}
+        />
+        <bdi title={name}>{name}</bdi>
+        {known && <RunLabel row={row} running={person?.state === "running"} />}
+        <span className="coord-relation">
+          <Relationship member={member} state={state} />
+          {agent && <span title={`Agent activity: ${agent.words}`}> · {status}</span>}
+        </span>
+      </button>
+      <Purpose person={person} row={row} />
+      <CommandDetails ids={row.commands} commands={commands} />
+    </li>
+  );
+}
+
+export function TaskPeople({
+  task,
+  summary,
+  state,
+}: {
+  task: TaskInfo;
+  summary: TaskSummary | undefined;
+  state: HostState | undefined;
+}) {
+  const [all, expand] = useState(false);
+  const execution = summary?.execution;
+  const rows = people(task, execution);
+  if (!rows.length && (!execution || execution.idle)) return null;
   const commands = new Map(state?.commands.map((command) => [command.id, command]));
   return (
-    <Section title="Active work" action={<WorkCounts execution={execution} />}>
-      <ul className="coord-active">
-        {owners.slice(0, all ? owners.length : 5).map(([id, work]) => {
-          const person = roster?.get(id);
-          const name = person?.name ?? id;
-          return (
-            <li key={id}>
-              <button className="coord-owner" onClick={() => go(paths.trajectory(id))}>
-                <Mark name={name} id={id} state={state} />
-                <bdi title={name}>{name}</bdi>
-                <span>{work.runs.length ? `Run ${work.runs.join(", ")}` : "Command only"}</span>
-              </button>
-              {person?.purpose && (
-                <p className="coord-purpose" title={person.purpose}>
-                  {person.purpose}
-                </p>
-              )}
-              {work.runs.length > 0 && <AgentInference person={person} />}
-              {work.commands.slice(0, all ? work.commands.length : 2).map((command) => (
-                <CommandLine key={command} id={command} command={commands.get(command)} />
-              ))}
-            </li>
-          );
-        })}
-      </ul>
-      {(owners.length > 5 || owners.some(([, work]) => work.commands.length > 2)) && (
-        <button className="link coord-more" aria-expanded={all} onClick={() => expand(!all)}>
-          {all ? "Show fewer" : "Show all active work"}
+    <Section
+      title="People"
+      action={
+        <>
+          <span className="count">{task.participants.length} joined</span>
+          <WorkCounts execution={execution} />
+        </>
+      }
+    >
+      {rows.length > 0 && (
+        <ul className="coord-people" data-expanded={all}>
+          {rows.slice(0, all ? rows.length : 5).map((row) => (
+            <PersonRow key={row.id} row={row} state={state} commands={commands} known={!!execution} />
+          ))}
+        </ul>
+      )}
+      {rows.length > 2 && (
+        <button
+          className="link coord-more"
+          data-compact={rows.length <= 5}
+          aria-expanded={all}
+          onClick={() => expand(!all)}
+        >
+          {all ? "Show fewer" : `Show all ${rows.length}`}
         </button>
       )}
     </Section>

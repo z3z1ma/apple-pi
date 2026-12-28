@@ -5,16 +5,20 @@ import { RefChip } from "./words.tsx";
 
 const references = (task: TaskInfo): string[] => JSON.parse(task.blocked_refs ?? "[]");
 
-export function BlockerDetails({ task }: { task: TaskInfo }) {
+export function BlockerDetails({ task, edit }: { task: TaskInfo; edit?: () => void }) {
+  const live = useContext(Live);
   return (
     <div className="task-blocker" aria-label="Current blocker">
-      <span className="label">Blocked</span>
       <p>{task.blocked_reason}</p>
-      <div className="blocker-refs">
-        {references(task).map((ref, i) => (
-          <RefChip key={i} value={ref} />
-        ))}
-      </div>
+
+      {references(task).map((ref, i) => (
+        <RefChip key={i} value={ref} />
+      ))}
+      {edit && (
+        <button type="button" className="link" disabled={!live} onClick={edit}>
+          Edit blocker
+        </button>
+      )}
     </div>
   );
 }

@@ -106,7 +106,15 @@ export function DeadlineForm(props: DeadlineProps) {
   return <DeadlinePicker key={`${JSON.stringify(props.target)}:${props.deadline}`} {...props} />;
 }
 
-function DeadlinePicker({ target, deadline, closed }: DeadlineProps) {
+function deadlineLabel({ target, deadline, closed }: DeadlineProps, now: number) {
+  if (!deadline) return "Set deadline";
+  if ("name" in target) return deadlineText(deadline, now);
+  const date = new Date(deadline);
+  const label = closed ? "Deadline" : date.getTime() < now ? "Overdue" : "Due";
+  return `${label} ${date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`;
+}
+function DeadlinePicker(props: DeadlineProps) {
+  const { target, deadline, closed } = props;
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
@@ -150,8 +158,13 @@ function DeadlinePicker({ target, deadline, closed }: DeadlineProps) {
   }
   return (
     <>
-      <button className="link" popoverTarget={id} disabled={!live} title="Advisory only; never stops work">
-        {deadline ? (closed ? `Deadline ${deadline}` : deadlineText(deadline, now)) : "Set deadline"}
+      <button
+        className="link"
+        popoverTarget={id}
+        disabled={!live}
+        title={`${deadline ? deadline + " · " : ""}Advisory only; never stops work`}
+      >
+        {deadlineLabel(props, now)}
       </button>
       <div
         popover="auto"

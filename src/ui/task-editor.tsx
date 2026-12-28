@@ -6,7 +6,7 @@ import { session } from "./identity.ts";
 import { go, paths } from "./route.ts";
 
 // The title is a host operation. Only creation writes a brief; never overwrite an existing task.md.
-export function TaskEditor({ task, compact = false }: { task?: TaskInfo; compact?: boolean }) {
+export function TaskEditor({ task }: { task?: TaskInfo }) {
   const live = useContext(Live);
   const [open, setOpen] = useState(false);
   if (session()?.person.role !== "owner") return null;
@@ -15,7 +15,7 @@ export function TaskEditor({ task, compact = false }: { task?: TaskInfo; compact
     <>
       <button
         type="button"
-        className={compact ? "task-edit" : "btn small"}
+        className="btn small"
         disabled={!live}
         aria-label={label}
         title={label}
@@ -38,7 +38,7 @@ export function TaskEditor({ task, compact = false }: { task?: TaskInfo; compact
             <path d="M8 2v12M2 8h12" />
           )}
         </svg>
-        {!compact && label}
+        {label}
       </button>
       {open && <TaskEditorDialog task={task} close={() => setOpen(false)} />}
     </>

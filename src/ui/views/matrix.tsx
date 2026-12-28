@@ -226,75 +226,77 @@ export const matrix: MatrixRenderers = {
     );
   },
 
-  Json: ({ props }) => {
-    const [open, setOpen] = useState(() => opened(props.value, props.open ?? 1));
-    const [focus, setFocus] = useState(0);
-    const all = useMemo(() => lines(props.value, open), [props.value, open]);
-    // Wrapped values and branch rows are taller. Only estimate the lines outside the window.
-    const drawn = useBoundedRows<HTMLUListElement>(all.length, 20);
-    const list = drawn.ref;
-    const moved = useRef(false);
-    useLayoutEffect(() => {
-      if (!moved.current) return;
-      moved.current = false;
-      list.current?.querySelector<HTMLElement>(`[data-at="${focus}"]`)?.focus();
-    });
-    const toggle = (path: string) =>
-      setOpen((now) => (now.has(path) ? new Set([...now].filter((p) => p !== path)) : new Set(now).add(path)));
-    const keys = (e: KeyboardEvent, i: number) => {
-      const action = treeAction(e.key, i, all, open);
-      if (!action) return;
-      e.preventDefault();
-      if ("toggle" in action) toggle(action.toggle);
-      else {
-        const target = Math.max(0, Math.min(all.length - 1, action.go));
-        if (target === i) return;
-        moved.current = true;
-        drawn.reveal(target);
-        setFocus(target);
-      }
-    };
-    return (
-      <div className="json-port" ref={drawn.box}>
-        <ul className="json" role="tree" ref={list}>
-          {drawn.before > 0 && <li aria-hidden="true" style={{ height: drawn.before }} />}
-          {all.slice(drawn.start, drawn.end).map((line, k) => {
-            const i = drawn.start + k;
-            const array = Array.isArray(line.value);
-            return (
-              <li
-                key={line.path}
-                data-row=""
-                data-at={i}
-                role="treeitem"
-                aria-level={line.depth + 1}
-                aria-expanded={line.size ? open.has(line.path) : undefined}
-                tabIndex={i === Math.max(drawn.start, Math.min(focus, drawn.end - 1)) ? 0 : -1}
-                style={{ "--depth": line.depth } as CSSProperties}
-                onFocus={() => setFocus(i)}
-                onClick={() => line.size && toggle(line.path)}
-                onKeyDown={(e) => keys(e, i)}
-              >
-                {line.key !== null && (
-                  <span className="json-key" title={line.key}>
-                    {line.key}
-                  </span>
-                )}
-                {line.size === null ? (
-                  <Scalar value={line.value} />
-                ) : (
-                  <span className="json-size">
-                    {array ? "[" : "{"}
-                    {line.size}
-                    {array ? "]" : "}"}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-          {drawn.after > 0 && <li aria-hidden="true" style={{ height: drawn.after }} />}
-        </ul>
-      </div>
-    );
-  },
+  Json: ({ props }) => <JsonTree {...props} />,
 };
+
+export function JsonTree(props: { value?: unknown; open?: number | null | undefined }) {
+  const [open, setOpen] = useState(() => opened(props.value, props.open ?? 1));
+  const [focus, setFocus] = useState(0);
+  const all = useMemo(() => lines(props.value, open), [props.value, open]);
+  // Wrapped values and branch rows are taller. Only estimate the lines outside the window.
+  const drawn = useBoundedRows<HTMLUListElement>(all.length, 20);
+  const list = drawn.ref;
+  const moved = useRef(false);
+  useLayoutEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    list.current?.querySelector<HTMLElement>(`[data-at="${focus}"]`)?.focus();
+  });
+  const toggle = (path: string) =>
+    setOpen((now) => (now.has(path) ? new Set([...now].filter((p) => p !== path)) : new Set(now).add(path)));
+  const keys = (e: KeyboardEvent, i: number) => {
+    const action = treeAction(e.key, i, all, open);
+    if (!action) return;
+    e.preventDefault();
+    if ("toggle" in action) toggle(action.toggle);
+    else {
+      const target = Math.max(0, Math.min(all.length - 1, action.go));
+      if (target === i) return;
+      moved.current = true;
+      drawn.reveal(target);
+      setFocus(target);
+    }
+  };
+  return (
+    <div className="json-port" ref={drawn.box}>
+      <ul className="json" role="tree" ref={list}>
+        {drawn.before > 0 && <li aria-hidden="true" style={{ height: drawn.before }} />}
+        {all.slice(drawn.start, drawn.end).map((line, k) => {
+          const i = drawn.start + k;
+          const array = Array.isArray(line.value);
+          return (
+            <li
+              key={line.path}
+              data-row=""
+              data-at={i}
+              role="treeitem"
+              aria-level={line.depth + 1}
+              aria-expanded={line.size ? open.has(line.path) : undefined}
+              tabIndex={i === Math.max(drawn.start, Math.min(focus, drawn.end - 1)) ? 0 : -1}
+              style={{ "--depth": line.depth } as CSSProperties}
+              onFocus={() => setFocus(i)}
+              onClick={() => line.size && toggle(line.path)}
+              onKeyDown={(e) => keys(e, i)}
+            >
+              {line.key !== null && (
+                <span className="json-key" title={line.key}>
+                  {line.key}
+                </span>
+              )}
+              {line.size === null ? (
+                <Scalar value={line.value} />
+              ) : (
+                <span className="json-size">
+                  {array ? "[" : "{"}
+                  {line.size}
+                  {array ? "]" : "}"}
+                </span>
+              )}
+            </li>
+          );
+        })}
+        {drawn.after > 0 && <li aria-hidden="true" style={{ height: drawn.after }} />}
+      </ul>
+    </div>
+  );
+}
