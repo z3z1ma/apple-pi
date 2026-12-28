@@ -53,11 +53,9 @@ function checkDatabase(path: string) {
 // name, close the last connection and require all sidecars to be gone.
 function checkpoint(path: string) {
   checkDatabase(path);
-  let installed = false;
   if (stat(path)) {
     const db = openHistory(path);
     try {
-      installed = !!db.prepare("SELECT 1 FROM app_installs WHERE receipt IS NOT NULL LIMIT 1").get();
       if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy) throw new Error(`History is busy: ${path}`);
     } finally {
       db.close();
@@ -65,7 +63,6 @@ function checkpoint(path: string) {
   }
   for (const side of sides)
     if (stat(path + side)) throw new Error(`Cannot move app history while ${path + side} exists.`);
-  return installed;
 }
 
 // Under the host ownership check. Commit the identities *before* any rename:
@@ -93,8 +90,7 @@ export function planApps(db: DatabaseSync, record: string) {
     if (/^instrument-draft-[0-9a-f-]{36}$/.test(name))
       plan(join(state, name), join(state, name.replace(/^instrument/, "app")));
   const old = `${record}.instruments`;
-  // Even if the old folder is missing, receipts cannot claim preexisting pages.
-  if (checkpoint(old)) vacant(join(state, "shared", "apps"));
+  checkpoint(old);
   if (stat(old)) for (const side of sides) vacant(`${record}.apps${side}`);
   plan(old, `${record}.apps`);
 }
