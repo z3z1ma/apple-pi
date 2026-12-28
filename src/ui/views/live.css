@@ -19,6 +19,7 @@
   max-width: 100%;
 }
 .live-desk .live-desk-h {
+  height: auto;
   gap: var(--s1) var(--s2);
   padding-block: 10px var(--s2);
 }

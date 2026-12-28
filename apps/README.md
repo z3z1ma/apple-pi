@@ -27,7 +27,9 @@ Pause the team or stop polling in the app first. If you can't trust the page any
 
 ## Make another one
 
-You don't need a catalog entry. Put a JSON or HTML app in the `apps/` directory of a workspace, task or agent. A shared page can call an ordinary script like this:
+You don't need a catalog entry. Put a JSON or HTML app in the `apps/` directory of a workspace, task or agent. For host operations [call the API directly](../GUIDE.md#call-the-host-from-an-html-app). [GitHub Reviews](github-reviews/Reviews.html) uses `applePi.tools.spawn({ message })` to start a reviewer and renders the agent in the page. Use `applePi.fetch` for workspace endpoints and `applePi.controls` for host controls.
+
+For work outside that API, a shared page can call an ordinary script like this:
 
 ```js
 const inbox = await applePi.run("node activity-factory/setup.mjs", [], { action: "status" });

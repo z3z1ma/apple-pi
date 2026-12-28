@@ -61,7 +61,7 @@ GitHub indexing can lag. Partial loss of access can look like missing PRs. The c
 
 | Path under the shared home | Purpose |
 | --- | --- |
-| `apps/Reviews.html` | Reads the snapshot through `applePi.files`, checks service and agent state with `applePi.sql`, and uses `applePi.modal` with native GitPatch, Agent, Requests and Conversation views. Starts reviewers via `apple-pi spawn`. |
+| `apps/Reviews.html` | Reads the snapshot through `applePi.files`, checks service and agent state with `applePi.sql`, and uses `applePi.modal` with native GitPatch, Agent, Requests and Conversation views. Starts reviewers via `applePi.tools.spawn`. |
 | `github-reviews/setup.mjs` | Handles confirmed setup, refresh, stop and erase. The library never runs it. |
 | `github-reviews/desk.mjs` | Collects the queue, reads requested patches and discussion, and handles local actions. |
 | `github-reviews/desk.json` | Snapshot and marks. SQLite files serialize writers and watchers. `.epoch` rejects stale setup requests; `.active` prevents removal during setup or polling. |

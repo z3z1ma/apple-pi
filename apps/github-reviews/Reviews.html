@@ -1284,7 +1284,7 @@ ${instruction}`;
     try {
       if (selected === key(p)) detail(false);
       if (action === "agent") {
-        const started = await applePi.run("apple-pi spawn", [], { message });
+        const started = await applePi.tools.spawn({ message });
         if (!started?.id) throw Error("No agent receipt. Check Agents before retrying.");
       } else
         await applePi.run("node github-reviews/desk.mjs act", [], {
