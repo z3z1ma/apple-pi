@@ -1,3 +1,4 @@
+import { AddressText } from "./ref-face.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReferenceRules } from "../browser-contract.ts";
 import type { ReferenceRule } from "../core/reference-rules.ts";
@@ -27,7 +28,9 @@ function infer({ example, url }: ReferenceRule) {
 }
 
 function initial(rule: ReferenceRule) {
-  const url = workObject(rule.example, [rule])?.url;
+  const object = workObject(rule.example, [rule]);
+  if (object?.kind !== "custom") return rule;
+  const url = object.url;
   const simple = url && infer({ ...rule, url });
   return simple && simple.pattern === rule.pattern && simple.url === rule.url ? { ...rule, url, pattern: "" } : rule;
 }
@@ -49,7 +52,7 @@ function propose(base: ReferenceRules, index: number, draft: ReferenceRule, adva
         "End the shorthand with a number and include it once between slashes or at the end of the path. Otherwise, use a pattern.",
     };
   try {
-    const rules = validateReferenceRules(base.rules.toSpliced(index, 1, { ...clean, ...rule }));
+    const rules = validateReferenceRules(base.rules.toSpliced(index, 1, { ...clean, ...rule }), base.rules);
     return { next: { revision: base.revision, rules } };
   } catch (reason) {
     return { error: reason instanceof Error ? reason.message : "Invalid reference." };
@@ -109,17 +112,84 @@ function HistoryCheck({ next }: { next: ReferenceRules }) {
   );
 }
 
-function Match({ value, next, index }: { value: string; next: ReferenceRules; index: number }) {
-  const match = resolveWorkObject(value, next.rules);
+function Match({ value, rules, expected }: { value: string; rules: ReferenceRule[]; expected?: string }) {
+  const match = resolveWorkObject(value, rules);
   if (match === "ambiguous") return <p>Multiple rules match. This reference won’t resolve.</p>;
   if (!match) return <p>No match. Try a shorthand or its full URL.</p>;
   return (
     <div className="reference-match">
-      {match.name !== next.rules[index]!.name && <p>Matches another reference</p>}
+      {expected && (match.kind !== "custom" || match.name !== expected) && <p>Matches another reference</p>}
       <strong>
         {match.name ?? match.kind} · <code>{match.label}</code>
       </strong>
-      <code>{match.url ?? match.id}</code>
+      <dl>
+        <dt>{match.url === match.id ? "ID & location" : "ID"}</dt>
+        <dd>
+          <code>
+            <AddressText value={match.id} />
+          </code>
+        </dd>
+        {match.url && match.url !== match.id && (
+          <>
+            <dt>Location</dt>
+            <dd>
+              <code>
+                <AddressText value={match.url} />
+              </code>
+            </dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
+const examples = {
+  npm: "npm:@types/node@22.0.0",
+  CVE: "CVE-2021-44228",
+  RFC: "rfc:9110",
+  "GitHub job": "https://github.com/acme/app/actions/runs/123/job/456",
+  Linear: "https://linear.app/acme/issue/ENG-42/fix-login",
+};
+
+function Discover({ current }: { current: ReferenceRules | undefined }) {
+  const [value, setValue] = useState("");
+  return (
+    <div className="reference-discover">
+      <label>
+        Try a shorthand or URL
+        <input
+          type="text"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder={examples.npm}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      </label>
+      <div className="reference-examples">
+        Built-ins
+        {Object.entries(examples).map(([name, example]) => (
+          <button
+            key={name}
+            type="button"
+            className="link"
+            title={example}
+            aria-label={`Try ${name}: ${example}`}
+            onClick={() => setValue(example)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div role="status">
+        {value.length > 4096 ? (
+          <p>Too long to preview. Try a shorter URL.</p>
+        ) : (
+          value.trim() && <Match value={value} rules={current?.rules ?? []} />
+        )}
+      </div>
     </div>
   );
 }
@@ -153,7 +223,7 @@ function Preview({
       <div role="status">
         {error && <p className="reference-error">{error}</p>}
         {!error && !next && <p>Enter a name, shorthand and destination to see the match.</p>}
-        {next && <Match value={test || draft.example} next={next} index={index} />}
+        {next && <Match value={test || draft.example} rules={next.rules} expected={next.rules[index]!.name} />}
       </div>
       {next && <HistoryCheck key={JSON.stringify(next)} next={next} />}
     </div>
@@ -406,8 +476,11 @@ export function ReferenceSettings({ references }: { references: ReferenceRules |
   }, [focus, editing]);
   return (
     <section id="reference-settings" aria-labelledby="reference-heading">
+      <h3 id="reference-heading">References</h3>
+      <p>Apple Pi groups citations by ID, not by location. This preview runs locally.</p>
+      <Discover current={current} />
       <div className="reference-head">
-        <h3 id="reference-heading">References</h3>
+        <strong>Custom rules</strong>
         <button
           id="reference-add"
           type="button"
@@ -422,17 +495,24 @@ export function ReferenceSettings({ references }: { references: ReferenceRules |
       <p>
         {current ? (
           <>
-            Use a shorthand like <code>INC-1842</code> and its URL interchangeably across the workspace.
+            Map a shorthand like <code>INC-1842</code> to a URL for everyone in this workspace.
           </>
         ) : (
-          "Workspace references unavailable."
+          "Custom rules unavailable. Preview shows only built-ins."
         )}
       </p>
       {current?.rules.map((rule, index) => (
         <div className="reference-head" key={rule.name}>
           <div>
             <strong>{rule.name}</strong> · <code>{rule.example}</code>
-            <p>{rule.url}</p>
+            <p className="reference-template">
+              <code>
+                <AddressText value={rule.url} />
+              </code>
+            </p>
+            {workObject(rule.example, current.rules)?.kind !== "custom" && (
+              <p className="reference-error">A built-in reference takes precedence over this example.</p>
+            )}
           </div>
           <button
             id={`reference-edit-${index}`}

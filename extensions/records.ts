@@ -1,4 +1,4 @@
-import { parseReference, agentReferenceKey, formatAgentReference } from "../src/references.ts";
+import { expandReference, parseReference, agentReferenceKey, formatAgentReference } from "../src/references.ts";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -300,7 +300,7 @@ function memberSessionId(group: Group, member: Member): string | null {
 
 /** Parse and canonicalize the harness reference grammar without resolving or opening its target. */
 function nativeReference(written: string, group: Group): NativeReference {
-  const parsed = parseReference(written);
+  const parsed = parseReference(expandReference(written));
   const { kind, key, revision, fragment } = parsed;
   if (kind !== "trajectory" && kind !== "entry") return { ...parsed, agent: null, session_id: null };
   return memberReference(group, kind, key, revision, fragment);

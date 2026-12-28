@@ -1,11 +1,11 @@
 :is(.work-ref, .work-dialog .ref-heading) {
-  &:has([data-kind="pull"], [data-kind="issue"]) {
+  &:has([data-kind="pull"], [data-kind="issue"], [data-kind="project"], [data-kind="discussion"]) {
     --ref-tone: light-dark(#6a46aa, #bd9bf6);
   }
-  &:has([data-kind="jira"], [data-kind="confluence"]) {
+  &:has([data-kind="jira"], [data-kind="confluence"], [data-kind="document"], [data-kind="design"]) {
     --ref-tone: light-dark(#1862b8, #78b7ff);
   }
-  &:has([data-kind="custom"], [data-kind="slack"]) {
+  &:has([data-kind="custom"], [data-kind="slack"], [data-kind="package"], [data-kind="code"]) {
     --ref-tone: light-dark(#057268, #62d7bf);
   }
   &:has([data-kind="commit"]) bdi {
@@ -54,6 +54,11 @@ dialog.work-dialog {
   padding: 0;
   overflow-wrap: anywhere;
   font: 420 var(--sans)/1.5 var(--f-sans);
+  &[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
   & header,
   & .work-address > div {
     display: flex;

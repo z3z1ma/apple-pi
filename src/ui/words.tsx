@@ -3,6 +3,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { Workspace } from "./views/host.tsx";
 import { customReferencePattern, type ReferenceRule } from "../core/reference-rules.ts";
+import { developerPattern } from "../core/developer-work.ts";
 import { workObject } from "../core/work-object.ts";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -25,13 +26,14 @@ const otherRefs =
   /(?<![\w/])git:(?:[\da-fA-F]{64}|[\da-fA-F]{40})(?:#[^\s)]*[^\s).,;:!?])?(?=$|[\s),;!?]|\.(?=\s|$))|\b(?:decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?\b(?![@#])|\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?<!state:)(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?/;
 export const refPattern = new RegExp(`(${stateToken}|${otherRefs.source})`, "g");
 
-const withShorthand = new RegExp(`${refPattern.source}|${customReferencePattern.source}`, "g");
+const withDeveloper = new RegExp(`${refPattern.source}|${developerPattern.source}`, "gi");
+const withShorthand = new RegExp(`${withDeveloper.source}|${customReferencePattern.source}`, "gi");
 
 // Leave ordinary words in one text node, even when looking for short names.
 function linkedText(value: string, rules?: readonly ReferenceRule[]) {
   const nodes = [];
   let start = 0;
-  for (const match of value.matchAll(rules?.length ? withShorthand : refPattern)) {
+  for (const match of value.matchAll(rules?.length ? withShorthand : withDeveloper)) {
     const part = match[0];
     if (match[1] ? !isRef(part) : !workObject(part, rules)) continue;
     if (match.index > start) nodes.push({ type: "text", value: value.slice(start, match.index) });

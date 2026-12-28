@@ -1,3 +1,4 @@
+import { workObject } from "../../core/work-object.ts";
 import { shorthandToken } from "../../core/reference-rules.ts";
 import { parseStateRef } from "../../core/state-ref.ts";
 import { z } from "zod";
@@ -22,7 +23,10 @@ export const reference = viewReference(false);
 // Display fields may carry work references. Unlike the open action they
 // don't navigate: the renderer resolves them under current workspace rules,
 // and shows unrecognized shorthand as text (never an entry lookup).
-const displayed = reference.or(z.string().regex(/^https:\/\/[^\s]+$/i)).or(z.string().regex(shorthandToken));
+const displayed = reference
+  .or(z.string().regex(/^https:\/\/[^\s]+$/i))
+  .or(z.string().regex(shorthandToken))
+  .or(z.string().refine((value) => !!workObject(value)));
 const status = z.string();
 const picked = z.unknown().optional();
 const id = z.union([z.string(), z.number()]);

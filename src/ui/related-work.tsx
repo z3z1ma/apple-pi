@@ -5,7 +5,7 @@ import { relatedWork, type TaskWork, type WorkSource } from "./api.ts";
 import { localOwner } from "./identity.ts";
 import { Copy } from "./controls.tsx";
 import { gitCommitPath } from "./git-path.ts";
-import { RefFace } from "./ref-face.tsx";
+import { AddressText, RefFace } from "./ref-face.tsx";
 import { openSplit, paths } from "./route.ts";
 import { useTaskRead } from "./task-read.ts";
 import { fullTime } from "./time.tsx";
@@ -13,12 +13,31 @@ import { useViewRoot } from "./view-root.ts";
 import { Workspace } from "./views/host.tsx";
 import "./related-work.css";
 
-const names = { pull: "PR", issue: "Issue", jira: "Jira", slack: "Slack", confluence: "Confluence", commit: "Commit" };
+const names = {
+  repository: "Repository",
+  build: "Build",
+  discussion: "Discussion",
+  release: "Release",
+  code: "File",
+  security: "Advisory",
+  project: "Project",
+  package: "Package",
+  document: "Document",
+  design: "Design",
+  incident: "Incident",
+  pull: "PR",
+  issue: "Issue",
+  jira: "Jira",
+  slack: "Slack",
+  confluence: "Confluence",
+  commit: "Commit",
+};
 function kindName(object: WorkObject) {
-  return object.kind === "custom" ? (object.name ?? "Reference") : names[object.kind];
+  return object.name ?? (object.kind === "custom" ? "Reference" : names[object.kind]);
 }
 function workContext(object: WorkObject) {
   if (object.kind === "custom") return `${kindName(object)} · ${new URL(object.id).hostname}`;
+  if (object.name) return object.name;
   const site =
     object.url && !object.url.startsWith("https://github.com/") ? new URL(object.id).hostname.split(".")[0] : null;
   return `${kindName(object)}${site ? " " + site + " ·" : ""}`;
@@ -29,7 +48,8 @@ export function workLabel(object: WorkObject) {
 }
 function WorkFace({ value, object }: { value: string; object: WorkObject }) {
   const detail = <span className="work-context">{workContext(object)}</span>;
-  const id = <bdi>{object.label}</bdi>;
+  const { label } = object;
+  const id = <bdi>{label.length > 64 ? `${label.slice(0, 30)}…${label.slice(-30)}` : label}</bdi>;
   return (
     <RefFace value={value} work={object.kind}>
       {object.kind === "custom" ? (
@@ -216,7 +236,7 @@ function Address({
         <bdi>
           {value.startsWith(object.id) ? (
             <>
-              {object.id}
+              <AddressText value={object.id} />
               <wbr />
               <strong>{value.slice(object.id.length)}</strong>
             </>

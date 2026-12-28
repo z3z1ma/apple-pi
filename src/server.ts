@@ -284,7 +284,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         const conflict = () => refuse(409, "Reference rules changed elsewhere. Reload the latest rules and try again.");
         const current = host.store.referenceRules();
         if (body.revision !== current.revision) return conflict();
-        const next = { revision: current.revision, rules: validateReferenceRules(body.rules) };
+        const next = { revision: current.revision, rules: validateReferenceRules(body.rules, current.rules) };
         if (preview) return report(response, "previewReferenceRules", current, next);
         return host.saveReferenceRules(next) ?? conflict();
       },

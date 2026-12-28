@@ -1,7 +1,19 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 // Shared by workspace links, view-local buttons and remote citations. The caller owns navigation.
 const workMarks = {
+  repository: "M5 15h12V2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12v-4M3 17a2 2 0 0 1 2-2M7 6h6",
+  build: "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM8 6.5l5.5 3.5L8 13.5Z",
+  discussion: "M2 3h16v11H9l-5 4v-4H2ZM6 7h8M6 10h4",
+  release: "M5 18V2m0 1h12l-3 4 3 4H5",
+  code: "M6 5l-5 5 5 5m8-10 5 5-5 5M12 3 8 17",
+  security: "M10 2 3 5v4q0 6 7 9 7-3 7-9V5ZM10 7v3m0 3v.1",
+  project: "M2 3h16v14H2ZM6 7v6m4-6v3m4-3v5",
+  package: "M2 6l8-4 8 4v8l-8 4-8-4ZM2 6l8 4 8-4m-8 4v8M6 4l8 4",
+  document: "M4 2h12v16H4ZM7 6h6m-6 4h6m-6 4h4",
+  design: "M3 3h6v6H3Zm8 11 3-4 4 7h-8ZM17 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM3 11h5v6H3Z",
+  incident: "M10 2 1 17h18ZM10 8v3m0 3v.1",
+
   custom: "M3 3h7l8 8-7 7-8-8ZM7 6a1 1 0 1 0 0 2 1 1 0 1 0 0-2Z",
   commit: "M2 10h4m8 0h4M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z",
   pull: "M5 7v6M3 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM3 15a2 2 0 1 1 4 0 2 2 0 1 1-4 0Zm10 0a2 2 0 1 1 4 0 2 2 0 1 1-4 0Zm2-2V8q0-3-3-3h-2m2-2-2 2 2 2",
@@ -55,4 +67,14 @@ export function RefFace({
       <span className="ref-copy">{children}</span>
     </>
   );
+}
+
+// Offer line breaks between path segments before splitting a short object ID.
+export function AddressText({ value }: { value: string }) {
+  return value.split(/(?<=\w)(?=\/)/).map((part, index) => (
+    <Fragment key={index}>
+      <wbr />
+      {part}
+    </Fragment>
+  ));
 }

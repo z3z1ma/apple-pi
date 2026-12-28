@@ -4,6 +4,7 @@
 
 import { parseStateRef, scopePattern } from "./core/state-ref.ts";
 import { customReferencePattern, type ReferenceRule } from "./core/reference-rules.ts";
+import { developerPattern } from "./core/developer-work.ts";
 import { workObject } from "./core/work-object.ts";
 import { isHumanName } from "./core/trajectory-name.ts";
 
@@ -19,11 +20,11 @@ export interface Reference {
   fragment: string | null;
 }
 
-// Expand only a uniquely recognized bare name, never a URL (including a
-// subtarget or query), provider ID, local reference or unrecognized text.
+// Store shorthand as its explicit address. Keep written URLs, including the
+// exact cited subtarget or query, and local and unknown references intact.
 export function expandReference(value: string, rules?: readonly ReferenceRule[]) {
-  if (!rules?.length || value.includes(":")) return value;
-  return workObject(value, rules)?.id ?? value;
+  if (/^(?:https?|git):/i.test(value.trimStart())) return value;
+  return workObject(value, rules)?.url ?? value;
 }
 
 // Some evidence fields accept free text too. Only expand known shorthand;
@@ -113,19 +114,19 @@ const splitAt = (text: string, i: number): [string, string?] =>
 export const stateToken = String.raw`(?<![\w/])state:${scopePattern}/[\w%./-]+(?:@[1-9]\d*)?(?<!\.)(?=\.*(?:$|[\s\x60'"<>()[\]{},;:!?]))`;
 const otherRefs =
   /(?<![\w/])(?<!state:)(?:(?:task|decision|elicitation|consultation|run|message|observation|link):(?:[^/\s`'"<>()[\]]+\/)?\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept|git):[^\s`"'<>()[\]]+|file:[^/\s`"'<>()[\]]*\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
-const written = new RegExp(`${stateToken}|${otherRefs.source}`, "gi");
+const written = new RegExp(`${stateToken}|${otherRefs.source}|(${developerPattern.source})`, "gi");
 const withShorthand = new RegExp(`${written.source}|${customReferencePattern.source}`, "gi");
-export const referencesIn = (text: string, rules?: readonly ReferenceRule[]) => [
-  ...new Set(
-    text
-      .match(rules?.length ? withShorthand : written)
-      ?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))
-      .filter((ref) => {
-        if (!ref.includes(":") || /^git:(?!\/\/)/i.test(ref)) return workObject(ref, rules);
-        return !/^state:/i.test(ref) || parseStateRef(ref);
-      }),
-  ),
-];
+export function referencesIn(text: string, rules?: readonly ReferenceRule[]) {
+  const found = new Set<string>();
+  for (const match of text.matchAll(rules?.length ? withShorthand : written)) {
+    const ref = match[0].replace(/[.,;:!?]+$/, "");
+    if (match[1] || !ref.includes(":") || /^git:(?!\/\/)/i.test(ref)) {
+      if (!workObject(ref, rules)) continue;
+    } else if (/^state:/i.test(ref) && !parseStateRef(ref)) continue;
+    found.add(ref);
+  }
+  return [...found];
+}
 
 // The exact references attached to a message, one per line after its words. The entry send form
 // omits the leading blank line when sending only a reference; ordinary delivery preserves the body's spacing.

@@ -14,12 +14,10 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--s3);
   align-items: center;
-}
-.reference-head:not(:first-child) {
   border-top: 1px solid var(--line);
   padding-top: var(--s3);
 }
-#reference-settings .reference-head p {
+#reference-settings .reference-template code {
   font: var(--mono-s)/1.5 var(--f-mono);
 }
 .reference-editor {
@@ -48,6 +46,34 @@
 .reference-preview {
   border-left: 1px solid var(--line);
   padding-left: var(--s5);
+}
+.reference-discover {
+  display: grid;
+  gap: var(--s1);
+  grid-template-columns: minmax(0, 1fr);
+}
+.reference-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s2);
+  align-items: center;
+  color: var(--fg-2);
+}
+.reference-examples .link {
+  color: var(--fg);
+  min-height: var(--control-height);
+}
+.reference-match dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s1) var(--s2);
+  margin: 0;
+}
+.reference-match dt {
+  color: var(--fg-2);
+}
+.reference-match dd {
+  margin: 0;
 }
 .reference-match {
   display: grid;
@@ -96,6 +122,9 @@
 @media (pointer: coarse) {
   #reference-settings :is(input[type="text"], .link) {
     min-height: 44px;
+  }
+  .reference-examples .link {
+    min-width: 44px;
   }
   #reference-settings input[type="text"] {
     font-size: 16px;
