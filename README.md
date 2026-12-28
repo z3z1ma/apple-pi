@@ -278,7 +278,7 @@ Discover tools with `pi.tools()` and controls with `pi.controls.list()`. Call th
 
 Calls reject on HTTP errors; inspect the result for domain outcomes such as `applied: false` on an `expected` revision conflict. Pass `{ signal }` as the second argument to a tool to cancel the request. Cancellation doesn't undo a completed mutation.
 
-[Browse the examples](examples/) for working scripts, views and small applications.
+[Browse the examples](examples/) for a workspace dashboard, an activity inbox and a network deployment preview.
 
 ### Connecting an MCP server
 
@@ -639,7 +639,7 @@ Agents can describe what they’re working on and discover one another as the wo
 {"claim":"duplicate write","writable":true}
 ```
 
-It can `send` a request for the failing input, get a reply with an exact reference or a copy, and try it against the fix. Or it can [put the question to several peers](examples/roundtable/) and compare their answers side by side.
+It can `send` a request for the failing input, get a reply with an exact reference or a copy, and try it against the fix. To compare answers, send one request per peer and match each reply to its request ID. A delivery receipt isn’t an answer.
 
 The interesting thing about the agent that knows how to reproduce the bug is that *it didn’t know yesterday*. Nobody assigned it the role of duplicate-write expert. It acquired some useful knowledge in the course of doing something else. Now that knowledge is reachable by someone who wasn’t there.
 

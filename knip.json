@@ -15,12 +15,6 @@
     "src/ui/drawing/*.ts",
     "extensions/apple-pi.ts",
     "scripts/*.{ts,mjs}",
-    "examples/roundtable/ask.mjs",
-    "examples/advanced/{use,ferry}.mjs",
-    "examples/advanced/*/app.mjs",
-    "examples/advanced/undertaking/checks.mjs",
-    "examples/advanced/field-guide/*.mjs",
-    "examples/shared-browser/session.ts",
     "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
   ],
   "project": ["src/**/*.{ts,tsx}", "extensions/**/*.ts", "scripts/*.{ts,mjs}", "examples/**/*.{ts,mjs}"],

@@ -2,10 +2,6 @@
 
 | I want to… | Start here |
 | --- | --- |
-| See what changed across a team without waking agents | [Studio](studio/) — a live dashboard built from workspace records. |
-| Keep rival explanations, explore variants, track evidence or watch a signal | [Freehand](freehand/) — four independent task instruments, callable scripts and a field guide. |
-| Ask a human to weigh a trade-off | [Decisions](decisions/) — two interactive ways to explore one rollout question. |
-| Ask several agents for independent opinions | [Roundtable](roundtable/) — send requests and follow replies in a live view. |
-| Review a local app together | [Shared browser](shared-browser/) — share a disposable browser session through a task. |
+| Catch up without waking agents | [Studio](studio/) — see blocked tasks and open questions alongside recent replies, then draft a follow-up. |
 | Collect notifications into a review queue | [Activity](activity/) — connect a local inbox to a live view. |
 | Plan a multi-user installation | [Network](network/) — generate a peer roster and preview a Linux deployment. |
