@@ -13,9 +13,9 @@ const pureModules = new Set([
   "src/parameters.ts",
   "src/changes.ts",
   "src/browser-contract.ts",
-  "src/instruments/catalog.ts",
-  "src/instruments/validate.ts",
-  "src/instruments/parse.ts",
+  "src/apps/catalog.ts",
+  "src/apps/validate.ts",
+  "src/apps/parse.ts",
 ]);
 const browserPackages = new Set([
   "react",
@@ -56,7 +56,7 @@ const packageName = (specifier) =>
 
 function layer(file) {
   if (file.startsWith("src/ui/")) return "browser";
-  if (pureModules.has(file) || /^src\/(?:core|instruments\/components)\//.test(file)) return "pure";
+  if (pureModules.has(file) || /^src\/(?:core|apps\/components)\//.test(file)) return "pure";
   if (file === "src/stack-validation.ts") return "sdk-contract";
   if (file.startsWith("src/")) return "host";
   if (file.startsWith("extensions/")) return "native";
@@ -117,7 +117,7 @@ const sdkTypeLayers = new Set(["browser", "pure"]);
 const filePackages = new Map([
   ["src/private-tls.ts", ["reflect-metadata", "@peculiar/x509"]],
   ["src/sql-regex.ts", ["re2js"]],
-  ["src/instruments/offline.ts", ["playwright-core"]],
+  ["src/apps/offline.ts", ["playwright-core"]],
 ]);
 
 function externalAllowed(file, specifier, typeOnly) {

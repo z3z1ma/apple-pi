@@ -3,7 +3,7 @@ import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent } fro
 import { AppLibraryButton } from "./app-library.tsx";
 import { session } from "./identity.ts";
 import { useLibraryTrust } from "./view-trust.ts";
-import { DeleteInstrument, DeletedInstruments } from "./place-trash.tsx";
+import { DeleteApp, DeletedApps } from "./place-trash.tsx";
 import { showRefusal, type HostState } from "./api.ts";
 import { Workspace } from "./views/host.tsx";
 import { short } from "./views/file-facts.ts";
@@ -90,8 +90,8 @@ export function FindView({
         type="text"
         autoFocus={library && !matchMedia("(pointer: coarse)").matches}
         ref={field}
-        placeholder={library ? "Name, agent, format or revision" : "Find a view"}
-        aria-label={library ? "Search instruments" : "Find a view"}
+        placeholder={library ? "Name, agent, format or revision" : "Find an app"}
+        aria-label={library ? "Search apps" : "Find an app"}
         autoComplete="off"
         spellCheck={false}
         value={query}
@@ -163,7 +163,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
       const extra = [
         {
           label: pinLabel,
-          detail: v.pinned ? "Remove from pinned views" : "Keep in pinned views",
+          detail: v.pinned ? "Remove from pinned apps" : "Keep in pinned apps",
           run: toggle,
           keepLibrary: true,
         },
@@ -179,7 +179,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
         });
       if (session()?.person.role === "owner")
         extra.push({
-          label: "Delete instrument…",
+          label: "Delete app…",
           detail: "Move this file to Deleted for everyone",
           keepLibrary: true,
           run: () => setRemoving({ view: v, row }),
@@ -236,7 +236,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
         </button>
         <button
           className="place-actions"
-          title="Instrument actions"
+          title="App actions"
           aria-label={`Actions for ${title}`}
           aria-haspopup="menu"
           onClick={actions}
@@ -254,7 +254,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
     <>
       {menu.layer}
       {removing && (
-        <DeleteInstrument
+        <DeleteApp
           view={removing.view}
           row={removing.row}
           current={all.some(
@@ -286,11 +286,11 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
   const rows = matching(pinsOnly ? [...pinned] : [...pinned, ...recent], query);
   sortRows(rows, order);
   const reset = () => list.current?.scrollTo(0, 0);
-  if (deleted) return <DeletedInstruments back={() => setDeleted(false)} />;
+  if (deleted) return <DeletedApps back={() => setDeleted(false)} />;
   return (
     <>
       <div className="places-options">
-        <strong>Instruments</strong>
+        <strong>Apps</strong>
         <button
           className="btn small"
           aria-pressed={pinsOnly}
@@ -302,7 +302,7 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
           <PinGlyph on={pinsOnly} /> Pinned {pinned.length}
         </button>
         <select
-          aria-label="Sort instruments"
+          aria-label="Sort apps"
           value={order}
           onChange={(event) => {
             setOrder(event.target.value);
@@ -314,7 +314,7 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
           <option value="name">Name</option>
           <option value="owner">Owner</option>
         </select>
-        <button className="places-clear" aria-label="Close instruments" onClick={close}>
+        <button className="places-clear" aria-label="Close apps" onClick={close}>
           ×
         </button>
       </div>
@@ -331,12 +331,10 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
       />
       <div className="places-overflow-list" ref={list}>
         {rows.map((v) => link(v, true))}
-        {!all.length && <p className="fact-line">No agent or shared instruments. Task instruments live in Tasks.</p>}
+        {!all.length && <p className="fact-line">No agent or shared apps. Task apps live in Tasks.</p>}
         {!!all.length && !rows.length && (
           <p className="fact-line">
-            {pinsOnly
-              ? "No matching pinned views."
-              : "No matching agent or shared views. Task instruments live in Tasks."}{" "}
+            {pinsOnly ? "No matching pinned apps." : "No matching agent or shared apps. Task apps live in Tasks."}{" "}
             <button
               className="link"
               onClick={() => {
@@ -374,7 +372,7 @@ export function PlaceLibrary({ id, ...actions }: Actions & { id: string }) {
       className="places-more-layer"
       data-view-list=""
       role="dialog"
-      aria-label="Instrument library"
+      aria-label="App library"
       onClick={(event) => {
         // A context action may put focus in the composer or open a split behind the library.
         if ((event.target as Element).closest('[role="menuitem"]')) event.currentTarget.hidePopover();

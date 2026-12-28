@@ -1,7 +1,7 @@
 // What every chart kind shares: series looks, number formats for axes, the reading box, the legend and a word-sized line.
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import type { z } from "zod";
-import type { charts as schemas } from "../../instruments/components/charts.ts";
+import type { charts as schemas } from "../../apps/components/charts.ts";
 import { tint } from "../marks.tsx";
 import { formatted, type Format } from "./common.tsx";
 import type { useAgents } from "./host.tsx";

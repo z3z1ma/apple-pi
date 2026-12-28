@@ -6,7 +6,7 @@ import { networkPeer } from "./network-scope.ts";
 import { personalKey, session } from "./identity.ts";
 // The view is the URL: / opens Nucleus, /agent/<name> an agent's record (/t/<name> before it), /task/<id> a task, /terminal/<id> a
 // terminal, /browser/<id> a shared browser, /changes the Git workspace, /files the codebase, /view/<agent>/<name> a view in an agent's own directory. The query holds the side panel
-// (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or instrument to show; line=[stdout:|stderr:]<n>
+// (panel=stack:<inference> or panel=file:<reference>, repeated tab= for side tabs) and the entry or app to show; line=[stdout:|stderr:]<n>
 // names an output line in that entry.
 import { networkFrame, pane } from "./pane.ts";
 import type { HostState } from "./api.ts";
@@ -93,7 +93,7 @@ export const paths = {
   observation: (id: number) => `/observations/${id}`,
   trajectory: (name: string, entry?: string, line?: string) =>
     `/agent/${enc(name)}${entry ? `?entry=${enc(entry)}${line ? `&line=${enc(line)}` : ""}` : ""}`,
-  task: (id: number, instrument?: string) => `/task/${id}${instrument ? `?instrument=${enc(instrument)}` : ""}`,
+  task: (id: number, app?: string) => `/task/${id}${app ? `?app=${enc(app)}` : ""}`,
   browser: (id: string) => `/browser/${enc(id)}`,
   terminal: (id: string) => `/terminal/${enc(id)}`,
   // A view's address is its owner and its file name without the suffix.
@@ -604,6 +604,6 @@ export function useRoute() {
     panel: pane ? null : params.get("panel"),
     entry: params.get("entry"),
     line: params.get("line"),
-    instrument: params.get("instrument"),
+    app: params.get("app"),
   };
 }

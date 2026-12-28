@@ -6,7 +6,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { recoverCrashedHosts } from "./host-recovery.ts";
 import { canvasReference } from "./canvas-reference.ts";
 import { decisionReference } from "./decision-reference.ts";
-import { viewReference } from "./instruments/reference.ts";
+import { viewReference } from "./apps/reference.ts";
 import { mcpUsage } from "./agent-usage.ts";
 import { openStore } from "./store.ts";
 
@@ -20,7 +20,7 @@ function processAlive(pid: number) {
   }
 }
 
-// What an agent reads to call the host's HTTP API from a script and to run instruments and services.
+// What an agent reads to call the host's HTTP API from a script and to run apps and services.
 const hostReference = (stateDir: string) => `# Host
 
 ## Scripts
@@ -189,9 +189,11 @@ On network hosts use apple-pi control code_room with {} for your live grants, {g
 
 Set both fields in model.json: {"model":"provider/id","effort":null}. Null inherits the host default; off, minimal, low, medium, high, xhigh and max map to the nearest supported level. At the next turn the host canonicalizes the choice or reverts invalid edits with a rejection fact. models.tsv lists usable models, context windows and input/output USD per million tokens (blank if unknown).
 
-## Instruments and scripts
+## Apps and scripts
 
-An instrument gives people an interface to work with. Use native components, HTML or both. A saved HTML instrument can call an ordinary script with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing instruments/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
+Design apps as native parts of Apple Pi. Use host APIs where they help the person do the work. For example, show live task data and let someone draft a message to the team. Compose native components and actions in JSON, or use the applePi API in HTML for custom interactions alongside native components. See ${join(stateDir, "reference", "views.md")}.
+
+An HTML app can call a script as its owner with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing apps/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
 
 ## services/
 

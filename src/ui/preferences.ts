@@ -72,13 +72,7 @@ export function savePreference<K extends keyof DesktopPreferences>(
   pending[key] = value;
 }
 
-// Presentation-only identity: no file paths, titles or service names in desktop preferences.
-export function preferenceId(source: string) {
-  let hash = 0xcbf29ce484222325n;
-  for (let i = 0; i < source.length; i++)
-    hash = BigInt.asUintN(64, (hash ^ BigInt(source.charCodeAt(i))) * 0x100000001b3n);
-  return hash.toString(16).padStart(16, "0");
-}
+export { preferenceId } from "../core/desktop-preferences.ts";
 
 const SPELL_LANGUAGE = "apple-pi-spell-language";
 

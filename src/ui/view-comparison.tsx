@@ -5,7 +5,7 @@ import { fileName, short } from "./views/file-facts.ts";
 import { Source, Sources } from "./comparison-sources.tsx";
 import { Improve, History, type View } from "./view-changes.tsx";
 import { session } from "./identity.ts";
-import { instrumentOwner } from "./view-trust.ts";
+import { appOwner } from "./view-trust.ts";
 import "./view-comparison.css";
 
 function SingleSource({
@@ -97,7 +97,7 @@ export function ViewComparison({
   home: { agent: string | null; task: TaskInfo | null };
   state: HostState | undefined;
 }) {
-  const owner = instrumentOwner(state, home.agent, home.task);
+  const owner = appOwner(state, home.agent, home.task);
   const view: View | null =
     owner && editable(home.task) ? { path, revision: file.revision, owner, task: home.task?.id } : null;
   return (

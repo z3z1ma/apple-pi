@@ -48,7 +48,7 @@ const component = ([name, def]: [string, ComponentDef]) =>
     JSON.stringify(def.example),
   ].join("\n");
 
-const example = (name: string) => readFileSync(resourceFile(`instruments/${name}`), "utf8").trim();
+const example = (name: string) => readFileSync(resourceFile(`apps/${name}`), "utf8").trim();
 const examples: Record<string, string> = {
   inputs: "## Example: a decision\n\n" + example("example.json"),
   live: "## Example: live from the workspace\n\n" + example("live.json"),
@@ -63,7 +63,7 @@ export function viewReference(stateDir: string): Record<string, string> {
   const part = (family: string) => join(stateDir, "reference", "views", `${family}.md`);
   const parts = Object.entries(families as Record<string, Record<string, ComponentDef>>).map(([family, defs]) => [
     `reference/views/${family}.md`,
-    `# Views: ${family} components\n\nHow views work: ${join(stateDir, "reference", "views.md")}. Each component: name, props [events] [+children]; what it is; an example element.\n\n${Object.entries(defs).map(component).join("\n\n")}${examples[family] ? `\n\n${examples[family]}` : ""}\n`,
+    `# ${family} components\n\nApps and inline views: ${join(stateDir, "reference", "views.md")}. Each component: name, props [events] [+children]; what it is; an example element.\n\n${Object.entries(defs).map(component).join("\n\n")}${examples[family] ? `\n\n${examples[family]}` : ""}\n`,
   ]);
   return {
     "reference/views.md": index(stateDir, part),
@@ -72,35 +72,47 @@ export function viewReference(stateDir: string): Record<string, string> {
   };
 }
 
-const index = (stateDir: string, part: (family: string) => string) => `# Views
+const index = (stateDir: string, part: (family: string) => string) => `# Apps and inline views
 
 For substantial replies, use inline views by default. Put each in its own fenced view block among the words it illustrates. One reply can have several views. No file is needed. See “In a reply or message” below.
 
 For diagrams the human can edit with you, use Canvas instead: apple-pi controls canvas. JSON format and PNG preview: ${join(stateDir, "reference", "canvas.md")}.
 
-Create an instrument only when it is useful outside the reply. An instrument is a direct-child file in <open task directory>/instruments/, <your stack's directory>/instruments/ or ${join(stateDir, "shared", "instruments")}, which outlives you: a .json view drawn from the components below, or an .html page. A task's view is a page of the task; one in your own directory is a page of the workspace, owned by you, in the human's navigation. Changing the file contents makes a new revision. Closing a task hides its views; retiring its creator leaves its task views but refuses their run commands.
+## When to build an app
 
-Check a JSON view before a human sees it: ${runtimeCommand("instruments/check")} <file> checks the spec and exits non-zero on errors. With host URL and token it also checks written-out view: open targets. It does not run data commands or prove rendering will succeed; for .html it only reports that the page is shown as written.
+Build an app when someone needs a tool beyond the reply. Design it as if it were part of Apple Pi itself. A standalone tool such as a data diff is fine. Consider what access to the host and its agents makes possible: a review queue can read workspace records, open the evidence for a row and draft a request for the responsible agent to investigate.
+
+- Use JSON to compose native components, bind them to live data and connect events to actions.
+- Use HTML for custom layouts or behavior. The applePi API connects the page to the host. Mix the two: draw a custom timeline, then call applePi.render to show native components for the selected event. See ${part("html")}.
+
+Put a .json or .html file directly in one of these locations:
+- <open task directory>/apps/ for an app on the task. Closing the task hides its apps. Retiring the task creator leaves them in place but disables their run commands.
+- <your stack's directory>/apps/ for an app you own in the workspace's Apps list.
+- ${join(stateDir, "shared", "apps")} for a shared app that outlives you.
+
+Changing the file contents makes a new revision.
+
+Check a JSON app before a human sees it: ${runtimeCommand("apps/check")} <file> checks the spec and exits non-zero on errors. With host URL and token it also checks written-out view: open targets. It does not run data commands or prove rendering will succeed; for .html it only reports that the page is shown as written.
 
 For an Improve request, work on the supplied copy. Keep relative paths meaningful in the original home, but do not change the live file or its dependencies. Only put the final proposal in the requested location. The person can compare and apply or discard it there; History restores source, not data or past actions.
 
-Before publishing JSON or HTML, optionally capture the draft offline: ${runtimeCommand("instruments/preview")} <file> <new-directory> [--width 390] [--theme dark] [--fixture samples.json]. Needs Google Chrome. Use a fresh output directory; captures may contain private content. Inspect PNGs and report.json for narrow and wide layouts, text, horizontal overflow and script errors. HTML scripts run sandboxed; no workspace connection or source commands. Supply fixture values by JSON source name or HTML file path, e.g. {"data":{"result":"example"},"files":{"notes.txt":"sample"}}. Unsupported reads such as SQL fail offline. Test live behavior separately.
+Before publishing JSON or HTML, optionally capture the draft offline: ${runtimeCommand("apps/preview")} <file> <new-directory> [--width 390] [--theme dark] [--fixture samples.json]. Needs Google Chrome. Use a fresh output directory; captures may contain private content. Inspect PNGs and report.json for narrow and wide layouts, text, horizontal overflow and script errors. HTML scripts run sandboxed; no workspace connection or source commands. Supply fixture values by JSON source name or HTML file path, e.g. {"data":{"result":"example"},"files":{"notes.txt":"sample"}}. Unsupported reads such as SQL fail offline. Test live behavior separately.
 
-A path a view names (a file source, Code, Diff, Preview and the like) is relative to the directory that holds instruments/, or absolute inside the working directory, a task directory, an agent's directory or the shared home (after resolving real paths); the host refuses any other. Create the task without path so its directory is in the host's state directory, keep views and their data there, and point at project files by absolute path.
+A path an app names (a file source, Code, Diff, Preview and the like) is relative to the directory that holds apps/, or absolute inside the working directory, a task directory, an agent's directory or the shared home (after resolving real paths); the host refuses any other. Create the task without path so its directory is in the host's state directory, keep apps and their data there, and point at project files by absolute path.
 
-## JSON view
+## JSON app
 
 { "root": key, "to"?: [agent names], "state"?: {...}, "data"?: { name: source }, "elements": { key: { "type", "props", "children"?: [keys], "visible"?, "repeat"?, "on"?: { event: { "action", "params"? } } } } }
-Any other key is an error. A draft from the view is addressed to the agents in "to"; without it, to those on the task (falling back to its creator if nobody joined), or to the owner of a view in its own directory.
+Any other key is an error. A draft from the app is addressed to the agents in "to"; without it, to those on the task (falling back to its creator if nobody joined), or to the owner of an app in its own directory.
 
-Data sources load into state at /data/<name>, read by the host while a page shows the view, each again only on its own trigger; pages showing the view in the same state share each read. The view shows once each source has a value; a failing source prints its error in the view, one whose owner is stopped says so.
+Data sources load into state at /data/<name>, read by the host while a page shows the app, each again only on its own trigger; pages showing the app in the same state share each read. The app shows once each source has a value; a failing source prints its error in the app, one whose owner is stopped says so.
 - {"sql": query, "params"?: [value or {"$state": "/pointer"}], "from"?: [source names]}: rows [{column: value}] of introspect (read-only), params bound to its ? in order; read again at each host change. from makes each named source a table of its name in the query, ahead of a workspace table: a row per array item (an object is one row), a column per object key, nested values as JSON text for -> and ->>, any other item or text in the column value; read again when one of them changes. A cycle or an unknown name is an error.
-- {"file": path, "as"?: format}: a file, parsed as as says, else as json for .json, else text; read again when a file in its folder changes. A .json or .html directly in instruments/ is a view, so data goes in a subfolder such as instruments/data/.
+- {"file": path, "as"?: format}: a file, parsed as as says, else as json for .json, else text; read again when a file in its folder changes. A .json or .html directly in apps/ is an app, so data goes in a subfolder such as apps/data/.
 - {"files": glob, "as"?: format}: a row per file the glob (*, ?, **, {a,b}) matches, by path: {path, name (no suffix), revision, modified, ref, value}, for markdown meta, body and sections in place of value; read again when a file under the glob's folder changes, which reads that file only.
 - {"run": command, "args"?: [value or {"$state": "/pointer"}], "every"?: seconds, "as"?: format}: the command's stdout, parsed as as says, else as JSON if it parses, else text; run on opening, when an arg changes and every "every" seconds if supplied, one at a time. A non-zero exit is the error, with the end of stderr.
-- {"run": command, "args"?, "stream": true, "as"?: "lines" or "jsonl", "last"?: n}: the lines printed so far (the last n), strings or jsonl values, as each arrives; the command runs while a page shows the view and restarts when an arg changes. Exit, even non-zero, leaves the lines already printed; inspect the command row for exit state. Launch failures, cancellation while still wanted, and stopped owners can instead show errors or stopped state.
+- {"run": command, "args"?, "stream": true, "as"?: "lines" or "jsonl", "last"?: n}: the lines printed so far (the last n), strings or jsonl values, as each arrives; the command runs while a page shows the app and restarts when an arg changes. Exit, even non-zero, leaves the lines already printed; inspect the command row for exit state. Launch failures, cancellation while still wanted, and stopped owners can instead show errors or stopped state.
 SQL params and run args accept strings, numbers, null, or state bindings only (not literal booleans or objects). every must be positive; last is a positive integer for streams only. A stream cannot have every, e.g. {"run": "date", "stream": true, "every": 1} is invalid.
-A command runs as the view's owner (the agent whose folder holds the view, or that created its task; the workspace for a task the human created and for ${join(stateDir, "shared", "instruments")}, which outlives you, and whose choices and errors reach no agent) like its own bash, in the directory that holds instruments/, args as $1, $2… (never part of the command text). These are ordinary OS commands, not read-only sandboxed operations: they can have side effects and execute automatically when shown without composer approval or an Act as me grant. Review the author and commands before showing a view; keep run commands read-only by convention. Their own execution does not trigger a host-change read and holds no Bash budget. Stopping the owner ends its runs and refuses new ones. The commands table keeps one row per view and source, call_id 'view:<view path>#<name>', with the latest run and its args.
+A command runs as the app's owner (the agent whose folder holds the app, or that created its task; the workspace for a task the human created and for ${join(stateDir, "shared", "apps")}, which outlives you, and whose choices and errors reach no agent) like its own bash, in the directory that holds apps/, args as $1, $2… (never part of the command text). These are ordinary OS commands, not read-only sandboxed operations: they can have side effects and execute automatically when shown without composer approval or an Act as me grant. Review the author and commands before showing an app; keep run commands read-only by convention. Their own execution does not trigger a host-change read and holds no Bash budget. Stopping the owner ends its runs and refuses new ones. The commands table keeps one row per app and source, call_id 'view:<app path>#<name>', with the latest run and its args.
 A path or glob is a string or {"$state": "/pointer"}. Formats: text; lines (an array of lines); json; jsonl (a value per non-blank line); csv (rows keyed by the header line); markdown ({meta, body, sections: [{level, heading, line, end, text}]}, line and end 1-based source lines; a section ends before the next heading of its level or above). meta is the front matter between "---" lines: "key: value", "key: [a, b]", or "key:" over "  - item" lines; numbers, true and false are typed, quotes keep a string; any other line is an error.
 A source bound to state is read again when that state changes, the latest winning: a SelectList, TextInput or RadioGroup bound to the same pointer drills down, searches or filters.
 A prop naming a field of a row (a Table column's field and key, a Chart's x, y and series) takes a name or a path such as /meta/status.
@@ -118,18 +130,18 @@ ${Object.entries(actions)
   .map(([name, a]) => `- ${name} ${shape(a.params)}: ${a.description}`)
   .join("\n")}
 Only the human sends drafts. Proposed acts are committed by the human (or under the revision grant below); this approval boundary does not apply to owner-authorized run sources. Choices record the human's selection directly.
-Only these tools can be proposed: ${proposable.join(", ")}. Use ordinary send (no requests, answers or decision advice), local spawn, or fork with name and entry. For task, supply id and action: rename with title, draft, ready, block with reason and optional refs, or close with completion (success, failure or cancelled) and optional result, refs and expected. For record, supply body with optional subject, refs and expected, or from, relation and to with optional note. Use expected for an array of state or decision revision pins; a conflict refuses the act. A view cannot join, leave, read task results, update a decision or change direct-action permission through these actions.
-A committed act wakes whom its operation wakes; links proposed-by file:<view path>@<revision> name the records a view's acts made.
-State /acts holds the view's acts on the human's page, read-only, in the order proposed: [{operation, params, status: "pending", "recorded" or "refused", record?, refusal?, event?}], event being the value the proposing event carried. A Board move, Table edit or Form submit bound to propose waits in the composer only, drawn in place. The human can let one revision act directly: its acts are then done at once, and a rewritten file asks again. That permission is the current person's latest human link allows-acts or revokes-acts to file:<view path>@<revision>. Trust & open separately remembers source review for that person, owner, path, revision and action setting. It never authorizes direct actions on its own.
+Only these tools can be proposed: ${proposable.join(", ")}. Use ordinary send (no requests, answers or decision advice), local spawn, or fork with name and entry. For task, supply id and action: rename with title, draft, ready, block with reason and optional refs, or close with completion (success, failure or cancelled) and optional result, refs and expected. For record, supply body with optional subject, refs and expected, or from, relation and to with optional note. Use expected for an array of state or decision revision pins; a conflict refuses the act. An app cannot join, leave, read task results, update a decision or change direct-action permission through these actions.
+A committed act wakes whom its operation wakes; links proposed-by file:<app path>@<revision> name the records an app's acts made.
+State /acts holds the app's acts on the human's page, read-only, in the order proposed: [{operation, params, status: "pending", "recorded" or "refused", record?, refusal?, event?}], event being the value the proposing event carried. A Board move, Table edit or Form submit bound to propose waits in the composer only, drawn in place. The human can let one revision act directly: its acts are then done at once, and a rewritten file asks again. That permission is the current person's latest human link allows-acts or revokes-acts to file:<app path>@<revision>. Trust & open separately remembers source review for that person, owner, path, revision and action setting. It never authorizes direct actions on its own.
 An event that carries a value writes it to state at /event before its action runs: a Board's move {item, column, from}, a Table's edit {row, column, from, to}. A Form's submit reads its values from the state its inputs bind.
-Choice controls, including item queues, stay in the view. Publishing one does not notify people or add to Needs You. If you need an answer, use elicit with a title instead. A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose"; on a view in your own directory, you get it as a message from the human. Read the choices back with introspect: SELECT to_revision, to_fragment, note, person_id, person_name FROM links LEFT JOIN link_people ON link_id=links.id WHERE relation = 'chose' AND author_id IS NULL AND to_kind = 'file' AND to_key = '<view path>' ORDER BY id; the latest per option or item counts. A message the human writes, such as a review or a form you drafted for them, wakes the agents it reaches unless sent quietly.
-Live view errors wake task participants or the trajectory owner, once per revision and error (data source errors once per revision and source name). Stale revision reports are dropped; a task with no participants or a shared view has no agent recipient.
+Choice controls, including item queues, stay in the app. Publishing one does not notify people or add to Needs You. If you need an answer, use elicit with a title instead. A human's choice wakes no one: each participant gets it at its next inference as a task message from the human that begins "Chose"; on an app in your own directory, you get it as a message from the human. Read the choices back with introspect: SELECT to_revision, to_fragment, note, person_id, person_name FROM links LEFT JOIN link_people ON link_id=links.id WHERE relation = 'chose' AND author_id IS NULL AND to_kind = 'file' AND to_key = '<app path>' ORDER BY id; the latest per option or item counts. A message the human writes, such as a review or a form you drafted for them, wakes the agents it reaches unless sent quietly.
+Live app errors wake task participants or the trajectory owner, once per revision and error (data source errors once per revision and source name). Stale revision reports are dropped; a task with no participants or a shared app has no agent recipient.
 
 ## In a reply or message
 
 Lead with the takeaway. For example, show a before-and-after comparison, explain the trade-off in a sentence, then offer a follow-up draft in a second view. Use a normal reply for interactive controls: exit and yield messages render read-only. No special completion call is needed.
 
-A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor and the task page. Its spec is frozen: no "data" and no live components. Use absolute paths; referenced evidence is not immutable unless revision-pinned. ${runtimeCommand("instruments/check")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Choice works in place only, just as in a saved view. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
+A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor and the task page. Its spec is frozen: no "data" and no live components. Use absolute paths; referenced evidence is not immutable unless revision-pinned. ${runtimeCommand("apps/check")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Choice works in place only, just as in an app. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
 
 \`\`\`view
 {"root": "q", "elements": {"q": {"type": "Choice", "props": {"question": "Which parser first?", "options": [{"id": "rewrite", "label": "Rewrite it"}, {"id": "patch", "label": "Patch it"}, {"id": "later", "label": "Neither yet"}]}, "on": {"select": {"action": "choose"}}}}}
@@ -150,16 +162,16 @@ ${Object.entries(families as Record<string, Record<string, ComponentDef>>)
   )
   .join("\n\n")}
 
-## HTML page
+## HTML app
 
 An .html file is a live page in a sandboxed frame; applePi in it reads the workspace, offers drafts, proposes acts and mounts the components above: ${join(stateDir, "reference", "views", "html.md")}.
 `;
 
-const html = (stateDir: string) => `# Views: HTML pages
+const html = (stateDir: string) => `# HTML apps
 
-How views work: ${join(stateDir, "reference", "views.md")}.
+Apps and inline views: ${join(stateDir, "reference", "views.md")}.
 
-An .html file in instruments/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run launches ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page.
+An .html file in apps/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run launches ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page.
 
 ## Match the interface
 
@@ -179,20 +191,20 @@ The page has applePi:
 - applePi.theme: "light" or "dark".
 - applePi.sql(query, params?): a promise of rows [{column: value}] from introspect, params bound to its ? placeholders; it rejects with the host's error.
 - applePi.file(path, as?), applePi.files(glob, as?), applePi.run(command, args?, input?): promises of the file, files and run sources' values, with their rules; they reject with the source's error.
-  For an ordinary local script, keep the command fixed and pass input separately. The optional third argument (HTML only) writes one JSON value to standard input. For example, call \`await applePi.run("node instruments/totals.mjs", [], {items: [2, 3]})\` with this script in instruments/totals.mjs:
+  For an ordinary local script, keep the command fixed and pass input separately. The optional third argument (HTML only) writes one JSON value to standard input. For example, call \`await applePi.run("node apps/totals.mjs", [], {items: [2, 3]})\` with this script in apps/totals.mjs:
 
       import { readFileSync } from "node:fs";
       const { items } = JSON.parse(readFileSync(0, "utf8"));
       console.log(JSON.stringify({ total: items.reduce((sum, n) => sum + n, 0) }));
 
   This returns {total: 5}. It runs as the owner, not as a proposed human act. Keep side effects behind an explicit user action, not in onChange.
-- applePi.state(): a promise of the host state the interface draws: host, model, trajectories (each agent's name, state, purpose, cost and more), tasks (with participants), elicitations (free-text and structured questions and their disposition), consultations (rounds of task-participant advice and human decisions), commands, terminals, views. The human's picks in other views are not in it.
-- applePi.acts(): a promise of this page's acts, as /acts in a JSON view, each with its id.
+- applePi.state(): a promise of the host state the interface draws: host, model, trajectories (each agent's name, state, purpose, cost and more), tasks (with participants), elicitations (free-text and structured questions and their disposition), consultations (rounds of task-participant advice and human decisions), commands, terminals, views (workspace apps). The human's picks in other apps are not in it.
+- applePi.acts(): a promise of this page's acts, as /acts in a JSON app, each with its id.
 - applePi.onChange(fn): fn runs at each host change, each change of a file a file or files read, each change of this page's acts and of the theme; read again then. Runs of fn do not overlap.
 - applePi.draft(text, {refs?, to?}): while the human uses the page, offers text to their composer with this page's revision and the references in refs, addressed to the agent names in to. Only the human sends it.
 - applePi.propose(operation, params): while the human uses the page, as the propose action: a promise of the record the act made, such as message:12, or null; it rejects with the host's refusal, or when the human removes the act.
 - applePi.withdraw(id): takes back a pending act of this page.
 - applePi.open(ref): while the human uses the page, as the open action. applePi.attach(ref): puts the reference in the human's message. Attach accepts built-in (e.g. rfc:9110) and workspace shorthand; open is local only. For reference chips use ref in List, Board, Steps, Feed or Tree, or a Table column with format ref. Use SQL SELECT work_object(?) to check a key or URL.
 - applePi.render(node, spec): mounts host components into an element of the page. spec is {type, props, on?: {event: function}} for one component, or a JSON view {root, elements, state?} with its actions and no data. It is checked as a view; errors print in its place. An event calls its function with the value it carries: a Board's move, a Table's edit, the item pressed. Calling render again on the node updates it in place, keeping what the human did in it; null removes it. The first call loads the components into the page, about 1.7 MB.
-An uncaught error is reported to the agents on the task, or to the owner of a view in its own directory, with its line and column in the file. The same revision/error deduplication and recipient rules as JSON views apply.
+An uncaught error is reported to the agents on the task, or to the owner of an app in its own directory, with its line and column in the file. The same revision/error deduplication and recipient rules as JSON apps apply.
 `;

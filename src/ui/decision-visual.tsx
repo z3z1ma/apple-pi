@@ -6,7 +6,7 @@ import "./decision-visual.css";
 // Full-width form controls should stay inside the preview gutters even without authored CSS.
 const previewDefaults = `<style>:where(input,select,textarea,button,progress,meter){box-sizing:border-box;max-width:100%;min-width:0}:where(input[type=range]){margin:0;padding:0;vertical-align:middle}</style>`;
 
-// Deliberately no FrameView: this is a self-contained preview, not a workspace instrument.
+// Deliberately no FrameView: this is a self-contained preview, not a workspace app.
 // Keep the frame outside labels and preserve its local simulation across draft changes and resizing.
 export function DecisionVisual({ visual, option }: { visual: ElicitationSpec["visual"]; option?: string }) {
   const id = useId();

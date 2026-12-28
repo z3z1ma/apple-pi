@@ -37,7 +37,7 @@ export function install(configPath: string, home: string, taskId: string) {
     typeof v === "string" ? v.replace(/@(NODE|RECIPE|CONFIG|TASK_ID)@/g, (s) => tokens[s] ?? s) : v,
   );
   const files: [string, string, number][] = [
-    ["instruments/activity.json", JSON.stringify(view, null, 2) + "\n", 0o600],
+    ["apps/activity.json", JSON.stringify(view, null, 2) + "\n", 0o600],
     [
       "services/inbox-retention",
       `#!/bin/sh\nset -eu\nwhile :; do\n  ${args("retention.mjs")}\n  sleep 3600\ndone\n`,

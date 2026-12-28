@@ -8,7 +8,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
-import { railLayout } from "../core/desktop-preferences.ts";
+import { storedRailLayout } from "../core/desktop-preferences.ts";
 import { personalKey } from "./identity.ts";
 import { decodePreference, preferenceId, savePreference } from "./preferences.ts";
 import { insertion, startRailDrag, trackRailDrag, type Destination } from "./rail-drag.ts";
@@ -16,7 +16,7 @@ import { openSplit } from "./route.ts";
 
 const key = "apple-pi-rail-layout";
 const read = () => localStorage.getItem(personalKey(key));
-const decode = (raw: string | null) => decodePreference(raw, railLayout, { folded: [], order: {} });
+const decode = (raw: string | null) => decodePreference(raw, storedRailLayout, { folded: [], order: {} });
 type Layout = ReturnType<typeof decode>;
 type Section = Layout["folded"][number];
 function subscribe(notify: () => void) {
@@ -47,10 +47,18 @@ export function useRailSort(group: string) {
     const rank = new Map(saved?.map((id, i) => [id, i]));
     return <T,>(items: readonly T[], id: (item: T) => string): T[] => {
       if (!rank.size) return [...items];
-      const positions = new Map(items.map((item) => [item, rank.get(preferenceId(id(item))) ?? rank.size]));
+      // Old app order contains only fingerprints, so migrate it against live paths.
+      const apps = group === "pinned" || group === "recent";
+      function position(item: T) {
+        const key = id(item);
+        const current = rank.get(preferenceId(key));
+        if (current !== undefined || !apps) return current ?? rank.size;
+        return rank.get(preferenceId(key.replace(/\/apps\/(?=[^/]+$)/, "/instruments/"))) ?? rank.size;
+      }
+      const positions = new Map(items.map((item) => [item, position(item)]));
       return [...items].sort((a, b) => positions.get(a)! - positions.get(b)!);
     };
-  }, [saved]);
+  }, [saved, group]);
 }
 
 type Source = { row: HTMLElement; id: string; path: string | undefined };
@@ -112,7 +120,7 @@ export function useRailHandles<T>(group: string, rows: readonly T[], id: (item: 
   return drag;
 }
 
-const sections: Section[] = ["instruments", "needs", "agents", "machine"];
+const sections: Section[] = ["apps", "needs", "agents", "machine"];
 export function useSections(view: string) {
   // A personal drag order wins over the contextual starting point.
   const first =
@@ -122,27 +130,25 @@ export function useSections(view: string) {
         ? "agents"
         : view === "terminal" || view === "browser"
           ? "machine"
-          : "instruments";
+          : "apps";
   return useRailList<Section>("sections", [first, ...sections.filter((s) => s !== first)], (id) => id);
 }
-export const FoldUnpinnedInstruments = createContext(false);
+export const FoldUnpinnedApps = createContext(false);
 export const Sections = createContext<ReturnType<typeof useSections> | null>(null);
 export function useSection(section: Section) {
   const preferences = useLayout();
-  const initialFold = useContext(FoldUnpinnedInstruments);
-  const expanded = preferences.stored
-    ? !preferences.folded.includes(section)
-    : !(section === "instruments" && initialFold);
+  const initialFold = useContext(FoldUnpinnedApps);
+  const expanded = preferences.stored ? !preferences.folded.includes(section) : !(section === "apps" && initialFold);
   function setExpanded(open: boolean) {
     const layout = decode(read());
-    if (!preferences.stored && initialFold && section !== "instruments") layout.folded.push("instruments");
+    if (!preferences.stored && initialFold && section !== "apps") layout.folded.push("apps");
     layout.folded = layout.folded.filter((s) => s !== section);
     if (!open) layout.folded.push(section);
     save(layout);
   }
   return { expanded, setExpanded };
 }
-const labels = { instruments: "Instruments", needs: "Needs you", agents: "Agents", machine: "Machine" };
+const labels = { apps: "Apps", needs: "Needs you", agents: "Agents", machine: "Machine" };
 export function SectionToggle({ section, children }: { section: Section; children?: ReactNode }) {
   const list = useContext(Sections)!;
   const { expanded, setExpanded } = useSection(section);

@@ -3,7 +3,7 @@
 import { closeSync, fstatSync, openSync, readSync, existsSync, readFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import type { createCommands } from "./bash.ts";
-import { revisionOf } from "./instruments/files.ts";
+import { revisionOf } from "./apps/files.ts";
 import { DEFAULT_MAX_BYTES, truncateTail } from "@earendil-works/pi-coding-agent";
 import { quoteShellArgument } from "./core/shell-quote.ts";
 import type { RunEnd } from "./shell.ts";

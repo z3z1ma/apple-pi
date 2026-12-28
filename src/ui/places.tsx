@@ -2,7 +2,7 @@
 import { AppLibraryButton } from "./app-library.tsx";
 import { useState } from "react";
 import { useDesktopRail } from "./layout.tsx";
-import { openPlace, pinPlace } from "./instruments.tsx";
+import { openPlace, pinPlace } from "./apps.tsx";
 import { SectionToggle, useSection } from "./rail-layout.tsx";
 import { FindView, matching, PlaceLibrary, usePlaceRows } from "./place-library.tsx";
 
@@ -27,7 +27,7 @@ export function RailPlaceLibrary() {
 
 export function PlacesNav({ dismiss }: { dismiss: () => void }) {
   const desktop = useDesktopRail();
-  const { expanded } = useSection("instruments");
+  const { expanded } = useSection("apps");
   const [filter, setFilter] = useState("");
   const directory = usePlaceRows(actions, () => setFilter(""));
   const { all, place, link, layer, visit } = directory;
@@ -36,20 +36,20 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
   const { pins, preview, count } = visibleRows(directory, term, desktop ? PANEL_ROWS : DRAWER_ROWS);
 
   return (
-    <nav className="places" aria-label="Views" data-browsing={browsing}>
+    <nav className="places" aria-label="Apps" data-browsing={browsing}>
       <h3 className="label sec-h places-heading">
         {desktop ? (
           <button
             className="section-toggle"
-            data-section="instruments"
-            aria-label="Hide instruments"
-            title="Hide instruments"
+            data-section="apps"
+            aria-label="Hide apps"
+            title="Hide apps"
             onClick={() => {
               dismiss();
-              document.querySelector<HTMLButtonElement>(".browse-instruments")?.focus({ preventScroll: true });
+              document.querySelector<HTMLButtonElement>(".browse-apps")?.focus({ preventScroll: true });
             }}
           >
-            <span className="rail-label">Instruments</span>
+            <span className="rail-label">Apps</span>
             <span className="count">{all.length}</span>
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
               <path
@@ -63,14 +63,14 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
             </svg>
           </button>
         ) : (
-          <SectionToggle section="instruments">
+          <SectionToggle section="apps">
             <span className="count">{all.length}</span>
           </SectionToggle>
         )}
         <button
           className="places-browse"
-          aria-label="Browse agent and shared instruments"
-          title={`Browse all ${all.length} instruments`}
+          aria-label="Browse agent and shared apps"
+          title={`Browse all ${all.length} apps`}
           popoverTarget="places-more"
         >
           <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -90,15 +90,15 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
           />
           {pins.map((v) => link(v))}
           <div className="places-list">{preview.map((v) => link(v))}</div>
-          {!count && <p className="fact-line">{all.length ? "No matching views." : "No instruments."}</p>}
+          {!count && <p className="fact-line">{all.length ? "No matching apps." : "No apps."}</p>}
           {!term && count < all.length && (
             <button
               className="places-more"
               popoverTarget="places-more"
-              aria-label={`Browse all ${all.length} views · ${all.length - count} more views`}
-              title="Browse agent and shared instruments"
+              aria-label={`Browse all ${all.length} apps · ${all.length - count} more`}
+              title="Browse agent and shared apps"
             >
-              <span className="rail-label">Browse all {all.length} views</span>
+              <span className="rail-label">Browse all {all.length} apps</span>
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="m5 6 3 3 3-3" />
               </svg>

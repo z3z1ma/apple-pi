@@ -12,7 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import * as api from "../api.ts";
 import type { HostState, TaskInfo } from "../api.ts";
 import { Live } from "../facts.ts";
-import { InlineView, Framed } from "../instruments.tsx";
+import { InlineView, Framed } from "../apps.tsx";
 import { provideLibraries } from "./drawing.tsx";
 import { Workspace, type Act, type Partials } from "./host.tsx";
 

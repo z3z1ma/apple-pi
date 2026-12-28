@@ -5,10 +5,10 @@
   --task-tint: light-dark(#117065, #79d5c0);
 }
 .task-view > .task-bar,
-.task-view > .tabs.instruments {
+.task-view > .tabs.apps {
   padding-inline: max(var(--task-inline), calc((100% - 1190px) / 2));
 }
-.task-view > .tabs.instruments .btn {
+.task-view > .tabs.apps .btn {
   font-size: 13px;
 }
 .task-overview {
@@ -225,16 +225,16 @@
   }
 }
 @container (width < 450px) {
-  .task-view > .tabs.instruments {
+  .task-view > .tabs.apps {
     padding-inline: 8px;
   }
-  .task-view > .tabs.instruments .tabs-builtins {
+  .task-view > .tabs.apps .tabs-builtins {
     flex-wrap: nowrap;
     overflow: auto;
     scrollbar-width: none;
     gap: 1px;
   }
-  .task-view > .tabs.instruments .tabs-builtins .btn {
+  .task-view > .tabs.apps .tabs-builtins .btn {
     font-size: 12px;
     padding-inline: 5px;
     flex: none;

@@ -33,7 +33,8 @@ import { messageWork } from "./message-work.ts";
 import { decisionRoomStore, installDecisionRoom } from "./decision-room.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
-import { instrumentHistory } from "./instruments/history.ts";
+import { planApps, finishApps } from "./apps/upgrade.ts";
+import { appHistory } from "./apps/history.ts";
 import { canvasSchema, canvasStore } from "./canvas-store.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
 import { elicitationSchema, elicitationStore } from "./elicitation-store.ts";
@@ -651,7 +652,7 @@ CREATE INDEX IF NOT EXISTS participation_by_task ON participation (task_id);
 CREATE INDEX IF NOT EXISTS participation_active_by_trajectory ON participation (trajectory_id, task_id) WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS focus_by_trajectory ON focus (trajectory_id);
 CREATE INDEX IF NOT EXISTS focus_active_by_trajectory ON focus (trajectory_id) WHERE ended_at IS NULL;
-CREATE TABLE IF NOT EXISTS instrument_trust (
+CREATE TABLE IF NOT EXISTS app_trust (
   person TEXT NOT NULL,
   path TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -660,7 +661,7 @@ CREATE TABLE IF NOT EXISTS instrument_trust (
   direct INTEGER NOT NULL,
   PRIMARY KEY(person, path)
 );
-CREATE TABLE IF NOT EXISTS deleted_instruments (
+CREATE TABLE IF NOT EXISTS deleted_apps (
   undo TEXT PRIMARY KEY,
   trajectory TEXT NOT NULL REFERENCES trajectories(id),
   name TEXT NOT NULL,
@@ -846,9 +847,10 @@ export function fewOf(items: string[]) {
   return named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : (named[0] ?? "");
 }
 
-// Scoped state changes the record format. Never let a previous host silently
-// resume writing into an obsolete ledger after a successful upgrade.
-const recordFormat = 206847102;
+// Older upgrades converge on beforeApps. Only the host claim may advance
+// beyond that format: it fences out old writers before moving files.
+const recordFormat = 1937615924;
+const beforeApps = 206847102;
 const beforeMessageRefs = -784036270;
 const beforeBudgets = -726817921;
 const beforeObservationsAndDeadlines = -496260161;
@@ -1030,7 +1032,7 @@ function migrateAdditive(db: DatabaseSync) {
   try {
     upgradeProjections(db);
     migrateNetworkMail(db);
-    db.exec(`PRAGMA user_version = ${recordFormat}; COMMIT;`);
+    db.exec(`PRAGMA user_version = ${beforeApps}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -1062,7 +1064,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
     // the journal/foreign-key pragmas outside the transaction.
     upgradeProjections(db);
     if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("Foreign key violation during schema upgrade.");
-    db.exec(`PRAGMA user_version = ${recordFormat}; COMMIT;`);
+    db.exec(`PRAGMA user_version = ${beforeApps}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -1079,7 +1081,7 @@ function openDatabase(path: string) {
   try {
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
     const empty = version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema").get();
-    if (!empty && version !== recordFormat) {
+    if (!empty && ![recordFormat, beforeApps].includes(version)) {
       const upgrade = recordUpgrades.get(version);
       if (!upgrade)
         throw new Refusal(
@@ -1160,8 +1162,8 @@ const retainedReadingsSql = `SELECT i.id, i.through_seq, i.readings FROM inferen
   WHERE i.trajectory_id = ? AND i.id < ? AND i.through_seq BETWEEN ? AND ?
     AND (i.through_seq != ? OR i.stack_version_id >= ?) ORDER BY i.through_seq, i.id`;
 
-type TrustedInstrument = { id: string; path: string; owner: string; revision: string; direct: number };
-type DeletedInstrument = {
+type TrustedApp = { id: string; path: string; owner: string; revision: string; direct: number };
+type DeletedApp = {
   undo: string;
   trajectory: string;
   name: string;
@@ -1185,7 +1187,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const replayReadings = db.prepare(retainedReadingsSql);
   const mail = personMail(db, people);
   const networkMail = networkMailStore(db);
-  const history = instrumentHistory(path);
+  const history = appHistory(path);
   const supervisor = progress(db);
   const contextGauge = contextAccounting(db);
   const recoveries = contextRecoveries(db);
@@ -1902,14 +1904,19 @@ export function openStore(path: string, writer?: DatabaseSync) {
       host: { id: string; hostname: string; pid: number; state_dir: string },
       running: (pid: number) => boolean,
     ) {
+      const unowned = () => {
+        const unstopped = db.prepare("SELECT id, pid FROM hosts WHERE stopped_at IS NULL").all() as {
+          id: string;
+          pid: number;
+        }[];
+        const owner = unstopped.find((other) => running(other.pid));
+        if (owner) throw new Refusal(`State directory ${host.state_dir} is owned by running host pid ${owner.pid}.`);
+        return unstopped;
+      };
       const claim = () =>
         transaction(() => {
-          const unstopped = db.prepare("SELECT id, pid FROM hosts WHERE stopped_at IS NULL").all() as {
-            id: string;
-            pid: number;
-          }[];
-          const owner = unstopped.find((other) => running(other.pid));
-          if (owner) throw new Refusal(`State directory ${host.state_dir} is owned by running host pid ${owner.pid}.`);
+          const unstopped = unowned();
+          finishApps(db, path);
           const started_at = now();
           db.prepare("INSERT INTO hosts (id, hostname, pid, state_dir, started_at) VALUES (?, ?, ?, ?, ?)").run(
             host.id,
@@ -1921,6 +1928,18 @@ export function openStore(path: string, writer?: DatabaseSync) {
           return { identity: { ...host, started_at }, crashed: unstopped.map((other) => other.id) };
         });
       try {
+        if (path !== ":memory:")
+          transaction(() => {
+            if (
+              db.prepare("PRAGMA user_version").get()!.user_version !== beforeApps &&
+              db.prepare("SELECT 1 FROM hosts LIMIT 1").get()
+            )
+              return;
+            if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='app_moves'").get()) return;
+            unowned();
+            planApps(db, path);
+            db.exec(`PRAGMA user_version = ${recordFormat}`);
+          });
         return claim();
       } catch (error) {
         // SQLITE_BUSY: another host holds the write lock while it claims the database.
@@ -2628,38 +2647,34 @@ export function openStore(path: string, writer?: DatabaseSync) {
       return rows.map((row) => ({ ...row, refs: JSON.parse(row.refs) as string[] }));
     },
 
-    instrumentHistory: history,
-    instrumentTrust: {
+    appHistory: history,
+    appTrust: {
       list: (person: string) =>
-        db
-          .prepare("SELECT id,path,owner,revision,direct FROM instrument_trust WHERE person=?")
-          .all(person) as TrustedInstrument[],
-      clear: (path: string) => db.prepare("DELETE FROM instrument_trust WHERE path=?").run(path),
-      replace(person: string, path: string, expected: string | null, next: TrustedInstrument | null) {
+        db.prepare("SELECT id,path,owner,revision,direct FROM app_trust WHERE person=?").all(person) as TrustedApp[],
+      clear: (path: string) => db.prepare("DELETE FROM app_trust WHERE path=?").run(path),
+      replace(person: string, path: string, expected: string | null, next: TrustedApp | null) {
         if (!next)
-          return !!db
-            .prepare("DELETE FROM instrument_trust WHERE person=? AND path=? AND id=?")
-            .run(person, path, expected).changes;
+          return !!db.prepare("DELETE FROM app_trust WHERE person=? AND path=? AND id=?").run(person, path, expected)
+            .changes;
         const { id, owner, revision, direct } = next;
         if (expected)
           return !!db
-            .prepare("UPDATE instrument_trust SET id=?,owner=?,revision=?,direct=? WHERE person=? AND path=? AND id=?")
+            .prepare("UPDATE app_trust SET id=?,owner=?,revision=?,direct=? WHERE person=? AND path=? AND id=?")
             .run(id, owner, revision, direct, person, path, expected).changes;
         return !!db
-          .prepare("INSERT OR IGNORE INTO instrument_trust (person,path,id,owner,revision,direct) VALUES (?,?,?,?,?,?)")
+          .prepare("INSERT OR IGNORE INTO app_trust (person,path,id,owner,revision,direct) VALUES (?,?,?,?,?,?)")
           .run(person, path, id, owner, revision, direct).changes;
       },
     },
-    instrumentTrash: {
-      add({ undo, trajectory, name, revision, pinned, deleted }: DeletedInstrument) {
+    appTrash: {
+      add({ undo, trajectory, name, revision, pinned, deleted }: DeletedApp) {
         db.prepare(
-          "INSERT INTO deleted_instruments (undo, trajectory, name, revision, pinned, deleted) VALUES (?,?,?,?,?,?)",
+          "INSERT INTO deleted_apps (undo, trajectory, name, revision, pinned, deleted) VALUES (?,?,?,?,?,?)",
         ).run(undo, trajectory, name, revision, pinned, deleted);
       },
-      list: () => db.prepare("SELECT * FROM deleted_instruments ORDER BY deleted DESC").all() as DeletedInstrument[],
-      get: (undo: string) =>
-        db.prepare("SELECT * FROM deleted_instruments WHERE undo=?").get(undo) as DeletedInstrument | undefined,
-      remove: (undo: string) => db.prepare("DELETE FROM deleted_instruments WHERE undo=?").run(undo),
+      list: () => db.prepare("SELECT * FROM deleted_apps ORDER BY deleted DESC").all() as DeletedApp[],
+      get: (undo: string) => db.prepare("SELECT * FROM deleted_apps WHERE undo=?").get(undo) as DeletedApp | undefined,
+      remove: (undo: string) => db.prepare("DELETE FROM deleted_apps WHERE undo=?").run(undo),
     },
 
     // Of these files, those the human keeps pinned, each with the id of its pin: their latest pinned or unpinned link to it.

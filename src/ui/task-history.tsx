@@ -3,7 +3,7 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMem
 import { clock, taskMailPage, type HostState, type TaskMessage, type TaskMailPage } from "./api.ts";
 import { humanAuthor, recipientLabel } from "./identity.ts";
 import { agentStyle, HumanMark, Mark } from "./marks.tsx";
-import { Linked } from "./instruments.tsx";
+import { Linked } from "./apps.tsx";
 import { ChannelComposer } from "./task-channel.tsx";
 import { draftStore } from "./drafts.ts";
 import { RefChip } from "./words.tsx";

@@ -91,12 +91,12 @@ export function useFileMenu() {
     const split = () => {
       const place = state?.views.find((v) => v.path === path);
       if (place) return openSplit(paths.place(place.agent, path));
-      const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
+      const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/apps/`));
       if (task) return openSplit(paths.task(task.id, path));
       openSide(`view:${path}`);
     };
     show(event, [
-      { label: "Open view", detail: "Inspect this instrument", run: open },
+      { label: "Open app", detail: "Inspect this app", run: open },
       { label: "Open in split", detail: "Keep the current page visible", run: split },
       { label: "Attach this revision", detail: "Add the exact revision to the composer", run: () => pick(ref) },
       {

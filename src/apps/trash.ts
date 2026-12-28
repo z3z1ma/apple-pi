@@ -19,25 +19,25 @@ import type { Host } from "../host.ts";
 import { parseReference } from "../references.ts";
 import { refuse } from "../server-http.ts";
 import { WORKSPACE } from "../store.ts";
-import { checkAppDeletion } from "./apps.ts";
+import { checkAppDeletion } from "./library.ts";
 import { revisionOf } from "./files.ts";
 
 const deletion = z.strictObject({ path: z.string(), agent: z.string(), revision: z.string() });
 const restoration = z.strictObject({ undo: z.uuid() });
-const changed = () => refuse(409, "The instrument changed or moved. Check the current file and try again.");
-const root = (host: Host) => join(host.stateDir, "deleted-instruments");
+const changed = () => refuse(409, "The app changed or moved. Check the current file and try again.");
+const root = (host: Host) => join(host.stateDir, "deleted-apps");
 const location = (host: Host, trajectory: string, name: string) =>
-  join(trajectory === WORKSPACE ? host.sharedRoot : join(host.agentsRoot, trajectory), "instruments", name);
+  join(trajectory === WORKSPACE ? host.sharedRoot : join(host.agentsRoot, trajectory), "apps", name);
 
 // Inside the configured state directory, reject links at every level,
-// including a linked agent home, instruments folder, or replacement trash directory.
+// including a linked agent home, apps folder, or replacement trash directory.
 function directory(path: string) {
   if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) refuse(409, `Not a local directory: ${path}`);
 }
 function checkHome(host: Host, trajectory: string, path: string) {
   const owner = host.store.trajectoryById(trajectory);
   if (!owner || owner.retired_at || host.store.isSupervisor(trajectory))
-    return refuse(409, "This instrument’s owner is no longer in the library.");
+    return refuse(409, "This app’s owner is no longer in the library.");
   if (trajectory !== WORKSPACE) directory(host.agentsRoot);
   directory(dirname(dirname(path)));
   directory(dirname(path));
@@ -46,13 +46,12 @@ function checkHome(host: Host, trajectory: string, path: string) {
 
 function verified(path: string, revision: string) {
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile())
-    return refuse(409, "The instrument is missing or is not a regular file.");
+    return refuse(409, "The app is missing or is not a regular file.");
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || info.nlink !== 1) return refuse(409, "Linked instruments cannot be moved.");
-    if (revisionOf(readFileSync(fd)) !== revision)
-      return refuse(409, "The instrument changed. Review the current file.");
+    if (!info.isFile() || info.nlink !== 1) return refuse(409, "Linked apps cannot be moved.");
+    if (revisionOf(readFileSync(fd)) !== revision) return refuse(409, "The app changed. Review the current file.");
     return info;
   } finally {
     closeSync(fd);
@@ -105,7 +104,7 @@ function removeEmpty(dir: string) {
   }
 }
 
-export function deleteInstrument(host: Host, input: unknown) {
+export function deleteApp(host: Host, input: unknown) {
   const { path, agent, revision } = deletion.parse(input);
   const view = host.views().find((v) => v.path === path);
   if (!view || view.revision !== revision) return changed();
@@ -123,14 +122,14 @@ export function deleteInstrument(host: Host, input: unknown) {
   mkdirSync(dir, { mode: 0o700 });
   // Persist recovery coordinates BEFORE moving anything. A crash can leave an
   // empty receipt, but never strands the only copy without its original home.
-  host.store.instrumentTrash.add({ undo, trajectory, name, revision, pinned, deleted: new Date().toISOString() });
+  host.store.appTrash.add({ undo, trajectory, name, revision, pinned, deleted: new Date().toISOString() });
   try {
     host.store.transaction(() => {
       if (pinned) pin(host, path, "unpinned");
       checkHome(host, trajectory, path);
       directory(root(host));
       directory(dir);
-      host.store.instrumentTrust.clear(path);
+      host.store.appTrust.clear(path);
       checkFile(info, path);
       renameSync(path, trash);
       // An external editor may have replaced the file between stat and rename.
@@ -143,20 +142,20 @@ export function deleteInstrument(host: Host, input: unknown) {
   } catch (error) {
     if (lstatSync(trash, { throwIfNoEntry: false }))
       return refuse(409, `Move interrupted. Check the recovered file at ${trash}.`);
-    host.store.instrumentTrash.remove(undo);
+    host.store.appTrash.remove(undo);
     removeEmpty(dir);
     throw error;
   } finally {
-    host.refreshInstrument(trajectory, name);
+    host.refreshApp(trajectory, name);
   }
   host.trustChanged();
   return { undo, trash };
 }
 
-export function deletedInstruments(host: Host) {
+export function deletedApps(host: Host) {
   if (!lstatSync(root(host), { throwIfNoEntry: false })) return [];
   directory(root(host));
-  return host.store.instrumentTrash.list().flatMap(({ undo, trajectory, name, revision, deleted }) => {
+  return host.store.appTrash.list().flatMap(({ undo, trajectory, name, revision, deleted }) => {
     const dir = join(root(host), undo);
     const trash = join(dir, name);
     if (
@@ -169,10 +168,10 @@ export function deletedInstruments(host: Host) {
   });
 }
 
-export function restoreInstrument(host: Host, input: unknown) {
+export function restoreApp(host: Host, input: unknown) {
   const { undo } = restoration.parse(input);
-  const item = host.store.instrumentTrash.get(undo);
-  if (!item) return refuse(409, "This instrument is no longer in Deleted.");
+  const item = host.store.appTrash.get(undo);
+  if (!item) return refuse(409, "This app is no longer in Deleted.");
   const { trajectory, name, revision, pinned } = item;
   const path = location(host, trajectory, name);
   const dir = join(root(host), undo);
@@ -182,9 +181,9 @@ export function restoreInstrument(host: Host, input: unknown) {
   const info = verified(trash, revision);
   host.store.transaction(() => {
     if (pinned) pin(host, path, "pinned");
-    host.store.instrumentTrash.remove(undo);
+    host.store.appTrash.remove(undo);
     // A crash after the original rename can leave its permission transaction uncommitted.
-    host.store.instrumentTrust.clear(path);
+    host.store.appTrust.clear(path);
     checkHome(host, trajectory, path);
     directory(root(host));
     directory(dir);
@@ -193,6 +192,6 @@ export function restoreInstrument(host: Host, input: unknown) {
   });
   removeEmpty(dir);
   host.trustChanged();
-  host.refreshInstrument(trajectory, name);
+  host.refreshApp(trajectory, name);
   return { path };
 }

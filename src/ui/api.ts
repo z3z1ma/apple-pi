@@ -76,9 +76,9 @@ export type TaskLinks = ReturnType<Store["taskLinks"]>;
 export type ScriptCall = ReturnType<Store["scriptCalls"]>[number];
 export type Mentions = ReturnType<Store["mentions"]>;
 export type CommandRecord = ReturnType<Store["commands"]>[number];
-export type Instrument = { name: string; path: string; revision: string };
-export type TaskSummary = ReturnType<typeof import("../instruments/files.ts").taskSummary>;
-export type TaskFiles = Awaited<ReturnType<typeof import("../instruments/files.ts").taskFiles>>;
+export type App = { name: string; path: string; revision: string };
+export type TaskSummary = ReturnType<typeof import("../apps/files.ts").taskSummary>;
+export type TaskFiles = Awaited<ReturnType<typeof import("../apps/files.ts").taskFiles>>;
 export type MessageRecord = NonNullable<ReturnType<Store["message"]>>;
 export type TaskFile = { revision: string; text: string; ok: boolean };
 export type Timeline = ReturnType<Store["timeline"]>;
@@ -575,9 +575,7 @@ export const commandTail = (name: string, after: number, pending: number[]) =>
     `/api/trajectories/${enc(name)}/commands?after=${after}${pending.length ? `&pending=${pending.join(",")}` : ""}`,
   );
 export const viewChoices = (view: string) =>
-  get<ReturnType<typeof import("../instruments/files.ts").viewChoices>>(
-    `/api/choices?${new URLSearchParams({ view })}`,
-  );
+  get<ReturnType<typeof import("../apps/files.ts").viewChoices>>(`/api/choices?${new URLSearchParams({ view })}`);
 export const scriptCalls = (name: string, after = 0) =>
   get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls${after ? `?after=${after}` : ""}`);
 export type WorkPage = ReturnType<Store["workReturns"]>;
@@ -600,7 +598,7 @@ export const compare = (before: number, after: number) =>
   get<ReturnType<typeof panelReads.compare>>(`/api/timeline/compare/${before}/${after}`);
 export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
 export const viewNamed = (ref: string, from?: string) =>
-  get<ReturnType<typeof import("../instruments/files.ts").viewNamed>>(
+  get<ReturnType<typeof import("../apps/files.ts").viewNamed>>(
     `/api/view?ref=${enc(ref)}${from ? `&from=${enc(from)}` : ""}`,
   );
 export const entryOwner = (id: string) => get<NonNullable<ReturnType<Store["entryOwner"]>>>(`/api/entries/${enc(id)}`);
@@ -652,52 +650,46 @@ export const taskPreview = (task: number, path: string) =>
 export const taskFiles = (task: number, path: string, count: number) =>
   get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
 export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
-export type LibraryApp = import("../instruments/apps.ts").LibraryApp;
-export type AppChange = import("../instruments/apps.ts").AppChange;
-export const appLibrary = () => get<LibraryApp[]>("/api/instruments/apps", { cache: "no-store" });
+export type LibraryApp = import("../apps/library.ts").LibraryApp;
+export type AppChange = import("../apps/library.ts").AppChange;
+export const appLibrary = () => get<LibraryApp[]>("/api/apps/library", { cache: "no-store" });
 export const changeApp = (input: AppChange) =>
-  get<LibraryApp[]>("/api/instruments/apps", {
+  get<LibraryApp[]>("/api/apps/library", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
   });
-export type InstrumentChange = import("../instruments/improve.ts").InstrumentChange;
-export const changeInstrument = (view: InstrumentChange["view"], action: InstrumentChange["action"]) =>
-  get<Awaited<ReturnType<typeof import("../instruments/improve.ts").changeInstrument>>>("/api/instruments/change", {
+export type AppEdit = import("../apps/improve.ts").AppEdit;
+export const editApp = (view: AppEdit["view"], action: AppEdit["action"]) =>
+  get<Awaited<ReturnType<typeof import("../apps/improve.ts").editApp>>>("/api/apps/change", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ view, action }),
   });
-export const instrumentTrust = () =>
-  get<ReturnType<Store["instrumentTrust"]["list"]>>("/api/instruments/trust", { cache: "no-store" });
-export const changeTrust = (input: import("../instruments/trust.ts").TrustDecision) =>
-  get<Awaited<ReturnType<typeof import("../instruments/trust.ts").changeTrust>>>("/api/instruments/trust", {
+export const appTrust = () => get<ReturnType<Store["appTrust"]["list"]>>("/api/apps/trust", { cache: "no-store" });
+export const changeTrust = (input: import("../apps/trust.ts").TrustDecision) =>
+  get<Awaited<ReturnType<typeof import("../apps/trust.ts").changeTrust>>>("/api/apps/trust", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
   });
-export const deletedInstruments = () =>
-  get<ReturnType<typeof import("../instruments/trash.ts").deletedInstruments>>("/api/instruments/deleted");
-export const deleteInstrument = ({
-  path,
-  revision,
-  agent,
-}: Pick<HostState["views"][number], "path" | "revision" | "agent">) =>
-  get<ReturnType<typeof import("../instruments/trash.ts").deleteInstrument>>("/api/instruments/delete", {
+export const deletedApps = () => get<ReturnType<typeof import("../apps/trash.ts").deletedApps>>("/api/apps/deleted");
+export const deleteApp = ({ path, revision, agent }: Pick<HostState["views"][number], "path" | "revision" | "agent">) =>
+  get<ReturnType<typeof import("../apps/trash.ts").deleteApp>>("/api/apps/delete", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ path, revision, agent }),
   });
-export const restoreInstrument = (undo: string) =>
-  get<ReturnType<typeof import("../instruments/trash.ts").restoreInstrument>>("/api/instruments/restore", {
+export const restoreApp = (undo: string) =>
+  get<ReturnType<typeof import("../apps/trash.ts").restoreApp>>("/api/apps/restore", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ undo }),
   });
 export const taskViews = (ids: number[], signal: AbortSignal) =>
-  get<Record<number, Instrument[]>>(`/api/tasks/instruments?ids=${ids.join(",")}`, { signal });
-export const instruments = (task: number, signal?: AbortSignal) =>
-  get<Instrument[]>(`/api/tasks/${task}/instruments`, { signal: signal ?? null });
+  get<Record<number, App[]>>(`/api/tasks/apps?ids=${ids.join(",")}`, { signal });
+export const apps = (task: number, signal?: AbortSignal) =>
+  get<App[]>(`/api/tasks/${task}/apps`, { signal: signal ?? null });
 export async function taskCompletions(id: number) {
   const result = await operation("task", { id, action: "results" });
   if (!Array.isArray(result?.completions)) throw new Error("Unavailable task history.");

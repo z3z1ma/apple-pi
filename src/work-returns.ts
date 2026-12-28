@@ -2,7 +2,7 @@ import { addressedDelivery } from "./message-routing.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { RunOutcome } from "./browser-contract.ts";
 
-// Shared by instruments and Catch up. A normal prose reply suspends a process; that
+// Shared by apps and Catch up. A normal prose reply suspends a process; that
 // is not a verdict about the work. A silent select is not a deliverable, either.
 export const workReturnsSchema = `
 CREATE INDEX IF NOT EXISTS runs_by_end_entry ON coordination_runs(trajectory_id,end_seq);

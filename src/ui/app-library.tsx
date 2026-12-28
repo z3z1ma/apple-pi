@@ -1,4 +1,4 @@
-// A bundled app becomes an ordinary shared instrument. Only Open enters the instrument trust flow.
+// A bundled app becomes an ordinary shared app. Only Open enters the app trust flow.
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { catalog, githubLogin } from "../core/app-library.ts";
 import { appLibrary, changeApp, type AppChange, type LibraryApp } from "./api.ts";
@@ -46,7 +46,7 @@ function Browse({ apps, choose }: { apps: LibraryApp[]; choose: (id: LibraryApp[
   if (!apps.length) return null;
   return (
     <>
-      <p>Add a built-in app as a shared instrument. Browsing these previews doesn’t run the apps.</p>
+      <p>Add a built-in app as a shared app. Browsing these previews doesn’t run the apps.</p>
       <div className="app-shelf">
         {apps.map((app) => (
           <button key={app.id} data-app={app.id} onClick={() => choose(app.id)}>
@@ -137,7 +137,7 @@ function AppInfo({ app }: { app: LibraryApp }) {
         </p>
       )}
       <p>{catalog[app.id].details}</p>
-      <p className="fact-line">Shared · Instruments / {fileName(app.path)}</p>
+      <p className="fact-line">Shared · Apps / {fileName(app.path)}</p>
     </>
   );
 }
@@ -208,7 +208,7 @@ function Consequences({ app, input }: { app: LibraryApp; input: AppChange }) {
   if (action === "remove")
     return (
       <>
-        Remove <strong>{fileName(app.path)}</strong> from shared Instruments.
+        Remove <strong>{fileName(app.path)}</strong> from shared Apps.
         {app.mode === "live" && " Stop the polling service."}
         {github && " Any snapshot, review marks and snoozes stay on this host. Running review agents won’t stop."}
       </>
@@ -222,7 +222,7 @@ function Install({ app, input }: { app: LibraryApp; input: AppChange }) {
   return (
     <>
       <p>
-        Add <strong>{fileName(app.path)}</strong> to shared Instruments. This doesn’t open the page or grant trust.
+        Add <strong>{fileName(app.path)}</strong> to shared Apps. This doesn’t open the page or grant trust.
       </p>
       {github && (
         <p>

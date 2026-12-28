@@ -46,7 +46,7 @@ try {
   file("core/tool-results.d.ts", join(root, "src/core/tool-results.d.ts"));
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
-  for (const name of ["example.json", "live.json"]) file(`instruments/${name}`, join(root, "src/instruments", name));
+  for (const name of ["example.json", "live.json"]) file(`apps/${name}`, join(root, "src/apps", name));
   for (const name of require(join(root, "package.json")).files)
     if (name.startsWith("apps/")) file(name, join(root, name));
   tree("prompts", join(root, "src/prompts"));

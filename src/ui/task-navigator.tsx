@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { HostState, Instrument, TaskInfo } from "./api.ts";
+import type { HostState, App, TaskInfo } from "./api.ts";
 import { viewTitle } from "./marks.tsx";
 import { typing } from "./keys.tsx";
 import { GROUPS, taskLane } from "./task-lane.ts";
@@ -68,13 +68,7 @@ export function moveTask(event: KeyboardEvent, rows: () => HTMLButtonElement[]) 
 }
 
 // Each word matches the start of a word of the task's name, of an agent on it, of one of its views, or of its state.
-export function matches(
-  task: TaskInfo,
-  group: string,
-  views: Instrument[],
-  words: string[],
-  owners?: { name: string }[],
-) {
+export function matches(task: TaskInfo, group: string, views: App[], words: string[], owners?: { name: string }[]) {
   if (!words.length) return true;
   const parts = [
     task.title,

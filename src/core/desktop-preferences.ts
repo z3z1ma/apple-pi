@@ -32,10 +32,27 @@ export const deferredNeeds = z.record(
   z.int().nonnegative(),
 );
 const fingerprint = z.string().regex(/^[0-9a-f]{16}$/);
-export const railLayout = z.strictObject({
-  folded: z.array(z.enum(["instruments", "needs", "agents", "machine"])),
+const railLayout = z.strictObject({
+  folded: z.array(z.enum(["apps", "needs", "agents", "machine"])),
   order: z.record(fingerprint, z.array(fingerprint)),
 });
+// Presentation-only identity: no file paths, titles or service names in desktop preferences.
+export function preferenceId(source: string) {
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < source.length; i++)
+    hash = BigInt.asUintN(64, (hash ^ BigInt(source.charCodeAt(i))) * 0x100000001b3n);
+  return hash.toString(16).padStart(16, "0");
+}
+
+// Migrate saved data only. The desktop write schema still requires current section names.
+export const storedRailLayout = railLayout
+  .extend({ folded: z.array(railLayout.shape.folded.element.or(z.literal("instruments"))) })
+  .transform(({ folded, order }): z.infer<typeof railLayout> => {
+    const sections = order[preferenceId("sections")];
+    const index = sections?.indexOf(preferenceId("instruments")) ?? -1;
+    if (sections && index >= 0) sections[index] = preferenceId("apps");
+    return { folded: folded.map((id) => (id === "instruments" ? "apps" : id)), order };
+  });
 export const nucleusPreference = z.strictObject({
   workspace: fingerprint,
   focus: z.uuid(),
@@ -66,3 +83,6 @@ export const desktopPreferences = z
   })
   .partial();
 export type DesktopPreferences = z.infer<typeof desktopPreferences>;
+export const storedDesktopPreferences = desktopPreferences.extend({
+  "apple-pi-rail-layout": storedRailLayout.optional(),
+});

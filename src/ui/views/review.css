@@ -296,7 +296,7 @@
 }
 
 /* Fit the image, not a fixed landscape placeholder. Keep scrollable pixel zoom. */
-.instrument .authored .rv-image .rv-stage {
+.app-page .authored .rv-image .rv-stage {
   width: 100%;
   aspect-ratio: var(--picture-aspect, 1.6);
   max-height: min(42dvh, 380px);

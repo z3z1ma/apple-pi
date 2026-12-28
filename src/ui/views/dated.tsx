@@ -1,6 +1,6 @@
 // Feed, Calendar and Tags: things that happened or are planned, by day, and short labels.
 import { useMemo, useRef, type CSSProperties, type KeyboardEvent } from "react";
-import type { display as schemas } from "../../instruments/components/display.ts";
+import type { display as schemas } from "../../apps/components/display.ts";
 import { RefButton, rowKeys, StatusMark, tone, useSelection, when } from "./common.tsx";
 import { useAgents } from "./host.tsx";
 import { useHeld } from "./layout.tsx";

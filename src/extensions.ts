@@ -1,11 +1,11 @@
-// Track instruments and services in agent, task and shared directories.
+// Track apps and services in agent, task and shared directories.
 import { basename } from "node:path";
 import type { createCommands } from "./bash.ts";
-import { agentViews, homeFiles, homeViews, type HomeFile } from "./instruments/files.ts";
+import { agentViews, homeFiles, homeViews, type HomeFile } from "./apps/files.ts";
 import { createServices } from "./extension-services.ts";
 import { WORKSPACE, type ExtensionFile, type Store, type Trajectory } from "./store.ts";
 
-const kinds = { instruments: "view", services: "service" } as const;
+const kinds = { apps: "view", services: "service" } as const;
 export function createExtensions({
   store,
   hostId,
@@ -66,7 +66,7 @@ export function createExtensions({
     for (const { id, creator, files } of contributors) {
       const retired = current.get(creator)!.retired_at !== null;
       for (const file of files)
-        if (!retired || file.folder === "instruments")
+        if (!retired || file.folder === "apps")
           byPath.set(file.path, { ...file, owner_id: retired ? null : creator, task_id: id });
     }
     return byPath.values();

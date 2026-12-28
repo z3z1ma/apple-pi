@@ -1,5 +1,5 @@
 /* an agent-made view: drawn under the host's line, as a page of the interface */
-.instrument {
+.app-page {
   display: grid;
   gap: var(--s5);
   padding: var(--s5);
@@ -35,18 +35,18 @@
 }
 
 /* a whole-panel view fills the main area */
-.instrument.whole {
+.app-page.whole {
   flex: 1;
   display: flex;
   min-height: 0;
   max-width: none;
 }
-.instrument.whole .authored {
+.app-page.whole .authored {
   flex: 1;
   display: flex;
   flex-direction: column;
 }
-.instrument.whole .html-frame {
+.app-page.whole .html-frame {
   flex: 1;
   height: auto;
 }
@@ -54,7 +54,7 @@
   filter: grayscale(1);
   opacity: 0.6;
 }
-.instrument.whole .fallback {
+.app-page.whole .fallback {
   padding: var(--s4);
 }
 
@@ -179,7 +179,7 @@
 }
 
 @media (max-width: 760px) {
-  .instrument {
+  .app-page {
     padding: var(--s4) var(--s3);
   }
   .canvas {
@@ -341,7 +341,7 @@ button.btn.queue-option[data-recorded]:disabled {
   padding: var(--s1) var(--s4) var(--s1) 0;
   border-bottom: 1px solid var(--line);
 }
-.view-line > .tabs.instruments {
+.view-line > .tabs.apps {
   flex: 1 1 auto;
   min-width: 0;
   border-bottom: 0;
@@ -450,7 +450,7 @@ button.btn.queue-option[data-recorded]:disabled {
 .view-page > .authored > .canvas {
   flex: none;
 }
-.view-page.instrument > .authored > .canvas:has(> .fill) {
+.view-page.app-page > .authored > .canvas:has(> .fill) {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
@@ -480,7 +480,7 @@ button.btn.queue-option[data-recorded]:disabled {
   padding-left: var(--s3);
 }
 
-/* On a full-page instrument, leave the frame its height until the human starts writing. */
+/* On a full-page app, leave the frame its height until the human starts writing. */
 :root[data-view-page] .composer[data-empty]:not(:focus-within, [data-expanded="true"]) :is(.to, .composer-toolbar) {
   display: none;
 }

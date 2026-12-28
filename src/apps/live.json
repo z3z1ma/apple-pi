@@ -6,7 +6,7 @@
     "counts": {
       "sql": "SELECT 'agents' AS label, count(*) AS value FROM trajectories WHERE id != 'workspace' UNION ALL SELECT 'running', count(*) FROM trajectories WHERE state = 'running'"
     },
-    "notes": { "file": "instruments/data/notes.md" }
+    "notes": { "file": "apps/data/notes.md" }
   },
   "root": "page",
   "elements": {

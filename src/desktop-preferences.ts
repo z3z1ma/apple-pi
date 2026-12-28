@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { desktopPreferences, type DesktopPreferences } from "./core/desktop-preferences.ts";
+import { desktopPreferences, storedDesktopPreferences, type DesktopPreferences } from "./core/desktop-preferences.ts";
 import { refuse } from "./server-http.ts";
 
 export const maxPreferenceBytes = 256 * 1024;
@@ -15,7 +15,7 @@ export function readDesktopPreferences(stateDir: string): DesktopPreferences {
       const stored = JSON.parse(readFileSync(file, "utf8"));
       // Retiring the transcript mode must not invalidate other saved settings.
       if (stored && typeof stored === "object") delete stored["apple-pi-chat-detail"];
-      return desktopPreferences.parse(stored);
+      return storedDesktopPreferences.parse(stored);
     }
   } catch {
     // Missing, damaged or stale preferences must not prevent sign-in.

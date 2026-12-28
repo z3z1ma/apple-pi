@@ -5,17 +5,10 @@ import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode
 import { JSONUIProvider, Renderer, useStateStore } from "@json-render/react";
 import { resolvePropValue, type Spec, type UIElement } from "@json-render/core";
 import { z } from "zod";
-import { actions, hostActionNames, reference, type HostActionName } from "../instruments/catalog.ts";
-import {
-  choiceOptions,
-  proposal,
-  validateInstrument,
-  viewsOpened,
-  type Option,
-  type View,
-} from "../instruments/validate.ts";
+import { actions, hostActionNames, reference, type HostActionName } from "../apps/catalog.ts";
+import { choiceOptions, proposal, validateApp, viewsOpened, type Option, type View } from "../apps/validate.ts";
 import * as api from "./api.ts";
-import { clock, type HostState, type Instrument, type Mentions, type TaskFile, type TaskInfo } from "./api.ts";
+import { clock, type HostState, type App, type Mentions, type TaskFile, type TaskInfo } from "./api.ts";
 import { focusOf, Live } from "./facts.ts";
 import { agentStyle, Mark, PinGlyph, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
@@ -48,7 +41,7 @@ import { ViewComparison } from "./view-comparison.tsx";
 import { formatLabel, ownerLabel, PlaceLibrary } from "./place-library.tsx";
 import { When, fullTime } from "./time.tsx";
 import { Copy } from "./controls.tsx";
-import "./instruments.css";
+import "./apps.css";
 
 export { Linked, RefChip };
 export { isImage, short } from "./views/evidence.tsx";
@@ -334,14 +327,14 @@ function Positions({
   );
 }
 
-// Where a view lives: a task's instruments/ folder, or the own directory of the agent that owns it. A path the view names
+// Where a view lives: a task's apps/ folder, or the own directory of the agent that owns it. A path the view names
 // is relative to dir.
 export type Home = { task: TaskInfo | null; agent: string | null; dir: string };
 export const taskHome = (task: TaskInfo): Home => ({ task, agent: null, dir: task.dir });
 const agentHome = (agent: string, path: string): Home => ({
   task: null,
   agent,
-  dir: path.slice(0, path.lastIndexOf("/instruments/")),
+  dir: path.slice(0, path.lastIndexOf("/apps/")),
 });
 
 // The note each Choice's binding reads from state, labelled as the agent's TextInput bound to it labels it. A queue
@@ -473,7 +466,7 @@ function Authored({
   const registry = useContext(ViewRegistry);
   const workspace = useContext(Workspace);
   const named = Object.keys(events ?? {}).join(" ");
-  const result = useMemo(() => withEvents(validateInstrument(file.text), named), [file.text, named]);
+  const result = useMemo(() => withEvents(validateApp(file.text), named), [file.text, named]);
   const theme = useTheme();
   const clicked = useRef<string | null>(null);
   const emitting: Emitting = useRef(null);
@@ -664,7 +657,7 @@ function Pushed({ values }: { values: Record<string, unknown> }) {
 }
 
 // A component an HTML page mounts is a view of one element; the page's events are bound on it, after the checker read it.
-function withEvents(result: ReturnType<typeof validateInstrument>, named: string) {
+function withEvents(result: ReturnType<typeof validateApp>, named: string) {
   if (!result.ok || !named) return result;
   const root = result.spec.elements[result.spec.root];
   if (!root) return result;
@@ -894,7 +887,7 @@ function ViewOrigin({ home, path, revision }: { home: Home; path: string; revisi
   );
 }
 
-// File, revision, attachment controls and records citing this instrument.
+// File, revision, attachment controls and records citing this app.
 function ViewInfo({
   path,
   revision,
@@ -938,7 +931,7 @@ function ViewInfo({
         className="btn small view-info"
         popoverTarget={id}
         aria-label={`About ${viewTitle(path)}`}
-        title="About this view"
+        title="About this app"
         onContextMenu={(event) => {
           const menu = document.getElementById(id);
           if (!menu) return;
@@ -1004,7 +997,7 @@ function ViewInfo({
           </div>
         </dl>
         <button className="btn small" type="button" onClick={pauseViews}>
-          Pause all views in this tab and reload
+          Pause apps and views in this tab and reload
         </button>
         {children}
       </div>
@@ -1086,7 +1079,7 @@ function viewOwner(home: Home, state: HostState | undefined) {
   return { maker, owner };
 }
 
-function useInstrumentPermissions(path: string, state: HostState | undefined) {
+function useAppPermissions(path: string, state: HostState | undefined) {
   const [mentions, setMentions] = useState<Mentions>({ messages: [], links: [] });
   const [reload, setReload] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -1124,12 +1117,12 @@ function useInstrumentPermissions(path: string, state: HostState | undefined) {
 }
 
 // Never carry approval, loaded bytes or verified grants across a revision or task change.
-export function InstrumentView(props: Parameters<typeof InstrumentRevision>[0]) {
+export function AppView(props: Parameters<typeof AppRevision>[0]) {
   const { path, revision, home } = props;
   const scratch = useMemo(() => ({ text: "" }), [path, home.agent, home.task?.id, home.task?.created_by]);
   return (
     <ImprovementText.Provider value={scratch}>
-      <InstrumentRevision
+      <AppRevision
         key={JSON.stringify([path, revision, home.agent, home.task?.id, home.task?.created_by])}
         {...props}
       />
@@ -1137,7 +1130,7 @@ export function InstrumentView(props: Parameters<typeof InstrumentRevision>[0]) 
   );
 }
 
-function InstrumentRevision({
+function AppRevision({
   path,
   revision,
   home,
@@ -1175,7 +1168,7 @@ function InstrumentRevision({
       current = false;
     };
   }, [path, revision]);
-  const permissions = useInstrumentPermissions(path, state);
+  const permissions = useAppPermissions(path, state);
   const { mentions } = permissions;
   const granted = allowed(mentions, `file:${path}@${revision}`);
   const { review, permission, direct } = useSourceReview({
@@ -1209,7 +1202,7 @@ function InstrumentRevision({
   }, [paged, home.task?.id, home.agent]);
   if (!file)
     return (
-      <div className="view-page instrument empty">
+      <div className="view-page app-page empty">
         {tabs && <header className="view-line">{tabs}</header>}
         {refused}
       </div>
@@ -1218,7 +1211,7 @@ function InstrumentRevision({
   const comparison = file.ok && <ViewComparison key={path} path={path} file={file} home={home} state={state} />;
   if (safeViews)
     return (
-      <div className="view-page instrument">
+      <div className="view-page app-page">
         <header className="view-line">
           {tabs}
           {comparison}
@@ -1238,11 +1231,11 @@ function InstrumentRevision({
     </>
   );
   const loaded = { path, file, home, state, tabs, control, owner, maker, direct, positions, asked };
-  if (isHtml(path)) return htmlInstrument(loaded);
-  return <JsonInstrument {...loaded} {...{ mentions, finished, refused, chose, setRefused, setChose, writeTo }} />;
+  if (isHtml(path)) return htmlApp(loaded);
+  return <JsonApp {...loaded} {...{ mentions, finished, refused, chose, setRefused, setChose, writeTo }} />;
 }
 
-type LoadedInstrument = {
+type LoadedApp = {
   path: string;
   file: TaskFile;
   home: Home;
@@ -1255,21 +1248,9 @@ type LoadedInstrument = {
   positions: Position[];
   asked: Asked[];
 };
-function htmlInstrument({
-  path,
-  file,
-  home,
-  state,
-  tabs,
-  control,
-  owner,
-  maker,
-  direct,
-  positions,
-  asked,
-}: LoadedInstrument) {
+function htmlApp({ path, file, home, state, tabs, control, owner, maker, direct, positions, asked }: LoadedApp) {
   return (
-    <div className="view-page instrument whole">
+    <div className="view-page app-page whole">
       <header className="view-line">
         {tabs}
         {control}
@@ -1314,7 +1295,7 @@ function viewRecords(positions: Position[], file: TaskFile) {
   return { sent, earlier, seal };
 }
 
-function JsonInstrument({
+function JsonApp({
   path,
   file,
   home,
@@ -1332,7 +1313,7 @@ function JsonInstrument({
   setRefused,
   setChose,
   writeTo,
-}: LoadedInstrument & {
+}: LoadedApp & {
   mentions: Mentions;
   finished: boolean;
   refused: string;
@@ -1344,7 +1325,7 @@ function JsonInstrument({
   const { sent, earlier, seal } = viewRecords(positions, file);
   // The attachment menu depends on the authored source, not the host stream.
   const options = useMemo(() => {
-    const validated = file.ok ? validateInstrument(file.text) : null;
+    const validated = file.ok ? validateApp(file.text) : null;
     return validated?.ok ? choiceOptions(validated.spec) : [];
   }, [file]);
   const messages = mentions.messages
@@ -1367,7 +1348,7 @@ function JsonInstrument({
     </ViewInfo>
   );
   return (
-    <div className="view-page instrument">
+    <div className="view-page app-page">
       <Framed
         path={path}
         file={file}
@@ -1416,8 +1397,8 @@ function PlaceHeading({ view, library }: { view: HostState["views"][number]; lib
     <button
       className="place-switch"
       popoverTarget={library}
-      title="Switch instruments"
-      aria-label={`${viewTitle(view.path)} · Switch instruments`}
+      title="Switch apps"
+      aria-label={`${viewTitle(view.path)} · Switch apps`}
     >
       <span className="place-name">{viewTitle(view.path)}</span>
       <svg aria-hidden="true" viewBox="0 0 16 16">
@@ -1451,14 +1432,14 @@ export function AgentPlace({
       <>
         {browser}
         <p className="empty">
-          No view {name} of {agent}{" "}
+          App not found: {name} · {agent}{" "}
           {onClose ? (
             <button className="btn" onClick={onClose}>
               Close
             </button>
           ) : (
             <button className="btn" popoverTarget={library}>
-              Browse instruments
+              Browse apps
             </button>
           )}
         </p>
@@ -1477,9 +1458,9 @@ export function AgentPlace({
       {menu.layer}
       <button
         className="btn small view-pin"
-        aria-label="Pin current view"
+        aria-label="Pin current app"
         aria-pressed={view.pinned}
-        title={view.pinned ? "Unpin current view" : "Pin current view"}
+        title={view.pinned ? "Unpin current app" : "Pin current app"}
         onClick={() => pinPlace(view)}
       >
         <PinGlyph on={view.pinned} />
@@ -1498,7 +1479,7 @@ export function AgentPlace({
   return (
     <>
       {browser}
-      <InstrumentView
+      <AppView
         key={view.path}
         path={view.path}
         revision={view.revision}
@@ -1523,10 +1504,10 @@ export function ViewBeside({
   onClose: () => void;
 }) {
   const menu = useFileMenu();
-  const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/instruments/`));
-  const [list, setList] = useState<Instrument[]>([]);
+  const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/apps/`));
+  const [list, setList] = useState<App[]>([]);
   useEffect(() => {
-    if (task) api.instruments(task.id).then(setList, () => {});
+    if (task) api.apps(task.id).then(setList, () => {});
   }, [task?.id, state]);
   const listed = list.find((i) => i.path === path);
   return (
@@ -1557,7 +1538,7 @@ export function ViewBeside({
         <p className="empty">{task ? "Reading…" : `No task has ${path}.`}</p>
       ) : (
         <div className="beside">
-          <InstrumentView
+          <AppView
             key={path}
             path={path}
             revision={listed.revision}
@@ -1575,15 +1556,15 @@ export function ViewBeside({
 export function FocusViews({ state, name }: { state: HostState; name: string }) {
   const menu = useFileMenu();
   const task = focusOf(state, name);
-  const [list, setList] = useState<Instrument[]>([]);
+  const [list, setList] = useState<App[]>([]);
   useEffect(() => {
-    if (task) api.instruments(task.id).then(setList, () => {});
+    if (task) api.apps(task.id).then(setList, () => {});
     else setList([]);
   }, [task?.id, state]);
   if (!task || !list.length) return null;
   return (
     <span>
-      views{" "}
+      apps{" "}
       {list.map((i) => (
         <button
           key={i.path}

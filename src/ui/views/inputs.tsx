@@ -15,8 +15,8 @@ import {
   type ReactNode,
 } from "react";
 import { useBoundProp, useStateStore, useStateValue } from "@json-render/react";
-import type { inputs as schemas } from "../../instruments/components/inputs.ts";
-import type { Option } from "../../instruments/validate.ts";
+import type { inputs as schemas } from "../../apps/components/inputs.ts";
+import type { Option } from "../../apps/validate.ts";
 import { Live } from "../facts.ts";
 import { KEYS } from "../keys.tsx";
 import { TreeList } from "../tree-list.tsx";

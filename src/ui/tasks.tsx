@@ -33,7 +33,7 @@ import { TaskPeople, TaskControls as AdmissionControls, TaskRecords } from "./ta
 import { BlockTaskDialog, BlockerDetails } from "./task-blocker.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { DeadlineForm } from "./deadline.tsx";
-import { namesView } from "../instruments/validate.ts";
+import { namesView } from "../apps/validate.ts";
 import {
   memo,
   useCallback,
@@ -48,9 +48,9 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { parse } from "../instruments/parse.ts";
+import { parse } from "../apps/parse.ts";
 import {
-  instruments,
+  apps,
   operation,
   showRefusal,
   taskFile,
@@ -59,13 +59,13 @@ import {
   taskCompletions,
   watchPath,
   type HostState,
-  type Instrument,
+  type App,
   type TaskFile,
   type TaskInfo,
   type TaskSummary,
 } from "./api.ts";
 import { needsOf, type Need } from "./attention.ts";
-import { InstrumentView, openView, Path, taskHome, Workspace } from "./instruments.tsx";
+import { AppView, openView, Path, taskHome, Workspace } from "./apps.tsx";
 import { Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
@@ -82,7 +82,7 @@ import "./task-history.css";
 import "./tasks-index.css";
 
 // Task messages, links, decisions and coordination are shared. Workspace files,
-// instruments and task mutations require an owner (see checkMemberAccess).
+// apps and task mutations require an owner (see checkMemberAccess).
 const hostOwner = () => session()?.person.role === "owner";
 
 function StatusFact({ summary }: { summary: TaskSummary }) {
@@ -660,10 +660,10 @@ function taskPartPath(task: TaskInfo, path: string | null) {
   return paths.task(task.id, path ?? undefined);
 }
 
-function taskPart(instrument: string | null) {
+function taskPart(app: string | null) {
   const params = new URLSearchParams(location.search);
   const folder = params.get("files");
-  if (!hostOwner() && (folder !== null || instrument !== null)) return { folder: null, part: "restricted" };
+  if (!hostOwner() && (folder !== null || app !== null)) return { folder: null, part: "restricted" };
   const part = params.get("part");
   const requested = part === "coordination" ? "execution" : part;
   return {
@@ -676,12 +676,12 @@ type Reading<T> = ReturnType<typeof useTaskRead<T>>;
 function TaskNotices({
   reading,
   views,
-  instrument,
+  app,
   toPart,
 }: {
   reading: Reading<TaskSummary>;
-  views: Reading<Instrument[]>;
-  instrument: string | null;
+  views: Reading<App[]>;
+  app: string | null;
   toPart: (path: string | null) => void;
 }) {
   const summary = reading.data;
@@ -699,15 +699,15 @@ function TaskNotices({
       )}
       {views.failed && (
         <p className="task-retry" role="status">
-          Couldn’t read instruments.{" "}
+          Couldn’t read apps.{" "}
           <button className="link" onClick={views.retry}>
             Retry
           </button>
         </p>
       )}
-      {instrument && hostOwner() && list && (
+      {app && hostOwner() && list && (
         <p className="task-retry" role="status">
-          This instrument is no longer listed.{" "}
+          This app is no longer listed.{" "}
           <button className="link" onClick={() => toPart(null)}>
             Overview
           </button>
@@ -720,31 +720,26 @@ export function TaskView({
   task,
   version: state,
   parentTitle,
-  instrument,
+  app,
 }: {
   task: TaskInfo;
   version?: HostState | undefined;
   parentTitle?: string;
-  instrument: string | null;
+  app: string | null;
 }) {
   const workspace = useContext(Workspace);
-  const views = useTaskRead(
-    state,
-    () => (hostOwner() ? instruments(task.id) : Promise.resolve([])),
-    String(task.id),
-    5000,
-  );
+  const views = useTaskRead(state, () => (hostOwner() ? apps(task.id) : Promise.resolve([])), String(task.id), 5000);
   const list = views.data ?? [];
   const reading = useTaskRead(state, () => taskSummary(task.id), String(task.id));
   const summary = reading.failed ? undefined : reading.data;
-  const open = list.find((i) => i.path === instrument);
+  const open = list.find((i) => i.path === app);
   const here = {
     ...workspace,
     open: (ref: string, from?: string) =>
       /^(file|entry|message):/.test(ref) && !namesView(ref) ? setParam("panel", ref) : workspace.open(ref, from),
   };
 
-  const { folder, part } = taskPart(instrument);
+  const { folder, part } = taskPart(app);
   const view = useTaskViewport(part, folder, !!summary);
   const toPart = (path: string | null) => go(taskPartPath(task, path));
   const tabs = (
@@ -773,16 +768,16 @@ export function TaskView({
   }, [open, task.id, task.status]);
 
   // A view is a page of its own under the task's tabs.
-  if (instrument !== null && !views.data && !views.failed)
+  if (app !== null && !views.data && !views.failed)
     return (
       <p className="empty" role="status">
-        Opening instrument…
+        Opening app…
       </p>
     );
   if (open)
     return (
       <Workspace.Provider value={here}>
-        <InstrumentView
+        <AppView
           key={open.path}
           path={open.path}
           revision={open.revision}
@@ -799,7 +794,7 @@ export function TaskView({
         <section className="task-view" ref={view}>
           <TaskHeader state={state} task={task} summary={summary} parentTitle={parentTitle} />
           {tabs}
-          <TaskNotices reading={reading} views={views} instrument={instrument} toPart={toPart} />
+          <TaskNotices reading={reading} views={views} app={app} toPart={toPart} />
           <TaskBody task={task} state={state} folder={folder} part={part} list={list} summary={summary} />
         </section>
       </div>
@@ -811,7 +806,7 @@ type TaskPageProps = {
   task: TaskInfo;
   state: HostState | undefined;
   summary: TaskSummary | undefined;
-  list: Instrument[];
+  list: App[];
 };
 function TaskBody(props: TaskPageProps & { folder: string | null; part: string | null }) {
   const { part, folder, task, state } = props;
@@ -819,7 +814,7 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
   if (part === "restricted")
     return (
       <p className="task-record" role="status">
-        Only a host owner can open task artifacts and instrument views.
+        Only a host owner can open task artifacts and apps.
       </p>
     );
   if (part === "decisions")
@@ -916,13 +911,13 @@ function Execution({ summary }: { summary: TaskSummary }) {
     </section>
   );
 }
-function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
+function Outputs({ task, list }: { task: TaskInfo; list: App[] }) {
   const [all, expand] = useTaskFold("outputs");
   if (!hostOwner() || !list.length) return null;
   return (
     <section className="task-outputs">
       <header className="task-section-head">
-        <h2>Instruments</h2>
+        <h2>Apps</h2>
         <button className="link" onClick={() => go(taskPartPath(task, "files"))}>
           Browse artifacts →
         </button>
@@ -946,7 +941,7 @@ function Outputs({ task, list }: { task: TaskInfo; list: Instrument[] }) {
       </div>
       {list.length > 4 && (
         <button className="link" aria-expanded={all} onClick={() => expand(!all)}>
-          {all ? "Show fewer" : `All ${list.length} instruments`}
+          {all ? "Show fewer" : `All ${list.length} apps`}
         </button>
       )}
     </section>
@@ -1139,7 +1134,7 @@ function Tabs({
   current,
   onOpen,
 }: {
-  list: Instrument[];
+  list: App[];
   current: string | null;
   onOpen: (path: string | null) => void;
 }) {
@@ -1164,7 +1159,7 @@ function Tabs({
   const fit = Math.max(1, list.length - over);
   const active = list.find((view) => view.path === current);
   const order = active && over > 0 ? [active, ...list.filter((view) => view !== active)] : list;
-  const tab = (view: Instrument, index: number) => (
+  const tab = (view: App, index: number) => (
     <button
       key={view.path}
       data-fit
@@ -1181,7 +1176,7 @@ function Tabs({
     </button>
   );
   return (
-    <div className="tabs instruments" role="tablist" aria-label="Task views" onKeyDown={moveView}>
+    <div className="tabs apps" role="tablist" aria-label="Task tabs" onKeyDown={moveView}>
       <div className="tabs-builtins" ref={builtins}>
         <button
           className="btn"
@@ -1234,7 +1229,11 @@ function Tabs({
         </div>
         {over > 0 && (
           <>
-            <button className="btn tabs-more" popoverTarget={id} aria-label={`${over} more views`}>
+            <button
+              className="btn tabs-more"
+              popoverTarget={id}
+              aria-label={`${over} more ${over === 1 ? "app" : "apps"}`}
+            >
               +{over}
             </button>
             <div popover="auto" id={id} className="tabs-rest" role="menu">
@@ -1410,7 +1409,7 @@ function TaskContextMenu({
   );
 }
 
-type LineViews = { views: Instrument[]; task: number; onSelect: () => void };
+type LineViews = { views: App[]; task: number; onSelect: () => void };
 function TaskLineViews(props: LineViews) {
   // Preserve the ledger's grid cell without subscribing every empty row to Workspace.
   return props.views.length ? <TaskViewLinks {...props} /> : <div className="task-views" hidden />;
@@ -1425,15 +1424,15 @@ function TaskViewLinks({ views, task, onSelect }: LineViews) {
     leaveRegister(task);
     openView(task, path);
   };
-  const view = (instrument: Instrument) => (
+  const view = (app: App) => (
     <button
-      key={instrument.path}
+      key={app.path}
       className="view-link"
-      title={viewTitle(instrument.path)}
-      onClick={() => launch(instrument.path)}
-      onContextMenu={(event) => menu.view(event, instrument.path, instrument.revision, () => launch(instrument.path))}
+      title={viewTitle(app.path)}
+      onClick={() => launch(app.path)}
+      onContextMenu={(event) => menu.view(event, app.path, app.revision, () => launch(app.path))}
     >
-      {viewTitle(instrument.path)}
+      {viewTitle(app.path)}
     </button>
   );
   return (
@@ -1444,11 +1443,11 @@ function TaskViewLinks({ views, task, onSelect }: LineViews) {
           <button
             className="btn small task-views-more"
             popoverTarget={id}
-            aria-label={`${remaining.length} more task views`}
+            aria-label={`${remaining.length} more task ${remaining.length === 1 ? "app" : "apps"}`}
           >
             +{remaining.length}
           </button>
-          <div popover="auto" id={id} className="tabs-rest" aria-label="More task views">
+          <div popover="auto" id={id} className="tabs-rest" aria-label="More task apps">
             {remaining.map(view)}
           </div>
         </>
@@ -1464,7 +1463,7 @@ function rowTitle(task: TaskInfo, facts: CardFacts | null) {
   const joined = task.participants.map((p) => p.name).join(", ");
   return [task.title, owners && `Run owners: ${owners}`, joined && `Joined: ${joined}`].filter(Boolean).join("\n");
 }
-const noViews: Instrument[] = [];
+const noViews: App[] = [];
 const TaskLine = memo(function TaskLine({
   state,
   task,
@@ -1481,7 +1480,7 @@ const TaskLine = memo(function TaskLine({
   state: HostState;
   task: TaskInfo;
   depth: number;
-  views: Instrument[];
+  views: App[];
   pending: Need[] | undefined;
   selected: boolean;
   select: (id: number) => void;

@@ -1,6 +1,6 @@
 // Log: lines with their terminal colours, numbered, searched in place and drawn only where they can be seen.
 import { useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import type { evidence as schemas } from "../../instruments/components/evidence.ts";
+import type { evidence as schemas } from "../../apps/components/evidence.ts";
 import type { Renderers } from "./registry.tsx";
 import { DataFilter } from "./common.tsx";
 import { useBoundedRows } from "./window.ts";

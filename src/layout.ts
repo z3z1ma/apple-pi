@@ -23,18 +23,19 @@ export const packageRoot = native
   ? dirname(process.execPath)
   : join(runtimeRoot, runtimeExtension === ".ts" ? ".." : "../..");
 const runtimeFile = (path: string) => join(runtimeRoot, path + runtimeExtension);
+// apps/<id>/... ships at package root; the standalone reference examples live beside the runtime.
 export const resourceFile = (path: string) =>
   native?.[path] ??
   (native
     ? join(runtimeRoot, "missing-resource", path)
-    : path.startsWith("dist/") || path.startsWith("apps/")
+    : path.startsWith("dist/") || /^apps\/[^/]+\//.test(path)
       ? join(packageRoot, path)
       : join(runtimeRoot, path));
 const nativeCommand = {
   cli: "",
   "browser-agent-cli": " __browser",
-  "instruments/check": " check-view",
-  "instruments/preview": " preview-view",
+  "apps/check": " check-view",
+  "apps/preview": " preview-view",
 };
 // Git Bash accepts drive-letter paths with forward slashes, including inside quotes.
 const shellPath = (path: string) =>

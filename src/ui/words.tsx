@@ -9,7 +9,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { mathPlugins, MathCode, Raw } from "./math-prose.tsx";
 import * as api from "./api.ts";
-import { validateInstrument, viewBlocks } from "../instruments/validate.ts";
+import { validateApp, viewBlocks } from "../apps/validate.ts";
 import { RefChip, WebLink, isRef, Saying } from "./ref-chip.tsx";
 export { RefChip, RefName } from "./ref-chip.tsx";
 import { ideaLabel, ideaReference, paths, canvasReferencePath, openSplit, workspaceHref } from "./route.ts";
@@ -245,10 +245,7 @@ function ViewBlock({
   const index = useMemo(() => viewBlocks(raw).findIndex((block) => block.line === fence), [raw, fence]);
   // Only a fence counted by the host can have a stable #view number. Markdown also accepts
   // other forms (notably ~~~view); leave those as source without shifting recorded choices.
-  const checked = useMemo(
-    () => (closed && index >= 0 ? validateInstrument(source, true) : null),
-    [source, closed, index],
-  );
+  const checked = useMemo(() => (closed && index >= 0 ? validateApp(source, true) : null), [source, closed, index]);
   const at = said && index >= 0 ? said : null;
   const n = (at?.before ?? 0) + index + 1;
   const path = at ? `${at.ref}#view=${n}` : "";

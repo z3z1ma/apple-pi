@@ -8,7 +8,7 @@ import { DecisionCard, DecisionPage, DecisionStatus } from "./decision-card.tsx"
 import { Mark } from "./marks.tsx";
 import { DecisionMatch } from "./decision-evidence.tsx";
 import { DecisionPreview } from "./decision-preview.tsx";
-import { Workspace } from "./instruments.tsx";
+import { Workspace } from "./apps.tsx";
 import "./decision-history.css";
 
 const PAGE_SIZE = 25;

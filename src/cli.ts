@@ -45,11 +45,11 @@ async function subcommand(command: string) {
   else if (command === "pair") await import("./pair-cli.ts");
   else if (command === "network") await import("./network-cli.ts");
   else if (command === "hub") await import("./network-hub.ts");
-  else if (command === "preview-canvas") await import("./instruments/preview-canvas.ts");
+  else if (command === "preview-canvas") await import("./apps/preview-canvas.ts");
   else if (command === "check-view" || command === "preview-view") {
     process.argv.splice(2, 1);
-    if (command === "check-view") await import("./instruments/check.ts");
-    else await import("./instruments/preview.ts");
+    if (command === "check-view") await import("./apps/check.ts");
+    else await import("./apps/preview.ts");
   } else await import("./agent-cli.ts");
 }
 

@@ -2,12 +2,12 @@ import { workObject } from "../../core/work-object.ts";
 import { operationPath } from "../../core/operation-names.ts";
 import { safeViews, ViewSource } from "./safe.tsx";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ContextType } from "react";
-import type { evidence as schemas } from "../../instruments/components/evidence.ts";
+import type { evidence as schemas } from "../../apps/components/evidence.ts";
 import * as api from "../api.ts";
 import type { TaskFile } from "../api.ts";
 import { RefChip } from "../words.tsx";
-import { reference } from "../../instruments/catalog.ts";
-import { proposal } from "../../instruments/validate.ts";
+import { reference } from "../../apps/catalog.ts";
+import { proposal } from "../../apps/validate.ts";
 import { absolute, useView, watchedPath, within, Workspace, type SourceView } from "./host.tsx";
 import { frameHead, frameTheme, postFrame, watchFrameTheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
@@ -49,7 +49,7 @@ export function TaskImage({
 type FrameView = SourceView & { revision: string; owner: string | null; direct: boolean };
 
 const readable =
-  /^\/api\/(state|events|timeline|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/instruments)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
+  /^\/api\/(state|events|timeline|file|path|mentions|watch|entries\/[^/]+|messages\/\d+|tasks\/\d+(\/messages|\/apps)?|trajectories\/[^/]+(\/(entries|inferences|commands|script-calls))?)$/;
 const writable = [operationPath("introspect"), "/api/views/errors"];
 
 type Tell = (message: unknown, transfer?: Transferable[]) => void;
@@ -105,7 +105,7 @@ function handleNotice(data: Record<string, any>, view: FrameView, workspace: Fra
 function navigateFrame(data: Record<string, any>, view: FrameView, workspace: FrameWorkspace) {
   if (typeof data.ref !== "string") return;
   if (!reference.safeParse(data.ref).success) {
-    // An active instrument may offer work to the draft, never navigate
+    // An active app may offer work to the draft, never navigate
     // the human to an external site on its own.
     if (data.type === "apple-pi:attach" && workObject(data.ref, workspace.state?.referenceRules?.rules))
       workspace.pick(data.ref.trim());

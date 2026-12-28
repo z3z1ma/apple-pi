@@ -10,7 +10,7 @@ import type { Consultation } from "../core/consultation.ts";
 import type { DecisionDetail, DecisionHistoryRow, DecisionType, HostState } from "./api.ts";
 import { HumanMark, Mark } from "./marks.tsx";
 import { fullTime, When } from "./time.tsx";
-import { Workspace } from "./instruments.tsx";
+import { Workspace } from "./apps.tsx";
 import { DecisionContent, DecisionReceipt } from "./decision-content.tsx";
 import { useDecisionRecord } from "./decision-record.ts";
 import { AskRequester, RequesterView, DecisionBrief, DecisionDiscussion } from "./decision-brief.tsx";

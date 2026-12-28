@@ -1,7 +1,7 @@
 // Chart kinds that are not drawn on an x and a y axis: pie and donut, radar, funnel, treemap and calendar; and the
 // Sparkline, Gauge and Flow components.
 import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
-import type { charts as schemas } from "../../instruments/components/charts.ts";
+import type { charts as schemas } from "../../apps/components/charts.ts";
 import { field, formatted, niceTicks, useSelection, useWidth, type Format } from "./common.tsx";
 import { fitLabel } from "./chart-axis.tsx";
 import { useAgents } from "./host.tsx";

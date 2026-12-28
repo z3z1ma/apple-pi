@@ -85,8 +85,8 @@ function confirmRetirement(title: string, who: string, reach: TrajectoryInfo[]) 
       ...(flagged.length ? [`Review: ${flagged.join("; ")}.`] : []),
       "Retirement affects everyone. Waits and periodic wakes end. Quiet mail is not counted in the flags. All undelivered mail, including quiet mail, is lost.",
       count === 1
-        ? `Its name becomes available for reuse and its private agent directory (including agent-owned views and files) is deleted.`
-        : "Their names become available for reuse and their private agent directories (including agent-owned views and files) are deleted.",
+        ? `Its name becomes available for reuse and its private agent directory (including agent-owned apps and files) is deleted.`
+        : "Their names become available for reuse and their private agent directories (including agent-owned apps and files) are deleted.",
       `${count === 1 ? "Its transcript remains" : "Their transcripts remain"} searchable and readable. This cannot be undone; unlike Leave, retirement is permanent.`,
     ],
     "Retire",

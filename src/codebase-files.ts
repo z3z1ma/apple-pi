@@ -22,7 +22,7 @@ import { setImmediate } from "node:timers/promises";
 import { extendedMatch, Fzf } from "fzf";
 import type { CodebaseEntries, CodebaseEntry, CodebaseFile, CodebaseSave, CodebaseSearch } from "./core/codebase.ts";
 import { refuse } from "./server-http.ts";
-import { revisionOf } from "./instruments/files.ts";
+import { revisionOf } from "./apps/files.ts";
 import { git } from "./workspace-git.ts";
 
 export const MAX_CODEBASE_FILE_BYTES = 1024 * 1024;
@@ -412,7 +412,7 @@ const rasterTypes = new Map([
   [".gif", "gif"],
 ]);
 
-// Bounded, owner-only preview. Never render HTML, SVG, or instrument source as an active document.
+// Bounded, owner-only preview. Never render HTML, SVG, or app source as an active document.
 export function taskPreview(task: { id: number; dir: string }, stateDir: string, path: string) {
   const { at, project } = taskLocation(task, stateDir, path);
   const before = checkedStat(at);

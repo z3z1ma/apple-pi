@@ -11,7 +11,7 @@ export const versionLimitBytes = 8 * 1024 * 1024;
 
 // The workspace record is readable through introspection and SQL data sources. Keep source
 // snapshots and draft metadata outside it, beside the record, not inside any served home.
-function openHistory(path: string) {
+export function openHistory(path: string) {
   if (path !== ":memory:") {
     const fd = openSync(
       path,
@@ -20,7 +20,7 @@ function openHistory(path: string) {
     );
     try {
       const info = fstatSync(fd);
-      if (!info.isFile() || info.nlink !== 1) throw new Error("Instrument history requires a local database.");
+      if (!info.isFile() || info.nlink !== 1) throw new Error("App history requires a local database.");
     } finally {
       closeSync(fd);
     }
@@ -54,11 +54,11 @@ function openHistory(path: string) {
   }
 }
 
-// Lazy: the entry writer and hosts with no instruments never need a second connection.
-export function instrumentHistory(record: string) {
+// Lazy: the entry writer and hosts with no apps never need a second connection.
+export function appHistory(record: string) {
   let db: DatabaseSync | undefined;
   const state = dirname(record);
-  const database = () => (db ??= openHistory(record === ":memory:" ? record : `${record}.instruments`));
+  const database = () => (db ??= openHistory(record === ":memory:" ? record : `${record}.apps`));
   return {
     database,
     // An external task root may have configured ancestors. Within host state,
@@ -72,7 +72,7 @@ export function instrumentHistory(record: string) {
     },
     close: () => db?.close(),
     capture(path: string, owner: string, revision: string, bytes: Buffer) {
-      if (bytes.length > versionLimitBytes) throw new Error("Instrument history supports files up to 8 MiB.");
+      if (bytes.length > versionLimitBytes) throw new Error("App history supports files up to 8 MiB.");
       const conn = database();
       const latest = conn.prepare("SELECT revision FROM versions WHERE path=? AND owner=? ORDER BY id DESC LIMIT 1");
       if (latest.get(path, owner)?.revision === revision) return;
@@ -84,12 +84,12 @@ export function instrumentHistory(record: string) {
   };
 }
 
-export const historyDb = (host: Host) => host.store.instrumentHistory.database();
+export const historyDb = (host: Host) => host.store.appHistory.database();
 
 // Publication checks the live owner and file before calling these. Always scope even
-// content-addressed lookups to that exact instrument; a hash is not a capability.
+// content-addressed lookups to that exact app; a hash is not a capability.
 export function captureVersion(host: Host, path: string, owner: string, bytes: Buffer) {
-  host.store.instrumentHistory.capture(path, owner, revisionOf(bytes), bytes);
+  host.store.appHistory.capture(path, owner, revisionOf(bytes), bytes);
 }
 
 export function listVersions(host: Host, path: string, owner: string) {
@@ -102,7 +102,7 @@ export function readVersion(host: Host, path: string, owner: string, revision: s
   const row = historyDb(host)
     .prepare("SELECT source FROM versions WHERE path=? AND owner=? AND revision=?")
     .get(path, owner, revision);
-  if (!row) throw new Error("That version is no longer in this instrument’s history.");
+  if (!row) throw new Error("That version is no longer in this app’s history.");
   const bytes = Buffer.from(row.source as Uint8Array);
   if (revisionOf(bytes) !== revision) throw new Error("The saved source does not match its revision.");
   return bytes;

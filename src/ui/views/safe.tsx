@@ -26,11 +26,11 @@ function resume() {
 
 export function ViewSource({ title, text, revision }: { title: string; text: string; revision?: string }) {
   return (
-    <section className="fallback" aria-label="View safe mode">
+    <section className="fallback" aria-label="Safe mode for apps and views">
       <div className="fact-line">
         Safe mode · {fileName(title)} {revision && <span title={revision}>@ {short(revision)}</span>}{" "}
         <button className="btn small" type="button" onClick={resume}>
-          Enable all views and reload
+          Enable apps and views and reload
         </button>
       </div>
       <details>

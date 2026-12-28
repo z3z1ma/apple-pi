@@ -1,6 +1,6 @@
 // Timeline span layout and links, lane labels, readout and range selection.
 import { useId, useState, type CSSProperties, type KeyboardEvent } from "react";
-import type { charts as schemas } from "../../instruments/components/charts.ts";
+import type { charts as schemas } from "../../apps/components/charts.ts";
 import { clock, duration, Title, tone, useWidth, when } from "./common.tsx";
 import { useAgents, useView } from "./host.tsx";
 import { AXIS, AxisLabels, rangeOf, Shade, timeAxis, useBrush } from "./chart-axis.tsx";

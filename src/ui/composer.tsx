@@ -1,6 +1,6 @@
 import type { ReferenceRule } from "../core/reference-rules.ts";
 import { workObject } from "../core/work-object.ts";
-import { canPropose } from "../instruments/catalog.ts";
+import { canPropose } from "../apps/catalog.ts";
 import { operationPath } from "../core/operation-names.ts";
 import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { checking, commitViewAct, grants } from "./view-commit.ts";
@@ -72,7 +72,7 @@ import {
   ComposerAttachments,
   useComposerAttachments,
 } from "./composer-attachments.tsx";
-import { Workspace, RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
+import { Workspace, RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./apps.tsx";
 import { revealCodebaseComposer, useCodebaseAudience } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
@@ -280,7 +280,7 @@ function linkedRef(text: string) {
   const panel = url.searchParams.get("panel") ?? "";
   if (panel.startsWith("file:")) return panel;
   if (panel.startsWith("view:")) return `file:${panel.slice("view:".length)}`;
-  const view = url.searchParams.get("instrument");
+  const view = url.searchParams.get("app");
   if (view) return `file:${view}`;
   return linkedEntry(url);
 }

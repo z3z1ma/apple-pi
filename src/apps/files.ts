@@ -23,7 +23,7 @@ import { revisionOf, taskOwner, versionLimitBytes } from "./history.ts";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
 import { runView } from "./run.ts";
 import { argument, bind, query } from "./source-values.ts";
-import { validateInstrument, viewBlocks, type Option, type Source, type View } from "./validate.ts";
+import { validateApp, viewBlocks, type Option, type Source, type View } from "./validate.ts";
 
 export { revisionOf };
 
@@ -36,7 +36,7 @@ const imageTypes: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
-// The task a view belongs to: the one named, if the file is in its instruments/ folder; otherwise the open task with
+// The task a view belongs to: the one named, if the file is in its apps/ folder; otherwise the open task with
 // the longest directory that holds the file, the newest of tasks that share that directory.
 async function viewOwner(host: Host, path: string, taskId?: number) {
   const real = await realpath(path);
@@ -48,7 +48,7 @@ async function viewOwner(host: Host, path: string, taskId?: number) {
   const owner = dirs
     .filter(({ dir }) => dir && real.startsWith(dir + sep))
     .sort((a, b) => b.dir.length - a.dir.length || b.task.id - a.task.id)[0];
-  if (!owner || dirname(real) !== join(owner.dir, "instruments"))
+  if (!owner || dirname(real) !== join(owner.dir, "apps"))
     throw new Error(`${path} is not a view of ${taskId === undefined ? "an open task" : `task ${taskId}`}.`);
   return { ...owner, real };
 }
@@ -60,12 +60,12 @@ function activeAgent(host: Host, id: string) {
   return agent?.retired_at === null ? agent : undefined;
 }
 
-// Where a view lives: the own directory of the agent whose instruments/ folder holds it, the shared home, whose agent is
+// Where a view lives: the own directory of the agent whose apps/ folder holds it, the shared home, whose agent is
 // the workspace, or else its task.
 export async function viewHome(host: Host, path: string, taskId?: number) {
   const real = await realpath(path);
   const dir = dirname(dirname(real));
-  const inFolder = basename(dirname(real)) === "instruments";
+  const inFolder = basename(dirname(real)) === "apps";
   const agent = !inFolder
     ? undefined
     : dir === (await realpath(host.sharedRoot))
@@ -86,22 +86,22 @@ async function commandDirectory(host: Host, home: Home) {
 }
 
 // Recheck after waiting for an earlier command, including on every scheduled run. The page
-// reviewed a particular path and owner, not another instrument reached through a link.
+// reviewed a particular path and owner, not another app reached through a link.
 export async function commandHome(host: Host, path: string, task: number | undefined, revision: string) {
   const home = await viewHome(host, path, task);
   const dir = await commandDirectory(host, home);
   const name = basename(path);
   if (
     home.task?.id !== task ||
-    path !== join(dir, "instruments", name) ||
+    path !== join(dir, "apps", name) ||
     !(await lstat(dir)).isDirectory() ||
-    home.real !== join(await realpath(dir), "instruments", name)
+    home.real !== join(await realpath(dir), "apps", name)
   )
-    throw new Error("Commands require an instrument in the displayed owner's directory; nothing ran.");
+    throw new Error("Commands require an app in the displayed owner's directory; nothing ran.");
   const file = await open(home.real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     if (!(await file.stat()).isFile() || revisionOf(await file.readFile()) !== revision)
-      throw new Error("The instrument changed. Open the current revision; nothing ran.");
+      throw new Error("The app changed. Open the current revision; nothing ran.");
   } finally {
     await file.close();
   }
@@ -128,7 +128,7 @@ const textOf = (content: unknown) =>
     ? content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
     : String(content);
 
-// A view and where it lives: a file in an instruments/ folder at its current revision, or a ```view block in an agent's
+// A view and where it lives: a file in an apps/ folder at its current revision, or a ```view block in an agent's
 // entry or message, named by the record's reference with #view=<n> for its nth block. A block never changes, so it has
 // no revision, and it belongs to its author as a view in the author's own directory does; its reference names the
 // block only when the record holds several.
@@ -177,9 +177,9 @@ export const viewChoices = (host: Host, path: string) =>
     person_name: c.person_name,
   }));
 
-// The files a directory extends the host with: views, JSON or HTML, in instruments/, and executables in services/.
+// The files a directory extends the host with: views, JSON or HTML, in apps/, and executables in services/.
 const folders = {
-  instruments: (name: string) => /\.(json|html)$/.test(name),
+  apps: (name: string) => /\.(json|html)$/.test(name),
   services: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
 };
 export type Folder = keyof typeof folders;
@@ -193,7 +193,7 @@ const absent = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as Node
 function localOwner(store: Store, path: string, owner: string | Task) {
   const folder = dirname(path);
   const home = dirname(folder);
-  if (!lstatSync(folder).isDirectory() || !store.instrumentHistory.localDirectory(home)) return;
+  if (!lstatSync(folder).isDirectory() || !store.appHistory.localDirectory(home)) return;
   if (typeof owner !== "string") return taskOwner(owner);
   if (owner === WORKSPACE) return owner;
   if (basename(home) !== owner || store.isSupervisor(owner)) return;
@@ -218,7 +218,7 @@ function observeVersion(
     const after = lstatSync(path);
     if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino || before.ctimeMs !== after.ctimeMs)
       return;
-    store.instrumentHistory.capture(path, key, revision, bytes);
+    store.appHistory.capture(path, key, revision, bytes);
   } catch {
     // An external edit may already have removed the file.
   }
@@ -241,7 +241,7 @@ function homeFile(
       if (!before.isFile()) return null;
       const bytes = readFileSync(fd);
       const revision = revisionOf(bytes);
-      if (folder === "instruments") observeVersion(store, path, owner, before, bytes, revision);
+      if (folder === "apps") observeVersion(store, path, owner, before, bytes, revision);
       return { folder, path, revision, created: before.birthtime.toISOString(), changed: before.mtime.toISOString() };
     } finally {
       closeSync(fd);
@@ -336,9 +336,9 @@ export function agentViews(store: Store, root: string, changed: () => void) {
   readdirSync(root).forEach(scan);
   const all = () => [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
   return {
-    list: () => all().flatMap(({ folder, ...view }) => (folder === "instruments" ? [view] : [])),
+    list: () => all().flatMap(({ folder, ...view }) => (folder === "apps" ? [view] : [])),
     all,
-    refresh: (trajectory: string, name: string) => read(trajectory, "instruments", name),
+    refresh: (trajectory: string, name: string) => read(trajectory, "apps", name),
     close: () => watcher.close(),
   };
 }
@@ -401,23 +401,23 @@ async function served(host: Host, path: string, allowed?: (real: string) => bool
 }
 
 // File previews do not carry an owner. Recognize only exact files in known homes;
-// a source, an attachment or an alias into an instruments folder is not a snapshot.
-function instrumentOwner(host: Host, path: string) {
+// a source, an attachment or an alias into an apps folder is not a snapshot.
+function appOwner(host: Host, path: string) {
   const dir = dirname(dirname(path));
-  if (path !== join(dir, "instruments", basename(path)) || !folders.instruments(path)) return;
+  if (path !== join(dir, "apps", basename(path)) || !folders.apps(path)) return;
   if (dir === host.sharedRoot) return WORKSPACE;
   if (dirname(dir) === host.agentsRoot) return basename(dir);
   return host.store.tasks().findLast((task) => task.dir === dir);
 }
 
-async function readInstrument(host: Host, path: string, real: string, owner: string | Task) {
+async function readApp(host: Host, path: string, real: string, owner: string | Task) {
   const file = await open(real, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const before = await file.stat();
     if (!before.isFile()) throw new Error(`${path} is not a regular file.`);
     const bytes = await file.readFile();
     const revision = revisionOf(bytes);
-    if (folders.instruments(path)) observeVersion(host.store, path, owner, before, bytes, revision);
+    if (folders.apps(path)) observeVersion(host.store, path, owner, before, bytes, revision);
     return { bytes, revision };
   } finally {
     await file.close();
@@ -427,8 +427,8 @@ async function readInstrument(host: Host, path: string, real: string, owner: str
 export async function readTaskFile(host: Host, path: string) {
   const real = await served(host, path);
   const type = imageTypes[extname(real).toLowerCase()] ?? "text/plain; charset=utf-8";
-  const owner = instrumentOwner(host, path);
-  if (owner) return { ...(await readInstrument(host, path, real, owner)), type };
+  const owner = appOwner(host, path);
+  if (owner) return { ...(await readApp(host, path, real, owner)), type };
   const bytes = await readFile(real);
   return { bytes, revision: revisionOf(bytes), type };
 }
@@ -456,20 +456,20 @@ export async function pathFacts(host: Host, path: string, project?: string) {
   };
 }
 
-async function instrumentPaths(task: Task) {
-  const dir = join(task.dir, "instruments");
+async function appPaths(task: Task) {
+  const dir = join(task.dir, "apps");
   const names = (await readdir(dir).catch(() => [])).filter((name) => /\.(json|html)$/.test(name)).sort();
   return names.map((name) => ({ name, path: join(dir, name) }));
 }
 
-export async function listInstruments(host: Host, taskId: number) {
+export async function listApps(host: Host, taskId: number) {
   const task = host.store.task(taskId);
-  const paths = await instrumentPaths(task);
+  const paths = await appPaths(task);
   return Promise.all(
     paths.map(async ({ name, path }) => ({
       name,
       path,
-      revision: (await readInstrument(host, path, path, task)).revision,
+      revision: (await readApp(host, path, path, task)).revision,
     })),
   );
 }
@@ -477,10 +477,10 @@ export async function listInstruments(host: Host, taskId: number) {
 // Bound filesystem concurrency independently of the number of tasks in a request.
 // A missing task or a file disappearing mid-read affects only its own directory.
 export async function listTaskViews(host: Host, ids: number[]) {
-  const lists: Record<number, Awaited<ReturnType<typeof listInstruments>>> = {};
+  const lists: Record<number, Awaited<ReturnType<typeof listApps>>> = {};
   const pending = ids.values();
   async function worker() {
-    for (const id of pending) lists[id] = await listInstruments(host, id).catch(() => []);
+    for (const id of pending) lists[id] = await listApps(host, id).catch(() => []);
   }
   await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
   return lists;
@@ -494,7 +494,7 @@ const looseName = (path: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, "");
 function viewsIn(dir: string) {
   try {
-    return readdirSync(join(dir, "instruments")).filter((name) => viewName.test(name));
+    return readdirSync(join(dir, "apps")).filter((name) => viewName.test(name));
   } catch {
     return [];
   }
@@ -504,7 +504,7 @@ function viewsIn(dir: string) {
 function viewFileAt(host: Host, path: string) {
   if (
     !viewName.test(path) ||
-    basename(dirname(path)) !== "instruments" ||
+    basename(dirname(path)) !== "apps" ||
     !statSync(path, { throwIfNoEntry: false })?.isFile()
   )
     return null;
@@ -516,7 +516,7 @@ function viewFileAt(host: Host, path: string) {
   return task ? { path, agent: null, task: task.id } : null;
 }
 
-// The directory whose instruments/ folder a place keeps: the author's own for a record, the one that holds a view's folder.
+// The directory whose apps/ folder a place keeps: the author's own for a record, the one that holds a view's folder.
 function placeDir(host: Host, from: string | null | undefined) {
   if (!from) return null;
   if (/^(entry|message):/.test(from)) {
@@ -526,18 +526,18 @@ function placeDir(host: Host, from: string | null | undefined) {
       return null;
     }
   }
-  return basename(dirname(from)) === "instruments" ? dirname(dirname(from)) : from;
+  return basename(dirname(from)) === "apps" ? dirname(dirname(from)) : from;
 }
 
 function candidatePaths(written: string, dir: string | null) {
   return isAbsolute(written)
     ? [written, ...(dir ? [join(dir, written)] : [])]
     : dir
-      ? [join(dir, written), join(dir, "instruments", written)]
+      ? [join(dir, written), join(dir, "apps", written)]
       : [];
 }
 // The view a view: or file: reference names, read from the place it was written in (a view's path, the record that
-// holds it, or a directory): a path, absolute or relative to that place or its instruments/ folder, with or without
+// holds it, or a directory): a path, absolute or relative to that place or its apps/ folder, with or without
 // its suffix; else a name in any case and spacing, looked for in the place's views, then the shared home's, then in
 // the whole workspace, where it must name one.
 export function viewNamed(host: Host, ref: string, from?: string | null) {
@@ -562,7 +562,7 @@ export function viewNamed(host: Host, ref: string, from?: string | null) {
       .flatMap((path) => viewFileAt(host, resolve(path)) ?? []),
   );
   if (atPath) return atPath;
-  const inPlace = (place: string) => viewsIn(place).map((name) => join(place, "instruments", name));
+  const inPlace = (place: string) => viewsIn(place).map((name) => join(place, "apps", name));
   const exact = viewName.test(written);
   const loose = looseName(written);
   const match = (views: string[]) => {
@@ -742,7 +742,7 @@ export async function readViewSource(
     if (source.as !== undefined && !formats.includes(source.as))
       throw new Error(`as is ${JSON.stringify(source.as)}; it is one of ${formats.join(", ")}`);
     if (!("file" in source) && !("files" in source)) {
-      if (!/\.html$/i.test(path)) throw new Error("Only an HTML instrument requests commands directly.");
+      if (!/\.html$/i.test(path)) throw new Error("Only an HTML app requests commands directly.");
       return await readCommandSource(host, () => commandHome(host, path, task, revision), path, source, signal);
     }
     const home = await viewHome(host, path, task);
@@ -828,10 +828,10 @@ const choicesOf = (spec: View) =>
   }[];
 
 async function choiceSelection(host: Host, text: string, inline: boolean, dir: string, option: string, item?: string) {
-  const result = validateInstrument(text, inline);
-  if (!result.ok) throw new Error("The instrument is not valid; nothing was recorded.");
+  const result = validateApp(text, inline);
+  if (!result.ok) throw new Error("The app is not valid; nothing was recorded.");
   const choice = choicesOf(result.spec).find((el) => el.props.options.some((o) => o.id === option));
-  if (!choice) throw new Error(`The instrument has no option ${option}; nothing was recorded.`);
+  if (!choice) throw new Error(`The app has no option ${option}; nothing was recorded.`);
   const chosen = choice.props.options.find((o) => o.id === option)!;
   const items = await itemsOf(host, result.spec, choice.props, dir);
   const asked = items?.find((i) => i.id === item);
@@ -865,7 +865,7 @@ export async function choose(
 ) {
   const { task, agent, dir, inline, text, revision: current, ref: view } = await viewAt(host, path, taskId);
   if (current !== revision)
-    throw new Error(`The instrument changed since it was loaded (now ${current}); nothing was recorded.`);
+    throw new Error(`The app changed since it was loaded (now ${current}); nothing was recorded.`);
   const { chosen, asked } = await choiceSelection(host, text, inline, dir, option, item);
   const what = asked
     ? `Chose ${chosen.label} for ${asked.label} (option ${chosen.id}, item ${asked.id})`

@@ -6,7 +6,7 @@ import "@xterm/xterm/css/xterm.css";
 import * as api from "./api.ts";
 import { clock, type TerminalInfo, type TerminalRecord, type ViewerEvent } from "./api.ts";
 import { Live } from "./facts.ts";
-import { Path } from "./instruments.tsx";
+import { Path } from "./apps.tsx";
 import { session as viewer } from "./identity.ts";
 import { go, openSplit, paths, place } from "./route.ts";
 import { ask } from "./shell.tsx";

@@ -69,7 +69,7 @@ async function launch(host: Host, view: Command, signal: AbortSignal, onStdout?:
 const failed = (error: unknown): Outcome => ({ error: (error as Error).message });
 const unwanted: Outcome = { error: "no page shows the view; nothing ran" };
 
-// A view's command, run as the view's owner in the directory that holds instruments/, with args as $1, $2…; its stdout
+// A view's command, run as the view's owner in the directory that holds apps/, with args as $1, $2…; its stdout
 // parsed as the author says, or else as JSON if it parses and as text if not. Its one record is the commands row keyed
 // by the view and source, which each run resets.
 export function runView(host: Host, view: Command & { as?: Format }, signal: AbortSignal): Promise<Outcome> {

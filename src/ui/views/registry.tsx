@@ -1,9 +1,9 @@
-// Every component's renderer, collected once. See the convention at the top of src/instruments/catalog.ts.
+// Every component's renderer, collected once. See the convention at the top of src/apps/catalog.ts.
 import { useEffect, type ReactNode } from "react";
 import type { z } from "zod";
 import type { UIElement } from "@json-render/core";
 import type { ComponentRegistry, ComponentRenderProps, EventHandle } from "@json-render/react";
-import { components, definition, families, type ComponentDef } from "../../instruments/catalog.ts";
+import { components, definition, families, type ComponentDef } from "../../apps/catalog.ts";
 import { charts } from "./chart.tsx";
 import { data } from "./data.tsx";
 import { display } from "./display.tsx";
@@ -38,7 +38,7 @@ for (const family of Object.keys(families) as (keyof typeof families)[]) {
   const expected = Object.keys(families[family]);
   const actual = Object.keys(rendererFamilies[family]);
   if (actual.length !== expected.length || actual.some((name) => !expected.includes(name)))
-    throw new Error(`Instrument renderers do not match ${family} schemas`);
+    throw new Error(`App renderers do not match ${family} schemas`);
 }
 const renderers = Object.fromEntries(
   Object.values(rendererFamilies).flatMap((family) => Object.entries(family)),
