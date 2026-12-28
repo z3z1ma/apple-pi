@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { changeTrust, instrumentTrust, type HostState, type TaskInfo } from "./api.ts";
+import { changeTrust, appTrust, type HostState, type TaskInfo } from "./api.ts";
 import { session } from "./identity.ts";
 
 type Place = HostState["views"][number];
-type Approval = Awaited<ReturnType<typeof instrumentTrust>>[number];
+type Approval = Awaited<ReturnType<typeof appTrust>>[number];
 
 // Fetch on admission even when the rail has already loaded its badges. The host stream
 // invalidates these personal records without broadcasting them to other viewers.
@@ -14,7 +14,7 @@ function useTrustRecords(state: HostState | undefined) {
   useEffect(() => {
     if (version === undefined) return;
     let active = true;
-    instrumentTrust().then(
+    appTrust().then(
       (rows) => {
         if (active) setResult({ version, records: new Map(rows.map((row) => [row.path, row])) });
       },
@@ -32,7 +32,7 @@ function useTrustRecords(state: HostState | undefined) {
     retry: () => setAttempt((n) => n + 1),
   };
 }
-export function instrumentOwner(state: HostState | undefined, agent: string | null, task: TaskInfo | null) {
+export function appOwner(state: HostState | undefined, agent: string | null, task: TaskInfo | null) {
   if (task) return JSON.stringify([task.id, task.created_by]);
   return agent ? state?.trajectories.find((t) => t.name === agent)?.id : "workspace";
 }
@@ -47,7 +47,7 @@ export function useViewTrust(
   task: TaskInfo | null,
 ) {
   const { records, pending, retry } = useTrustRecords(state);
-  const owner = instrumentOwner(state, agent, task);
+  const owner = appOwner(state, agent, task);
   const prior = records?.get(path);
   const current = prior && prior.revision === revision && prior.owner === owner ? prior : null;
   return {

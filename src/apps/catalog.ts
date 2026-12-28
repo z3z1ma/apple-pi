@@ -47,8 +47,7 @@ type Components = { [K in FamilyKey<Family>]: FamilyComponent<Family, K> };
 // The family list is the sole enumeration of schema families. Reject duplicate names rather than silently
 // overwriting a definition when two families grow a component with the same name.
 const entries = Object.values(families).flatMap((family) => Object.entries(family));
-if (new Set(entries.map(([name]) => name)).size !== entries.length)
-  throw new Error("Duplicate instrument component name");
+if (new Set(entries.map(([name]) => name)).size !== entries.length) throw new Error("Duplicate app component name");
 export const components = Object.fromEntries(entries) as Components;
 export type ComponentName = keyof typeof components;
 export const componentNames = Object.keys(components) as [ComponentName, ...ComponentName[]];

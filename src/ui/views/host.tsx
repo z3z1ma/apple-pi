@@ -1,4 +1,4 @@
-import { actions } from "../../instruments/catalog.ts";
+import { actions } from "../../apps/catalog.ts";
 import {
   Component,
   createContext,
@@ -11,8 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { getByPath, type StateModel, type UIElement } from "@json-render/core";
-import { globBase } from "../../instruments/parse.ts";
-import { statePointers, type View } from "../../instruments/validate.ts";
+import { globBase } from "../../apps/parse.ts";
+import { statePointers, type View } from "../../apps/validate.ts";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import * as api from "../api.ts";
 import type { HostState, TaskFile } from "../api.ts";
@@ -88,7 +88,7 @@ export const reads = {
   timeline: api.timeline,
   taskMessages: api.taskMessages,
   mentions: api.mentions,
-  instruments: api.instruments,
+  apps: api.apps,
   sql: api.introspect,
 };
 type Live = { state?: HostState; partials: Partials; read: typeof reads };
@@ -232,7 +232,7 @@ export function useLive<T>(
 export const useViewFile = (path: string): TaskFile | undefined => useLive(() => api.taskFile(path), path);
 
 export type Loaded = { values: Record<string, unknown>; errors: Record<string, string>; stopped: string[] };
-// The view a source belongs to: its file, the task the page shows it on, and the directory that holds instruments/.
+// The view a source belongs to: its file, the task the page shows it on, and the directory that holds apps/.
 export type SourceView = { path: string; task?: number; dir: string };
 
 // The directory a file or files source reads in, and whether everything under it counts.

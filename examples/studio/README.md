@@ -8,8 +8,8 @@ From this directory in an agent shell, install the view in a new task:
 set -euo pipefail
 apple-pi check-view studio.json
 desk=$(apple-pi task_create '{"title":"Studio"}' | jq -er '.dir')
-mkdir -p "$desk/instruments"
-cp studio.json "$desk/instruments/"
+mkdir -p "$desk/apps"
+cp studio.json "$desk/apps/"
 ```
 
 Open Studio in Tasks. The task holds the view, but its SQL reads the whole workspace. An empty history is fine. To try a single point of contact, give an agent the optional [coordinator brief](coordinator.md). It grants no extra permissions.

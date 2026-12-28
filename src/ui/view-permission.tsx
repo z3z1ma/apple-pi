@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { validateInstrument } from "../instruments/validate.ts";
+import { validateApp } from "../apps/validate.ts";
 import * as api from "./api.ts";
 import { session } from "./identity.ts";
 import { ViewComparison } from "./view-comparison.tsx";
@@ -141,13 +141,7 @@ function DirectControl(props: { access: Access; trust: Trust; manage: boolean })
           <path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" />
         </svg>
       </button>
-      <div
-        id={id}
-        popover="auto"
-        className="view-info-layer view-consent"
-        role="dialog"
-        aria-label="Instrument permissions"
-      >
+      <div id={id} popover="auto" className="view-info-layer view-consent" role="dialog" aria-label="App permissions">
         <strong>
           {fileName(path)} · {short(revision)}
         </strong>
@@ -169,7 +163,7 @@ function DirectControl(props: { access: Access; trust: Trust; manage: boolean })
 
 function commandSources(file: api.TaskFile | undefined, html: boolean) {
   if (!file?.ok || html) return [];
-  const checked = validateInstrument(file.text);
+  const checked = validateApp(file.text);
   if (!checked.ok) return [];
   return Object.entries(checked.spec.data ?? {}).filter(([, source]) => "run" in source);
 }
@@ -266,18 +260,18 @@ function SourceReview({
   if (!file) return null;
   const html = isHtml(path);
   return (
-    <div className="view-page instrument">
+    <div className="view-page app-page">
       {tabs && <header className="view-line">{tabs}</header>}
       <div className="view-check-wrap">
         <section className="view-check">
           <div className="label">
-            {html ? "HTML instrument" : "Command sources"} · {short(file.revision)}
+            {html ? "HTML app" : "Command sources"} · {short(file.revision)}
           </div>
           <h2>{fileName(path)}</h2>
           <code>{path}</code>
           <ChangeNotice trust={trust} verified={verified} />
           <p>
-            {html && "This sandboxed page can read workspace data. "}Opening this instrument can run commands as{" "}
+            {html && "This sandboxed page can read workspace data. "}Opening this app can run commands as{" "}
             <strong>{maker ?? "the workspace"}</strong> and change files without asking you.
           </p>
           {commands.map(([name, source]) => (
@@ -346,7 +340,7 @@ export function useSourceReview(access: Access) {
   const direct = ready && granted;
   if (!guarded || opened) return { permission, direct, review: null };
   const review = pending ? (
-    <div className="view-page instrument empty" role="status">
+    <div className="view-page app-page empty" role="status">
       Checking permissions…
     </div>
   ) : (

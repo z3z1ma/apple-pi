@@ -7,7 +7,7 @@ import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
 import { localOwner, session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
-import { namesView } from "../instruments/validate.ts";
+import { namesView } from "../apps/validate.ts";
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
 import "./tokens.css";
@@ -64,7 +64,7 @@ import { useQuickPanel } from "./quick-panel.ts";
 import { Nucleus } from "./nucleus/index.tsx";
 
 import { GitWorkspace } from "./git-workspace.tsx";
-import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./instruments.tsx";
+import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./apps.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout, loadLayout } from "./layout.tsx";
 import { Palette, useActivityStrip } from "./palette.tsx";
@@ -288,7 +288,7 @@ type PlaceViewProps = {
   state: HostState | undefined;
   needs: ReturnType<typeof needsOf>;
   task: HostState["tasks"][number] | undefined;
-  instrument: string | null;
+  app: string | null;
   current: string;
   retired: { id: string; retired_at: string } | undefined;
   record: api.AgentRecord | null;
@@ -303,14 +303,14 @@ function parentTitleProps(state: HostState | undefined, task: HostState["tasks"]
   const parentTitle = state?.tasks.find((t) => t.id === task.parent_id)?.title;
   return parentTitle === undefined ? {} : { parentTitle };
 }
-function renderTask(state: HostState | undefined, task: PlaceViewProps["task"], id: number, instrument: string | null) {
+function renderTask(state: HostState | undefined, task: PlaceViewProps["task"], id: number, app: string | null) {
   return task ? (
     <TaskView
       key={task.id}
       task={task}
       {...(state === undefined ? {} : { version: state })}
       {...parentTitleProps(state, task)}
-      instrument={instrument}
+      app={app}
     />
   ) : (
     state && <p className="empty">No task {id}.</p>
@@ -327,7 +327,7 @@ function renderTrajectory({
   panel,
   setChosen,
   handle,
-}: Omit<PlaceViewProps, "place" | "task" | "instrument" | "onRecipient">) {
+}: Omit<PlaceViewProps, "place" | "task" | "app" | "onRecipient">) {
   return (
     <TrajectoryView
       key={retired ? `retired:${retired.id}` : current}
@@ -429,7 +429,7 @@ function renderPlace({
   state,
   needs,
   task,
-  instrument,
+  app,
   current,
   retired,
   record,
@@ -449,7 +449,7 @@ function renderPlace({
   if (place.view === "browser") return <BrowserView key={place.id} id={place.id} onClose={() => go(paths.browsers)} />;
   if (place.view === "terminal")
     return <TerminalView key={place.id} id={place.id} onClose={() => go(paths.terminals)} onQuote={quoteTerminal} />;
-  if (place.view === "task") return renderTask(state, task, place.id, instrument);
+  if (place.view === "task") return renderTask(state, task, place.id, app);
   if (place.view === "trajectory")
     return renderTrajectory({ current, retired, record, state, needs, partials, entry, panel, setChosen, handle });
   return state ? renderSharedPlace(place, state, needs, partials, onRecipient) : null;
@@ -1029,7 +1029,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const anchor = useComposerAnchor();
   const composer = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<ComposerHandle>(null);
-  const { place: address, panel, entry, instrument } = useRoute();
+  const { place: address, panel, entry, app } = useRoute();
   // A record link can stay immutable, while the existing live record uses its current name.
   const place = resolvePlace(address, state);
   useLayoutEffect(() => {
@@ -1139,7 +1139,7 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
     state,
     needs,
     task,
-    instrument,
+    app,
     current,
     retired,
     record,

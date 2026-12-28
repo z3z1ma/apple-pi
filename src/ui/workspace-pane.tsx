@@ -8,7 +8,7 @@ import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import { openSettings } from "./settings.tsx";
 import { buffers } from "./workspace-buffers.ts";
 import * as api from "./api.ts";
-import { Workspace } from "./instruments.tsx";
+import { Workspace } from "./apps.tsx";
 import { switchProject, navigateSplit, openSide, codebaseAgent, paths, place } from "./route.ts";
 import type { HostSnapshot, PaneFrame } from "./pane.ts";
 
@@ -28,7 +28,7 @@ export function WorkspacePane(props: WorkspaceProps) {
 }
 
 // Only a direct workspace in this panel is eligible. Peer documents stay
-// mounted in hidden sections; neither those nor an instrument are candidates.
+// mounted in hidden sections; neither those nor an app are candidates.
 export function focusSplitWriting(path: string) {
   const content = document.getElementById("active-side-view");
   const frames = content?.querySelectorAll<PaneFrame>(

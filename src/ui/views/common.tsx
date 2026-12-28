@@ -4,7 +4,7 @@ import { RefChip, WorkspaceChip } from "../ref-chip.tsx";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { getByPath } from "@json-render/core";
 import { useBoundProp, useStateStore } from "@json-render/react";
-import { reference } from "../../instruments/components/display.ts";
+import { reference } from "../../apps/components/display.ts";
 import { dollars } from "../facts.ts";
 import { absolute, useView } from "./host.tsx";
 import type { ViewProps } from "./registry.tsx";

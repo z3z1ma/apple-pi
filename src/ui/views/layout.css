@@ -43,19 +43,19 @@
   > :not(.fill, .view-scroll) {
   flex: none;
 }
-.instrument:has(> .authored > .canvas > .fill) {
+.app-page:has(> .authored > .canvas > .fill) {
   display: flex;
   flex-direction: column;
   flex: 1 0 0;
   min-height: min(100%, 30rem);
 }
-.instrument > .authored:has(> .canvas > .fill) {
+.app-page > .authored:has(> .canvas > .fill) {
   display: flex;
   flex-direction: column;
   flex: none;
   min-height: 100%;
 }
-.instrument > .authored > .canvas:has(> .fill) {
+.app-page > .authored > .canvas:has(> .fill) {
   flex: 1 0 auto;
 }
 .canvas > .fill {

@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { callerScope } from "./core/operation-names.ts";
 import type { Host } from "./host.ts";
-import { proposal as validateProposal } from "./instruments/validate.ts";
-import { canPropose } from "./instruments/catalog.ts";
+import { proposal as validateProposal } from "./apps/validate.ts";
+import { canPropose } from "./apps/catalog.ts";
 import { describe } from "./operations.ts";
 import { acceptsJson, refuse } from "./server-http.ts";
 import { nearestOf } from "./store.ts";

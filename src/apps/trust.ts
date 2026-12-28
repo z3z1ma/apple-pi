@@ -26,7 +26,7 @@ export async function changeTrust(host: Host, person: string, input: unknown) {
     const home = await commandHome(host, path, trust.task, trust.revision);
     const owner = home.task ? JSON.stringify([home.task.id, home.task.created_by]) : home.agent!.id;
     if (owner !== trust.owner || before !== host.trustRevision())
-      return refuse(409, "Instrument or permissions changed. Check the current revision.");
+      return refuse(409, "App or permissions changed. Check the current revision.");
   }
   const record = trust && {
     id: randomUUID(),
@@ -35,7 +35,7 @@ export async function changeTrust(host: Host, person: string, input: unknown) {
     owner: trust.owner,
     direct: Number(trust.direct),
   };
-  const changed = host.store.instrumentTrust.replace(person, path, expected, record);
+  const changed = host.store.appTrust.replace(person, path, expected, record);
   if (!changed) return refuse(409, "Trust changed elsewhere. Check the current permission.");
   host.trustChanged();
   return { record };

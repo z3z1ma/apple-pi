@@ -3,8 +3,8 @@
   "entry": [
     "src/cli.ts",
     "src/browser-agent-cli.ts",
-    "src/instruments/check.ts",
-    "src/instruments/preview.ts",
+    "src/apps/check.ts",
+    "src/apps/preview.ts",
     "src/network-cli.ts",
     "src/pair-cli.ts",
     "src/network-hub.ts",

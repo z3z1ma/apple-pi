@@ -1,7 +1,7 @@
 // Standalone authoring entry. Only the offline preview driver serves it. No sign in, preferences,
 // workspace shell or operation handlers. The driver supplies app.css and intercepts every request.
 import { createRoot } from "react-dom/client";
-import { Framed, InlineView } from "./instruments.tsx";
+import { Framed, InlineView } from "./apps.tsx";
 import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
 import { HtmlFrame } from "./views/evidence.tsx";
@@ -22,7 +22,7 @@ const html = isHtml(path);
 createRoot(document.getElementById("root")!).render(
   <InlineRenderer.Provider value={InlineView}>
     <ViewRegistry.Provider value={registry}>
-      <div className={html ? "view-page instrument whole" : "view-page instrument"}>
+      <div className={html ? "view-page app-page whole" : "view-page app-page"}>
         {html ? (
           <div className="authored">
             <HtmlFrame title={path} html={text} view={{ path, revision, dir, owner: null, direct: false }} />

@@ -33,10 +33,10 @@ export const evidence = {
       follow: z.boolean().optional(),
     }),
     description:
-      "A file in the task directory as numbered, colored lines, read again as it changes. The human finds, picks lines to comment on or attach. annotations are your notes: under line, or under the human's comment with re set to the exact reference it carried. filter, a regular expression, keeps matching lines with their true numbers. follow keeps a growing file's end in view: for a background command, redirect its output under instruments/ (cmd > instruments/logs/run.log 2>&1) and show that file.",
+      "A file in the task directory as numbered, colored lines, read again as it changes. The human finds, picks lines to comment on or attach. annotations are your notes: under line, or under the human's comment with re set to the exact reference it carried. filter, a regular expression, keeps matching lines with their true numbers. follow keeps a growing file's end in view: for a background command, redirect its output under apps/ (cmd > apps/logs/run.log 2>&1) and show that file.",
     example: {
       type: "Code",
-      props: { path: "instruments/logs/run.log", filter: { $state: "/pattern" }, follow: true },
+      props: { path: "apps/logs/run.log", filter: { $state: "/pattern" }, follow: true },
     },
   },
   Log: {

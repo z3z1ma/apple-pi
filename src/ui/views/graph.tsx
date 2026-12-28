@@ -1,7 +1,7 @@
 // Graph: nodes in layers by longest path from the sources, ordered by the mean position of their neighbours, edges
 // drawn after the page has laid the nodes out, and each edge's label placed on its edge where no other label is.
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { display as schemas } from "../../instruments/components/display.ts";
+import type { display as schemas } from "../../apps/components/display.ts";
 import { StatusMark } from "./common.tsx";
 import { useAgents, useView } from "./host.tsx";
 import type { Renderers } from "./registry.tsx";

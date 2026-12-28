@@ -14,7 +14,7 @@ import {
 import type { UIElement } from "@json-render/core";
 import { useBoundProp } from "@json-render/react";
 import { createPortal } from "react-dom";
-import type { layout as schemas } from "../../instruments/components/layout.ts";
+import type { layout as schemas } from "../../apps/components/layout.ts";
 import { Kbd as Keys } from "../keys.tsx";
 import { InlineViewNumber, ReadingPlace } from "../reading-place.ts";
 import { Words } from "../words.tsx";

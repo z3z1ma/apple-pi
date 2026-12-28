@@ -1,7 +1,7 @@
 import { validateElicitationAnswer, type ElicitationAnswer, type ElicitationSpec } from "../core/elicitation.ts";
 import { frameTheme, isolatedHead, postFrame, watchFrameTheme } from "./views/kit.ts";
 
-// No instrument shim, workspace reads, operations, or host event stream. A private port also
+// No app shim, workspace reads, operations, or host event stream. A private port also
 // prevents a subsequent navigation in the same WindowProxy from receiving a shared draft.
 // Snapshot synchronously but coalesce rapid slider/registration changes before they cross
 // the port. Only the latest candidate can be compared, never a queue of stale proposals.

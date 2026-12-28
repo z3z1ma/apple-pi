@@ -12,7 +12,7 @@ Read this example from the outside in. Both panes have quiet edges and stable co
 | --- | --- | --- |
 | Environment | Pane boundaries, navigation, identity, focus, selection, keyboard paths, escape and return | Change shared behavior at its source, not in one pane. |
 | Working surfaces | How to find the subject, what changed, who needs you and where the evidence lives | A [record](media/chat.png) reads in sequence; a [code workspace](media/codebase.png) keeps parallel context. Don't give them the same layout. |
-| Invented software | Clear ownership, legible controls, safe boundaries, honest data and a way back | The representation. Use native views when they fit. A simulation, type specimen or spatial instrument can own its typography, palette and interaction model. |
+| Invented software | Clear ownership, legible controls, safe boundaries, honest data and a way back | The representation. Use native views when they fit. A simulation, type specimen or spatial app can own its typography, palette and interaction model. |
 
 Start with the human action. If the question is “when did this change?”, put the change in time and let the reader inspect the event. Don't add a dashboard just to give a number a home. Prefer a useful view in the answer to a new permanent destination.
 
@@ -45,7 +45,7 @@ draft=$(mktemp -d)
 node scripts/build-design.mjs > "$draft/Design.html"
 ```
 
-Open the file in a browser or copy it into your own Apple Pi `instruments/` directory. Rebuild after source changes. The [reference](src/ui/design-reference.tsx) embeds real marks, base styles, fonts and the usage overview, not a host session. Its controls, sample rows and inspector are local. No workspace reads or writes.
+Open the file in a browser or copy it into your own Apple Pi `apps/` directory. Rebuild after source changes. The [reference](src/ui/design-reference.tsx) embeds real marks, base styles, fonts and the usage overview, not a host session. Its controls, sample rows and inspector are local. No workspace reads or writes.
 
 Try **480px → Compare spacing → Stress**. Which label wraps first? Is the saved height worth the tighter grouping? Tab between the marks, switch metrics and use Shift + arrows in the chart. The study changes three spacing steps locally; it isn't a second theme. Compare the result with the actual surface before changing shared defaults.
 

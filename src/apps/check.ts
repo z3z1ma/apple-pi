@@ -3,20 +3,20 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runtimeCommand } from "../layout.ts";
-import { templateWarnings, validateInstrument, viewsOpened } from "./validate.ts";
+import { templateWarnings, validateApp, viewsOpened } from "./validate.ts";
 
 const args = process.argv.slice(2);
 const inline = args.includes("--inline");
 const [path] = args.filter((arg) => arg !== "--inline");
 if (!path) {
-  console.error(`usage: ${runtimeCommand("instruments/check")} [--inline] <view.json>`);
+  console.error(`usage: ${runtimeCommand("apps/check")} [--inline] <view.json>`);
   process.exit(2);
 }
 if (path.endsWith(".html")) {
   console.log(`${path}: an HTML page is shown as written`);
   process.exit(0);
 }
-const result = validateInstrument(readFileSync(path, "utf8"), inline);
+const result = validateApp(readFileSync(path, "utf8"), inline);
 const { APPLE_PI_URL: host, APPLE_PI_TOKEN: token } = process.env;
 const errors = result.ok ? [] : result.errors;
 if (result.ok && host)

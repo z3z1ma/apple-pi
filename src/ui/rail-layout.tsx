@@ -112,7 +112,7 @@ export function useRailHandles<T>(group: string, rows: readonly T[], id: (item: 
   return drag;
 }
 
-const sections: Section[] = ["instruments", "needs", "agents", "machine"];
+const sections: Section[] = ["apps", "needs", "agents", "machine"];
 export function useSections(view: string) {
   // A personal drag order wins over the contextual starting point.
   const first =
@@ -122,27 +122,25 @@ export function useSections(view: string) {
         ? "agents"
         : view === "terminal" || view === "browser"
           ? "machine"
-          : "instruments";
+          : "apps";
   return useRailList<Section>("sections", [first, ...sections.filter((s) => s !== first)], (id) => id);
 }
-export const FoldUnpinnedInstruments = createContext(false);
+export const FoldUnpinnedApps = createContext(false);
 export const Sections = createContext<ReturnType<typeof useSections> | null>(null);
 export function useSection(section: Section) {
   const preferences = useLayout();
-  const initialFold = useContext(FoldUnpinnedInstruments);
-  const expanded = preferences.stored
-    ? !preferences.folded.includes(section)
-    : !(section === "instruments" && initialFold);
+  const initialFold = useContext(FoldUnpinnedApps);
+  const expanded = preferences.stored ? !preferences.folded.includes(section) : !(section === "apps" && initialFold);
   function setExpanded(open: boolean) {
     const layout = decode(read());
-    if (!preferences.stored && initialFold && section !== "instruments") layout.folded.push("instruments");
+    if (!preferences.stored && initialFold && section !== "apps") layout.folded.push("apps");
     layout.folded = layout.folded.filter((s) => s !== section);
     if (!open) layout.folded.push(section);
     save(layout);
   }
   return { expanded, setExpanded };
 }
-const labels = { instruments: "Instruments", needs: "Needs you", agents: "Agents", machine: "Machine" };
+const labels = { apps: "Apps", needs: "Needs you", agents: "Agents", machine: "Machine" };
 export function SectionToggle({ section, children }: { section: Section; children?: ReactNode }) {
   const list = useContext(Sections)!;
   const { expanded, setExpanded } = useSection(section);

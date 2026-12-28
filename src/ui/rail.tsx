@@ -58,7 +58,7 @@ import { DescendantActions } from "./descendant-actions.tsx";
 import { AgentMenuItems, AgentMenuTrigger, agentContextMenu, agentMenuKey } from "./agent-menu.tsx";
 import { AgentLibrary, agentFilterWords } from "./agent-library.tsx";
 import {
-  FoldUnpinnedInstruments,
+  FoldUnpinnedApps,
   Sections,
   SectionToggle,
   useSection,
@@ -111,7 +111,7 @@ import {
   Mark,
   PinGlyph,
 } from "./marks.tsx";
-import { openPlace } from "./instruments.tsx";
+import { openPlace } from "./apps.tsx";
 import { PlacesNav, RailPlaceLibrary } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -2301,7 +2301,7 @@ function Navigation({
         .map((id) => (
           <Fragment key={id}>{links[id]}</Fragment>
         ))}
-      {shortcuts.instruments}
+      {shortcuts.apps}
       {shortcuts.add}
       {links.split}
       <DesktopUpdate />
@@ -2337,7 +2337,7 @@ function agentDestination(last: Place | undefined, model: RailModel, directory: 
   return peer && paths.remote(`${peer.id}/${peer.agents[0]!.id}`);
 }
 
-function instrumentDestination(last: Place | undefined, views: HostState["views"]) {
+function appDestination(last: Place | undefined, views: HostState["views"]) {
   const previous =
     last?.view === "place"
       ? views.find((v) => paths.place(v.agent, v.path) === paths.place(last.agent, last.name))
@@ -2352,11 +2352,11 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number)
   const agents = useSection("agents");
   const directory = useDirectory();
   const lastAgent = useRef<Place | undefined>(undefined);
-  const lastInstrument = useRef<Place | undefined>(undefined);
+  const lastApp = useRef<Place | undefined>(undefined);
   const current = defaultNavigator(place.view);
   useLayoutEffect(() => {
     if (current === "agents") lastAgent.current = place;
-    if (current === "place") lastInstrument.current = place;
+    if (current === "place") lastApp.current = place;
   }, [current, place]);
   function createAgent() {
     const start = () => startAgentIn({ suggested });
@@ -2371,9 +2371,9 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number)
     if (!agents.expanded) agents.setExpanded(true);
     if (target !== location.pathname) go(target);
   }
-  function visitInstruments() {
+  function visitApps() {
     openRail();
-    const target = instrumentDestination(lastInstrument.current, state?.views ?? []);
+    const target = appDestination(lastApp.current, state?.views ?? []);
     if (target && paths.place(target.agent, target.path) !== location.pathname) openPlace(target.agent, target.path);
   }
   return {
@@ -2417,17 +2417,17 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number)
         </button>
       </div>
     ),
-    instruments: (
+    apps: (
       <div className="rail-jump">
         {" "}
         {state && (state.views.length > 0 || viewer()?.person.role === "owner") && (
           <button
-            className="row go browse-instruments"
-            title="Instruments"
-            aria-label="Instruments"
+            className="row go browse-apps"
+            title="Apps"
+            aria-label="Apps"
             aria-current={current === "place"}
             popoverTarget={state.views.length ? undefined : "places-more"}
-            onClick={state.views.length ? visitInstruments : undefined}
+            onClick={state.views.length ? visitApps : undefined}
           >
             <svg viewBox="0 0 18 18">
               <rect x="2" y="2" width="14" height="14" rx="2" />
@@ -2452,7 +2452,7 @@ type RailProps = {
 };
 function railContent({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
   return {
-    instruments: <PlacesNav dismiss={toggleRail} />,
+    apps: <PlacesNav dismiss={toggleRail} />,
     needs: state && <NeedsYou state={state} needs={needs} />,
     agents: (
       <section className="roster" data-busy-workspace={(model?.tree.shown.length ?? 0) > 9 || undefined}>
@@ -2591,7 +2591,7 @@ function WorkspaceRail({ state, place, needs }: RailInputs) {
   const model =
     state && tiers ? { state, tiers, tree: agentTree(state, needs, place, tiers, folds, terms, order, status) } : null;
   return (
-    <FoldUnpinnedInstruments.Provider value={place.view !== "place" && !state?.views.some((view) => view.pinned)}>
+    <FoldUnpinnedApps.Provider value={place.view !== "place" && !state?.views.some((view) => view.pinned)}>
       <RailDrawer
         compact={compact}
         state={state}
@@ -2602,7 +2602,7 @@ function WorkspaceRail({ state, place, needs }: RailInputs) {
         setFilter={setFilter}
         setOpen={setOpen}
       />
-    </FoldUnpinnedInstruments.Provider>
+    </FoldUnpinnedApps.Provider>
   );
 }
 

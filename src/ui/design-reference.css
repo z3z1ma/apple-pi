@@ -1,4 +1,4 @@
-/* The HTML instrument kit sizes bare buttons as fields. Restore intrinsic sizing
+/* The HTML app kit sizes bare buttons as fields. Restore intrinsic sizing
    for the specimen so that, e.g., a chart column stretches to its plot. */
 :where(button) {
   height: auto;

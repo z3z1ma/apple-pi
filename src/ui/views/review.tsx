@@ -2,7 +2,7 @@ import "./review.css";
 import { useContext, useState, type CSSProperties } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { z } from "zod";
-import type { review as schemas } from "../../instruments/components/review.ts";
+import type { review as schemas } from "../../apps/components/review.ts";
 import { When } from "../shell.tsx";
 import { Output } from "../trajectory.tsx";
 import { RefChip } from "../words.tsx";

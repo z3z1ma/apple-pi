@@ -7,7 +7,7 @@ import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent
 import { parseReference } from "../references.ts";
 import * as api from "./api.ts";
 import { type HostState, type MessageRecord, type StoredEntry, type TaskFile } from "./api.ts";
-import { isImage, Linked, RefChip, Path, Workspace } from "./instruments.tsx";
+import { isImage, Linked, RefChip, Path, Workspace } from "./apps.tsx";
 import { go, openCodebaseFile, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { blocksText, Output } from "./trajectory.tsx";

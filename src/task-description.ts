@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { revisionOf } from "./instruments/files.ts";
-import { parse as parseText } from "./instruments/parse.ts";
+import { revisionOf } from "./apps/files.ts";
+import { parse as parseText } from "./apps/parse.ts";
 import type { Task } from "./store.ts";
 
 export const lineCount = (text: string) => (text ? text.replace(/\n$/, "").split("\n").length : 0);

@@ -102,9 +102,9 @@ function parse(value: string): Parsed {
   return { kind: "other" };
 }
 
-// A file directly in a task's instruments/ folder is a view: it opens as the view, not as its source.
+// A file directly in a task's apps/ folder is a view: it opens as the view, not as its source.
 const viewOf = (parsed: Parsed) =>
-  parsed.kind === "file" && /\/instruments\/[^/]+\.(json|html)$/.test(parsed.path) ? parsed.path : null;
+  parsed.kind === "file" && /\/apps\/[^/]+\.(json|html)$/.test(parsed.path) ? parsed.path : null;
 
 const span = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}-${to}`);
 

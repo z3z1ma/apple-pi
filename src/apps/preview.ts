@@ -26,7 +26,7 @@ if (
   !widths.every((w) => Number.isInteger(w) && w >= 240 && w <= 3840)
 ) {
   console.error(
-    `usage: ${runtimeCommand("instruments/preview")} <view.json|view.html> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]`,
+    `usage: ${runtimeCommand("apps/preview")} <view.json|view.html> <new-directory> [--fixture file.json] [--width 240..3840] [--theme light|dark]`,
   );
   process.exit(2);
 }
@@ -35,7 +35,7 @@ if (!existsSync(bundle))
   throw new Error("Missing preview UI. Build the interface (npm run build) or reinstall Apple Pi.");
 const text = await readFile(input, "utf8");
 const revision = "sha256:" + createHash("sha256").update(text).digest("hex");
-const view = { path: `/preview/instruments/${basename(input)}`, revision, text };
+const view = { path: `/preview/apps/${basename(input)}`, revision, text };
 const html = /\.html$/i.test(input);
 const fixture: { data?: Record<string, unknown>; files?: Record<string, unknown> } = values.fixture
   ? JSON.parse(await readFile(values.fixture, "utf8"))

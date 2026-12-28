@@ -6,7 +6,7 @@
 
 ## Add the desk
 
-On the host, open **Instruments → App library → GitHub Reviews**, choose a data source, then choose **Add** and review the confirmation. Choose **Open** to inspect and trust the instrument separately. After that, find **Reviews** in shared Instruments. The page needs Apple Pi; it doesn't run as a standalone website.
+On the host, open **Apps → App library → GitHub Reviews**, choose a data source, then choose **Add** and review the confirmation. Choose **Open** to inspect and trust the app separately. After that, find **Reviews** in shared Apps. The page needs Apple Pi; it doesn't run as a standalone website.
 
 All modes need `node` (Node.js 26 or newer) on the host PATH. Pick one:
 
@@ -38,7 +38,7 @@ The app library installs an independent copy under the shared home. No checkout 
 
 | Path | Purpose |
 | --- | --- |
-| `instruments/Reviews.html` | Sandboxed instrument. Reads the snapshot and looks up matching agent conversations. |
+| `apps/Reviews.html` | Sandboxed app. Reads the snapshot and looks up matching agent conversations. |
 | `services/github-reviews` | Live mode only. Host-managed polling process. |
 | `github-reviews/` | Local script `desk.mjs`, snapshot and triage in `desk.json`, and the writer lock. |
 

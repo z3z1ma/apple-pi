@@ -9,7 +9,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import type { data as schemas } from "../../instruments/components/data.ts";
+import type { data as schemas } from "../../apps/components/data.ts";
 import {
   DataFilter,
   field,

@@ -290,7 +290,7 @@ export function choiceOptions(spec: Spec): Option[] {
 }
 
 // Whether a reference names a view: view:<name or path>, or file: of a view file.
-export const namesView = (ref: string) => /^(view:|file:.*\/instruments\/[^/]+\.(json|html)\b)/i.test(ref);
+export const namesView = (ref: string) => /^(view:|file:.*\/apps\/[^/]+\.(json|html)\b)/i.test(ref);
 
 // Each open action whose reference is written out and names a view, with where it is in the spec.
 export const viewsOpened = (spec: Spec) =>
@@ -307,7 +307,7 @@ export type Validated = { ok: true; spec: View } | { ok: false; errors: string[]
 
 // Agent-authored input of any shape or depth becomes a result, never a throw. An inline view, written in a message, is
 // frozen: it reads nothing live.
-export function validateInstrument(text: string, inline = false): Validated {
+export function validateApp(text: string, inline = false): Validated {
   try {
     return check(text, inline);
   } catch (error) {

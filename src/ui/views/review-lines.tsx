@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import type { z } from "zod";
-import type { lineNote } from "../../instruments/components/review.ts";
+import type { lineNote } from "../../apps/components/review.ts";
 import { copyEvidence } from "../evidence-menu.tsx";
 import { KEYS, Kbd } from "../keys.tsx";
 import { agentStyle, HumanMark, Mark } from "../marks.tsx";

@@ -22,5 +22,5 @@ import "./views/data.css";
 import "./tasks.css";
 import "./timeline.css";
 import "./views/views.css";
-import "./instruments.css";
+import "./apps.css";
 import "./shell.css";

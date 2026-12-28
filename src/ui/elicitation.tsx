@@ -1,6 +1,6 @@
 import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 // The host owns the schema and final validation. Inputs hold typed values locally, never infer an answer from prose.
-import { viewBlocks } from "../instruments/validate.ts";
+import { viewBlocks } from "../apps/validate.ts";
 import { DecisionStudio } from "./decision-studio.tsx";
 import { DecisionVoices } from "./decision-voices.tsx";
 import { DecisionReview, type Review } from "./decision-review.tsx";
@@ -17,7 +17,7 @@ import { displayElicitationValue } from "./elicitation-value.ts";
 import { DecisionNotice, useDecisionWrite } from "./decision-write.tsx";
 import { Live } from "./facts.ts";
 import { ReplyDraft } from "./views/decision-context.ts";
-import { RefChip, Linked } from "./instruments.tsx";
+import { RefChip, Linked } from "./apps.tsx";
 import { focusQuestion } from "./decision-outline.tsx";
 import "./elicitation.css";
 

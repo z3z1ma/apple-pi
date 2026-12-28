@@ -136,7 +136,7 @@ import {
 export { text, blocksText } from "./record-facts.ts";
 import { Output, lineOf, type LineSelection, type Selecting, type End } from "./output.tsx";
 export { Output, type LineSelection } from "./output.tsx";
-import { FocusViews, Path, Workspace } from "./instruments.tsx";
+import { FocusViews, Path, Workspace } from "./apps.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { Kbd, KEYS, pickedLines, sideTabKey, typing } from "./keys.tsx";
 import { inspectable } from "./ref-chip.tsx";
@@ -153,7 +153,7 @@ import { changeDepth } from "./nucleus/depth.ts";
 import { Icon, outside } from "./nucleus/controls.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
-import { viewBlocks } from "../instruments/validate.ts";
+import { viewBlocks } from "../apps/validate.ts";
 import { NetworkEvidence } from "./network-evidence.tsx";
 import { Picture, Pictures, SentAttachments } from "./record-attachments.tsx";
 import "./record.css";

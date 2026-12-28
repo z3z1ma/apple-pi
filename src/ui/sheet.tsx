@@ -16,7 +16,7 @@ import { type HostState } from "./api.ts";
 import { deferNeed, useDeferredNeeds, type Need } from "./attention.ts";
 import { ask } from "./controls.tsx";
 import { Live } from "./facts.ts";
-import { Workspace } from "./instruments.tsx";
+import { Workspace } from "./apps.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";

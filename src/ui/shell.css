@@ -69,7 +69,7 @@
   display: none;
 }
 
-/* ---------- host bar: instrument cells of fixed width, so nothing moves as values change ---------- */
+/* ---------- host bar: app cells of fixed width, so nothing moves as values change ---------- */
 .hostbar {
   display: flex;
   align-items: center;
@@ -393,7 +393,7 @@
 .gauge.none i {
   background: var(--hatch);
 }
-/* The budget control uses the same segmented instrument face as its trigger. */
+/* The budget control uses the same segmented app face as its trigger. */
 #bash-budget .bash-reading,
 #bash-budget .bash-scale {
   display: flex;

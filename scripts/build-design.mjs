@@ -1,4 +1,4 @@
-// Build an offline instrument from this checkout, without touching dist/ or starting a host.
+// Build an offline app from this checkout, without touching dist/ or starting a host.
 import { build } from "esbuild";
 const { outputFiles } = await build({
   absWorkingDir: import.meta.dirname,

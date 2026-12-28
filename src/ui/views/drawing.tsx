@@ -2,7 +2,7 @@
 // interface's type and colours, in a view or as a fenced block in any Markdown. Each library loads on first use, and a
 // block draws once it is on screen, again only when its source, the theme or (for a plot) its width changes.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { drawing as schemas } from "../../instruments/components/drawing.ts";
+import type { drawing as schemas } from "../../apps/components/drawing.ts";
 import { tint } from "../marks.tsx";
 import { useCarried, useWidth } from "./common.tsx";
 import { useColorPalette, useTheme, useView } from "./host.tsx";
@@ -263,7 +263,7 @@ function picture(source: string, look: Look) {
     .join(";")};--f-sans:${sans};--f-mono:${mono};color:${look.fg};fill:currentColor;font-family:${sans}}`;
   doc.documentElement.prepend(style);
   const image = new Image();
-  // A viewBox gives a ratio but no intrinsic size. Don't stretch a small sketch across a wide instrument.
+  // A viewBox gives a ratio but no intrinsic size. Don't stretch a small sketch across a wide app.
   const root = doc.querySelector("svg")!;
   if (!root.hasAttribute("width") && !root.hasAttribute("height") && root.hasAttribute("viewBox")) {
     const { width, height } = root.viewBox.baseVal;

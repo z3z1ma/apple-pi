@@ -22,12 +22,12 @@ import { refuse } from "../server-http.ts";
 import { WORKSPACE } from "../store.ts";
 import { revisionOf, viewHome } from "./files.ts";
 import { captureVersion, readVersion, taskOwner, versionLimitBytes } from "./history.ts";
-import { validateInstrument } from "./validate.ts";
+import { validateApp } from "./validate.ts";
 
-type Instrument = { path: string; task?: number | undefined; revision: string; owner: string };
-const changed = () => refuse(409, "The instrument or its owner changed. Review the current file and try again.");
+type App = { path: string; task?: number | undefined; revision: string; owner: string };
+const changed = () => refuse(409, "The app or its owner changed. Review the current file and try again.");
 
-function ownerDirectory(host: Host, { task, owner }: Instrument) {
+function ownerDirectory(host: Host, { task, owner }: App) {
   if (task !== undefined) {
     const current = host.store.task(task);
     if (current.status === "closed" || taskOwner(current) !== owner) return changed();
@@ -40,16 +40,16 @@ function ownerDirectory(host: Host, { task, owner }: Instrument) {
 }
 
 // Require the exact library name, not another path through which the file can be read.
-function checkPath(host: Host, instrument: Instrument, real: string) {
-  const dir = ownerDirectory(host, instrument);
-  const { path } = instrument;
+function checkPath(host: Host, app: App, real: string) {
+  const dir = ownerDirectory(host, app);
+  const { path } = app;
   const name = basename(path);
-  if (path !== join(dir, "instruments", name) || !/\.(json|html)$/.test(name)) changed();
+  if (path !== join(dir, "apps", name) || !/\.(json|html)$/.test(name)) changed();
   if (!lstatSync(dir).isDirectory() || !lstatSync(dirname(path)).isDirectory()) changed();
   const root = dir.startsWith(host.stateDir + sep)
     ? join(realpathSync(host.stateDir), dir.slice(host.stateDir.length))
     : realpathSync(dir);
-  if (real !== join(root, "instruments", name) || realpathSync(path) !== real) changed();
+  if (real !== join(root, "apps", name) || realpathSync(path) !== real) changed();
 }
 
 function unchanged(path: string, info: Stats) {
@@ -66,7 +66,7 @@ function unchanged(path: string, info: Stats) {
 }
 
 function limit(size: number) {
-  if (size > versionLimitBytes) refuse(413, "This instrument is too large for version history.");
+  if (size > versionLimitBytes) refuse(413, "This app is too large for version history.");
 }
 
 function snapshot(path: string, revision: string) {
@@ -85,16 +85,16 @@ function snapshot(path: string, revision: string) {
   }
 }
 
-async function current(host: Host, instrument: Instrument) {
-  const { path, task, owner, revision } = instrument;
+async function current(host: Host, app: App) {
+  const { path, task, owner, revision } = app;
   const home = await viewHome(host, path, task).catch(changed);
   if (home.task?.id !== task || (home.agent && home.agent.id !== owner)) return changed();
-  checkPath(host, instrument, home.real);
+  checkPath(host, app, home.real);
   return { ...snapshot(path, revision), real: home.real };
 }
 
-export async function checkInstrument(host: Host, instrument: Instrument) {
-  return (await current(host, instrument)).bytes;
+export async function checkApp(host: Host, app: App) {
+  return (await current(host, app)).bytes;
 }
 
 function stage(fd: number, bytes: Buffer, mode: number) {
@@ -112,12 +112,12 @@ function stage(fd: number, bytes: Buffer, mode: number) {
 // replacement. As in Codebase, POSIX rename isn't a CAS against independent editors.
 function replace(
   host: Host,
-  instrument: Instrument,
+  app: App,
   prior: Awaited<ReturnType<typeof current>>,
   bytes: Buffer,
   beforeRename?: () => void,
 ) {
-  const { path, owner, task } = instrument;
+  const { path, owner, task } = app;
   const temp = join(dirname(path), `.publish-${randomUUID()}`);
   accessSync(path, constants.W_OK);
   const fd = openSync(temp, "wx", 0o600);
@@ -126,11 +126,11 @@ function replace(
   try {
     const staged = stage(fd, bytes, prior.info.mode);
     beforeRename?.();
-    checkPath(host, instrument, prior.real);
+    checkPath(host, app, prior.real);
     unchanged(path, prior.info);
-    snapshot(path, instrument.revision);
+    snapshot(path, app.revision);
     // Commit this first: even a crash immediately after rename must not restore a grant.
-    host.store.instrumentTrust.clear(path);
+    host.store.appTrust.clear(path);
     cleared = true;
     unchanged(temp, staged);
     unchanged(path, prior.info);
@@ -139,39 +139,39 @@ function replace(
     try {
       captureVersion(host, path, owner, bytes);
     } catch {
-      refuse(500, "The instrument was updated, but recording the new version failed. Reopen history to retry.");
+      refuse(500, "The app was updated, but recording the new version failed. Reopen history to retry.");
     }
   } finally {
     if (cleared) {
       host.trustChanged();
-      if (task === undefined) host.refreshInstrument(owner, basename(path));
+      if (task === undefined) host.refreshApp(owner, basename(path));
     }
     if (!installed) rmSync(temp, { force: true });
   }
 }
 
-async function install(host: Host, instrument: Instrument, next: () => Buffer, beforeRename?: () => void) {
-  const prior = await current(host, instrument);
+async function install(host: Host, app: App, next: () => Buffer, beforeRename?: () => void) {
+  const prior = await current(host, app);
   const bytes = next();
   const revision = revisionOf(bytes);
-  if (revision === instrument.revision) return refuse(409, "This version is already current.");
-  captureVersion(host, instrument.path, instrument.owner, prior.bytes);
-  replace(host, instrument, prior, bytes, beforeRename);
+  if (revision === app.revision) return refuse(409, "This version is already current.");
+  captureVersion(host, app.path, app.owner, prior.bytes);
+  replace(host, app, prior, bytes, beforeRename);
   return { revision };
 }
 
-export function publish(host: Host, instrument: Instrument, bytes: Buffer, beforeRename?: () => void) {
+export function publish(host: Host, app: App, bytes: Buffer, beforeRename?: () => void) {
   return install(
     host,
-    instrument,
+    app,
     () => {
       limit(bytes.length);
       if (!isUtf8(bytes)) return refuse(400, "Drafts must contain UTF-8 text.");
       const text = bytes.toString("utf8");
-      if (instrument.path.endsWith(".html")) {
+      if (app.path.endsWith(".html")) {
         if (!text.trim()) return refuse(400, "Cannot publish an empty HTML page.");
       } else {
-        const result = validateInstrument(text);
+        const result = validateApp(text);
         if (!result.ok) return refuse(400, result.errors.join("\n"));
       }
       return bytes;
@@ -180,6 +180,6 @@ export function publish(host: Host, instrument: Instrument, bytes: Buffer, befor
   );
 }
 
-export function rollback(host: Host, instrument: Instrument, target: string) {
-  return install(host, instrument, () => readVersion(host, instrument.path, instrument.owner, target));
+export function rollback(host: Host, app: App, target: string) {
+  return install(host, app, () => readVersion(host, app.path, app.owner, target));
 }

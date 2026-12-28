@@ -14,7 +14,7 @@ import {
 } from "./files.ts";
 import { globBase } from "./parse.ts";
 import { runView, streamView, type Outcome } from "./run.ts";
-import { validateInstrument, type Source, type View } from "./validate.ts";
+import { validateApp, type Source, type View } from "./validate.ts";
 
 import { argument, bind, query } from "./source-values.ts";
 
@@ -244,7 +244,7 @@ export async function showViews(
       const home = await viewHome(host, path, task);
       const bytes = await readFile(home.real);
       if (revisionOf(bytes) !== revision) continue;
-      const result = validateInstrument(bytes.toString("utf8"));
+      const result = validateApp(bytes.toString("utf8"));
       if (result.ok)
         shown.push({
           view,

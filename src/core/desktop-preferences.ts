@@ -33,7 +33,7 @@ export const deferredNeeds = z.record(
 );
 const fingerprint = z.string().regex(/^[0-9a-f]{16}$/);
 export const railLayout = z.strictObject({
-  folded: z.array(z.enum(["instruments", "needs", "agents", "machine"])),
+  folded: z.array(z.enum(["apps", "needs", "agents", "machine"])),
   order: z.record(fingerprint, z.array(fingerprint)),
 });
 export const nucleusPreference = z.strictObject({

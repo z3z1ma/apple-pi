@@ -1,4 +1,4 @@
-// A built-in page is just an opt-in copy into shared/instruments. The one app
+// A built-in page is just an opt-in copy into shared/apps. The one app
 // with a collector has its own setup code; no hooks run from installed files.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -37,7 +37,7 @@ export type LibraryApp = {
   actions: AppChange["action"][];
 };
 const digest = (value: unknown) => revisionOf(Buffer.from(JSON.stringify(value)));
-const location = (host: Host, id: Id) => join(host.sharedRoot, "instruments", catalog[id].file);
+const location = (host: Host, id: Id) => join(host.sharedRoot, "apps", catalog[id].file);
 function installation(host: Host, id: Id) {
   const row = historyDb(host).prepare("SELECT epoch,receipt FROM app_installs WHERE id=?").get(id);
   return { epoch: row?.epoch ?? 0, saved: row?.receipt ? receipt.parse(JSON.parse(String(row.receipt))) : null };
@@ -96,7 +96,7 @@ function inspect(host: Host, app: Bundle) {
         item.service = host.store.extensionFiles().find((f) => f.path === desk.command)?.state ?? null;
       }
     }
-    directory(join(host.sharedRoot, "instruments"));
+    directory(join(host.sharedRoot, "apps"));
     if (saved) inspectCopy(app, item, saved);
     else available(app, item);
   } catch (error) {
@@ -146,7 +146,7 @@ async function prepare(app: Bundle, request: AppChange, signal: AbortSignal) {
         "INSERT INTO app_installs(id,receipt) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET receipt=excluded.receipt",
       )
       .run(app.id, JSON.stringify(next));
-    host.store.instrumentTrust.clear(app.path);
+    host.store.appTrust.clear(app.path);
     desk?.install(generation);
     publish(app.path, generation, app.view);
     desk?.start(generation);
@@ -158,7 +158,7 @@ function remove(host: Host, app: Bundle, action: AppChange["action"]) {
   else {
     if (r.desk) app.desk!.stop(r.desk, r.generation);
     if (action === "stop") return;
-    host.store.instrumentTrust.clear(app.path);
+    host.store.appTrust.clear(app.path);
     unregister(app.path, r.generation, r.view);
     if (r.desk && app.desk!.remove(r.desk, r.generation)) return;
   }
@@ -182,7 +182,7 @@ export async function changeApp(host: Host, body: unknown, signal: AbortSignal) 
       else remove(host, app, request.action);
     } finally {
       host.trustChanged();
-      host.refreshInstrument(WORKSPACE, catalog[app.id].file);
+      host.refreshApp(WORKSPACE, catalog[app.id].file);
       if (app.desk) await host.refreshSharedService(app.desk.command);
     }
     return appLibrary(host);

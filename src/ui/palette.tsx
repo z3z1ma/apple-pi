@@ -20,7 +20,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import * as api from "./api.ts";
-import type { HostState, Instrument } from "./api.ts";
+import type { HostState, App } from "./api.ts";
 import { isArchived, openNeeds, useTiers, type Need, type Tiers } from "./attention.ts";
 import { releaseComposer } from "./composer-anchor.tsx";
 import { choosePrompt, startAgentIn, writeTo } from "./composer.tsx";
@@ -48,7 +48,7 @@ import {
   Mark,
   viewTitle,
 } from "./marks.tsx";
-import { openPlace, openView, Workspace } from "./instruments.tsx";
+import { openPlace, openView, Workspace } from "./apps.tsx";
 import { searchAgents } from "./agent-search.ts";
 import { roster } from "./rail.tsx";
 import { Kbd, KEYS, openKeySheet } from "./keys.tsx";
@@ -205,7 +205,7 @@ function useOpenParam(where: string) {
   }, [where]);
 }
 
-const filters = ["All", "Agents", "Tasks", "Commands", "Drafts", "Instruments"] as const;
+const filters = ["All", "Agents", "Tasks", "Commands", "Drafts", "Apps"] as const;
 type Filter = (typeof filters)[number];
 // Keep workspace commands in reach even with thousands of agent-specific actions.
 function commandOrder(line: Line) {
@@ -242,7 +242,7 @@ function switchLines(
         return !!line.command;
       case "Drafts":
         return line.group === "Drafts";
-      case "Instruments":
+      case "Apps":
         return line.id.startsWith("view:");
       default:
         return true;
@@ -371,7 +371,7 @@ async function stackAt(trajectory: string, id: string) {
 
 type Stack = Awaited<ReturnType<typeof stackAt>>;
 type Order = ReturnType<typeof roster>[number]["t"][];
-type TaskView = Instrument & { task: number };
+type TaskView = App & { task: number };
 
 function reopenDraft(kind: string, value: string) {
   releaseComposer();
@@ -560,7 +560,7 @@ function taskLines(state: HostState | undefined, navigate: (path: string) => voi
     })) ?? []
   );
 }
-function instrumentLines(state: HostState | undefined, views: TaskView[], split: boolean): Line[] {
+function appLines(state: HostState | undefined, views: TaskView[], split: boolean): Line[] {
   const tasks = views.length ? new Map(state?.tasks.map((task) => [task.id, task])) : undefined;
   return [
     ...views.map((v) => {
@@ -587,7 +587,7 @@ function placeLines(state: HostState | undefined, views: TaskView[], split: bool
   const navigate = split ? openSplit : go;
   return [
     ...taskLines(state, navigate),
-    ...instrumentLines(state, views, split),
+    ...appLines(state, views, split),
     ...sessionLines(state, navigate),
     ...(state?.commands.map((c) => ({
       id: `cmd:${c.id}`,
@@ -1201,7 +1201,7 @@ function placeholder(mode: Mode, filter: Filter) {
     Tasks: "Find a task by # or title…",
     Commands: "Find a command or spell…",
     Drafts: "Find a recipient or draft text…",
-    Instruments: "Find an instrument…",
+    Apps: "Find an app…",
   }[filter];
 }
 function PaletteHead({
@@ -1303,7 +1303,7 @@ function PaletteHead({
     </div>
   );
 }
-// Same instrument path can exist under multiple tasks. Keep preference ids intact.
+// Same app path can exist under multiple tasks. Keep preference ids intact.
 function rowKey(line: Line) {
   if (line.hit) return JSON.stringify([line.hit.address, line.hit.task, line.hit.seq]);
   return line.id.startsWith("view:") ? `${line.id}\n${line.hint}` : line.id;
@@ -1461,7 +1461,7 @@ function usePaletteLines(
   const stack = usePickedStack(open && !split, picked);
   const places = open && mode !== "search";
   const replies = useReplyDrafts(places && mode === "go");
-  const views = usePaletteViews(places && filter === "Instruments", state);
+  const views = usePaletteViews(places && filter === "Apps", state);
   const live = useContext(Live);
   const prompts = usePromptLines(open, mode, place);
 
@@ -1479,7 +1479,7 @@ function usePaletteLines(
   const launch = () => launchLines(state, live, split);
   function build(): Line[] {
     if (filter === "Tasks") return taskLines(state, split ? openSplit : go);
-    if (filter === "Instruments") return instrumentLines(state, views, split);
+    if (filter === "Apps") return appLines(state, views, split);
     if (filter === "Drafts") return drafts();
     const order = paletteOrder(state);
     if (filter === "Agents") return [...agentLines(state, order, tiers, split), ...remote, ...history];

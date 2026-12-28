@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import type { DecisionDetail, DecisionType } from "./api.ts";
 import { useDecisionRecord } from "./decision-record.ts";
-import { RefChip, Workspace } from "./instruments.tsx";
+import { RefChip, Workspace } from "./apps.tsx";
 import { When } from "./time.tsx";
 import "./decision-updates.css";
 

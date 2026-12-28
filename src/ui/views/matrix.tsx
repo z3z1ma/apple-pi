@@ -1,6 +1,6 @@
 // Pivot: rows summed into a matrix with totals. Json: any value as a tree drawn one visible line at a time.
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import type { data as schemas } from "../../instruments/components/data.ts";
+import type { data as schemas } from "../../apps/components/data.ts";
 import { field, formatted, useSelection, type Format } from "./common.tsx";
 import type { Renderers } from "./registry.tsx";
 import { treeAction } from "./tree-keys.ts";

@@ -13,7 +13,7 @@ import {
 import { useDecisionDraft } from "./decision-drafts.ts";
 import { Live } from "./facts.ts";
 import { forMe } from "./identity.ts";
-import { Workspace } from "./instruments.tsx";
+import { Workspace } from "./apps.tsx";
 import { Mark } from "./marks.tsx";
 import { When } from "./time.tsx";
 import "./decision-brief.css";

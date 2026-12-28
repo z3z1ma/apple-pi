@@ -11,7 +11,7 @@ import { session } from "./identity.ts";
 import { projectPath } from "./view-root.ts";
 import { Path } from "./path.tsx";
 import { InlineRenderer } from "./render-context.ts";
-import { InlineView } from "./instruments.tsx";
+import { InlineView } from "./apps.tsx";
 import { safeViews } from "./views/safe.tsx";
 import { Workspace } from "./views/host.tsx";
 import { Words, RefChip } from "./words.tsx";

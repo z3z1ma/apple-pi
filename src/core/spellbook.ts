@@ -72,7 +72,7 @@ export const spellbook: Readonly<Record<string, { shelf: string; names: Record<S
   teach: learning("teach", "teach-me", "active-learning", "initiation"),
   predict: learning("predict", "let-me-guess", "mental-model", "second-sight"),
   "domain-model": learning("define", "what-do-we-mean", "domain-model", "true-names"),
-  instrument: learning("illuminate", "show-me", "instrumentation", "looking-glass"),
+  app: learning("illuminate", "show-me", "appation", "looking-glass"),
   trace: learning("trace", "how-did-we-get-here", "archaeology", "timewalk"),
 
   steward: agency("steward", "take-it-from-here", "ownership", "guardian"),

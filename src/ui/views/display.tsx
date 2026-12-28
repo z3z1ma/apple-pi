@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { display as schemas } from "../../instruments/components/display.ts";
+import type { display as schemas } from "../../apps/components/display.ts";
 import { CommitGraph } from "../git-history.tsx";
 import { KEYS } from "../keys.tsx";
 import {

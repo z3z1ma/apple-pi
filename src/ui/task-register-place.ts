@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import type { TaskInfo, Instrument } from "./api.ts";
+import type { TaskInfo, App } from "./api.ts";
 import { paneSlot } from "./pane.ts";
 import { paths } from "./route.ts";
 
@@ -46,13 +46,13 @@ export function registerOrigin(task: TaskInfo) {
   return url.pathname + url.search;
 }
 
-// An instrument-only match may arrive after the first paint. Never wait for a
+// An app-only match may arrive after the first paint. Never wait for a
 // directory read after the reader has moved on to another search or row.
 export function useRegisterPlace(
   list: RefObject<HTMLDivElement | null>,
   visit: string,
   at: number | null,
-  views: ReadonlyMap<number, Instrument[]>,
+  views: ReadonlyMap<number, App[]>,
 ) {
   const pending = useRef<string | null>(null);
   useLayoutEffect(() => {

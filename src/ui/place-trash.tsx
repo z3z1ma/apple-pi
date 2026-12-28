@@ -1,12 +1,12 @@
 // Confirm the captured revision, never the row that happens to occupy its position now.
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { deleteInstrument, deletedInstruments, restoreInstrument, type HostState } from "./api.ts";
+import { deleteApp, deletedApps, restoreApp, type HostState } from "./api.ts";
 import { viewTitle } from "./marks.tsx";
 import { fullTime, Live } from "./time.tsx";
 import { short } from "./views/file-facts.ts";
 
 type Place = HostState["views"][number];
-type Deleted = Awaited<ReturnType<typeof deletedInstruments>>[number];
+type Deleted = Awaited<ReturnType<typeof deletedApps>>[number];
 
 function useRestore() {
   const [busy, setBusy] = useState(false);
@@ -15,7 +15,7 @@ function useRestore() {
     setError("");
     setBusy(true);
     try {
-      await restoreInstrument(id);
+      await restoreApp(id);
       done();
     } catch (e) {
       setError((e as Error).message);
@@ -43,7 +43,7 @@ function useDeletion({ view, current, close }: { view: Place; current: boolean; 
     setSaving(true);
     setError("");
     try {
-      const result = await deleteInstrument(view);
+      const result = await deleteApp(view);
       setRemoved(result.undo);
     } catch (e) {
       setError((e as Error).message);
@@ -62,7 +62,7 @@ function useDeletion({ view, current, close }: { view: Place; current: boolean; 
   };
 }
 
-export function DeleteInstrument(props: Parameters<typeof useDeletion>[0] & { row: HTMLElement }) {
+export function DeleteApp(props: Parameters<typeof useDeletion>[0] & { row: HTMLElement }) {
   const { view, close } = props;
   const { busy, removed, issue, canRemove, canRestore, remove, restore } = useDeletion(props);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -97,7 +97,7 @@ export function DeleteInstrument(props: Parameters<typeof useDeletion>[0] & { ro
     >
       <div className="form">
         <h2 id={title} role="status">
-          {removed ? "Instrument deleted" : "Delete instrument?"}
+          {removed ? "App deleted" : "Delete app?"}
         </h2>
         <div id={details} className="place-delete-details">
           <strong>
@@ -108,7 +108,7 @@ export function DeleteInstrument(props: Parameters<typeof useDeletion>[0] & { ro
             <bdi>{view.path}</bdi>
           </code>
           {removed
-            ? "Restore it later from Instruments → Deleted."
+            ? "Restore it later from Apps → Deleted."
             : "This moves the file to Deleted for everyone and clears automatic opening. Restoring won’t restore trust."}
           {issue && (
             <div className="fail-fact" role="alert">
@@ -136,7 +136,7 @@ export function DeleteInstrument(props: Parameters<typeof useDeletion>[0] & { ro
   );
 }
 
-export function DeletedInstruments({ back }: { back: () => void }) {
+export function DeletedApps({ back }: { back: () => void }) {
   const [files, setFiles] = useState<Deleted[]>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -146,7 +146,7 @@ export function DeletedInstruments({ back }: { back: () => void }) {
   const heading = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let active = true;
-    deletedInstruments().then(
+    deletedApps().then(
       (next) => {
         if (active) setFiles(next);
       },
@@ -170,7 +170,7 @@ export function DeletedInstruments({ back }: { back: () => void }) {
     <>
       <div className="places-options">
         <button ref={heading} className="btn small" autoFocus onClick={back}>
-          ‹ Instruments
+          ‹ Apps
         </button>
         <strong>Deleted</strong>
       </div>
@@ -234,6 +234,6 @@ function recoveryStatus({
 }) {
   if (!live) return "Disconnected.";
   if (failure || error || restored) return failure || error || restored;
-  if (!files) return "Reading deleted instruments…";
-  return files.length ? "Restore to the original location without replacing another file." : "No deleted instruments.";
+  if (!files) return "Reading deleted apps…";
+  return files.length ? "Restore to the original location without replacing another file." : "No deleted apps.";
 }

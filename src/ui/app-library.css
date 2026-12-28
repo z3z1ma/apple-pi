@@ -1,4 +1,4 @@
-/* Keep the entry point near the instruments, outside the rows that open files. */
+/* Keep the entry point near the apps, outside the rows that open files. */
 .places-preview > .apps-button {
   flex: none;
   gap: var(--s2);

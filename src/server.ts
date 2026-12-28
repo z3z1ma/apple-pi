@@ -27,7 +27,7 @@ import { usageGroups, usagePeriods, type UsageGroup, type UsagePeriod } from "./
 import { connected, discoverOperations, invokeOperation } from "./server-operations.ts";
 import {
   choose,
-  listInstruments,
+  listApps,
   listTaskViews,
   pathFacts,
   readTaskFile,
@@ -38,12 +38,12 @@ import {
   viewChoices,
   viewNamed,
   watchPaths,
-} from "./instruments/files.ts";
-import { appLibrary, changeApp } from "./instruments/apps.ts";
-import { changeInstrument } from "./instruments/improve.ts";
-import { changeTrust } from "./instruments/trust.ts";
-import { deleteInstrument, deletedInstruments, restoreInstrument } from "./instruments/trash.ts";
-import { showViews } from "./instruments/sources.ts";
+} from "./apps/files.ts";
+import { appLibrary, changeApp } from "./apps/library.ts";
+import { editApp } from "./apps/improve.ts";
+import { changeTrust } from "./apps/trust.ts";
+import { deleteApp, deletedApps, restoreApp } from "./apps/trash.ts";
+import { showViews } from "./apps/sources.ts";
 
 import { serveStatic } from "./server-assets.ts";
 import { attachmentDisposition } from "./attachments.ts";
@@ -121,7 +121,7 @@ function inferenceWindow(params: URLSearchParams) {
   return { from, through, include };
 }
 
-// The unqualified endpoint is also consumed by instruments, in ascending order.
+// The unqualified endpoint is also consumed by apps, in ascending order.
 function taskMail(host: Host, id: number, params: URLSearchParams) {
   if (!params.has("limit")) return host.store.taskMessages(id);
   const limit = Math.min(100, decisionInteger("limit", params.get("limit")!, 1));
@@ -892,14 +892,14 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ],
     [
       "GET",
-      /^\/api\/tasks\/instruments$/,
+      /^\/api\/tasks\/apps$/,
       ({ url }) => {
         const ids = (url.searchParams.get("ids") ?? "").split(",");
         if (ids.length > taskViewBatchSize) refuse(400, "Too many tasks.");
         return listTaskViews(host, [...new Set(ids.map((id) => decisionInteger("task", id, 1)))]);
       },
     ],
-    ["GET", /^\/api\/tasks\/(\d+)\/instruments$/, ({ params: [id] }) => listInstruments(host, Number(id))],
+    ["GET", /^\/api\/tasks\/(\d+)\/apps$/, ({ params: [id] }) => listApps(host, Number(id))],
     [
       "POST",
       /^\/api\/retire-batch$/,
@@ -911,25 +911,25 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
 
     [
       "POST",
-      /^\/api\/instruments\/change$/,
+      /^\/api\/apps\/change$/,
       ({ caller, body }) => {
         const person = currentPerson();
         if (caller !== null || person?.role !== "owner") return refuse(403, "Owner required.");
-        return changeInstrument(host, person.id, body);
+        return editApp(host, person.id, body);
       },
     ],
     [
       "GET",
-      /^\/api\/instruments\/trust$/,
+      /^\/api\/apps\/trust$/,
       ({ caller }) => {
         const person = currentPerson();
         if (caller !== null || person?.role !== "owner") return refuse(403, "Owner required.");
-        return host.store.instrumentTrust.list(person.id);
+        return host.store.appTrust.list(person.id);
       },
     ],
     [
       "POST",
-      /^\/api\/instruments\/trust$/,
+      /^\/api\/apps\/trust$/,
       ({ caller, body }) => {
         const person = currentPerson();
         if (caller !== null || person?.role !== "owner") return refuse(403, "Owner required.");
@@ -938,7 +938,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ],
     [
       "GET",
-      /^\/api\/instruments\/apps$/,
+      /^\/api\/apps\/library$/,
       ({ caller }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
         return appLibrary(host);
@@ -946,7 +946,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ],
     [
       "POST",
-      /^\/api\/instruments\/apps$/,
+      /^\/api\/apps\/library$/,
       ({ caller, body, response }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
         return connected(response, (signal) => changeApp(host, body, signal));
@@ -954,18 +954,18 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ],
     [
       "GET",
-      /^\/api\/instruments\/deleted$/,
+      /^\/api\/apps\/deleted$/,
       ({ caller }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
-        return deletedInstruments(host);
+        return deletedApps(host);
       },
     ],
     [
       "POST",
-      /^\/api\/instruments\/(delete|restore)$/,
+      /^\/api\/apps\/(delete|restore)$/,
       ({ caller, params: [action], body }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
-        return action === "delete" ? deleteInstrument(host, body) : restoreInstrument(host, body);
+        return action === "delete" ? deleteApp(host, body) : restoreApp(host, body);
       },
     ],
     // A view reference as read where it was written; an agent's own reference is read from its own directory.
@@ -1319,11 +1319,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/reference-rules/preview", 512 * 1024],
     ["/api/returns/read", 2048],
     ["/api/desktop-preferences", maxPreferenceBytes],
-    ["/api/instruments/trust", 32768],
-    ["/api/instruments/change", 65536],
-    ["/api/instruments/apps", 1024],
-    ["/api/instruments/delete", 32768],
-    ["/api/instruments/restore", 1024],
+    ["/api/apps/trust", 32768],
+    ["/api/apps/change", 65536],
+    ["/api/apps/library", 1024],
+    ["/api/apps/delete", 32768],
+    ["/api/apps/restore", 1024],
     ["/api/attachments", Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4 + 4096],
     ["/api/workspace/git/mutate", 128 * 1024],
     ["/api/codebase/file", MAX_CODEBASE_SAVE_BODY],

@@ -1,6 +1,6 @@
-import { canPropose } from "../instruments/catalog.ts";
+import { canPropose } from "../apps/catalog.ts";
 import { operationPath } from "../core/operation-names.ts";
-import { proposal } from "../instruments/validate.ts";
+import { proposal } from "../apps/validate.ts";
 import { commitAct } from "./api.ts";
 import type { Act } from "./drafts.ts";
 import { viewRef, type Proposal } from "./views/host.tsx";

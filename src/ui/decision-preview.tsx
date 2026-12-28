@@ -6,7 +6,7 @@ import type { DecisionDetail, DecisionHistoryRow, HostState } from "./api.ts";
 import { CollapsedReceipt, DecisionStatus, requiresDecision } from "./decision-card.tsx";
 import { useDecisionRecord } from "./decision-record.ts";
 import { Mark, HumanMark } from "./marks.tsx";
-import { RefChip, Workspace } from "./instruments.tsx";
+import { RefChip, Workspace } from "./apps.tsx";
 import { fullTime, When } from "./time.tsx";
 import { paths, workspaceHref } from "./route.ts";
 import { displayElicitationValue } from "./elicitation-value.ts";

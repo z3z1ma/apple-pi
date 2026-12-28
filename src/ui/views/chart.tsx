@@ -1,6 +1,6 @@
 // Chart renderer dispatch, legends and shared facet selection.
 import { useMemo, useState } from "react";
-import type { charts as schemas } from "../../instruments/components/charts.ts";
+import type { charts as schemas } from "../../apps/components/charts.ts";
 import { clock, Title, useSelection, when } from "./common.tsx";
 import { useAgents } from "./host.tsx";
 import { partComponents, parts } from "./parts.tsx";

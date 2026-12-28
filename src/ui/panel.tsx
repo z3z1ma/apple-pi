@@ -7,7 +7,7 @@ import { type HostState, type Inference, type Message } from "./api.ts";
 import { contextOf, indexOf, Live, tokens } from "./facts.ts";
 import { WorkPanel } from "./message-work.tsx";
 import { Evidence, PanelHead } from "./evidence.tsx";
-import { AgentPlace, ViewBeside } from "./instruments.tsx";
+import { AgentPlace, ViewBeside } from "./apps.tsx";
 import { Mark, ReopenGlyph, viewTitle } from "./marks.tsx";
 import { BrowserView } from "./browser.tsx";
 import { TerminalView } from "./terminal.tsx";

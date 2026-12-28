@@ -384,7 +384,7 @@
 }
 @container (max-width: 32rem) {
   .task-view > .task-bar,
-  .task-view > .tabs.instruments,
+  .task-view > .tabs.apps,
   .task-view > .task-body {
     --task-inline: var(--s3);
   }
@@ -393,7 +393,7 @@
     justify-content: space-between;
     width: 100%;
   }
-  .task-view > .tabs.instruments .tabs-builtins .btn {
+  .task-view > .tabs.apps .tabs-builtins .btn {
     padding-inline: var(--s1);
     font-size: var(--sans-s);
     gap: var(--s1);
@@ -435,7 +435,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 /* the task's places: its messages and each view by name */
-.tabs.instruments {
+.tabs.apps {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -443,7 +443,7 @@
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
-.task-view > .tabs.instruments {
+.task-view > .tabs.apps {
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
@@ -484,7 +484,7 @@
   height: var(--task-tab-row, calc(var(--s6) + var(--s2)));
   overflow: clip;
 }
-.tabs.instruments .tabs-line .btn {
+.tabs.apps .tabs-line .btn {
   display: block;
   max-width: 100%;
   overflow: hidden;
@@ -529,7 +529,7 @@
 .tabs-rest button:hover {
   background: var(--bg-3);
 }
-.tabs.instruments .btn {
+.tabs.apps .btn {
   font: 460 var(--sans-s)/1 var(--f-sans);
   border-radius: 0;
   height: var(--task-tab-row, calc(var(--s6) + var(--s2)));
@@ -540,13 +540,13 @@
   box-shadow: inset 0 -2px transparent;
   gap: var(--s2);
 }
-.tabs.instruments .btn:hover {
+.tabs.apps .btn:hover {
   color: var(--fg);
   background: none;
   border-radius: 0;
   box-shadow: inset 0 -2px var(--line-2);
 }
-.tabs.instruments .btn[aria-current="true"] {
+.tabs.apps .btn[aria-current="true"] {
   color: var(--fg);
   background: none;
   font-weight: 540;
@@ -554,7 +554,7 @@
   box-shadow: inset 0 -2px var(--ink);
   border: 0;
 }
-.tabs.instruments .btn[aria-current="true"]:focus-visible {
+.tabs.apps .btn[aria-current="true"]:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }

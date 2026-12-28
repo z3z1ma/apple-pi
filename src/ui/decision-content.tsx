@@ -17,7 +17,7 @@ import { ConsultationEvidence } from "./consultation.tsx";
 import { useDecisionRecord } from "./decision-record.ts";
 import { decisionFeedback, useDecisionDraft } from "./decision-drafts.ts";
 import { displayElicitationValue } from "./elicitation-value.ts";
-import { RefChip } from "./instruments.tsx";
+import { RefChip } from "./apps.tsx";
 
 type ContentProps = { state: HostState | undefined; compact: boolean; onDone: (receipt: string) => void };
 

@@ -141,7 +141,7 @@ public final class HostTest {
           "/agent/Me%20Too?tab=agent%3AFred&tab=file%3Asrc&main=1",
           "/floor",
           "/files?file=main&code=1",
-          "/task/42?instrument=monitor",
+          "/task/42?app=monitor",
           "/network/work?remote=%2Ftasks"
         }) {
       String route = Host.route(ORIGIN, ORIGIN + path + "#code=" + SECRET);

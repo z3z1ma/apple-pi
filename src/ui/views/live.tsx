@@ -1,7 +1,7 @@
 import { commandIndex } from "../record-tail.ts";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
-import type { live as schemas } from "../../instruments/components/live.ts";
+import type { live as schemas } from "../../apps/components/live.ts";
 import {
   clock,
   type BashDetails,
@@ -685,7 +685,7 @@ function namedDecisions(state: HostState, dir: string, names: string[] | "all" |
 function TaskCard({ state, task }: { state: HostState; task: TaskInfo }) {
   const { live, open } = useView();
   const now = useNow();
-  const views = useLive(() => live.read.instruments(task.id).catch(() => []), `views ${task.id}`);
+  const views = useLive(() => live.read.apps(task.id).catch(() => []), `views ${task.id}`);
   return (
     <article className="live-task" data-status={task.status}>
       <button className="live-task-h" onClick={() => open(`task:${task.id}`)}>

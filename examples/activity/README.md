@@ -10,7 +10,7 @@ From this directory with Node.js 26+ and `jq`, install into a temporary director
 demo=$(mktemp -d)
 jq --arg file "$demo/inbox.sqlite" '.inbox = $file' config.example.json > "$demo/config.json"
 node install.ts "$demo/config.json" "$demo" 1
-apple-pi check-view "$demo/instruments/activity.json"
+apple-pi check-view "$demo/apps/activity.json"
 node view-data.ts "$demo/config.json"
 node review-queue.ts "$demo/inbox.sqlite" list 10
 ```

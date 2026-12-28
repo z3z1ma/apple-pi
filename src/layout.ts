@@ -33,8 +33,8 @@ export const resourceFile = (path: string) =>
 const nativeCommand = {
   cli: "",
   "browser-agent-cli": " __browser",
-  "instruments/check": " check-view",
-  "instruments/preview": " preview-view",
+  "apps/check": " check-view",
+  "apps/preview": " preview-view",
 };
 // Git Bash accepts drive-letter paths with forward slashes, including inside quotes.
 const shellPath = (path: string) =>

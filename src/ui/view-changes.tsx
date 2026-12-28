@@ -1,15 +1,15 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import { changeInstrument, type HostState, type InstrumentChange, type TaskFile } from "./api.ts";
+import { editApp, type HostState, type AppEdit, type TaskFile } from "./api.ts";
 import { Sources } from "./comparison-sources.tsx";
 import { fileName, short } from "./views/file-facts.ts";
 
-export type View = InstrumentChange["view"];
+export type View = AppEdit["view"];
 type Props = { view: View; file: TaskFile };
-type Result = Awaited<ReturnType<typeof changeInstrument>>;
+type Result = Awaited<ReturnType<typeof editApp>>;
 type Draft = NonNullable<Extract<Result, { draft: unknown }>["draft"]>;
 type Versions = Extract<Result, { versions: unknown }>;
 type Agents = HostState["trajectories"];
-type Action = InstrumentChange["action"];
+type Action = AppEdit["action"];
 
 function useChange(view: View) {
   const [error, setError] = useState("");
@@ -21,7 +21,7 @@ function useChange(view: View) {
     setBusy(true);
     setError("");
     try {
-      receive(await changeInstrument(view, action));
+      receive(await editApp(view, action));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -183,9 +183,7 @@ function ProposedSource({ draft, view, file }: Props & { draft: Draft }) {
   const stale = draft.base !== view.revision;
   return (
     <>
-      {stale && (
-        <span role="alert">The instrument changed since this request. You can compare but not apply this draft.</span>
-      )}
+      {stale && <span role="alert">The app changed since this request. You can compare but not apply this draft.</span>}
       {draft.error && <span role="alert">{draft.error}</span>}
       {!revision && !draft.error && (
         <span role="status">No proposal yet. Keep using the current version and return here to review.</span>
@@ -252,7 +250,7 @@ function Proposal({
     </>
   );
 }
-// Scope unsent edits to the same open instrument, across permission and revision remounts.
+// Scope unsent edits to the same open app, across permission and revision remounts.
 export const ImprovementText = createContext<{ text: string; agent?: string } | null>(null);
 function Request({
   agents,
@@ -331,7 +329,7 @@ function useDraftLabel(view: View, open: boolean, draft: Draft | null | undefine
       const request = ++generation;
       if (document.hidden) return;
       try {
-        const result = await changeInstrument(view, { kind: "status" });
+        const result = await editApp(view, { kind: "status" });
         if (request !== generation || !("ready" in result)) return;
         setLabel(result.ready ? "Review draft" : result.pending ? "Draft requested" : "Improve");
         if (result.pending && !result.ready) timer = setTimeout(check, 10000);
@@ -376,7 +374,7 @@ export function Improve({ view, file, agents, maker }: Props & { agents: Agents;
   }, [draft, busy, error, open]);
   return (
     <>
-      <button type="button" className="btn small comparison-trigger" popoverTarget={id} title="Improve this instrument">
+      <button type="button" className="btn small comparison-trigger" popoverTarget={id} title="Improve this app">
         {label}
       </button>
       <div
@@ -384,7 +382,7 @@ export function Improve({ view, file, agents, maker }: Props & { agents: Agents;
         popover="auto"
         className="view-info-layer view-comparison"
         role="dialog"
-        aria-label="Improve this instrument"
+        aria-label="Improve this app"
         onToggle={(e) => {
           const showing = e.newState === "open";
           setOpen(showing);
@@ -396,7 +394,7 @@ export function Improve({ view, file, agents, maker }: Props & { agents: Agents;
       >
         <div className="comparison-actions">
           <strong>
-            Improve this instrument · <bdi title={view.path}>{fileName(view.path)}</bdi>
+            Improve this app · <bdi title={view.path}>{fileName(view.path)}</bdi>
           </strong>
           <button type="button" ref={close} className="btn small" popoverTarget={id} popoverTargetAction="hide">
             Close
