@@ -1,7 +1,8 @@
 import type { TaskInfo } from "./api.ts";
 import { GROUPS } from "./task-lane.ts";
+import { isQuiet } from "./task-register-facts.tsx";
 
-const scopes = ["all", "needs", "running", ...GROUPS, "closed"] as const;
+const scopes = ["all", "needs", "running", ...GROUPS, "closed", "paused", "quiet", "failed"] as const;
 export type TaskScope = (typeof scopes)[number];
 
 export function taskScope(value: string | null) {
@@ -17,6 +18,9 @@ const labels: Record<TaskScope, string> = {
   blocked: "Blocked",
   draft: "Draft",
   closed: "Closed",
+  paused: "Paused",
+  quiet: "Quiet",
+  failed: "Failed",
 };
 
 export function taskRegisterLabel(params: URLSearchParams) {
@@ -25,7 +29,7 @@ export function taskRegisterLabel(params: URLSearchParams) {
   return ["Tasks", scope !== "all" && labels[scope], query && `“${query}”`].filter(Boolean).join(" · ");
 }
 
-type Group = readonly [Exclude<TaskScope, "all" | "needs" | "running">, TaskInfo[]];
+type Group = readonly [(typeof GROUPS)[number] | "closed", TaskInfo[]];
 
 // Count within the search, not the scope: the other buttons are exits from a narrow result set.
 export function scopeResults(
@@ -36,27 +40,30 @@ export function scopeResults(
 ) {
   const counts = new Map<TaskScope, number>();
   const visible: Group[] = [];
-  let total = 0;
-  let needs = 0;
-  let live = 0;
+  const checks = {
+    needs: (t: TaskInfo) => waiting.has(t.id),
+    running,
+    paused: (t: TaskInfo) => t.execution_mode === "paused",
+    quiet: (t: TaskInfo) => isQuiet(t) && !running(t),
+    failed: (t: TaskInfo) => t.outcome === "failure",
+  };
   for (const [name, tasks] of groups) {
-    const attention = tasks.filter((task) => waiting.has(task.id));
-    const active = tasks.filter(running);
-    live += active.length;
     counts.set(name, tasks.length);
-    total += tasks.length;
-    needs += attention.length;
-    if (scope === "needs") visible.push([name, attention]);
-    else if (scope === "running") visible.push([name, active]);
-    else if (scope === "all" || name === scope) visible.push([name, tasks]);
+    counts.set("all", (counts.get("all") ?? 0) + tasks.length);
+    if (scope === "all" || name === scope) visible.push([name, tasks]);
+    for (const key of Object.keys(checks) as (keyof typeof checks)[]) {
+      const subset = tasks.filter(checks[key]);
+      counts.set(key, (counts.get(key) ?? 0) + subset.length);
+      if (scope === key) visible.push([name, subset]);
+    }
   }
-  counts.set("all", total);
-  counts.set("needs", needs);
-  counts.set("running", live);
   return { visible, counts, count: counts.get(scope) ?? 0 };
 }
 
 const hints: Partial<Record<TaskScope, string>> = {
+  paused: "Admission paused; current runs can finish",
+  quiet: "Ready tasks the host reports as quiescent",
+  failed: "Tasks closed with a failure outcome",
   running: "Tasks that directly own active runs, including blocked and closed tasks",
   "in work": "Ready tasks and drafts with active runs",
   ready: "Ready tasks without active runs",
@@ -74,11 +81,14 @@ export function TaskScopes({
   legacy: boolean;
   choose: (next: TaskScope) => void;
 }) {
+  const shown = scopes.filter(
+    (key) => key === scope || !["paused", "quiet", "failed"].includes(key) || counts.get(key),
+  );
   const label = (key: TaskScope) => (key === "running" && legacy ? "Focused & running" : labels[key]);
   return (
     <>
       <div className="task-scopes" role="group" aria-label="Show tasks">
-        {scopes.map((key) => (
+        {shown.map((key) => (
           <button
             key={key}
             type="button"
@@ -100,7 +110,7 @@ export function TaskScopes({
         value={scope}
         onChange={(e) => choose(taskScope(e.target.value))}
       >
-        {scopes.map((key) => (
+        {shown.map((key) => (
           <option key={key} value={key}>
             {label(key)} ({counts.get(key)})
           </option>

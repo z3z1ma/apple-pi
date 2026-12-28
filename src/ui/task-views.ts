@@ -5,13 +5,14 @@ import { indexOf } from "./facts.ts";
 import { session } from "./identity.ts";
 import { taskViewQueue } from "./task-view-queue.ts";
 
-// When a task last moved: its creation, or the latest entry of an agent whose focus it is.
+// Status changes, brief edits and entries from participants currently focused here.
 export function movedAt(state: HostState, task: TaskInfo) {
-  let latest = task.created_at;
-  const { byName } = indexOf(state);
+  let latest = task.status_changed_at ?? task.created_at;
+  if (task.description_changed_at && task.description_changed_at > latest) latest = task.description_changed_at;
+  const { byId } = indexOf(state);
   for (const participant of task.participants) {
     if (!participant.focused) continue;
-    const at = byName.get(participant.name)?.last_entry_at;
+    const at = byId.get(participant.id)?.last_entry_at;
     if (at && at > latest) latest = at;
   }
   return latest;

@@ -5,6 +5,7 @@ import { typing } from "./keys.tsx";
 import { GROUPS, taskLane } from "./task-lane.ts";
 import { StageIcon, useCardFacts } from "./task-board.tsx";
 import { go, paths } from "./route.ts";
+import { admissionLabel, isQuiet, outcomeLabel } from "./task-register-facts.tsx";
 import { TaskEditor } from "./task-editor.tsx";
 
 export function taskTree(tasks: TaskInfo[]): TaskInfo[] {
@@ -25,6 +26,24 @@ export function taskTree(tasks: TaskInfo[]): TaskInfo[] {
   return ordered;
 }
 
+// Retain the parent-first preorder within each archive family. A recently
+// finished subtask should bring that family forward, not orphan the child.
+export function recentFamilies(tree: TaskInfo[]) {
+  const byTask = new Map<number, { latest: string; items: TaskInfo[] }>();
+  const roots = [];
+  for (const task of tree) {
+    if (task.status !== "closed") continue;
+    const at = task.status_changed_at ?? task.created_at;
+    const parent = task.parent_id === null ? undefined : byTask.get(task.parent_id);
+    const family = parent ?? { latest: at, items: [] as TaskInfo[] };
+    if (!parent) roots.push(family);
+    if (at > family.latest) family.latest = at;
+    family.items.push(task);
+    byTask.set(task.id, family);
+  }
+  return roots.sort((a, b) => b.latest.localeCompare(a.latest)).flatMap((f) => f.items);
+}
+
 // Keep task references intact while accepting pasted punctuation in ordinary titles.
 export function taskWords(filter: string) {
   const terms = filter
@@ -41,7 +60,8 @@ export function moveTask(event: KeyboardEvent, rows: () => HTMLButtonElement[]) 
   if (!step) return;
   event.preventDefault();
   const all = rows();
-  const at = all.indexOf(document.activeElement as HTMLButtonElement);
+  const target = document.activeElement;
+  const at = all.indexOf((target?.closest(".task-line")?.querySelector(":scope > .t") ?? target) as HTMLButtonElement);
   const offset =
     at < 0 && Number.isFinite(step) ? (step > 0 ? 0 : -1) : Math.max(0, Math.min(all.length - 1, at + step));
   all.at(offset)?.focus();
@@ -57,7 +77,10 @@ export function matches(task: TaskInfo, group: string, views: Instrument[], word
     group,
     task.status,
     task.blocked_reason ?? "",
-    ...(task.quiescent_since ? ["quiescent"] : []),
+    admissionLabel(task),
+    outcomeLabel(task),
+    task.outcome ?? "",
+    ...(isQuiet(task) && group !== "in work" ? ["quiescent quiet"] : []),
   ].flatMap((part) => part.toLowerCase().split(/[^\p{L}\p{N}_]+/u));
   return words.every((word) => {
     if (word.startsWith("#") || word.startsWith("task:")) return word === `#${task.id}` || word === `task:${task.id}`;
@@ -119,7 +142,7 @@ function taskGroups(tasks: TaskInfo[], facts: ReturnType<typeof useCardFacts>, f
       (task) => taskLane(task, !!facts.get(task.id)?.running) === name && matches(task, name, [], words),
     ),
   }));
-  const closed = tree.filter((t) => t.status === "closed" && matches(t, "closed", [], words)).reverse();
+  const closed = recentFamilies(tree).filter((t) => matches(t, "closed", [], words));
   return { groups, closed };
 }
 function Chooser({ state, current, close }: SwitchProps & { close: () => void }) {

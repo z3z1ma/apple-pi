@@ -6,6 +6,8 @@ import { TaskReturn } from "./task-return.tsx";
 import { TaskUsage } from "./task-usage.tsx";
 import { useTaskRead } from "./task-read.ts";
 import type { ExplicitTaskOutcome, LocalTaskCompletion as TaskCompletion } from "../core/task-outcome.ts";
+import { leaveRegister, registerOrigin, registerAddress, useRegisterPlace } from "./task-register-place.ts";
+import { LedgerHeading, outcomeLabel } from "./task-register-facts.tsx";
 import { scopeResults, taskScope, TaskScopes, type TaskScope } from "./task-register-scopes.tsx";
 import {
   CardHeading,
@@ -18,7 +20,7 @@ import {
   type CardFacts,
 } from "./task-board.tsx";
 import { GROUPS, taskLane } from "./task-lane.ts";
-import { matches, moveTask, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
+import { matches, moveTask, recentFamilies, taskWords, TaskNavigator, taskTree } from "./task-navigator.tsx";
 import { TaskEditor } from "./task-editor.tsx";
 import { movedAt, useTaskViews } from "./task-views.ts";
 import { paneGeneration } from "./pane.ts";
@@ -67,7 +69,7 @@ import { Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
 import { Mark, viewTitle } from "./marks.tsx";
-import { workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
+import { openSplit, workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
 import { When } from "./shell.tsx";
 import { EvidenceRefs, WorkspaceChip } from "./ref-chip.tsx";
 import { RefChip, Words } from "./words.tsx";
@@ -1274,11 +1276,8 @@ function Tabs({
 }
 
 // The list the human opened a task from, so Escape on the task returns to it.
-let listAt: string | null = null;
-
 function backToTasks(task: TaskInfo) {
-  go(listAt ?? `${paths.tasks}?at=${task.id}${task.status === "closed" ? "&closed=1" : ""}`);
-  listAt = null;
+  go(registerOrigin(task) ?? `${paths.tasks}?at=${task.id}${task.status === "closed" ? "&closed=1" : ""}`);
 }
 
 // Indent only through parents present in this group, preserving its preorder.
@@ -1330,9 +1329,10 @@ function TaskContextMenu({
     return () => {
       if (!page || !list || !row?.contains(document.activeElement)) return;
       queueMicrotask(() => {
-        if (!list.isConnected || document.activeElement !== document.body) return;
+        if (!list.isConnected || document.activeElement !== document.body || !document.hasFocus()) return;
         const moved = page.querySelector<HTMLElement>(`.task-line[data-id="${task.id}"] > .t`);
         const fold = page.querySelector<HTMLElement>(".ended > .fold");
+        if (!moved && !new URLSearchParams(location.search).has("at")) return;
         (moved ?? fold ?? page.querySelector<HTMLElement>(".filter input"))?.focus();
       });
     };
@@ -1369,6 +1369,15 @@ function TaskContextMenu({
           <>
             <button role="menuitem" onClick={() => (close(), openTask())}>
               <span>Open task</span>
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                close();
+                openSplit(paths.task(task.id));
+              }}
+            >
+              <span>Open in split</span>
             </button>
             {hostOwner() && (
               <button role="menuitem" onClick={() => (close(), openTask(true))}>
@@ -1425,7 +1434,7 @@ function TaskViewLinks({ views, task, onSelect }: LineViews) {
   const launch = (path: string) => {
     document.getElementById(id)?.hidePopover();
     onSelect();
-    listAt = location.pathname + location.search;
+    leaveRegister(task);
     openView(task, path);
   };
   const view = (instrument: Instrument) => (
@@ -1459,14 +1468,6 @@ function TaskViewLinks({ views, task, onSelect }: LineViews) {
       {menu.layer}
     </div>
   );
-}
-
-function LedgerRuns({ runs }: { runs: number }) {
-  return runs > 0 ? (
-    <span className="ledger-runs">
-      {runs} active {runs === 1 ? "run" : "runs"}
-    </span>
-  ) : null;
 }
 
 function rowTitle(task: TaskInfo, facts: CardFacts | null) {
@@ -1504,7 +1505,7 @@ const TaskLine = memo(function TaskLine({
   const menuId = useId();
   const openTask = (files = false) => {
     onSelect();
-    listAt = location.pathname + location.search;
+    leaveRegister(task.id);
     go(`${paths.task(task.id)}${files ? `?files=${encodeURIComponent(task.dir)}` : ""}`);
   };
   return (
@@ -1536,27 +1537,17 @@ const TaskLine = memo(function TaskLine({
         ) : (
           <>
             {pending && <i className="need-dot" aria-label="Needs you" />}
-            <span className="task-row-title">
-              <span className="task-name">{task.title}</span>
-              <LedgerRuns runs={runs} />
-              <span className="task-row-id" aria-hidden="true">
-                #{task.id}
-              </span>
-            </span>
-            {(task.blocked_reason || task.quiescent_since) && (
-              <span className="task-row-note">
-                {task.blocked_reason && (
-                  <small className="blocker-tag" title={task.blocked_reason}>
-                    {task.blocked_reason}
-                  </small>
-                )}
-                {task.quiescent_since && <small className="quiescent-tag">quiescent</small>}
-              </span>
-            )}
+            <LedgerHeading task={task} runs={runs} />
           </>
         )}
       </button>
+      {pending && <TaskAttention pending={pending} />}
       <TaskLineViews views={views} task={task.id} onSelect={onSelect} />
+      {!task.participants.length && outcomeLabel(task) && (
+        <span className="ledger-outcome" data-outcome={task.outcome}>
+          {outcomeLabel(task)}
+        </span>
+      )}
       {facts ? (
         <CardPeople task={task} facts={facts} state={state} />
       ) : (
@@ -1582,7 +1573,6 @@ const TaskLine = memo(function TaskLine({
           <circle cx="13" cy="8" r="1.25" />
         </svg>
       </button>
-      {pending && <TaskAttention pending={pending} />}
       <TaskContextMenu task={task} id={menuId} openTask={openTask} begin={begin} />
     </div>
   );
@@ -1600,11 +1590,30 @@ function TaskAttention({ pending }: { pending: Need[] }) {
   );
 }
 
-function TaskListEmpty({ visible, total }: { visible: number; total: number }) {
+function TaskListEmpty({
+  visible,
+  total,
+  all,
+  reset,
+}: {
+  visible: number;
+  total: number;
+  all: number;
+  reset: () => void;
+}) {
   if (visible) return null;
   return (
     <p className="empty" role="status">
       {total ? "No matching tasks" : "No tasks yet"}
+      {total > 0 && (
+        <>
+          {" "}
+          ·{" "}
+          <button className="link" onClick={reset}>
+            {all ? `Show ${resultCount(all)} in All` : "Clear filters"}
+          </button>
+        </>
+      )}
     </p>
   );
 }
@@ -1652,7 +1661,7 @@ function TaskGroup({
       <h2 className="group-h label">
         {stage && <StageIcon stage={stage} />}
         {name} <span className="count">{group.length}</span>
-        {name === "closed" && <span className="count">by parent</span>}
+        {name === "closed" && <span className="count">by parent · recent first</span>}
       </h2>
       {stage ? (
         <div className="task-cards">
@@ -1662,7 +1671,7 @@ function TaskGroup({
         <>
           <div className="task-column-head label" aria-hidden="true">
             <span>Views</span>
-            <span>Agents</span>
+            <span>{name === "closed" ? "Outcome" : "Agents"}</span>
             <span>Updated</span>
           </div>
           {lines(group)}
@@ -1670,11 +1679,6 @@ function TaskGroup({
       )}
     </div>
   );
-}
-
-// Panel navigation can change the document URL without changing this register.
-function registerAddress(params: URLSearchParams) {
-  return JSON.stringify(["q", "layout", "scope", "at", "closed"].map((key) => params.get(key)));
 }
 
 type RegisterChange = { layout?: string; scope?: TaskScope | ""; q?: string; at?: number | null; closed?: boolean };
@@ -1735,6 +1739,8 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     else void setTaskStatus(task, status);
   });
   const viewTasks = useMemo(() => {
+    if (scope === "failed") return state.tasks.filter((task) => task.outcome === "failure");
+    if (scope === "paused") return state.tasks.filter((task) => task.execution_mode === "paused");
     if (scope === "running") return state.tasks.filter(running);
     if (scope === "closed" || (scope === "all" && closedOpen)) return state.tasks;
     if (scope === "needs") return state.tasks.filter((task) => waiting.has(task.id));
@@ -1746,13 +1752,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
   const select = useCallback((id: number | null) => remember({ at: id }), [remember]);
   const rows = () => [...list.current!.querySelectorAll<HTMLButtonElement>(".task-line > .t")];
 
-  useLayoutEffect(() => {
-    if (!at) return;
-    const row = list.current?.querySelector<HTMLElement>(`.task-line[data-id="${at}"] > .t`);
-    // Don't pull focus away from the parent tab strip, another pane or a draft.
-    if (document.hasFocus() && document.activeElement === document.body) row?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [visit]);
+  useRegisterPlace(list, visit, at, views);
 
   function onKeyDown(event: KeyEvent) {
     if (!isTaskListKey(event)) return;
@@ -1762,7 +1762,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
       return;
     }
     crossLane(event);
-    moveTask(event, rows);
+    if (!event.defaultPrevented) moveTask(event, rows);
   }
 
   const lines = (group: TaskInfo[], cards = false) => {
@@ -1789,7 +1789,8 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
       />
     ));
   };
-  const closed = tree.filter((task) => task.status === "closed" && matches(task, "closed", viewsOf(task), words));
+  const archive = useMemo(() => recentFamilies(tree), [tree]);
+  const closed = archive.filter((task) => matches(task, "closed", viewsOf(task), words));
   const groups = GROUPS.map(
     (name) =>
       [
@@ -1827,7 +1828,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
     }
   }
   function updateFilter(value: string) {
-    remember({ q: value });
+    remember({ q: value, at: null });
     list.current?.scrollTo(0, 0);
   }
 
@@ -1859,7 +1860,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         <RegisterFilter
           key={visit}
           place="tasks"
-          placeholder="Name, agent, view or ID…"
+          placeholder="Task, agent or ID…"
           value={filter}
           update={updateFilter}
           openFirst={openFirstMatch}
@@ -1870,7 +1871,16 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
         <TaskScopes legacy={!state.taskRuns} scope={scope} counts={counts} choose={chooseScope} />
       </header>
       <div key={visit} className="task-list" ref={list}>
-        <TaskListEmpty visible={count} total={state.tasks.length} />
+        <TaskListEmpty
+          visible={count}
+          total={state.tasks.length}
+          all={counts.get("all")!}
+          reset={() => {
+            if (counts.get("all")) chooseScope("all");
+            else remember({ q: "", scope: "", at: null });
+            list.current?.closest(".tasks-page")?.querySelector<HTMLInputElement>(".filter input")?.focus();
+          }}
+        />
         {displayed.map(([name, group]) => (
           <TaskGroup key={name} name={name} group={group} lines={lines} board={board} />
         ))}
@@ -1890,7 +1900,7 @@ export function TasksPage({ state, needs }: { state: HostState; needs: Need[] })
                 {activeClosed} still running
               </span>
               <span className="count" hidden={!closedOpen}>
-                by parent
+                by parent · recent first
               </span>
             </button>
             {closedOpen && lines(closed)}

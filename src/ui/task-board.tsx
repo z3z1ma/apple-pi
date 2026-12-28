@@ -1,5 +1,6 @@
 import type { HostState, TaskInfo } from "./api.ts";
 import { useMemo } from "react";
+import { ExecutionNote, isQuiet } from "./task-register-facts.tsx";
 import { Mark } from "./marks.tsx";
 import type { TaskScope } from "./task-register-scopes.tsx";
 
@@ -107,6 +108,9 @@ export function CardHeading({ task, facts }: { task: TaskInfo; facts: CardFacts 
         )}
       </span>
       <span className="task-name">{task.title}</span>
+      <span className="card-note">
+        <ExecutionNote task={task} running={facts.running} />
+      </span>
       {task.blocked_reason && (
         <span className="card-reason" title={task.blocked_reason}>
           {task.blocked_reason}
@@ -134,7 +138,8 @@ function activityLabel(task: TaskInfo, facts: CardFacts) {
     return facts.legacy
       ? `${facts.running} focused & running`
       : `${facts.running} active ${facts.running === 1 ? "run" : "runs"}`;
-  return task.quiescent_since ? "Quiescent" : "Joined";
+  if (isQuiet(task)) return null;
+  return facts.legacy ? "Joined" : "No active runs";
 }
 export function CardPeople({ task, state, facts }: { task: TaskInfo; state: HostState; facts: CardFacts }) {
   const people = task.participants;
@@ -159,24 +164,32 @@ export function CardPeople({ task, state, facts }: { task: TaskInfo; state: Host
   );
 }
 
-function adjacentLane(lane: Element, step: number) {
-  const direction = step < 0 ? "previousElementSibling" : "nextElementSibling";
-  let neighbor = lane[direction];
-  while (neighbor?.matches(".task-lane") && !neighbor.querySelector(".task-line")) neighbor = neighbor[direction];
-  return neighbor;
+// A filtered lane can span several columns. Follow the displayed rows, not
+// a lane index that jumps sideways on Down or skips short cards on Right.
+function arrowScore(key: string, from: DOMRect, to: DOMRect) {
+  const x = to.left - from.left,
+    y = to.top - from.top;
+  if (key === "ArrowDown" || key === "ArrowUp") {
+    const distance = key === "ArrowDown" ? y : -y;
+    return Math.abs(x) < 1 && distance > 1 ? distance : Infinity;
+  }
+  const distance = key === "ArrowRight" ? x : -x;
+  return distance > 1 && from.top < to.bottom && to.top < from.bottom ? distance + Math.abs(y) : Infinity;
 }
-
-// Navigate across columns without changing the user's current scope or any task state.
 export function crossLane(event: React.KeyboardEvent) {
-  const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-  if (!step) return;
   const target = event.target as HTMLElement;
-  const lane = target.closest(".task-lane");
-  if (!lane || !target.matches(".t")) return;
-  const neighbor = adjacentLane(lane, step);
-  const next = neighbor?.querySelectorAll<HTMLButtonElement>(".task-line > .t");
-  if (!next?.length) return;
+  if (!event.key.startsWith("Arrow") || !target.matches(".task-card > .t")) return;
+  const from = target.parentElement!.getBoundingClientRect();
+  let nearest: Element | undefined;
+  let score = Infinity;
+  for (const card of target.closest(".task-list")!.querySelectorAll(".task-card")) {
+    const d = arrowScore(event.key, from, card.getBoundingClientRect());
+    if (d < score) {
+      nearest = card;
+      score = d;
+    }
+  }
+  if (!nearest) return;
   event.preventDefault();
-  const at = Array.from(lane.querySelectorAll(".task-line > .t")).indexOf(target);
-  next[Math.min(at, next.length - 1)]?.focus();
+  nearest.querySelector<HTMLElement>(":scope > .t")?.focus();
 }
