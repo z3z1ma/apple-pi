@@ -32,7 +32,9 @@ npm install -g --allow-scripts="$pkg" --allow-scripts=esbuild \
   --allow-scripts=node-pty --allow-scripts=protobufjs "$pkg"
 ```
 
-This page follows `main`. Homebrew follows [releases](https://github.com/z3z1ma/apple-pi/releases), which can lag behind. [Desktop app, Bun, Nix, building from source and other options →](GUIDE.md#install)
+This page follows `main`. Homebrew follows [releases](https://github.com/z3z1ma/apple-pi/releases), which can lag behind. [More ways to install: desktop, Bun, Nix and source →](GUIDE.md#install)
+
+**Upgrading?** [Stop the host and back up your workspace first.](GUIDE.md#updates-and-backups) The next startup [migrates older apps and their history](GUIDE.md#migrating-apps-and-scripts).
 
 **Before you start:** agents run with your OS permissions, including file and network access. Choose a project you trust and can share with your model provider. The default workspace (`~/.apple-pi`) spans projects. [Supervisor](GUIDE.md#supervisor) can start billable work in the background; owners can turn off automatic reviews in **Supervisor → Settings**.
 
@@ -257,7 +259,7 @@ We asked an agent to build an **app** to find out. Weft made *Crossings* inside 
 
 Follow the arrows. Lens asked Glass to get the shot. Glass went to Loom, who was running the library project. Loom introduced Glass to NativeDiff. From there the two of them arranged the review.
 
-Another trail led to a bug the agents had already fixed. Two directories had ended up with the same name and the host was looking in the wrong one at startup. Nomen, doing the rename, and Loom, building the library, had compared notes and exchanged a [fix](src/layout.ts). Greta, the agent coordinating both jobs, learned about the exchange from Weft.
+Weft found another exchange. One agent, Nomen, was renaming a directory to `src/apps/`. Another, Loom, was putting the library in `apps/`. The host looked in the wrong one at startup. The two agents sent each other diagnoses eight seconds apart. Nomen sent back [the fix](src/layout.ts) twenty-four seconds later. Neither needed Greta to carry the message.
 
 A web page can draw the lines. What makes this an Apple Pi app is that it can ask the host who’s talking, take you to the exchange, and help you join it. **The agents in the picture are available to the program drawing it.**
 
@@ -283,7 +285,7 @@ In [Activity Factory](apps/activity-factory/), a collector can wake Triage when 
 
 Where’s the code that knows how to set up a team like that? In [the app’s own `setup.mjs`](apps/activity-factory/setup.mjs). Neither “triage” nor “pull request” means anything to the scheduler.
 
-Open **Apps → App library** to [browse ways to work](apps/). They don’t even have to come with a page. **Interview me** is [a few paragraphs](apps/interview/role.md) you can edit in the new-agent composer before you start. **Second opinion** gives two readers the same brief and brings their findings back together. You can read the files, change them or ask an agent to build something else entirely.
+Open **Apps → App library** to [browse ways to work](apps/). They don’t even have to come with a page. **Interview me** is [a few paragraphs](apps/interview/role.md) you can edit in the new-agent composer before you start. [**Second opinion**](apps/second-opinion/) gives two readers the same brief and brings their findings back together. You can read the files, change them or ask an agent to build something else entirely.
 
 Review what you open. Commands can run with the app owner’s permissions; services and agents can keep working and incur costs after you close a page.
 
