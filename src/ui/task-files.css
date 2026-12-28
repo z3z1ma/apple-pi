@@ -1,8 +1,7 @@
 /* The explorer and tabs share a top edge. On a phone the same panes trade places. */
 .task-files.codebase-page {
   min-height: 320px;
-  margin-top: clamp(10px, 1.25cqi, 18px);
-  --task-files-bar: 46px;
+  --task-files-bar: calc(var(--s6) + var(--s3));
 }
 .task-files .codebase-bar,
 .task-files-head,
@@ -19,15 +18,57 @@
   border-bottom: 1px solid var(--line);
 }
 .task-files .codebase-bar {
-  padding-right: 0;
-  flex-wrap: nowrap;
+  padding-inline-end: var(--s2);
+  background: var(--bg);
+  flex-wrap: wrap;
 }
 .task-files .codebase-bar:empty {
   display: none;
 }
 .task-files .codebase-tabs {
   border-top: 0;
-  flex-basis: 0;
+  flex-basis: 8rem;
+  align-items: center;
+  gap: var(--s1);
+  order: 0;
+  padding-block: var(--s1);
+}
+/* Only the task navigation has an ink rule. Open files sit inside its toolbar. */
+.task-files .codebase-tab {
+  max-width: 100%;
+  min-height: var(--s6);
+  border: none;
+  border-radius: var(--control-radius);
+}
+.task-files .codebase-tab[data-active] {
+  box-shadow: none;
+  background: var(--select);
+  font-weight: 600;
+}
+.task-files .codebase-tab [role="tab"] {
+  align-self: stretch;
+  height: auto;
+  max-width: 32ch;
+  padding-inline-start: var(--s3);
+}
+.task-files .codebase-tab [data-kind]::before {
+  content: none;
+}
+.task-files .codebase-tab-close {
+  margin-inline-end: var(--s1);
+}
+.task-preview-actions {
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.task-files .codebase-split[data-stacked]:not([data-folded]) .task-preview-actions {
+  display: none;
+}
+@media (forced-colors: active) {
+  .task-files .codebase-tab[data-active] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 .task-files .codebase-files-toggle {
   flex: none;
@@ -152,6 +193,9 @@
   object-fit: contain;
 }
 @media (pointer: coarse) {
+  .task-files.codebase-page {
+    --task-files-bar: calc(44px + 2 * var(--s1) + 1px);
+  }
   .task-files-tools button,
   .task-files-path button {
     min-height: 44px;

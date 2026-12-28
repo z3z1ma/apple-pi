@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   useContext,
   useEffect,
@@ -145,6 +146,8 @@ export function BufferTabs({
     if (names.has(name)) duplicate.add(name);
     names.add(name);
   }
+  // Task previews use the tab itself as the path, even with only one file open.
+  const showParent = (path: string) => duplicate.has(filename(path)) || (!store.writable && Boolean(parent(path)));
   const menu = useEvidenceMenu();
   const open = (event: ReactMouseEvent<HTMLButtonElement> | ReactKeyboardEvent<HTMLButtonElement>, tab: Buffer) => {
     event.preventDefault();
@@ -174,7 +177,7 @@ export function BufferTabs({
               type="button"
               role="tab"
               aria-selected={state.active === tab.path}
-              aria-label={duplicate.has(filename(tab.path)) ? tab.path : filename(tab.path)}
+              aria-label={showParent(tab.path) ? tab.path : filename(tab.path)}
               data-kind={/\.([a-z0-9]{1,4})$/i.exec(tab.path)?.[1]}
               aria-description={dirty(tab) ? `${tab.path}, unsaved` : tab.path}
               tabIndex={state.active === tab.path ? 0 : -1}
@@ -193,7 +196,7 @@ export function BufferTabs({
               onDoubleClick={() => store.open(tab.path, true)}
             >
               <span>{filename(tab.path)}</span>
-              {duplicate.has(filename(tab.path)) && (
+              {showParent(tab.path) && (
                 <span className="codebase-tab-parent" dir="rtl">
                   <bdi dir="ltr">{parent(tab.path) || "."}</bdi>
                 </span>
@@ -276,6 +279,7 @@ function BufferConflict({
 
 type Review = "work" | "revision" | null;
 type BufferPaneProps = {
+  toolbar?: HTMLElement | null;
   root: string;
   tab: Buffer;
   store: BufferStore;
@@ -449,6 +453,7 @@ function EditAction({
 }
 
 function BufferBar({
+  toolbar,
   root,
   tab,
   store,
@@ -466,15 +471,8 @@ function BufferBar({
   review: () => void;
 }) {
   const menu = useEvidenceMenu();
-  return (
-    <header className="codebase-buffer-bar">
-      <span className="codebase-buffer-path fact-line" title={tab.path}>
-        <span>
-          {parent(tab.path).split("/").filter(Boolean).join(" / ")}
-          {parent(tab.path) ? " / " : ""}
-        </span>
-        <b>{filename(tab.path)}</b>
-      </span>
+  const controls = (
+    <>
       <div className="codebase-buffer-actions">
         {canReview && (
           <button
@@ -513,6 +511,19 @@ function BufferBar({
         </button>
       </div>
       {menu.menu}
+    </>
+  );
+  if (toolbar) return createPortal(controls, toolbar);
+  return (
+    <header className="codebase-buffer-bar">
+      <span className="codebase-buffer-path fact-line" title={tab.path}>
+        <span>
+          {parent(tab.path).split("/").filter(Boolean).join(" / ")}
+          {parent(tab.path) ? " / " : ""}
+        </span>
+        <b>{filename(tab.path)}</b>
+      </span>
+      {controls}
     </header>
   );
 }

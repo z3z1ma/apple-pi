@@ -75,7 +75,7 @@ function FolderPath({ task, at, into, count }: Place & { count: number | undefin
   const parts = at.slice(task.dir.length).split("/").filter(Boolean);
   return (
     <nav aria-label="Task directory" className="task-files-path">
-      {["Task files", ...parts].map((name, i) =>
+      {["Files", ...parts].map((name, i) =>
         i === parts.length ? (
           <span key={i} aria-current="page">
             {name}
@@ -308,8 +308,7 @@ function Welcome({ page, open }: { page: Page | undefined; open: Tree["open"] })
   return (
     <div className="codebase-empty">
       <section aria-label="Open a task file">
-        <span className="label">Task files</span>
-        <h2>Choose a file to preview</h2>
+        <h2>{page.total ? "Choose a file to preview" : "No files to preview"}</h2>
         {recent.length > 0 && <h3 className="label">Recently modified here</h3>}
         {recent.map(([path, entry]) => (
           <button key={path} onClick={() => open(path, false)}>
@@ -384,6 +383,8 @@ function TaskBrowser(props: Place & { scope: string | null }) {
   const [first, loaded] = useState<Page>();
   const [refresh, setRefresh] = useState(0);
   const explorer = useId();
+  // Keep file actions beside the tabs without remounting the tablist when the active buffer changes.
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   const { scope } = props;
   const started = useRef(false);
   useLayoutEffect(() => {
@@ -470,10 +471,12 @@ function TaskBrowser(props: Place & { scope: string | null }) {
                 reveal={(path) => reveal(path.slice(prefix.length))}
               />
             )}
+            {active && <div className="task-preview-actions" ref={setToolbar} />}
           </header>
           {active ? (
             <BufferPane
               key={active.path}
+              toolbar={toolbar}
               root={task.dir}
               store={store}
               tab={active}
