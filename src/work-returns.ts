@@ -1,3 +1,4 @@
+import { addressedDelivery } from "./message-routing.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { RunOutcome } from "./browser-contract.ts";
 
@@ -196,7 +197,7 @@ function returnMessages(db: DatabaseSync, { origin, agent, start, end }: Scope) 
       SELECT d.message_id,0,e.seq FROM entries e INDEXED BY entries_by_role
       CROSS JOIN deliveries d ON d.trajectory_id=e.trajectory_id AND d.entry_id=e.id
       WHERE e.trajectory_id=? AND e.role IS NULL AND e.seq>? AND e.seq<=? AND e.type='custom_message'
-        AND d.message_id NOT IN (SELECT id FROM starters)
+        AND ${addressedDelivery} AND d.message_id NOT IN (SELECT id FROM starters)
     ), sample AS MATERIALIZED (
       SELECT m.id,i.wake,m.sender_id IS NOT NULL OR n.message_id IS NOT NULL AS peer
       FROM inputs i CROSS JOIN messages m ON m.id=i.id LEFT JOIN network_attribution n ON n.message_id=m.id

@@ -116,7 +116,7 @@ export function peerSend(
     name: "send",
     parameters: schema,
     description:
-      "Send to agents by name, UUID or host/agent address. For human questions or notices use elicit. Ordinary peer mail is passive; wake:true for handoffs. Direct sends from Supervisor wake by default. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local. Check individual receipts; retry unchanged with the same id." +
+      "Send to agents by name, UUID or host/agent address. For human questions or notices use elicit. Ordinary peer mail is passive; wake:true for handoffs. Direct sends from Supervisor wake by default. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local; broadcast copies are passive by default. Check individual receipts; retry unchanged with the same id." +
       decisionMailHelp,
     prepareArguments(input) {
       if (input && typeof input === "object" && "host" in input && typeof input.host !== "string")

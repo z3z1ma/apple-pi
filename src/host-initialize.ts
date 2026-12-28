@@ -46,6 +46,8 @@ Use apple-pi control deadline with {task,deadline} or {name,deadline} for an adv
 
 For decisions see ${join(stateDir, "reference", "decisions.md")}. For shared editable diagrams see ${join(stateDir, "reference", "canvas.md")} (apple-pi controls canvas).
 
+To post context to current task participants, use send({task:42,broadcast:true,message:"Replay finished"}). Passive channel copies arrive at the next inference without interrupting select or starting a run. An @name in tool text does not route mail. For an actionable handoff to one peer, use send({task:42,to:["Ada"],wake:true,message:"Please review"}) without broadcast. Task alone files the message with no delivery.
+
 A script's select blocks only that call. For example, apple-pi select '{"events":[{"agent_idle":"Ada"}],"timeout_ms":30000}' returns {text,reason}. Check reason for timeout or interruption. It neither consumes mail nor installs or replaces a durable model wait.
 
 ### TypeScript programs

@@ -2,6 +2,10 @@ import { requirePerson } from "./person-mail.ts";
 import type { Audience, Store, Trajectory } from "./store.ts";
 import { bareName, isHumanName } from "./core/trajectory-name.ts";
 
+// In queries with deliveries aliased as d: passive channel copies are
+// context for the next inference, not requests, interrupts or subscriptions.
+export const addressedDelivery = "(d.reason != 'participant' OR d.wake)";
+
 export interface SendOptions {
   message: string;
   attachments?: string[];
@@ -58,7 +62,7 @@ function broadcastAudience(
   return store
     .participants(task)
     .filter((p) => p.id !== actor?.id && store.canMessage(actor?.id ?? null, p.id))
-    .map((p) => ({ trajectory_id: p.id, reason: "participant", wake: explicitWake(address) ?? !actor }));
+    .map((p) => ({ trajectory_id: p.id, reason: "participant", wake: explicitWake(address) ?? false }));
 }
 
 function closerAudience(

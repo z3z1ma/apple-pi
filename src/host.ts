@@ -1137,7 +1137,7 @@ export async function createHost({
     defineOperation({
       name: "select",
       description:
-        "Wait for events. Model: call alone to end run and wait durably. Script: block until matched without consuming mail. One key per event; nest {any:[...]} or {all:[...]}. Root timeout_ms races the group; nested timers are events. Message includes pending quiet mail; human mail interrupts. delivery.id is your receipt. Run after filters dispatch IDs, not replies; use message.answers for requests. Query matches a row from deterministic local SELECT (? params); query_error interrupts. State after watches revisions; elicitation after includes new contributions. task_budget threshold is a subtree fraction (default 1).",
+        "Wait for events. Model: call alone to end run and wait durably. Script: block until matched without consuming mail. One key per event; nest {any:[...]} or {all:[...]}. Root timeout_ms races the group; nested timers are events. Message includes quiet direct mail; direct human mail interrupts. Passive channel copies never match message waits. delivery.id is your receipt. Run after filters dispatch IDs, not replies; use message.answers for requests. Query matches a row from deterministic local SELECT (? params); query_error interrupts. State after watches revisions; elicitation after includes new contributions. task_budget threshold is a subtree fraction (default 1).",
       parameters: selectParameters,
       run: async (caller, input, signal) => {
         if (caller.trajectory && caller.position().callId !== null) {

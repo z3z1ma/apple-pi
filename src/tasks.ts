@@ -42,6 +42,10 @@ function deliveryFacts(message: Delivery) {
   return [
     `message ${message.id}`,
     message.task_id !== null && `task ${message.task_id}`,
+    message.kind === "message" &&
+      message.reason === "participant" &&
+      !message.wake &&
+      "channel · for context, not directed to you",
     message.is_request && `response needed from ${message.responder ?? "human"}`,
     message.answers !== null && `answers request ${message.answers}`,
   ].filter(Boolean);
@@ -147,7 +151,8 @@ export function createTasks({
     if (result.accepted && notifyHuman) notifyPeople(message.sender_id, message.humanRecipients ?? []);
     // A recipient that cannot be activated keeps the message pending; the others still get it.
     const unreached: string[] = [];
-    for (const { trajectory_id } of audience) {
+    for (const { trajectory_id, reason, wake } of audience) {
+      if (reason === "participant" && !wake) continue;
       const trajectory = store.trajectoryById(trajectory_id)!;
       await deliver(trajectory).catch((error: Error) =>
         unreached.push(`${trajectory.name} could not be activated: ${error.message}`),
@@ -565,7 +570,7 @@ export function createTasks({
   const sendOperation = defineOperation({
     name: "send",
     description:
-      "Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers, and human-originated messages wake by default. Agents may address only peers; use `elicit` for human questions or notices. `task` files it on a task; `broadcast` also delivers it to the task's participants. " +
+      "Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers and direct human messages wake by default. Agents may address only peers; use `elicit` for human questions or notices. `task` files it on a task; `broadcast` also delivers it passively to participants at their next inference unless explicitly waking them. " +
       "`request` names the one agent whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. " +
       "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes." +
       decisionMailHelp,

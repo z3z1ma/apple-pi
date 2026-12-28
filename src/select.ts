@@ -1,3 +1,4 @@
+import { addressedDelivery } from "./message-routing.ts";
 import type { ToolResults, SelectGroup, SelectMatch, MatchedLeaf } from "./core/tool-results.d.ts";
 import { requirePerson } from "./person-mail.ts";
 import type { RunCompletion } from "./diagnostics.ts";
@@ -306,7 +307,7 @@ export function selectStore(db: DatabaseSync) {
   const mail = db.prepare(`SELECT m.id,m.kind,m.command_id,m.task_id,m.answers,m.sender_id,
     i.sender AS network_sender,i.answers AS network_answers
     FROM deliveries d JOIN messages m ON m.id=d.message_id LEFT JOIN network_attribution i ON i.message_id=m.id
-    WHERE d.trajectory_id=? AND d.entry_id IS NULL ORDER BY m.id`);
+    WHERE d.trajectory_id=? AND d.entry_id IS NULL AND ${addressedDelivery} ORDER BY m.id`);
   const waking = `SELECT message_id FROM deliveries WHERE trajectory_id=? AND entry_id IS NULL AND wake`;
   const hasWake = db.prepare(waking);
   const wakeIds = db.prepare(`${waking} ORDER BY message_id`);
@@ -803,8 +804,8 @@ function standaloneQuery(wait: Wait, events: Event[]) {
   return wait.mode === "any" && events.length === 1 && "query" in events[0]! ? wait.afterRead : undefined;
 }
 
-// Predicates are level-triggered against durable state. Message leaves match only undelivered messages, including quiet
-// ones. The owner consumes all pending messages at the first inference after the wait resolves, as in legacy turns.
+// Predicates are level-triggered against durable state. Message leaves include quiet direct mail but
+// not passive channel copies. The owner consumes all pending messages at the first inference after the wait resolves, as in legacy turns.
 function selectReason(store: Store, wait: Wait, now = Date.now()): SelectReason | undefined {
   const messages = store.selectDeliveries(wait.trajectory_id);
   const human = messages.find(

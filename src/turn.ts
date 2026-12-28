@@ -1,3 +1,4 @@
+import { addressedDelivery } from "./message-routing.ts";
 import { recordedCommandNames } from "./core/operation-names.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { entryHeaders } from "./record-headers.ts";
@@ -22,7 +23,7 @@ export function runWakes(db: DatabaseSync) {
     CROSS JOIN deliveries d LEFT JOIN message_people p ON p.message_id=d.message_id
     WHERE r.id=? AND r.trajectory_id=? AND e.trajectory_id=r.trajectory_id AND e.role IS NULL
       AND e.seq>r.start_seq AND e.seq<? AND e.source='human' AND e.type='custom_message'
-      AND d.trajectory_id=e.trajectory_id AND d.entry_id=e.id ORDER BY e.seq`);
+      AND d.trajectory_id=e.trajectory_id AND d.entry_id=e.id AND ${addressedDelivery} ORDER BY e.seq`);
   function humanInputs(id: string, start: string | null, before: number) {
     const rows = inputs.all(start, id, before) as { id: number; sender: string; starter: number }[];
     return { humanCount: rows.length, humans: rows.length > 12 ? [rows[0]!, ...rows.slice(-11)] : rows };

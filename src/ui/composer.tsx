@@ -1879,8 +1879,8 @@ export function Composer({
               value={broadcast ? "broadcast" : "quiet"}
               onChange={(e) => update({ broadcast: e.target.value === "broadcast" })}
             >
-              <option value="quiet">Quiet record</option>
-              <option value="broadcast">Task participants</option>
+              <option value="quiet">Record only</option>
+              <option value="broadcast">Channel · passive</option>
             </select>
             {message.task === task && base?.kind !== "task" && (
               <button
@@ -2480,6 +2480,7 @@ export function Composer({
   function sendTitle() {
     if (why) return why;
     if (idleLaunch) return "Create without sending a message";
+    if (posting()) return "Participants read this on their next inference. Add an @recipient to wake them.";
     return inlineReply && !tapToSend ? `${label} (Enter) · Shift+Enter for a new line` : label;
   }
   function renderSendButton() {

@@ -1,3 +1,4 @@
+import { addressedDelivery } from "./message-routing.ts";
 import { referenceRuleStore } from "./reference-rule-store.ts";
 import { workObjectReader } from "./work-object-read.ts";
 import { upgradeState } from "./state-upgrade.ts";
@@ -161,7 +162,7 @@ interface TaskMessage extends MailPeople {
   responder: string | null;
   answered_by: number | null;
   dismissed_at: string | null;
-  audience: { name: string; reason: Audience["reason"]; delivered: 0 | 1 }[];
+  audience: { name: string; reason: Audience["reason"]; delivered: 0 | 1; wake: 0 | 1 | null }[];
 }
 
 export interface ExtensionFile {
@@ -195,6 +196,7 @@ export interface Delivery extends MailPeople {
   responder: string | null;
   network_sender?: string | null;
   network_answers?: string | null;
+  reason: Audience["reason"];
   wake: number;
 }
 
@@ -1229,7 +1231,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
   const humanEvents = db.prepare(`SELECT m.id, m.kind, m.created_at, coalesce(p.person_id, 'solo') AS author,
       NOT EXISTS (SELECT 1 FROM network_attribution WHERE message_id=m.id) AS local
     FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN message_people p ON p.message_id=m.id
-    WHERE d.trajectory_id = ? AND d.message_id > ? AND m.sender_id IS NULL
+    WHERE d.trajectory_id = ? AND d.message_id > ? AND m.sender_id IS NULL AND ${addressedDelivery}
       AND (m.kind = 'message' OR (m.kind = 'note' AND m.body LIKE 'The human stopped %')) ORDER BY d.message_id`);
   type HumanFacts = { addressed: 0 | 1; human_stop_at: string | null; lastSent?: Record<string, number> };
   const delivered = new Map<string, { message: number; facts: HumanFacts }>();
@@ -1641,7 +1643,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
     const setPurpose = db.prepare(
       "UPDATE trajectories SET purpose = ? WHERE id = ? AND purpose IS NULL AND started_by IS ?",
     );
-    for (const { trajectory_id } of audience) setPurpose.run(purpose, trajectory_id, message.sender_id);
+    for (const { trajectory_id, reason, wake } of audience)
+      if (reason !== "participant" || wake) setPurpose.run(purpose, trajectory_id, message.sender_id);
   }
 
   // The Supervisor family delegates internally, but observes ordinary work via transcripts.
@@ -2261,7 +2264,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, i.sender AS network_sender, i.answers AS network_answers, s.name AS sender, m.is_request, coalesce(r.name, 'person:' || p.responder_person_id) AS responder, d.wake, p.person_id, p.person_name, p.responder_person_id
+          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, i.sender AS network_sender, i.answers AS network_answers, s.name AS sender, m.is_request, coalesce(r.name, 'person:' || p.responder_person_id) AS responder, d.reason, d.wake, p.person_id, p.person_name, p.responder_person_id
            FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN commands c ON c.id = m.command_id
            LEFT JOIN network_attribution i ON i.message_id=m.id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
@@ -2281,11 +2284,11 @@ export function openStore(path: string, writer?: DatabaseSync) {
              (SELECT d.dismissed_at FROM request_dismissals d WHERE d.message_id = m.id) AS dismissed_at,
              (SELECT decision_id FROM legacy_request_decisions WHERE message_id=m.id) AS decision_id,
              (SELECT min(a.id) FROM messages a WHERE a.answers = m.id) AS answered_by,
-             (SELECT json_group_array(json_object('name', name, 'reason', reason, 'delivered', delivered)) FROM (
-               SELECT t.name AS name, d.reason AS reason, d.entry_id IS NOT NULL AS delivered
+             (SELECT json_group_array(json_object('name', name, 'reason', reason, 'delivered', delivered, 'wake', wake)) FROM (
+               SELECT t.name AS name, d.reason AS reason, d.entry_id IS NOT NULL AS delivered, d.wake
                FROM deliveries d JOIN trajectories t ON t.id = d.trajectory_id WHERE d.message_id = m.id
                UNION ALL
-               SELECT address, IIF(m.is_request AND m.responder_id IS NULL AND address=coalesce('person:' || p.responder_person_id,'human'), 'responder', 'to'), 1
+               SELECT address, IIF(m.is_request AND m.responder_id IS NULL AND address=coalesce('person:' || p.responder_person_id,'human'), 'responder', 'to'), 1, NULL
                FROM human_mail_addresses WHERE message_id=m.id AND direction='to')) AS audience
            FROM messages m LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN request_passes pass ON pass.message_id=m.id
@@ -2843,7 +2846,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
       Boolean(
         db
           .prepare(
-            "SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = ? AND m.sender_id IS NULL AND m.kind = 'message' LIMIT 1",
+            `SELECT 1 FROM deliveries d JOIN messages m ON m.id = d.message_id WHERE d.trajectory_id = ? AND m.sender_id IS NULL AND m.kind = 'message' AND ${addressedDelivery} LIMIT 1`,
           )
           .get(id),
       ),

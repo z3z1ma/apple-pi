@@ -355,6 +355,14 @@ The board and list start with **Open** tasks. Choose **Closed** at the top for f
 
 Open a task to see who needs you, what’s blocking progress and what came out of it. **Since your last visit** compares readings in this browser tab, not every intervening event. It links to changes like a failed run or a new dependency. The overview shows direct usage. Expand the activity charts, compare with subtasks, or open **Execution & budget** for controls. Pausing stops new admissions, cancelling execution also stops current work, and closing records an outcome without stopping execution.
 
+### Keep the team informed without waking it
+
+In **Channel**, write at the top and read newest first. A post goes to the agents joined at that moment. They see it as context at their next inference, not as a request. It won’t start a run or break a message wait. You can still post with nobody joined.
+
+Mention a local agent with `@` to address them directly, even if they haven’t joined. Only the agents you address get a wake, subject to the usual execution controls. An agent already working sees the message at its next inference boundary; it doesn’t abort its current tool or model call. A mentioned participant gets one copy, not two.
+
+For scripts and agents, `send({task:42,broadcast:true,message:"…"})` posts passively. Routing uses structured recipients, not names found in arbitrary tool text. To wake one peer, use `send({task:42,to:["Ada"],wake:true,message:"…"})` without broadcasting. Explicit wake applies to every recipient.
+
 ### Which work led to this pull request?
 
 Paste a standalone PR URL in the composer, or use **Attach commit** in Git. Open the reference to visit that location. Use the adjacent info button to copy the object’s address or inspect linked tasks and their sources. A review comment and the files tab can lead back to the same PR. A short hash or `jira:PI-7` alone doesn’t identify a unique destination.
