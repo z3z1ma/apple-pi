@@ -96,7 +96,7 @@ export function useFileMenu() {
       openSide(`view:${path}`);
     };
     show(event, [
-      { label: "Open view", detail: "Inspect this app", run: open },
+      { label: "Open app", detail: "Inspect this app", run: open },
       { label: "Open in split", detail: "Keep the current page visible", run: split },
       { label: "Attach this revision", detail: "Add the exact revision to the composer", run: () => pick(ref) },
       {

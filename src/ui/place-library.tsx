@@ -90,8 +90,8 @@ export function FindView({
         type="text"
         autoFocus={library && !matchMedia("(pointer: coarse)").matches}
         ref={field}
-        placeholder={library ? "Name, agent, format or revision" : "Find a view"}
-        aria-label={library ? "Search apps" : "Find a view"}
+        placeholder={library ? "Name, agent, format or revision" : "Find an app"}
+        aria-label={library ? "Search apps" : "Find an app"}
         autoComplete="off"
         spellCheck={false}
         value={query}
@@ -163,7 +163,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
       const extra = [
         {
           label: pinLabel,
-          detail: v.pinned ? "Remove from pinned views" : "Keep in pinned views",
+          detail: v.pinned ? "Remove from pinned apps" : "Keep in pinned apps",
           run: toggle,
           keepLibrary: true,
         },
@@ -334,7 +334,7 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
         {!all.length && <p className="fact-line">No agent or shared apps. Task apps live in Tasks.</p>}
         {!!all.length && !rows.length && (
           <p className="fact-line">
-            {pinsOnly ? "No matching pinned views." : "No matching agent or shared views. Task apps live in Tasks."}{" "}
+            {pinsOnly ? "No matching pinned apps." : "No matching agent or shared apps. Task apps live in Tasks."}{" "}
             <button
               className="link"
               onClick={() => {

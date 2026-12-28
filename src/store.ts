@@ -33,6 +33,7 @@ import { messageWork } from "./message-work.ts";
 import { decisionRoomStore, installDecisionRoom } from "./decision-room.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
+import { planApps, finishApps } from "./apps/upgrade.ts";
 import { appHistory } from "./apps/history.ts";
 import { canvasSchema, canvasStore } from "./canvas-store.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
@@ -846,9 +847,10 @@ export function fewOf(items: string[]) {
   return named.length > 1 ? `${named.slice(0, -1).join(", ")} and ${named.at(-1)}` : (named[0] ?? "");
 }
 
-// Scoped state changes the record format. Never let a previous host silently
-// resume writing into an obsolete ledger after a successful upgrade.
-const recordFormat = 206847102;
+// Older upgrades converge on beforeApps. Only the host claim may advance
+// beyond that format: it fences out old writers before moving files.
+const recordFormat = 1937615924;
+const beforeApps = 206847102;
 const beforeMessageRefs = -784036270;
 const beforeBudgets = -726817921;
 const beforeObservationsAndDeadlines = -496260161;
@@ -1030,7 +1032,7 @@ function migrateAdditive(db: DatabaseSync) {
   try {
     upgradeProjections(db);
     migrateNetworkMail(db);
-    db.exec(`PRAGMA user_version = ${recordFormat}; COMMIT;`);
+    db.exec(`PRAGMA user_version = ${beforeApps}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -1062,7 +1064,7 @@ function migrateDatabase(db: DatabaseSync, version: number) {
     // the journal/foreign-key pragmas outside the transaction.
     upgradeProjections(db);
     if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("Foreign key violation during schema upgrade.");
-    db.exec(`PRAGMA user_version = ${recordFormat}; COMMIT;`);
+    db.exec(`PRAGMA user_version = ${beforeApps}; COMMIT;`);
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -1079,7 +1081,7 @@ function openDatabase(path: string) {
   try {
     const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
     const empty = version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema").get();
-    if (!empty && version !== recordFormat) {
+    if (!empty && ![recordFormat, beforeApps].includes(version)) {
       const upgrade = recordUpgrades.get(version);
       if (!upgrade)
         throw new Refusal(
@@ -1902,14 +1904,19 @@ export function openStore(path: string, writer?: DatabaseSync) {
       host: { id: string; hostname: string; pid: number; state_dir: string },
       running: (pid: number) => boolean,
     ) {
+      const unowned = () => {
+        const unstopped = db.prepare("SELECT id, pid FROM hosts WHERE stopped_at IS NULL").all() as {
+          id: string;
+          pid: number;
+        }[];
+        const owner = unstopped.find((other) => running(other.pid));
+        if (owner) throw new Refusal(`State directory ${host.state_dir} is owned by running host pid ${owner.pid}.`);
+        return unstopped;
+      };
       const claim = () =>
         transaction(() => {
-          const unstopped = db.prepare("SELECT id, pid FROM hosts WHERE stopped_at IS NULL").all() as {
-            id: string;
-            pid: number;
-          }[];
-          const owner = unstopped.find((other) => running(other.pid));
-          if (owner) throw new Refusal(`State directory ${host.state_dir} is owned by running host pid ${owner.pid}.`);
+          const unstopped = unowned();
+          finishApps(db, path);
           const started_at = now();
           db.prepare("INSERT INTO hosts (id, hostname, pid, state_dir, started_at) VALUES (?, ?, ?, ?, ?)").run(
             host.id,
@@ -1921,6 +1928,18 @@ export function openStore(path: string, writer?: DatabaseSync) {
           return { identity: { ...host, started_at }, crashed: unstopped.map((other) => other.id) };
         });
       try {
+        if (path !== ":memory:")
+          transaction(() => {
+            if (
+              db.prepare("PRAGMA user_version").get()!.user_version !== beforeApps &&
+              db.prepare("SELECT 1 FROM hosts LIMIT 1").get()
+            )
+              return;
+            if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='app_moves'").get()) return;
+            unowned();
+            planApps(db, path);
+            db.exec(`PRAGMA user_version = ${recordFormat}`);
+          });
         return claim();
       } catch (error) {
         // SQLITE_BUSY: another host holds the write lock while it claims the database.

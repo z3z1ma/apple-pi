@@ -931,7 +931,7 @@ function ViewInfo({
         className="btn small view-info"
         popoverTarget={id}
         aria-label={`About ${viewTitle(path)}`}
-        title="About this view"
+        title="About this app"
         onContextMenu={(event) => {
           const menu = document.getElementById(id);
           if (!menu) return;
@@ -997,7 +997,7 @@ function ViewInfo({
           </div>
         </dl>
         <button className="btn small" type="button" onClick={pauseViews}>
-          Pause all views in this tab and reload
+          Pause apps and views in this tab and reload
         </button>
         {children}
       </div>
@@ -1432,7 +1432,7 @@ export function AgentPlace({
       <>
         {browser}
         <p className="empty">
-          No view {name} of {agent}{" "}
+          App not found: {name} · {agent}{" "}
           {onClose ? (
             <button className="btn" onClick={onClose}>
               Close
@@ -1458,9 +1458,9 @@ export function AgentPlace({
       {menu.layer}
       <button
         className="btn small view-pin"
-        aria-label="Pin current view"
+        aria-label="Pin current app"
         aria-pressed={view.pinned}
-        title={view.pinned ? "Unpin current view" : "Pin current view"}
+        title={view.pinned ? "Unpin current app" : "Pin current app"}
         onClick={() => pinPlace(view)}
       >
         <PinGlyph on={view.pinned} />
@@ -1564,7 +1564,7 @@ export function FocusViews({ state, name }: { state: HostState; name: string }) 
   if (!task || !list.length) return null;
   return (
     <span>
-      views{" "}
+      apps{" "}
       {list.map((i) => (
         <button
           key={i.path}

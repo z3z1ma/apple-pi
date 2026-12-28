@@ -11,7 +11,7 @@ export const versionLimitBytes = 8 * 1024 * 1024;
 
 // The workspace record is readable through introspection and SQL data sources. Keep source
 // snapshots and draft metadata outside it, beside the record, not inside any served home.
-function openHistory(path: string) {
+export function openHistory(path: string) {
   if (path !== ":memory:") {
     const fd = openSync(
       path,

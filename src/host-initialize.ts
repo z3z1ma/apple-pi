@@ -191,7 +191,9 @@ Set both fields in model.json: {"model":"provider/id","effort":null}. Null inher
 
 ## Apps and scripts
 
-An app gives people an interface to work with. Use native components, HTML or both. A saved HTML app can call an ordinary script with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing apps/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
+Design apps as native parts of Apple Pi. Use host APIs where they help the person do the work. For example, show live task data and let someone draft a message to the team. Compose native components and actions in JSON, or use the applePi API in HTML for custom interactions alongside native components. See ${join(stateDir, "reference", "views.md")}.
+
+An HTML app can call a script as its owner with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing apps/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
 
 ## services/
 

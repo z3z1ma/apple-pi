@@ -814,7 +814,7 @@ function TaskBody(props: TaskPageProps & { folder: string | null; part: string |
   if (part === "restricted")
     return (
       <p className="task-record" role="status">
-        Only a host owner can open task artifacts and app views.
+        Only a host owner can open task artifacts and apps.
       </p>
     );
   if (part === "decisions")
@@ -1176,7 +1176,7 @@ function Tabs({
     </button>
   );
   return (
-    <div className="tabs apps" role="tablist" aria-label="Task views" onKeyDown={moveView}>
+    <div className="tabs apps" role="tablist" aria-label="Task tabs" onKeyDown={moveView}>
       <div className="tabs-builtins" ref={builtins}>
         <button
           className="btn"
@@ -1229,7 +1229,11 @@ function Tabs({
         </div>
         {over > 0 && (
           <>
-            <button className="btn tabs-more" popoverTarget={id} aria-label={`${over} more views`}>
+            <button
+              className="btn tabs-more"
+              popoverTarget={id}
+              aria-label={`${over} more ${over === 1 ? "app" : "apps"}`}
+            >
               +{over}
             </button>
             <div popover="auto" id={id} className="tabs-rest" role="menu">
@@ -1439,11 +1443,11 @@ function TaskViewLinks({ views, task, onSelect }: LineViews) {
           <button
             className="btn small task-views-more"
             popoverTarget={id}
-            aria-label={`${remaining.length} more task views`}
+            aria-label={`${remaining.length} more task ${remaining.length === 1 ? "app" : "apps"}`}
           >
             +{remaining.length}
           </button>
-          <div popover="auto" id={id} className="tabs-rest" aria-label="More task views">
+          <div popover="auto" id={id} className="tabs-rest" aria-label="More task apps">
             {remaining.map(view)}
           </div>
         </>

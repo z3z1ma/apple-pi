@@ -36,7 +36,7 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
   const { pins, preview, count } = visibleRows(directory, term, desktop ? PANEL_ROWS : DRAWER_ROWS);
 
   return (
-    <nav className="places" aria-label="Views" data-browsing={browsing}>
+    <nav className="places" aria-label="Apps" data-browsing={browsing}>
       <h3 className="label sec-h places-heading">
         {desktop ? (
           <button
@@ -90,15 +90,15 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
           />
           {pins.map((v) => link(v))}
           <div className="places-list">{preview.map((v) => link(v))}</div>
-          {!count && <p className="fact-line">{all.length ? "No matching views." : "No apps."}</p>}
+          {!count && <p className="fact-line">{all.length ? "No matching apps." : "No apps."}</p>}
           {!term && count < all.length && (
             <button
               className="places-more"
               popoverTarget="places-more"
-              aria-label={`Browse all ${all.length} views · ${all.length - count} more views`}
+              aria-label={`Browse all ${all.length} apps · ${all.length - count} more`}
               title="Browse agent and shared apps"
             >
-              <span className="rail-label">Browse all {all.length} views</span>
+              <span className="rail-label">Browse all {all.length} apps</span>
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="m5 6 3 3 3-3" />
               </svg>

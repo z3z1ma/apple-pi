@@ -43,7 +43,7 @@ export const KEYS = {
     title: "The rail",
     fold: { keys: [["⌥←", "⌥→"]], does: "fold or open the agents below; ⌥← goes up" },
     filter: { keys: [["f"]], does: "filter agents" },
-    pin: { keys: [["p"]], does: "pin or unpin the view in focus" },
+    pin: { keys: [["p"]], does: "pin or unpin the app in focus" },
   },
   catchUp: {
     title: "Catch up",
@@ -227,7 +227,7 @@ export const KEYS = {
     back: { keys: [["Esc"]], does: "go back or close the palette" },
   },
   view: {
-    title: "An agent-made view",
+    title: "Apps and inline views",
     move: { keys: [["↑", "↓"]], does: "move in a list" },
     pick: { keys: [["Enter"], ["Space"]], does: "choose" },
     fold: { keys: [["←", "→"]], does: "open or fold a folder; step through pictures" },
