@@ -470,7 +470,24 @@ For a host operation, call the tool directly. This button starts a reviewer and 
 
 Use `await applePi.tools.list()` and `await applePi.controls.list()` to see this host’s schemas and caller scopes. For example, `await applePi.controls.network()` reads network health. Discovery includes human-only controls, but the app gets methods only for controls available to agents. Calls use the same parameters and results as the CLI. HTTP errors throw with `status` and `body`; check results like `applied` or individual delivery receipts too.
 
-For other host endpoints, use `applePi.fetch`. It returns a browser `Response`, including on HTTP errors:
+For workspace reads, use the same client as the native interface. The host supplies names, descriptions, paths and parameter schemas through `await applePi.api.list()` or `GET /api/endpoints`. Here’s a complete app that reads the previous week’s costs:
+
+```html
+<p id="cost">Reading usage…</p>
+<script type="module">
+  const output = document.querySelector("#cost")
+  try {
+    const { total } = await applePi.api.usageHistory({ period: "7d" })
+    output.textContent = `$${total.cost.toFixed(2)} recorded over 7 days · ${total.responses} responses`
+  } catch (error) {
+    output.textContent = error.message
+  }
+</script>
+```
+
+JSON reads return the data directly. `applePi.api.taskMessages({ task: 42 })` returns an array; add `limit: 20` for a page with `rows` and `more`. Git and Codebase use the app owner’s working directory unless you pass an absolute `root`. Files and streams, including `applePi.api.events()`, return a `Response` so you can read incrementally and cancel. For a dashboard, `applePi.state()` and `applePi.onChange()` reuse the workspace’s live connection.
+
+For raw host endpoints, use `applePi.fetch`. It returns a browser `Response`, including on HTTP errors:
 
 ```js
 const response = await applePi.fetch("/api/decisions?status=pending")
@@ -480,7 +497,7 @@ const pending = await response.json()
 
 Use `/api/` paths in this workspace. You can POST JSON, read binary files or consume streams such as `/api/events`. Pass `{ signal }` from an `AbortController` to fetch or as the second argument to a tool. Cancellation doesn’t undo work already committed. You don’t need a token, and the frame doesn’t get your browser credentials.
 
-The host runs calls as the app’s owner: its agent, its task’s creator, or the workspace for a shared app or a task you created. **Actions** governs proposals made as you, not calls made as the owner. Use `applePi.draft` to let someone edit and send a message themselves. For the complete API and editor types see `reference/views/html.md` and `reference/views/apple-pi.d.ts` in the host’s state directory.
+The host runs calls as the app’s owner: its agent, its task’s creator, or the workspace for a shared app or a task you created. **Actions** governs proposals made as you, not calls made as the owner. Use `applePi.draft` to let someone edit and send a message themselves. For the complete API and editor types see `reference/views/html.md`, `reference/views/api.md` and `reference/views/apple-pi.d.ts` in the host’s state directory.
 
 ### Call an ordinary program
 

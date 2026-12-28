@@ -1,3 +1,4 @@
+import { endpointList, readPattern, type Endpoint } from "../core/api.ts";
 // Offline authoring driver. Browser traffic terminates here, never at a running host. Only the
 // explicit input and fixture are data; neither the rendered page nor its reads select a disk path.
 import { createHash } from "node:crypto";
@@ -38,9 +39,11 @@ const text = await readFile(input, "utf8");
 const revision = "sha256:" + createHash("sha256").update(text).digest("hex");
 const view = { path: `/preview/apps/${basename(input)}`, revision, text };
 const html = /\.html$/i.test(input);
-const fixture: { data?: Record<string, unknown>; files?: Record<string, unknown> } = values.fixture
-  ? JSON.parse(await readFile(values.fixture, "utf8"))
-  : {};
+const fixture: {
+  api?: Partial<Record<Endpoint, unknown>>;
+  data?: Record<string, unknown>;
+  files?: Record<string, unknown>;
+} = values.fixture ? JSON.parse(await readFile(values.fixture, "utf8")) : {};
 const shell = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><div id="root"></div><script>sessionStorage.setItem("apple-pi-token", "offline")</script><script type="module" src="/preview.js"></script>`;
 
 // Use the real JSON source protocol. Missing samples surface beside the component, not as successful empty reads.
@@ -75,6 +78,8 @@ function sampleRead(request: Request) {
 
 function api(path: string, request: Request, error: Diagnostic) {
   switch (path) {
+    case "/api/endpoints":
+      return { json: endpointList };
     case "/api/views/data":
       return samples(request);
     case "/api/views/errors":
@@ -95,6 +100,12 @@ function api(path: string, request: Request, error: Diagnostic) {
 }
 
 function offline(path: string, request: Request, error: Diagnostic) {
+  if (fixture.api && request.method() === "GET") {
+    const sample = endpointList.find(
+      (read) => read.result === "json" && Object.hasOwn(fixture.api!, read.name) && readPattern(read).test(path),
+    );
+    if (sample) return { json: fixture.api[sample.name] };
+  }
   const reply = api(path, request, error);
   if (reply) return reply;
   const message = `Offline preview cannot answer ${path}`;

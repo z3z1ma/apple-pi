@@ -1,4 +1,4 @@
-import type { CommandRecord, StoredEntry, StackEdit } from "./api.ts";
+import type { CommandRecord, InferenceScope, StoredEntry, StackEdit } from "./api.ts";
 
 function coalesced<T>(read: () => Promise<T>, merge: (result: T) => void) {
   let running = false;
@@ -118,17 +118,17 @@ export type CommandIndex = ReturnType<typeof commandIndex>;
 
 // Reserve room for the next history pages. Growing the span geometrically
 // avoids resetting the settled cursor for each page or each live append.
-export function inferenceScope(entries: StoredEntry[], edits: StackEdit[], atEnd: boolean) {
+export function inferenceScope(entries: StoredEntry[], edits: StackEdit[], atEnd: boolean): InferenceScope | null {
   if (!entries.length) return null;
   const block = 2 ** Math.ceil(Math.log2(Math.max(128, entries.length)));
   const from = Math.floor(entries[0]!.seq / block) * block;
   const through = atEnd ? Number.MAX_SAFE_INTEGER : (Math.floor(entries.at(-1)!.seq / block) + 1) * block - 1;
-  if (from === 0 && atEnd) return "";
+  if (from === 0 && atEnd) return {};
   const include = editAttempts(entries, edits);
   // Fall back to the full history for unusually edit-dense windows. Old
   // hosts also return the full history when they don't recognize the scope.
-  if (include.size > 128) return "";
-  return `&from=${from}&through=${through}${include.size ? `&include=${[...include].join(",")}` : ""}`;
+  if (include.size > 128) return {};
+  return { from, through, ...(include.size ? { include: [...include] } : {}) };
 }
 
 function editAttempts(entries: StoredEntry[], edits: StackEdit[]) {

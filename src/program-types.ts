@@ -1,3 +1,4 @@
+import { endpointList } from "./core/api.ts";
 import { readFileSync } from "node:fs";
 import { componentNames, proposable } from "./apps/catalog.ts";
 import { resourceFile } from "./layout.ts";
@@ -107,6 +108,39 @@ ${empty}${indent}${name}<const I extends ${args}>(args: I & Exact<I, ${args}>, o
     .join("\n");
 }
 
+function endpointTypes() {
+  const inputs = endpointList.map(
+    ({ name, parameters }) =>
+      `  ${name}: ${Object.keys(parameters.properties).length ? shape(parameters, true) : "Record<string, never>"};`,
+  );
+  const methods = endpointList.map(({ name, description, method, path, parameters }) => {
+    const key = JSON.stringify(name);
+    const args = `ApiInputs[${key}]`;
+    const empty = parameters.required?.length
+      ? ""
+      : `    ${name}(params?: undefined, options?: CallOptions): Promise<PageResults[${key}]>;\n`;
+    return `    /** ${method} ${path} — ${description.replaceAll("*/", "* /")} */
+${empty}    ${name}<const I extends ${args}>(params: I & Exact<I, ${args}>, options?: CallOptions): Promise<PageResults[ApiResultKey<${key}, I>]>;`;
+  });
+  return `${readFileSync(resourceFile("core/api-results.d.ts"), "utf8")}
+export interface ApiInputs {
+${inputs.join("\n")}
+}
+type PageResults = ApiResults<PageState, Skill>;
+export interface EndpointDescriptor {
+  name: keyof ApiInputs;
+  method: "GET";
+  path: string;
+  parameters: { type:"object"; properties: Record<string, Record<string,unknown>>; required?: string[] };
+  description: string;
+  result: "json" | "stream" | "bytes";
+}
+export interface WorkspaceApi {
+    list(options?: CallOptions): Promise<EndpointDescriptor[]>;
+${methods.join("\n")}
+}`;
+}
+
 export function programTypes(tools: Described[], agentControls: Described[]) {
   const results = readFileSync(resourceFile("core/tool-results.d.ts"), "utf8");
   const common = `${results}
@@ -137,11 +171,13 @@ declare global { const pi: ApplePi }
   // A proposal uses the narrower schemas accepted by the human's composer.
   const proposals = proposable.map((name) => `  ${name}: ${actionInput(name, parameters[name])};`).join("\n");
   const page = `${common}${readFileSync(resourceFile("core/page-api.d.ts"), "utf8")}
+${endpointTypes()}
 interface ProposalInputs {
 ${proposals}
 }
 export type ComponentName = ${shape({ enum: componentNames }, true)};
 export interface ApplePi extends PageKit<ProposalInputs, ComponentName> {
+  api: WorkspaceApi;
   tools: {
     list(options?: CallOptions): Promise<Descriptor[]>;
 ${methods(tools, "Tool")}

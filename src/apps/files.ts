@@ -651,8 +651,8 @@ async function nearest(path: string): Promise<string> {
 }
 
 // A file, parsed as the author says.
-export async function readFileValue(host: Host, path: string, as?: Format) {
-  const file = await readTaskFile(host, path).catch((error: Error) => {
+export async function readFileValue(host: Host, path: string, as?: Format, project?: string) {
+  const file = await readTaskFile(host, path, project).catch((error: Error) => {
     throw new Error(`cannot load ${path}: ${error.message}`);
   });
   return parsed(path, file.bytes, formatOf(path, as));
@@ -665,8 +665,14 @@ export type FileRows = Map<string, { modified: number; size: number; row: object
 // parsed value: a Markdown file's meta, body and sections, any other format's at value. A file whose modified time and
 // size are those in known is not read again. The glob's directory obeys the path rule; a directory it names that does
 // not exist yet matches nothing.
-export async function readFiles(host: Host, pattern: string, as?: Format, known: FileRows = new Map()) {
-  const roots = await rootsOf(host);
+export async function readFiles(
+  host: Host,
+  pattern: string,
+  as?: Format,
+  known: FileRows = new Map(),
+  project?: string,
+) {
+  const roots = await rootsOf(host, project);
   await served(host, await nearest(globBase(pattern).base), roots);
   const paths: string[] = [];
   for await (const path of glob(pattern)) paths.push(path);
@@ -730,8 +736,10 @@ export async function readViewSource(
     task,
     revision,
     source,
+    project,
   }: {
     path: string;
+    project?: string | undefined;
     task?: number;
     revision: string;
     source: {
@@ -756,9 +764,12 @@ export async function readViewSource(
       return await readCommandSource(host, home, path, source, signal);
     }
     const home = await viewHome(host, path, task);
-    if ("file" in source) return { value: await readFileValue(host, pathIn(home.dir, source.file), source.as) };
+    if ("file" in source)
+      return { value: await readFileValue(host, pathIn(home.dir, source.file), source.as, project) };
     return {
-      value: [...(await readFiles(host, pathIn(home.dir, source.files), source.as)).values()].map((file) => file.row),
+      value: [...(await readFiles(host, pathIn(home.dir, source.files), source.as, undefined, project)).values()].map(
+        (file) => file.row,
+      ),
     };
   } catch (error) {
     return { error: (error as Error).message };

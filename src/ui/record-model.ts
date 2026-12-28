@@ -264,9 +264,11 @@ function useAttempts(
   agent: string,
   info: TrajectoryInfo | undefined,
   revision: number,
-  scope: string | null,
+  scope: api.InferenceScope | null,
 ) {
   const [inferences, setInferences] = useState<Inference[]>([]);
+  // Live appends can produce a new object for the same window. Keep its settled cursor.
+  const scopeKey = JSON.stringify(scope);
   const attemptUpdate = useRef<() => void>(() => {});
   useEffect(() => setInferences([]), [agent]);
   useEffect(() => {
@@ -278,10 +280,10 @@ function useAttempts(
     );
     attemptUpdate.current = attempts.refresh;
     return attempts.close;
-  }, [agent, scope]);
+  }, [agent, scopeKey]);
   useEffect(() => {
     if (scope !== null && name) attemptUpdate.current();
-  }, [scope, name, agent, info?.last_seq, info?.inference?.id, info?.inference?.stop_reason, info?.state, revision]);
+  }, [scopeKey, name, agent, info?.last_seq, info?.inference?.id, info?.inference?.stop_reason, info?.state, revision]);
   return inferences;
 }
 function useRecordActivity(
@@ -289,7 +291,7 @@ function useRecordActivity(
   key: string,
   info: TrajectoryInfo | undefined,
   revision: number,
-  scope: string | null,
+  scope: api.InferenceScope | null,
 ) {
   const [calls, setCalls] = useState<ScriptCall[]>([]);
   const [records, setRecords] = useState<CommandRecord[]>([]);

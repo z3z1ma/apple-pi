@@ -1,3 +1,4 @@
+import { endpointList, type Endpoint, readPattern } from "./core/api.ts";
 import { appFetchRoute, apiTarget } from "./core/app-fetch.ts";
 import { appCaller, type AppCaller } from "./apps/fetch.ts";
 import { validateReferenceRules } from "./core/work-object.ts";
@@ -99,6 +100,11 @@ interface Call {
   // The calling trajectory's name, or null for the human.
   caller: string | null;
   app?: AppCaller | undefined;
+}
+
+type Handler = (call: Call) => unknown;
+function readRoutes(reads: Record<Endpoint, Handler>): [string, RegExp, Handler][] {
+  return endpointList.map((entry) => [entry.method, readPattern(entry), reads[entry.name]]);
 }
 
 function validRevision(revision: unknown) {
@@ -232,7 +238,330 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     if (person.role !== "owner" && host.store.isSupervisor(agent.id)) refuse(403, "Owner required.");
     return agent.id;
   }
-  const routes: [string, RegExp, (call: Call) => unknown][] = [
+  const reads: Record<Endpoint, Handler> = {
+    state: () => encoder.visible(host.state(), currentPerson()?.role === "member"),
+    decisionHistory: ({ url }) => host.store.decisions.page(decisionHistoryFilter(url.searchParams)),
+    decisionDetail: ({ params: [type, id] }) => {
+      const n = Number(id);
+      if (!Number.isSafeInteger(n) || n < 1) refuse(400, "Invalid decision ID.");
+      try {
+        const record =
+          type === "elicitation"
+            ? { ...host.store.elicitations.get(n), room: host.store.rooms.get(n) }
+            : host.store.consultations.get(n);
+        const updates = host.store.decisions.updates(`${type}:${n}`);
+        return { type, record, ...(updates.length && { updates }) };
+      } catch (error) {
+        if (error instanceof Error && error.message === `No ${type} ${n}.`) refuse(404, error.message);
+        throw error;
+      }
+    },
+    models: () => host.models,
+    workspaceHistory: ({ caller, url, app }) => {
+      if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git history.");
+      return workspaceHistory(viewRoot(host, url, true), url.searchParams.get("ref") ?? undefined);
+    },
+    workspaceChanges: ({ caller, url, app }) => {
+      if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git changes.");
+      return listWorkspaceChanges(viewRoot(host, url, true), changeSource(url.searchParams.get("source")), {
+        base: url.searchParams.get("base") ?? "",
+        target: url.searchParams.get("target") ?? "",
+      });
+    },
+    workspaceAttribution: ({ caller, url, app }) => {
+      if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git attribution.");
+      return workspaceAttribution(host, viewRoot(host, url, true), url.searchParams);
+    },
+    usageHistory: ({ response, url }) => {
+      const period = (url.searchParams.get("period") ?? "7d") as UsagePeriod;
+      const group = (url.searchParams.get("group") ?? "agent") as UsageGroup;
+      if (!usagePeriods.includes(period) || !usageGroups.includes(group))
+        refuse(400, "Invalid usage period or grouping.");
+      return report(response, "usage", period, group);
+    },
+    attachmentMetadata: ({ params: [id] }) =>
+      host.store.attachmentMetadata(id!) ?? refuse(404, "Attachment not found."),
+    attachment: ({ params: [id], response }) => {
+      const attachment = host.store.attachment(id!) ?? refuse(404, "Attachment not found.");
+      const inline = isImageMimeType(attachment.mimeType);
+      response.writeHead(200, {
+        "content-type": inline ? attachment.mimeType : "application/octet-stream",
+        "content-disposition": attachmentDisposition(attachment.name, inline),
+        "content-length": attachment.size,
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox; default-src 'none'",
+        "cache-control": "private, no-store",
+      });
+      response.end(attachment.bytes);
+    },
+    skills: async ({ caller, url }) => {
+      const root = caller === null ? viewRoot(host, url) : host.acting(caller).cwd;
+      const list = await skills(root, caller === null ? "human" : "agent");
+      const word = url.searchParams.get("q")?.trim().toLowerCase();
+      return { skills: word ? list.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(word)) : list };
+    },
+    canvases: ({ url }) => host.store.canvases.list(url.searchParams.get("archived") === "true"),
+    canvas: ({ params: [id], url }) => {
+      const revision = url.searchParams.get("revision");
+      if (revision !== null && (!/^[1-9]\d*$/.test(revision) || !Number.isSafeInteger(Number(revision))))
+        refuse(400, "Invalid canvas revision.");
+      return (
+        host.store.canvases.get(id!, revision === null ? undefined : Number(revision)) ??
+        refuse(404, "Canvas or revision not found.")
+      );
+    },
+    events: ({ request, response, url }) => {
+      const rosterOnly = url.searchParams.get("roster") === "1";
+      const streamEncoder = request.headers["apple-pi-roster"] === "1" ? compact : encoder;
+      openEvents(response);
+      // A page that reads slower than the host changes holds no queue here: while its socket is full, only the latest
+      // state and each agent's latest partial wait, and an entry is dropped, since the state's last_seq tells the page
+      // to read it.
+      const member = currentPerson()?.role === "member";
+      let sent = encoder.visible(host.state(), member);
+      const pressure = metrics.connect(response);
+      let stalled = false;
+      let latest: HostState | null = null;
+      const partials = new Map<string, HostEvent>();
+      const writeLine = (encoded: string) => {
+        pressure.write();
+        if (!response.write(encoded) && !stalled) {
+          pressure.stall();
+          stalled = true;
+          response.once("drain", drain);
+        }
+      };
+      const write = (event: HostEvent) => writeLine(encoder.line(event));
+      const send = (state: HostState) => {
+        state = encoder.visible(state, member);
+        writeLine(streamEncoder.delta(sent, state));
+        sent = state;
+      };
+      function drain() {
+        pressure.resume();
+        stalled = false;
+        const waiting = [...partials.values()];
+        partials.clear();
+        if (latest) send(latest);
+        latest = null;
+        waiting.forEach(write);
+      }
+      write({ type: "state", state: sent });
+      if (!rosterOnly) host.partials().forEach(write);
+      request.on(
+        "close",
+        host.subscribe((event) => {
+          if (rosterOnly && event.type !== "state") return;
+          if (!stalled) return event.type === "state" ? send(event.state) : write(event);
+          pressure.defer();
+          if (event.type === "state") latest = event.state;
+          else
+            partials.set(
+              event.trajectory,
+              event.type === "partial" ? event : { type: "partial", trajectory: event.trajectory, event: null },
+            );
+        }),
+      );
+    },
+    agentRecord: ({ params: [key] }) => host.store.record(key!) ?? refuse(404, `No agent ${key}.`),
+    mentionEntries: ({ params: [key], url, response }) =>
+      mentionEntries(
+        host.store,
+        host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id,
+        url.searchParams.get("q") ?? "",
+        () => response.destroyed,
+      ),
+    entries: ({ response, params: [key], url }) => {
+      // A window of the record: the entries after a seq, or `count` of them before a seq, around an entry, or at the end.
+      const count = url.searchParams.get("count");
+      const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
+      if (count === null) return jsonReport(response, "entries", id);
+      const window: { after?: number; before?: number; at?: number; around?: string } = {};
+      for (const name of ["after", "before", "at"] as const) {
+        if (url.searchParams.has(name)) window[name] = Number(url.searchParams.get(name));
+      }
+      const around = url.searchParams.get("around");
+      if (around !== null) window.around = around;
+      return jsonReport(response, "window", id, window, Number(count));
+    },
+    decisionAnchors: ({ response, params: [key], url }) => {
+      const seq = (name: string) => {
+        const value = url.searchParams.get(name) ?? "";
+        return value === "-1" ? -1 : decisionInteger(name, value, 0);
+      };
+      const from = seq("from"),
+        through = seq("through");
+      if (from > through) refuse(400, "Invalid decision anchor range.");
+      const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
+      return jsonReport(response, "decisionAnchors", id, from, through);
+    },
+    stackEdits: ({ response, params: [key] }) =>
+      jsonReport(response, "stackEdits", host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id),
+    score: ({ response, url }) => {
+      const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
+      const span: { from?: number; to?: number } = {};
+      for (const name of ["from", "to"] as const) {
+        const value = number(name);
+        if (value !== undefined) span[name] = value;
+      }
+      return jsonReport(response, "score", span, number("buckets") ?? 1, number("pitch") ?? 1);
+    },
+    inferences: ({ response, url, params: [name] }) =>
+      jsonReport(
+        response,
+        "inferences",
+        host.store.record(name!)?.id ?? null,
+        decisionInteger("after", url.searchParams.get("after") ?? "0", 0),
+        inferenceWindow(url.searchParams),
+      ),
+    commands: ({ response, url, params: [name] }) => {
+      const id = host.store.record(name!)?.id ?? null;
+      const after = url.searchParams.get("after");
+      if (after === null) return jsonReport(response, "commands", id);
+      const pending =
+        url.searchParams
+          .get("pending")
+          ?.split(",")
+          .map((n) => decisionInteger("pending", n, 1)) ?? [];
+      return jsonReport(response, "commandTail", id, decisionInteger("after", after, 0), pending);
+    },
+    scriptCalls: ({ response, url, params: [name] }) =>
+      jsonReport(
+        response,
+        "scriptCalls",
+        host.store.record(name!)?.id ?? null,
+        decisionInteger("after", url.searchParams.get("after") ?? "0", 0),
+      ),
+    workReturn: ({ params: [id] }) =>
+      host.store.workReturn(Number(id), currentPerson()?.id) ?? refuse(404, `No result for run ${id}.`),
+    timeline: ({ response }) => jsonReport(response, "timeline"),
+    exchange: ({ response, url }) => jsonReport(response, "exchange", url.searchParams.get("thread") ?? ""),
+    compare: ({ response, params: [before, after] }) => jsonReport(response, "compare", Number(before), Number(after)),
+    stack: ({ params: [id], response }) => {
+      const { stack, sha256, recorded, wire } = host.dispatched(Number(id)) ?? refuse(404, `No inference ${id}.`);
+      response.setHeader("x-request-sha256", recorded);
+      if (wire) response.setHeader("x-wire-sha256", wire);
+      return sha256 === recorded
+        ? stack
+        : refuse(
+            409,
+            `The request rebuilt for inference ${id} is not what was dispatched: its sha256 is ${sha256}, the one recorded at dispatch ${recorded}.`,
+          );
+    },
+    entryOwner: ({ params: [id] }) => host.store.entryOwner(id!, true) ?? refuse(404, `No entry ${id}.`),
+    codebaseEntries: ({ url }) => {
+      const params = url.searchParams;
+      return codebaseEntries(
+        viewRoot(host, url),
+        host.stateDir,
+        params.get("path") ?? "",
+        decisionInteger("count", params.get("count") ?? "500", 1),
+        decisionInteger("offset", params.get("offset") ?? "0", 0),
+      );
+    },
+    codebaseSearch: ({ url, response }) =>
+      codebaseSearch(viewRoot(host, url), host.stateDir, url.searchParams.get("q") ?? "", () => response.destroyed),
+    codebaseGrep: async ({ url, response }) => {
+      const disconnected = new AbortController();
+      const abort = () => disconnected.abort();
+      if (response.destroyed) abort();
+      response.once("close", abort);
+      try {
+        return await codebaseGrep(
+          viewRoot(host, url),
+          host.stateDir,
+          url.searchParams.get("q") ?? "",
+          url.searchParams.get("regex") === "1",
+          disconnected.signal,
+        );
+      } finally {
+        response.off("close", abort);
+      }
+    },
+    codebaseFile: ({ url }) => {
+      const root = viewRoot(host, url);
+      const identity = directoryIdentity(root);
+      return { ...codebaseFile(root, host.stateDir, url.searchParams.get("path") ?? ""), identity };
+    },
+    pathAt: ({ url, caller, app }) =>
+      pathFacts(
+        host,
+        url.searchParams.get("path") ?? "",
+        (caller === null || app) && url.searchParams.has("root") ? viewRoot(host, url) : app?.project,
+      ),
+    mentions: ({ response, url }) => jsonReport(response, "mentions", url.searchParams.get("text") ?? ""),
+    taskSummary: ({ params: [id] }) => taskSummary(host, Number(id)),
+    observations: ({ url }) => host.store.observations(Number(url.searchParams.get("before")) || undefined),
+    observation: ({ params: [id] }) =>
+      host.store.observations(undefined, Number(id))[0] ?? refuse(404, `No observation ${id}.`),
+    messageWork: ({ params: [id] }) =>
+      host.store.messageWork(Number(id)) ?? refuse(404, "No such local human message."),
+    message: ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`),
+    taskMessages: ({ params: [id], url }) => taskMail(host, Number(id), url.searchParams),
+    taskFiles: ({ params: [id], url }) =>
+      taskFiles(
+        host,
+        Number(id),
+        url.searchParams.get("path") ?? "",
+        Number(url.searchParams.get("count")) || Infinity,
+      ),
+    taskLinks: ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1),
+    taskViews: ({ url }) => {
+      const ids = (url.searchParams.get("ids") ?? "").split(",");
+      if (ids.length > taskViewBatchSize) refuse(400, "Too many tasks.");
+      return listTaskViews(host, [...new Set(ids.map((id) => decisionInteger("task", id, 1)))]);
+    },
+    apps: ({ params: [id] }) => listApps(host, Number(id)),
+    viewNamed: ({ url, caller, app }) =>
+      viewNamed(
+        host,
+        url.searchParams.get("ref") ?? "",
+        url.searchParams.get("from") ??
+          app?.path ??
+          (caller ? join(host.agentsRoot, host.store.requireTrajectory(caller).id) : null),
+      ),
+    viewChoices: ({ url }) => viewChoices(host, url.searchParams.get("view") ?? ""),
+    file: async ({ url, response, app }) => {
+      const file = await readTaskFile(host, url.searchParams.get("path") ?? "", app?.project);
+      response.writeHead(200, {
+        "content-type": file.type,
+        "x-revision": file.revision,
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox",
+      });
+      response.end(file.bytes);
+    },
+    terminalStream: ({ request, response, url, params: [id], caller }) => {
+      // Terminal bytes travel only on a view's own stream, never on the shared event stream.
+      const view = caller === null ? url.searchParams.get("view") : null;
+      request.on("close", host.terminals.attach(id!, view, writeEvent(response)));
+      openEvents(response);
+    },
+    watch: async ({ response, url, caller, app }) => {
+      const project = (caller === null || app) && url.searchParams.has("root") ? viewRoot(host, url) : app?.project;
+      // One event, naming the path as asked, per change in a directory a page's view reads, for as long as the page asks.
+      const paths = [
+        ...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })),
+        ...url.searchParams.getAll("deep").map((path) => ({ path, deep: true })),
+      ];
+      const close = await watchPaths(
+        host,
+        paths,
+        (path) => {
+          if (response.headersSent && !response.destroyed) writeEvent(response)({ path });
+        },
+        project,
+      );
+      if (response.destroyed) return close();
+      response.on("close", close);
+      openEvents(response);
+      response.flushHeaders();
+    },
+    terminalRecord: ({ params: [id] }) => host.terminals.record(id!),
+  };
+  const routes: [string, RegExp, Handler][] = [
+    ...readRoutes(reads),
+    ["GET", /^\/api\/endpoints$/, () => endpointList],
     [
       "GET",
       /^\/api\/supervisor(?:\/reviewed\/(\d+))?$/,
@@ -303,32 +632,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       },
     ],
     ["GET", /^\/api\/session$/, () => sessionDetails(currentSession()!)],
-    ["GET", /^\/api\/state$/, () => encoder.visible(host.state(), currentPerson()?.role === "member")],
     [
       "POST",
       /^\/api\/desktop-preferences$/,
       ({ body }) =>
         access.desktop(currentSession()!) ? saveDesktopPreferences(host.stateDir, body) : refuse(404, "Not found."),
-    ],
-    ["GET", /^\/api\/decisions$/, ({ url }) => host.store.decisions.page(decisionHistoryFilter(url.searchParams))],
-    [
-      "GET",
-      /^\/api\/decisions\/(elicitation|consultation)\/(\d+)$/,
-      ({ params: [type, id] }) => {
-        const n = Number(id);
-        if (!Number.isSafeInteger(n) || n < 1) refuse(400, "Invalid decision ID.");
-        try {
-          const record =
-            type === "elicitation"
-              ? { ...host.store.elicitations.get(n), room: host.store.rooms.get(n) }
-              : host.store.consultations.get(n);
-          const updates = host.store.decisions.updates(`${type}:${n}`);
-          return { type, record, ...(updates.length && { updates }) };
-        } catch (error) {
-          if (error instanceof Error && error.message === `No ${type} ${n}.`) refuse(404, error.message);
-          throw error;
-        }
-      },
     ],
     [
       "GET",
@@ -340,7 +648,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         return listing;
       },
     ],
-    ["GET", /^\/api\/models$/, () => host.models],
     [
       "GET",
       /^\/api\/mcp-settings$/,
@@ -378,38 +685,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["GET", /^\/api\/providers$/, () => host.login.list()],
     ["POST", /^\/api\/provider-login$/, ({ body }) => host.login.request(currentSession()!.sessionId, body)],
     [
-      "GET",
-      /^\/api\/workspace\/history$/,
-      ({ caller, url, app }) => {
-        if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git history.");
-        return workspaceHistory(viewRoot(host, url, true), url.searchParams.get("ref") ?? undefined);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/workspace\/changes$/,
-      ({ caller, url, app }) => {
-        if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git changes.");
-        return listWorkspaceChanges(viewRoot(host, url, true), changeSource(url.searchParams.get("source")), {
-          base: url.searchParams.get("base") ?? "",
-          target: url.searchParams.get("target") ?? "",
-        });
-      },
-    ],
-    [
       "POST",
       /^\/api\/workspace\/git\/mutate$/,
       ({ caller, body, url }) => {
         if (caller !== null) refuse(403, "Only the human can mutate workspace Git.");
         return mutateWorkspaceGit(viewRoot(host, url, true), body);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/workspace\/changes\/attribution$/,
-      ({ caller, url, app }) => {
-        if (caller !== null && !app) refuse(403, "Only the human or an app can inspect workspace Git attribution.");
-        return workspaceAttribution(host, viewRoot(host, url, true), url.searchParams);
       },
     ],
     [
@@ -426,64 +706,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         );
       },
     ],
-    [
-      "GET",
-      /^\/api\/usage$/,
-      ({ response, url }) => {
-        const period = (url.searchParams.get("period") ?? "7d") as UsagePeriod;
-        const group = (url.searchParams.get("group") ?? "agent") as UsageGroup;
-        if (!usagePeriods.includes(period) || !usageGroups.includes(group))
-          refuse(400, "Invalid usage period or grouping.");
-        return report(response, "usage", period, group);
-      },
-    ],
     ["POST", /^\/api\/attachments$/, ({ body }) => host.store.putAttachment(body)],
-    [
-      "GET",
-      /^\/api\/attachments\/([^/]+)\/meta$/,
-      ({ params: [id] }) => host.store.attachmentMetadata(id!) ?? refuse(404, "Attachment not found."),
-    ],
-    [
-      "GET",
-      /^\/api\/attachments\/([^/]+)$/,
-      ({ params: [id], response }) => {
-        const attachment = host.store.attachment(id!) ?? refuse(404, "Attachment not found.");
-        const inline = isImageMimeType(attachment.mimeType);
-        response.writeHead(200, {
-          "content-type": inline ? attachment.mimeType : "application/octet-stream",
-          "content-disposition": attachmentDisposition(attachment.name, inline),
-          "content-length": attachment.size,
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "sandbox; default-src 'none'",
-          "cache-control": "private, no-store",
-        });
-        response.end(attachment.bytes);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/skills$/,
-      async ({ caller, url }) => {
-        const root = caller === null ? viewRoot(host, url) : host.acting(caller).cwd;
-        const list = await skills(root, caller === null ? "human" : "agent");
-        const word = url.searchParams.get("q")?.trim().toLowerCase();
-        return { skills: word ? list.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(word)) : list };
-      },
-    ],
-    ["GET", /^\/api\/canvases$/, ({ url }) => host.store.canvases.list(url.searchParams.get("archived") === "true")],
-    [
-      "GET",
-      /^\/api\/canvases\/([a-zA-Z0-9_-]{1,80})$/,
-      ({ params: [id], url }) => {
-        const revision = url.searchParams.get("revision");
-        if (revision !== null && (!/^[1-9]\d*$/.test(revision) || !Number.isSafeInteger(Number(revision))))
-          refuse(400, "Invalid canvas revision.");
-        return (
-          host.store.canvases.get(id!, revision === null ? undefined : Number(revision)) ??
-          refuse(404, "Canvas or revision not found.")
-        );
-      },
-    ],
     [
       "POST",
       /^\/api\/canvases$/,
@@ -510,99 +733,9 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ],
     [
       "GET",
-      /^\/api\/events$/,
-      ({ request, response, url }) => {
-        const rosterOnly = url.searchParams.get("roster") === "1";
-        const streamEncoder = request.headers["apple-pi-roster"] === "1" ? compact : encoder;
-        openEvents(response);
-        // A page that reads slower than the host changes holds no queue here: while its socket is full, only the latest
-        // state and each agent's latest partial wait, and an entry is dropped, since the state's last_seq tells the page
-        // to read it.
-        const member = currentPerson()?.role === "member";
-        let sent = encoder.visible(host.state(), member);
-        const pressure = metrics.connect(response);
-        let stalled = false;
-        let latest: HostState | null = null;
-        const partials = new Map<string, HostEvent>();
-        const writeLine = (encoded: string) => {
-          pressure.write();
-          if (!response.write(encoded) && !stalled) {
-            pressure.stall();
-            stalled = true;
-            response.once("drain", drain);
-          }
-        };
-        const write = (event: HostEvent) => writeLine(encoder.line(event));
-        const send = (state: HostState) => {
-          state = encoder.visible(state, member);
-          writeLine(streamEncoder.delta(sent, state));
-          sent = state;
-        };
-        function drain() {
-          pressure.resume();
-          stalled = false;
-          const waiting = [...partials.values()];
-          partials.clear();
-          if (latest) send(latest);
-          latest = null;
-          waiting.forEach(write);
-        }
-        write({ type: "state", state: sent });
-        if (!rosterOnly) host.partials().forEach(write);
-        request.on(
-          "close",
-          host.subscribe((event) => {
-            if (rosterOnly && event.type !== "state") return;
-            if (!stalled) return event.type === "state" ? send(event.state) : write(event);
-            pressure.defer();
-            if (event.type === "state") latest = event.state;
-            else
-              partials.set(
-                event.trajectory,
-                event.type === "partial" ? event : { type: "partial", trajectory: event.trajectory, event: null },
-              );
-          }),
-        );
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)$/,
-      ({ params: [key] }) => host.store.record(key!) ?? refuse(404, `No agent ${key}.`),
-    ],
-    [
-      "GET",
       /^\/api\/trajectories\/([^/]+)\/(turn|profile)$/,
       ({ response, params: [key, report] }) => {
         return jsonReport(response, report === "profile" ? "profile" : "turn", readingAgent(key!));
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)\/entry-mentions$/,
-      ({ params: [key], url, response }) =>
-        mentionEntries(
-          host.store,
-          host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id,
-          url.searchParams.get("q") ?? "",
-          () => response.destroyed,
-        ),
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)\/entries$/,
-      ({ response, params: [key], url }) => {
-        // A window of the record: the entries after a seq, or `count` of them before a seq, around an entry, or at the end.
-        const count = url.searchParams.get("count");
-        const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
-        if (count === null) return jsonReport(response, "entries", id);
-        const window: { after?: number; before?: number; at?: number; around?: string } = {};
-        for (const name of ["after", "before", "at"] as const) {
-          if (url.searchParams.has(name)) window[name] = Number(url.searchParams.get(name));
-        }
-        const around = url.searchParams.get("around");
-        if (around !== null) window.around = around;
-        return jsonReport(response, "window", id, window, Number(count));
       },
     ],
     [
@@ -613,78 +746,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         const id = readingAgent(key!);
         return jsonReport(response, "replies", id, before === null ? undefined : decisionInteger("before", before, 0));
       },
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)\/decision-anchors$/,
-      ({ response, params: [key], url }) => {
-        const seq = (name: string) => {
-          const value = url.searchParams.get(name) ?? "";
-          return value === "-1" ? -1 : decisionInteger(name, value, 0);
-        };
-        const from = seq("from"),
-          through = seq("through");
-        if (from > through) refuse(400, "Invalid decision anchor range.");
-        const id = host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id;
-        return jsonReport(response, "decisionAnchors", id, from, through);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)\/edits$/,
-      ({ response, params: [key] }) =>
-        jsonReport(response, "stackEdits", host.store.record(key!)?.id ?? host.store.requireTrajectory(key!).id),
-    ],
-    [
-      "GET",
-      /^\/api\/score$/,
-      ({ response, url }) => {
-        const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
-        const span: { from?: number; to?: number } = {};
-        for (const name of ["from", "to"] as const) {
-          const value = number(name);
-          if (value !== undefined) span[name] = value;
-        }
-        return jsonReport(response, "score", span, number("buckets") ?? 1, number("pitch") ?? 1);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)\/inferences$/,
-      ({ response, url, params: [name] }) =>
-        jsonReport(
-          response,
-          "inferences",
-          host.store.record(name!)?.id ?? null,
-          decisionInteger("after", url.searchParams.get("after") ?? "0", 0),
-          inferenceWindow(url.searchParams),
-        ),
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)\/commands$/,
-      ({ response, url, params: [name] }) => {
-        const id = host.store.record(name!)?.id ?? null;
-        const after = url.searchParams.get("after");
-        if (after === null) return jsonReport(response, "commands", id);
-        const pending =
-          url.searchParams
-            .get("pending")
-            ?.split(",")
-            .map((n) => decisionInteger("pending", n, 1)) ?? [];
-        return jsonReport(response, "commandTail", id, decisionInteger("after", after, 0), pending);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/trajectories\/([^/]+)\/script-calls$/,
-      ({ response, url, params: [name] }) =>
-        jsonReport(
-          response,
-          "scriptCalls",
-          host.store.record(name!)?.id ?? null,
-          decisionInteger("after", url.searchParams.get("after") ?? "0", 0),
-        ),
     ],
     [
       "GET",
@@ -725,93 +786,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       },
     ],
     [
-      "GET",
-      /^\/api\/returns\/(\d+)$/,
-      ({ params: [id] }) =>
-        host.store.workReturn(Number(id), currentPerson()?.id) ?? refuse(404, `No result for run ${id}.`),
-    ],
-    ["GET", /^\/api\/timeline$/, ({ response }) => jsonReport(response, "timeline")],
-    [
-      "GET",
-      /^\/api\/timeline\/exchange$/,
-      ({ response, url }) => jsonReport(response, "exchange", url.searchParams.get("thread") ?? ""),
-    ],
-    [
-      "GET",
-      /^\/api\/timeline\/compare\/(\d+)\/(\d+)$/,
-      ({ response, params: [before, after] }) => jsonReport(response, "compare", Number(before), Number(after)),
-    ],
-    [
-      "GET",
-      /^\/api\/inferences\/(\d+)\/stack$/,
-      ({ params: [id], response }) => {
-        const { stack, sha256, recorded, wire } = host.dispatched(Number(id)) ?? refuse(404, `No inference ${id}.`);
-        response.setHeader("x-request-sha256", recorded);
-        if (wire) response.setHeader("x-wire-sha256", wire);
-        return sha256 === recorded
-          ? stack
-          : refuse(
-              409,
-              `The request rebuilt for inference ${id} is not what was dispatched: its sha256 is ${sha256}, the one recorded at dispatch ${recorded}.`,
-            );
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/entries\/([^/]+)$/,
-      ({ params: [id] }) => host.store.entryOwner(id!, true) ?? refuse(404, `No entry ${id}.`),
-    ],
-    [
-      "GET",
-      /^\/api\/codebase\/entries$/,
-      ({ url }) => {
-        const params = url.searchParams;
-        return codebaseEntries(
-          viewRoot(host, url),
-          host.stateDir,
-          params.get("path") ?? "",
-          decisionInteger("count", params.get("count") ?? "500", 1),
-          decisionInteger("offset", params.get("offset") ?? "0", 0),
-        );
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/codebase\/search$/,
-      ({ url, response }) =>
-        codebaseSearch(viewRoot(host, url), host.stateDir, url.searchParams.get("q") ?? "", () => response.destroyed),
-    ],
-    [
-      "GET",
-      /^\/api\/codebase\/grep$/,
-      async ({ url, response }) => {
-        const disconnected = new AbortController();
-        const abort = () => disconnected.abort();
-        if (response.destroyed) abort();
-        response.once("close", abort);
-        try {
-          return await codebaseGrep(
-            viewRoot(host, url),
-            host.stateDir,
-            url.searchParams.get("q") ?? "",
-            url.searchParams.get("regex") === "1",
-            disconnected.signal,
-          );
-        } finally {
-          response.off("close", abort);
-        }
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/codebase\/file$/,
-      ({ url }) => {
-        const root = viewRoot(host, url);
-        const identity = directoryIdentity(root);
-        return { ...codebaseFile(root, host.stateDir, url.searchParams.get("path") ?? ""), identity };
-      },
-    ],
-    [
       "POST",
       /^\/api\/codebase\/file$/,
       ({ body, response, url }) => {
@@ -824,21 +798,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ],
     [
       "GET",
-      /^\/api\/path$/,
-      ({ url, caller, app }) =>
-        pathFacts(
-          host,
-          url.searchParams.get("path") ?? "",
-          (caller === null || app) && url.searchParams.has("root") ? viewRoot(host, url) : app?.project,
-        ),
-    ],
-    [
-      "GET",
-      /^\/api\/mentions$/,
-      ({ response, url }) => jsonReport(response, "mentions", url.searchParams.get("text") ?? ""),
-    ],
-    [
-      "GET",
       /^\/api\/(?:tasks\/(\d+)\/work|related-work)$/,
       ({ caller, params: [task], url }) => {
         if (caller !== null || currentPerson()?.role !== "owner")
@@ -846,28 +805,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         return host.store.workObjects(task ? Number(task) : (url.searchParams.get("id") ?? ""));
       },
     ],
-    ["GET", /^\/api\/tasks\/(\d+)$/, ({ params: [id] }) => taskSummary(host, Number(id))],
-    [
-      "GET",
-      /^\/api\/observations$/,
-      ({ url }) => host.store.observations(Number(url.searchParams.get("before")) || undefined),
-    ],
-    [
-      "GET",
-      /^\/api\/observations\/(\d+)$/,
-      ({ params: [id] }) => host.store.observations(undefined, Number(id))[0] ?? refuse(404, `No observation ${id}.`),
-    ],
-    [
-      "GET",
-      /^\/api\/messages\/(\d+)\/work$/,
-      ({ params: [id] }) => host.store.messageWork(Number(id)) ?? refuse(404, "No such local human message."),
-    ],
-    [
-      "GET",
-      /^\/api\/messages\/(\d+)$/,
-      ({ params: [id] }) => host.store.message(Number(id)) ?? refuse(404, `No message ${id}.`),
-    ],
-    ["GET", /^\/api\/tasks\/(\d+)\/messages$/, ({ params: [id], url }) => taskMail(host, Number(id), url.searchParams)],
     [
       "GET",
       /^\/api\/tasks\/(\d+)\/file$/,
@@ -878,32 +815,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       },
     ],
     [
-      "GET",
-      /^\/api\/tasks\/(\d+)\/files$/,
-      ({ params: [id], url }) =>
-        taskFiles(
-          host,
-          Number(id),
-          url.searchParams.get("path") ?? "",
-          Number(url.searchParams.get("count")) || Infinity,
-        ),
-    ],
-    [
-      "GET",
-      /^\/api\/tasks\/(\d+)\/links$/,
-      ({ params: [id], url }) => host.store.taskLinks(Number(id), Number(url.searchParams.get("count")) || -1),
-    ],
-    [
-      "GET",
-      /^\/api\/tasks\/apps$/,
-      ({ url }) => {
-        const ids = (url.searchParams.get("ids") ?? "").split(",");
-        if (ids.length > taskViewBatchSize) refuse(400, "Too many tasks.");
-        return listTaskViews(host, [...new Set(ids.map((id) => decisionInteger("task", id, 1)))]);
-      },
-    ],
-    ["GET", /^\/api\/tasks\/(\d+)\/apps$/, ({ params: [id] }) => listApps(host, Number(id))],
-    [
       "POST",
       /^\/api\/retire-batch$/,
       ({ caller, body }) => {
@@ -911,7 +822,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         return retireBatch(host, body);
       },
     ],
-
     [
       "POST",
       /^\/api\/apps\/change$/,
@@ -969,44 +879,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       ({ caller, params: [action], body }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
         return action === "delete" ? deleteApp(host, body) : restoreApp(host, body);
-      },
-    ],
-    // A view reference as read where it was written; an agent's own reference is read from its own directory.
-    [
-      "GET",
-      /^\/api\/view$/,
-      ({ url, caller, app }) =>
-        viewNamed(
-          host,
-          url.searchParams.get("ref") ?? "",
-          url.searchParams.get("from") ??
-            app?.path ??
-            (caller ? join(host.agentsRoot, host.store.requireTrajectory(caller).id) : null),
-        ),
-    ],
-    ["GET", /^\/api\/choices$/, ({ url }) => viewChoices(host, url.searchParams.get("view") ?? "")],
-    [
-      "GET",
-      /^\/api\/file$/,
-      async ({ url, response, app }) => {
-        const file = await readTaskFile(host, url.searchParams.get("path") ?? "", app?.project);
-        response.writeHead(200, {
-          "content-type": file.type,
-          "x-revision": file.revision,
-          "x-content-type-options": "nosniff",
-          "content-security-policy": "sandbox",
-        });
-        response.end(file.bytes);
-      },
-    ],
-    [
-      "GET",
-      /^\/api\/terminals\/([^/]+)\/stream$/,
-      ({ request, response, url, params: [id], caller }) => {
-        // Terminal bytes travel only on a view's own stream, never on the shared event stream.
-        const view = caller === null ? url.searchParams.get("view") : null;
-        request.on("close", host.terminals.attach(id!, view, writeEvent(response)));
-        openEvents(response);
       },
     ],
     [
@@ -1129,7 +1001,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       ),
     ],
     ["POST", /^\/api\/bash\/budget$/, ({ body }) => (host.setBashBudget(Number(body.total)), host.state().bash)],
-    // Older hosts ignored the body of /cancel. A distinct path fails closed in both upgrade directions.
     ["POST", /^\/api\/commands\/(\d+)\/cancel$/, () => refuse(409, "Reload the page to stop a specific command run.")],
     [
       "POST",
@@ -1152,11 +1023,12 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     [
       "POST",
       /^\/api\/views\/read$/,
-      ({ body, response }) => {
+      ({ body, response, app }) => {
         // A page that goes away no longer waits for a command it asked for.
         const gone = new AbortController();
         response.on("close", () => gone.abort());
-        return readViewSource(host, body, gone.signal);
+        if (!app) return refuse(403, "An app revision is required.");
+        return readViewSource(host, { ...app, source: body.source }, gone.signal);
       },
     ],
     [
@@ -1182,31 +1054,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         sent.forEach(write);
       },
     ],
-    [
-      "GET",
-      /^\/api\/watch$/,
-      async ({ response, url, caller, app }) => {
-        const project = (caller === null || app) && url.searchParams.has("root") ? viewRoot(host, url) : app?.project;
-        // One event, naming the path as asked, per change in a directory a page's view reads, for as long as the page asks.
-        const paths = [
-          ...url.searchParams.getAll("flat").map((path) => ({ path, deep: false })),
-          ...url.searchParams.getAll("deep").map((path) => ({ path, deep: true })),
-        ];
-        const close = await watchPaths(
-          host,
-          paths,
-          (path) => {
-            if (response.headersSent && !response.destroyed) writeEvent(response)({ path });
-          },
-          project,
-        );
-        if (response.destroyed) return close();
-        response.on("close", close);
-        openEvents(response);
-        response.flushHeaders();
-      },
-    ],
-    ["GET", /^\/api\/terminals\/([^/]+)$/, ({ params: [id] }) => host.terminals.record(id!)],
     [
       "POST",
       /^\/api\/terminals$/,
@@ -1296,7 +1143,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       return;
     }
     const path = url.pathname;
-    if (app && path === "/api/views/errors") return;
+    if (app && ["/api/views/errors", "/api/views/read"].includes(path)) return;
     if (["/api/session", "/api/presence", "/api/providers", "/api/mcp-settings"].includes(path))
       refuse(403, "A browser session is required.");
     if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|mcp)\/|browser-agent$)/.test(path))

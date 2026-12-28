@@ -44,6 +44,7 @@ try {
   );
   file("everystate.LICENSE", join(checker, "LICENSE"));
   file("core/page-api.d.ts", join(root, "src/core/page-api.d.ts"));
+  file("core/api-results.d.ts", join(root, "src/core/api-results.d.ts"));
   file("core/tool-results.d.ts", join(root, "src/core/tool-results.d.ts"));
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));

@@ -130,20 +130,6 @@ async function frameKit(library: unknown) {
   return { js, css };
 }
 
-function queueSql(
-  reads: Promise<void>,
-  id: string | number,
-  data: Record<string, any>,
-  tell: Tell,
-  signal: AbortSignal,
-) {
-  if (typeof data.sql !== "string") return reads;
-  return reads
-    .then(() => api.introspect(data.sql, signal, Array.isArray(data.params) ? data.params : []))
-    .catch((error: Error) => ({ error: error.message }))
-    .then((result) => tell({ type: "apple-pi:rows", id, ...result }));
-}
-
 type FrameProps = { html: string; title: string; view?: FrameView };
 export function HtmlFrame(props: FrameProps) {
   const { view, html } = props;
@@ -192,39 +178,27 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
   useEffect(() => {
     const themed = watchFrameTheme(sendTheme);
     const unwatch = api.onHostEvent((event) => event.type !== "partial" && tell({ type: "apple-pi:changed" }));
-    let reads = Promise.resolve();
     const watching = new Map<string, () => void>();
     const lifetime = new AbortController();
-    const readSource = async (id: string | number, source: unknown) => {
-      const view = latest.current.view;
-      if (!view)
-        return tell({ type: "apple-pi:value", id, error: "only a view's own page reads files and runs commands" });
+    const watch = (source: unknown, view: FrameView) => {
       const at = source && typeof source === "object" ? watchedPath(source, view.dir) : null;
-      const key = at && `${at.deep} ${at.path}`;
-      if (at && !watching.has(key!))
+      if (!at) return;
+      const key = `${at.deep} ${at.path}`;
+      if (!watching.has(key))
         watching.set(
-          key!,
+          key,
           api.watchPath(at.path, at.deep, () => tell({ type: "apple-pi:changed" })),
         );
-      const result = await api.readViewSource(
-        {
-          path: view.path,
-          revision: view.revision,
-          ...(view.task === undefined ? {} : { task: view.task }),
-          source,
-        },
-        lifetime.signal,
-      );
-      if (!lifetime.signal.aborted) tell({ type: "apple-pi:value", id, ...result });
     };
     const isRequest = (id: unknown): id is string | number => typeof id === "string" || typeof id === "number";
     const receive = async ({ ports, data }: MessageEvent) => {
-      if (!frame.current || lifetime.signal.aborted || !data || typeof data !== "object") return;
+      if (!frame.current || lifetime.signal.aborted || !data) return;
       const { workspace, view } = latest.current;
       const { type, id } = data;
       if (type === "apple-pi:disconnect") return close();
       if (type === "apple-pi:fetch" && ports[0]) return frameFetch(view, data, ports[0], lifetime.signal);
       if (!view) return;
+      if (type === "apple-pi:watch") return watch(data.source, view);
       const using = document.activeElement === frame.current;
       handleNotice(data, view, workspace, using);
       if (!isRequest(id)) return;
@@ -252,12 +226,6 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
           break;
         case "apple-pi:kit":
           tell({ type: "apple-pi:value", id, value: await frameKit(data.library) });
-          break;
-        case "apple-pi:sql":
-          reads = queueSql(reads, id, data, tell, lifetime.signal);
-          break;
-        case "apple-pi:read":
-          readSource(id, data.source);
           break;
       }
     };

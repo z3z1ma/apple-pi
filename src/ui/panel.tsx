@@ -1043,7 +1043,7 @@ function useStackInference(panel: string, state: HostState | undefined, name: st
     // An empty sequence window plus an explicit include. Older hosts return
     // the complete list, so check the ID before associating it with the panel.
     const edge = Number.MAX_SAFE_INTEGER;
-    api.inferences(owner, 0, `&from=${edge}&through=${edge}&include=${id}`).then(
+    api.inferences(owner, 0, { from: edge, through: edge, include: [id] }).then(
       (rows) => {
         const row = rows.find((attempt) => attempt.id === id);
         if (active && row) setHeader({ owner, row });

@@ -6,12 +6,13 @@ import {
   type Diagram,
 } from "../core/canvas.ts";
 import type { CanvasConnection } from "./canvas-room-client.ts";
-import { request } from "./api.ts";
+import type { ApiResults } from "../core/api-results.d.ts";
+import { apiPath, request } from "./api.ts";
 import { personalKey } from "./identity.ts";
 import { networkSplit, pane } from "./pane.ts";
 
-async function api<T>(suffix: string, body?: unknown): Promise<T> {
-  const response = await request("/api/canvases" + suffix, {
+async function api<T>(path: string, body?: unknown): Promise<T> {
+  const response = await request(path, {
     signal: AbortSignal.timeout(20000),
     cache: "no-store",
     ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
@@ -20,11 +21,17 @@ async function api<T>(suffix: string, body?: unknown): Promise<T> {
     throw new Error((await response.json().catch(() => null))?.error ?? `Canvas request failed (${response.status}).`);
   return response.json();
 }
-export const listCanvases = (archived = false) => api<CanvasSummary[]>(archived ? "?archived=true" : "");
+export const listCanvases = (archived = false) =>
+  api<CanvasSummary[]>(apiPath("canvases", { archived: archived || undefined })) satisfies Promise<
+    ApiResults["canvases"]
+  >;
 export const readCanvas = (id: string, revision?: number) =>
-  api<CanvasSnapshot>("/" + encodeURIComponent(id) + (revision ? `?revision=${revision}` : ""));
+  api<CanvasSnapshot>(apiPath("canvas", { id, revision: revision || undefined })) satisfies Promise<
+    ApiResults["canvas"]
+  >;
+const saveCanvas = (body: unknown) => api<CanvasSave>("/api/canvases", body);
 async function apply(body: unknown) {
-  const result = await api<CanvasSave>("", body);
+  const result = await saveCanvas(body);
   if (!result.applied) throw new Error(result.error);
   return result.snapshot;
 }
@@ -284,7 +291,7 @@ export class CanvasSession {
     try {
       const result = this.guest
         ? await this.guest.save(this.base, sent)
-        : await api<CanvasSave>("", { id: this.base.id, expected: this.base.revision, document: sent });
+        : await saveCanvas({ id: this.base.id, expected: this.base.revision, document: sent });
       this.#accept(result, sent);
     } catch (error) {
       this.error = (error as Error).message;

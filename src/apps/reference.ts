@@ -1,3 +1,4 @@
+import { endpointList } from "../core/api.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -69,6 +70,15 @@ export function viewReference(stateDir: string): Record<string, string> {
     "reference/views.md": index(stateDir, part),
     ...Object.fromEntries(parts),
     "reference/views/html.md": html(stateDir),
+    "reference/views/api.md":
+      [
+        "# Workspace reads",
+        "In an HTML app call await applePi.api.NAME(params, {signal}). Omit params when there are no required fields. JSON reads return data or throw with status and body. Bytes and streams return a Response; check ok, consume it or cancel the reader. For tools, controls and other page methods see html.md. For return fields see ApiResults in apple-pi.d.ts.",
+        ...endpointList.map(
+          ({ name, parameters, method, path, description, result }) =>
+            `## ${name} ${signature(parameters as Schema)}\n\n${method} ${path} · ${result}\n\n${description}`,
+        ),
+      ].join("\n\n") + "\n",
   };
 }
 
@@ -83,7 +93,7 @@ For diagrams the human can edit with you, use Canvas instead: apple-pi controls 
 Build an app when someone needs a tool beyond the reply. Design it as if it were part of Apple Pi itself. A standalone tool such as a data diff is fine. Consider what access to the host and its agents makes possible: a review queue can read workspace records, open the evidence for a row and draft a request for the responsible agent to investigate.
 
 - Use JSON to compose native components, bind them to live data and connect events to actions.
-- Use HTML for custom layouts or behavior. Call applePi.tools and applePi.controls directly, or applePi.fetch for host endpoints. Mix the two: draw a custom timeline, then call applePi.render to show native components for the selected event. See ${part("html")}.
+- Use HTML for custom layouts or behavior. Read the workspace with applePi.api, call applePi.tools and applePi.controls directly, or use applePi.fetch for raw HTTP. Mix the two: draw a custom timeline, then call applePi.render to show native components for the selected event. See ${part("html")}.
 
 Put a .json or .html file directly in one of these locations:
 - <open task directory>/apps/ for an app on the task. Closing the task hides its apps. Retiring the task creator leaves them in place but disables their commands and direct API calls.
@@ -96,7 +106,7 @@ Check a JSON app before a human sees it: ${runtimeCommand("apps/check")} <file> 
 
 For an Improve request, work on the supplied copy. Keep relative paths meaningful in the original home, but do not change the live file or its dependencies. Only put the final proposal in the requested location. The person can compare and apply or discard it there; History restores source, not data or past actions.
 
-Before publishing JSON or HTML, optionally capture the draft offline: ${runtimeCommand("apps/preview")} <file> <new-directory> [--width 390] [--theme dark] [--fixture samples.json]. Needs Google Chrome. Use a fresh output directory; captures may contain private content. Inspect PNGs and report.json for narrow and wide layouts, text, horizontal overflow and script errors. HTML scripts run sandboxed; no workspace connection or source commands. Supply fixture values by JSON source name or HTML file path, e.g. {"data":{"result":"example"},"files":{"notes.txt":"sample"}}. Unsupported reads such as SQL fail offline. Test live behavior separately.
+Before publishing JSON or HTML, optionally capture the draft offline: ${runtimeCommand("apps/preview")} <file> <new-directory> [--width 390] [--theme dark] [--fixture samples.json]. Needs Google Chrome. Use a fresh output directory; captures may contain private content. Inspect PNGs and report.json for narrow and wide layouts, text, horizontal overflow and script errors. HTML scripts run sandboxed; no workspace connection or source commands. Supply fixture values by JSON source name or HTML file path, e.g. {"data":{"result":"example"},"files":{"notes.txt":"sample"}}. Stub a JSON read by method name for all arguments: {"api":{"decisionHistory":{"rows":[],"total":0,"tasks":[]}}}. Unsupported reads such as SQL fail offline. Test live behavior separately.
 
 A path an app names (a file source, Code, Diff, Preview and the like) is relative to the directory that holds apps/, or absolute inside the working directory, a task directory, an agent's directory or the shared home (after resolving real paths); the host refuses any other. Create the task without path so its directory is in the host's state directory, keep apps and their data there, and point at project files by absolute path.
 
@@ -177,6 +187,11 @@ An .html file in apps/ is a live page in a frame without persistent storage or d
 
 No import, token, shell or setup script. For editor completion and type checking, include ${join(stateDir, "reference", "views", "apple-pi.d.ts")} alongside your page's JavaScript. It declares applePi and window.applePi from this host's registered operations. Don't load it as a script.
 
+- applePi.api.NAME(params?, {signal}?) reads workspace data through the native client. Start with await applePi.api.list() or ${join(stateDir, "reference", "views", "api.md")}. The App library’s API Explorer lets you run a read and copy the JavaScript. JSON reads return data and throw on HTTP errors. Files and streams return a Response, including on errors.
+
+    const {rows} = await applePi.api.decisionHistory({status: "pending", limit: 10});
+    const {commits} = await applePi.api.workspaceHistory();
+
     // In a click handler:
     const reviewer = await applePi.tools.spawn({message: "Review the staged changes. Report risks with file and line."});
     applePi.render(document.querySelector("#review"), {type: "Agent", props: {name: reviewer.name}});
@@ -189,7 +204,7 @@ No import, token, shell or setup script. For editor completion and type checking
     if (!response.ok) throw new Error(await response.text());
     const pending = await response.json();
 
-Other GET examples: /api/tasks/42/messages?limit=20, /api/workspace/history, /api/codebase/file?path=README.md, /api/file?path=<encoded absolute path> (bytes and X-Revision), /api/events (newline-delimited JSON). Git and Codebase default to the owner's working directory; specify an absolute root query parameter for another project. Use URLSearchParams for values. Prefer applePi.state() and onChange for a live dashboard.
+Use api.file({path}) for bytes and X-Revision, file(path) for a parsed and watched value. Git and Codebase default to the owner's working directory; specify an absolute root query parameter for another project. Use URLSearchParams for values. Prefer applePi.state() and onChange for a live dashboard.
 
 The bridge carries GET and POST, buffers request bodies and streams replies. Supply Accept and Content-Type as needed; tools and controls default to JSON. Only API headers cross the bridge. No external destinations, redirects, cookies, session exchange or nested workspace tunnels. Remote workspace restrictions still apply. Offline previews use fixtures, never a live host.
 

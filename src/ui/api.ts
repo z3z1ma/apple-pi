@@ -1,3 +1,5 @@
+import type { ApiResults } from "../core/api-results.d.ts";
+import { createApi } from "../core/api.ts";
 import { operationPath } from "../core/operation-names.ts";
 import { networkPath, networkPeer, scopedPath } from "./network-scope.ts";
 import { bindViewer, session } from "./identity.ts";
@@ -7,10 +9,9 @@ import { connectPreferences } from "./preferences.ts";
 import type { McpChange, McpConnection, McpSettings } from "../core/mcp.ts";
 import type { LoginAction, LoginState, ProviderOption } from "../core/provider-login.ts";
 import type { DesktopPreferences } from "../core/desktop-preferences.ts";
-import type { UsageGroup, UsageHistory, UsagePeriod } from "../core/usage-history.ts";
+import type { UsageGroup, UsagePeriod } from "../core/usage-history.ts";
 import type { Message } from "@earendil-works/pi-ai";
 import type { Attachment } from "../core/attachments.ts";
-import type { WorkspaceAttribution } from "../core/workspace-attribution.ts";
 import type { BashDetails } from "../bash.ts";
 import { applyBrowserChanges, applyChanges } from "../changes.ts";
 import type { readReplies } from "../transcript-read.ts";
@@ -62,11 +63,9 @@ import type {
   GitMutationRequest,
   GitMutationResult,
   RevisionPair,
-  WorkspaceChangesList,
-  WorkspaceHistory,
   WorkspacePatch,
 } from "../core/workspace-changes.ts";
-import type { CodebaseEntries, CodebaseFile, CodebaseGrep, CodebaseSave, CodebaseSearch } from "../core/codebase.ts";
+import type { CodebaseFile, CodebaseSave } from "../core/codebase.ts";
 import type { Store } from "../store.ts";
 import type { DeliveryDetails } from "../tasks.ts";
 
@@ -81,10 +80,51 @@ export type TaskSummary = ReturnType<typeof import("../apps/files.ts").taskSumma
 export type TaskFiles = Awaited<ReturnType<typeof import("../apps/files.ts").taskFiles>>;
 export type MessageRecord = NonNullable<ReturnType<Store["message"]>>;
 export type TaskFile = { revision: string; text: string; ok: boolean };
-export type Timeline = ReturnType<Store["timeline"]>;
+type Timeline = ReturnType<Store["timeline"]>;
 export type Score = ReturnType<Store["score"]>;
 export type StackEdit = ReturnType<Store["stackEdits"]>[number];
 export type TerminalRecord = ReturnType<Host["terminals"]["record"]>;
+
+// The same reads as HTML apps, with full host types for the native workspace.
+interface NativeResults extends ApiResults<HostState, Skill> {
+  models: Host["models"];
+  decisionHistory: DecisionHistoryPage;
+  decisionDetail: DecisionDetail;
+  attachmentMetadata: Attachment;
+  agentRecord: AgentRecord;
+  mentionEntries: EntryMention[];
+  entries: StoredEntry[];
+  decisionAnchors: DecisionAnchor[];
+  stackEdits: StackEdit[];
+  score: Score;
+  inferences: Inference[];
+  commands: CommandRecord[];
+  commandTail: { rows: CommandRecord[]; views: number[] };
+  scriptCalls: ScriptCall[];
+  workReturn: WorkResult;
+  timeline: Timeline;
+  exchange: ReturnType<typeof panelReads.exchange>;
+  compare: ReturnType<typeof panelReads.compare>;
+  stack: Message[];
+  entryOwner: NonNullable<ReturnType<Store["entryOwner"]>>;
+  mentions: Mentions;
+  taskSummary: TaskSummary;
+  observations: Observation[];
+  observation: Observation;
+  messageWork: MessageWork;
+  message: MessageRecord;
+  taskMessages: TaskMessage[];
+  taskMailPage: TaskMailPage;
+  taskFiles: TaskFiles;
+  taskLinks: TaskLinks;
+  taskViews: Record<number, App[]>;
+  apps: App[];
+  viewNamed: ReturnType<typeof import("../apps/files.ts").viewNamed>;
+  viewChoices: ReturnType<typeof import("../apps/files.ts").viewChoices>;
+  terminalRecord: TerminalRecord;
+}
+const { api: reads, path: apiPath } = createApi<NativeResults>(request);
+export { apiPath };
 
 // The launcher opens the page with a single-use code in the fragment. It is exchanged once for the human's
 // token, which only this tab keeps (sessionStorage is per origin, port included).
@@ -342,7 +382,7 @@ export async function watchHost(
     };
     let issue = "The host closed the update stream.";
     try {
-      const response = await request("/api/events", { signal: current, headers: { "apple-pi-roster": "1" } });
+      const response = await request(apiPath("events", {}), { signal: current, headers: { "apple-pi-roster": "1" } });
       if (!response.ok) issue = `The host answered HTTP ${response.status}.`;
       else await readEvents(response, receive, current);
     } catch (error) {
@@ -395,12 +435,12 @@ export function watchOwners(
 }
 
 export const watchTerminal = (id: string, view: string, onEvent: (event: ViewerEvent) => void, signal: AbortSignal) =>
-  stream<ViewerEvent>(`/api/terminals/${enc(id)}/stream?view=${enc(view)}`, onEvent, signal).catch(() => {});
+  stream<ViewerEvent>(apiPath("terminalStream", { id, view }), onEvent, signal).catch(() => {});
 
 // The directories the page's views read, watched over one stream for the whole page, opened again when the set changes;
 // a change calls the listeners of its directory. Returns the unsubscribe.
 type WatchListener = (reason: "connected" | "changed") => void;
-const watched = new Map<string, { path: string; root?: string; listeners: Set<WatchListener> }>();
+const watched = new Map<string, { path: string; deep: boolean; root?: string; listeners: Set<WatchListener> }>();
 let watching: AbortController | undefined;
 let rewatch = false;
 function watchAgain() {
@@ -414,7 +454,9 @@ function watchAgain() {
     const signal = watching.signal;
     const paths = [...watched.keys()];
     const root = [...watched.values()].find((item) => item.root)?.root;
-    const scope = root ? `&root=${enc(root)}` : "";
+    const deep: string[] = [];
+    const flat: string[] = [];
+    for (const item of watched.values()) (item.deep ? deep : flat).push(item.path);
     const notify = (path?: string) => {
       const listeners = new Set<WatchListener>();
       for (const key of paths) {
@@ -424,7 +466,7 @@ function watchAgain() {
       listeners.forEach((listener) => listener(path === undefined ? "connected" : "changed"));
     };
     void subscribe(signal, async () => {
-      const response = await request(`/api/watch?${paths.join("&")}${scope}`, { signal });
+      const response = await reads.watch({ flat, deep, root }, { signal });
       // No change events are retained during a disconnect (or while the set is replaced). Read again once
       // the server has installed the watches so the next notification cannot leave an unseen gap.
       if (response.ok && !signal.aborted) notify();
@@ -433,9 +475,9 @@ function watchAgain() {
   });
 }
 export function watchPath(path: string, deep: boolean, listener: WatchListener, root?: string) {
-  const key = `${deep ? "deep" : "flat"}=${enc(path)}`;
+  const key = `${deep ? "deep" : "flat"}:${path}`;
   if (!watched.has(key)) {
-    watched.set(key, { path, ...(root ? { root } : {}), listeners: new Set() });
+    watched.set(key, { path, deep, ...(root ? { root } : {}), listeners: new Set() });
     watchAgain();
   }
   const w = watched.get(key)!;
@@ -541,43 +583,48 @@ export function showView(view: string, listener: (event: SourceEvent) => void) {
   };
 }
 
-export const entries = (name: string) => get<StoredEntry[]>(`/api/trajectories/${enc(name)}/entries`);
+export const entries = (name: string) => reads.entries({ name });
 export const mentionEntries = (name: string, query: string, signal: AbortSignal) =>
-  get<EntryMention[]>(`/api/trajectories/${enc(name)}/entry-mentions?q=${enc(query)}`, { signal });
+  reads.mentionEntries({ name, q: query }, { signal });
 export const replies = (id: string, before?: number) =>
   get<ReturnType<typeof readReplies>>(
     `/api/trajectories/${enc(id)}/replies${before === undefined ? "" : `?before=${before}`}`,
   );
 // A window of a record: the entries after a seq, or a page of them before a seq, around an entry or at the end.
 type WindowAt = { after?: number; before?: number; around?: string; at?: number };
-const entriesPath = (name: string, at: WindowAt, count = PAGE) =>
-  `/api/trajectories/${enc(name)}/entries?${new URLSearchParams({ count: String(count), ...Object.fromEntries(Object.entries(at).map(([k, v]) => [k, String(v)])) })}`;
 export const entriesWindow = (name: string, at: WindowAt = {}, count = PAGE, signal?: AbortSignal) =>
-  get<StoredEntry[]>(entriesPath(name, at, count), { signal: signal ?? null });
+  reads.entries({ name, count, ...at }, { signal });
 export async function entriesPreview(id: string, at: WindowAt, signal: AbortSignal) {
   if (!networkPeer) return;
-  const response = await request(entriesPath(id, at), { signal, headers: { "x-apple-pi-preview": "1" } });
+  const response = await request(apiPath("entries", { name: id, count: PAGE, ...at }), {
+    signal,
+    headers: { "x-apple-pi-preview": "1" },
+  });
   const stamp = response.headers.get("x-apple-pi-as-of");
   if (response.status !== 200 || !stamp) return;
   return { id, stamp, rows: (await response.json()) as StoredEntry[] };
 }
-export const stackEdits = (name: string) => get<StackEdit[]>(`/api/trajectories/${enc(name)}/edits`);
+export const stackEdits = (name: string) => reads.stackEdits({ name });
 // The score of a span, reduced by the host to `buckets` columns, its marks merged within `pitch` of them.
-export const score = (span: { from?: number; to?: number }, buckets: number, pitch: number) =>
-  get<Score>(
-    `/api/score?${new URLSearchParams({ buckets: String(buckets), pitch: String(pitch), ...Object.fromEntries(Object.entries(span).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(Math.round(v))]]))) })}`,
-  );
-export const inferences = (name: string, after = 0, scope = "") =>
-  get<Inference[]>(`/api/trajectories/${enc(name)}/inferences${after || scope ? `?after=${after}${scope}` : ""}`);
-export const commands = (name: string) => get<CommandRecord[]>(`/api/trajectories/${enc(name)}/commands`);
-export const commandTail = (name: string, after: number, pending: number[]) =>
-  get<{ rows: CommandRecord[]; views: number[] } | CommandRecord[]>(
-    `/api/trajectories/${enc(name)}/commands?after=${after}${pending.length ? `&pending=${pending.join(",")}` : ""}`,
-  );
-export const viewChoices = (view: string) =>
-  get<ReturnType<typeof import("../apps/files.ts").viewChoices>>(`/api/choices?${new URLSearchParams({ view })}`);
-export const scriptCalls = (name: string, after = 0) =>
-  get<ScriptCall[]>(`/api/trajectories/${enc(name)}/script-calls${after ? `?after=${after}` : ""}`);
+export const score = ({ from, to }: { from?: number; to?: number }, buckets: number, pitch: number) =>
+  reads.score({
+    buckets,
+    pitch,
+    from: from === undefined ? undefined : Math.round(from),
+    to: to === undefined ? undefined : Math.round(to),
+  });
+export type InferenceScope = { from?: number; through?: number; include?: number[] };
+export const inferences = (name: string, after = 0, scope: InferenceScope = {}) =>
+  reads.inferences({ name, after: after || scope.from !== undefined ? after : undefined, ...scope });
+export const commands = (name: string) => reads.commands({ name });
+export const commandTail = (
+  name: string,
+  after: number,
+  pending: number[],
+): Promise<NativeResults["commandTail"] | CommandRecord[]> =>
+  reads.commands({ name, after, pending: pending.length ? pending : undefined });
+export const viewChoices = (view: string) => reads.viewChoices({ view });
+export const scriptCalls = (name: string, after = 0) => reads.scriptCalls({ name, after: after || undefined });
 export type WorkPage = ReturnType<Store["workReturns"]>;
 export type WorkResult = NonNullable<ReturnType<Store["workReturn"]>>;
 export const catchUpSummary = (at: number, id: number, signal: AbortSignal) =>
@@ -590,39 +637,33 @@ export const readReturns = (receipt: { runId: number; all: boolean } | { traject
     headers: { "content-type": "application/json" },
     body: JSON.stringify(receipt),
   });
-export const workReturn = (id: number) => get<WorkResult>(`/api/returns/${id}`);
-export const timeline = () => get<Timeline>("/api/timeline");
+export const workReturn = (id: number) => reads.workReturn({ id });
+export const timeline = () => reads.timeline();
 export const exchange = (value: string, signal: AbortSignal) =>
-  get<ReturnType<typeof panelReads.exchange>>(`/api/timeline/exchange?thread=${enc(value)}`, { signal });
+  get<NativeResults["exchange"]>(apiPath("exchange", { thread: value }), { signal });
 export const compare = (before: number, after: number) =>
-  get<ReturnType<typeof panelReads.compare>>(`/api/timeline/compare/${before}/${after}`);
-export const stack = (inference: number) => get<Message[]>(`/api/inferences/${inference}/stack`);
-export const viewNamed = (ref: string, from?: string) =>
-  get<ReturnType<typeof import("../apps/files.ts").viewNamed>>(
-    `/api/view?ref=${enc(ref)}${from ? `&from=${enc(from)}` : ""}`,
-  );
-export const entryOwner = (id: string) => get<NonNullable<ReturnType<Store["entryOwner"]>>>(`/api/entries/${enc(id)}`);
-export const mentions = (text: string) => get<Mentions>(`/api/mentions?text=${enc(text)}`);
+  get<NativeResults["compare"]>(apiPath("compare", { before, after }));
+export const stack = (inference: number) => reads.stack({ inference });
+export const viewNamed = (ref: string, from?: string) => reads.viewNamed({ ref, from: from || undefined });
+export const entryOwner = (id: string) => reads.entryOwner({ id });
+export const mentions = (text: string) => reads.mentions({ text });
 export const decisionHistory = (filter: DecisionHistoryFilter, signal?: AbortSignal) =>
-  get<DecisionHistoryPage>(
-    `/api/decisions?${new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]])))}`,
-    signal ? { signal } : undefined,
-  );
+  reads.decisionHistory(filter, { signal });
 export const decisionAnchors = (name: string, from: number, through: number, signal?: AbortSignal) =>
-  get<DecisionAnchor[]>(
-    `/api/trajectories/${enc(name)}/decision-anchors?${new URLSearchParams({ from: String(from), through: String(through) })}`,
-    signal ? { signal } : undefined,
-  );
+  reads.decisionAnchors({ name, from, through }, { signal });
 export const decisionDetail = (type: DecisionType, id: number, signal?: AbortSignal) =>
-  get<DecisionDetail>(`/api/decisions/${type}/${id}`, signal ? { signal } : undefined);
+  reads.decisionDetail({ type, id }, { signal });
 export type TaskMailPage = { rows: TaskMessage[]; more: boolean };
-export function taskMailPage(task: number, query: string, limit: number, before?: number, signal?: AbortSignal) {
-  const params = new URLSearchParams({ limit: String(limit) });
-  if (query) params.set("q", query);
-  if (before !== undefined) params.set("before", String(before));
-  return get<TaskMailPage | TaskMessage[]>(`/api/tasks/${task}/messages?${params}`, signal ? { signal } : {});
+export function taskMailPage(
+  task: number,
+  query: string,
+  limit: number,
+  before?: number,
+  signal?: AbortSignal,
+): Promise<TaskMailPage | TaskMessage[]> {
+  return reads.taskMessages({ task, limit, q: query || undefined, before }, { signal });
 }
-export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
+export const taskMessages = (task: number) => reads.taskMessages({ task });
 function ruleWrite(next: ReferenceRules, signal?: AbortSignal): RequestInit {
   return {
     method: "POST",
@@ -644,12 +685,11 @@ export const taskWork = (task: number, signal?: AbortSignal) =>
   get<TaskWork[]>(`/api/tasks/${task}/work`, { signal: signal ?? null });
 export const relatedWork = (id: string, signal?: AbortSignal) =>
   get<TaskWork[]>(`/api/related-work?id=${enc(id)}`, { signal: signal ?? null });
-export const taskLinks = (task: number, count: number) => get<TaskLinks>(`/api/tasks/${task}/links?count=${count}`);
+export const taskLinks = (task: number, count: number) => reads.taskLinks({ task, count });
 export const taskPreview = (task: number, path: string) =>
   get<ReturnType<typeof import("../codebase-files.ts").taskPreview>>(`/api/tasks/${task}/file?path=${enc(path)}`);
-export const taskFiles = (task: number, path: string, count: number) =>
-  get<TaskFiles>(`/api/tasks/${task}/files?${new URLSearchParams({ path, count: String(count) })}`);
-export const terminalRecord = (id: string) => get<TerminalRecord>(`/api/terminals/${enc(id)}`);
+export const taskFiles = (task: number, path: string, count: number) => reads.taskFiles({ task, path, count });
+export const terminalRecord = (id: string) => reads.terminalRecord({ id });
 export type LibraryApp = import("../apps/library.ts").LibraryApp;
 export type AppChange = import("../apps/library.ts").AppChange;
 export const appLibrary = () => get<LibraryApp[]>("/api/apps/library", { cache: "no-store" });
@@ -686,25 +726,21 @@ export const restoreApp = (undo: string) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ undo }),
   });
-export const taskViews = (ids: number[], signal: AbortSignal) =>
-  get<Record<number, App[]>>(`/api/tasks/apps?ids=${ids.join(",")}`, { signal });
-export const apps = (task: number, signal?: AbortSignal) =>
-  get<App[]>(`/api/tasks/${task}/apps`, { signal: signal ?? null });
+export const taskViews = (ids: number[], signal: AbortSignal) => reads.taskViews({ ids }, { signal });
+export const apps = (task: number, signal?: AbortSignal) => reads.apps({ task }, { signal });
 export async function taskCompletions(id: number) {
   const result = await operation("task", { id, action: "results" });
   if (!Array.isArray(result?.completions)) throw new Error("Unavailable task history.");
   return result.completions as NonNullable<TaskSummary["completion"]>[];
 }
-export const taskSummary = (task: number) => get<TaskSummary>(`/api/tasks/${task}`);
+export const taskSummary = (task: number) => reads.taskSummary({ task });
 export type Observation = ReturnType<Store["observations"]>[number];
-export const observations = (before?: number) =>
-  get<Observation[]>(`/api/observations${before === undefined ? "" : `?before=${before}`}`);
-export const observation = (id: number) => get<Observation>(`/api/observations/${id}`);
+export const observations = (before?: number) => reads.observations({ before });
+export const observation = (id: number) => reads.observation({ id });
 export type MessageWork = NonNullable<ReturnType<Store["messageWork"]>>;
-export const messageWork = (id: number, signal: AbortSignal) =>
-  get<MessageWork>(`/api/messages/${id}/work`, { signal });
-export const message = (id: number) => get<MessageRecord>(`/api/messages/${id}`);
-export const skills = async (root: string) => (await get<{ skills: Skill[] }>(`/api/skills?root=${enc(root)}`)).skills;
+export const messageWork = (id: number, signal: AbortSignal) => reads.messageWork({ id }, { signal });
+export const message = (id: number) => reads.message({ id });
+export const skills = async (root: string) => (await reads.skills({ root })).skills;
 export const prompts = (root: string) => get<PromptTemplate[]>(`/api/prompts?root=${enc(root)}`);
 export const prompt = (id: string, root: string) => get<PromptContent>(`/api/prompts/${enc(id)}?root=${enc(root)}`);
 export const directories = (path: string, signal: AbortSignal, project = false) =>
@@ -754,30 +790,23 @@ export async function providerLogin(action: LoginAction): Promise<LoginState> {
     throw new Error((await response.json().catch(() => ({}))).error ?? "Sign-in unavailable. Try again.");
   return response.json();
 }
-export const models = () => get<Host["models"]>("/api/models");
+export const models = () => reads.models();
 export type PerformanceSnapshot = ReturnType<
   ReturnType<typeof import("../host-performance.ts").hostPerformance>["snapshot"]
 >;
 export const performanceSnapshot = (signal: AbortSignal) =>
   get<PerformanceSnapshot>("/api/diagnostics/performance", { signal });
 export const usageHistory = (period: UsagePeriod, group: UsageGroup, signal: AbortSignal) =>
-  get<UsageHistory>(`/api/usage?period=${period}&group=${group}`, { signal });
+  reads.usageHistory({ period, group }, { signal });
 export const workspaceAttribution = (
   root: string,
   revision: string,
   lines?: { side: "old" | "new"; from: number; to: number },
   signal?: AbortSignal,
-) =>
-  get<WorkspaceAttribution>(
-    `/api/workspace/changes/attribution?${new URLSearchParams({ root, revision, ...(lines ? { side: lines.side, from: String(lines.from), to: String(lines.to) } : {}) })}`,
-    signal ? { signal } : undefined,
-  );
-export const workspaceHistory = (root: string, ref?: string) =>
-  get<WorkspaceHistory>(
-    `/api/workspace/history?${new URLSearchParams({ root, ...(ref === undefined ? {} : { ref }) })}`,
-  );
+) => reads.workspaceAttribution({ root, revision, side: lines?.side, from: lines?.from, to: lines?.to }, { signal });
+export const workspaceHistory = (root: string, ref?: string) => reads.workspaceHistory({ root, ref });
 export const workspaceChanges = (root: string, source: ChangeSource, revisions?: RevisionPair) =>
-  get<WorkspaceChangesList>(`/api/workspace/changes?${new URLSearchParams({ root, source, ...revisions })}`);
+  reads.workspaceChanges({ root, source, ...revisions });
 export const mutateWorkspaceGit = (root: string, action: GitMutationRequest): Promise<GitMutationResult> =>
   get<GitMutationResult>(`/api/workspace/git/mutate?root=${enc(root)}`, {
     method: "POST",
@@ -802,26 +831,22 @@ export async function captureWorkspaceChange(
 }
 
 export const codebaseEntries = (root: string, path: string, count = 500, offset = 0) =>
-  get<CodebaseEntries>(
-    `/api/codebase/entries?${new URLSearchParams({ root, path, count: String(count), offset: String(offset) })}`,
-  );
+  reads.codebaseEntries({ root, path, count, offset });
 export const codebaseSearch = (root: string, query: string, signal?: AbortSignal) =>
-  get<CodebaseSearch>(`/api/codebase/search?root=${enc(root)}&q=${enc(query)}`, signal ? { signal } : undefined);
+  reads.codebaseSearch({ root, q: query }, { signal });
 export const codebaseGrep = (root: string, query: string, regex: boolean, signal?: AbortSignal) =>
-  get<CodebaseGrep>(
-    `/api/codebase/grep?${new URLSearchParams({ root, q: query, ...(regex ? { regex: "1" } : {}) })}`,
-    signal ? { signal } : undefined,
-  );
+  reads.codebaseGrep({ root, q: query, regex: regex || undefined }, { signal });
 // A remote split can close while its dirty buffer stays in the outer shell.
 // In that case the shell pins I/O to the original machine, not the active tab.
-function codebaseFilePath(root: string, peer?: string) {
-  const path = `/api/codebase/file?root=${enc(root)}`;
+function codebaseFilePath(path: string, peer?: string) {
   if (peer === undefined) return path;
   if (networkPeer) throw new Error("Cannot forward through another workspace.");
   return scopedPath(peer, path);
 }
 export const codebaseFile = (root: string, path: string, signal?: AbortSignal, peer?: string) =>
-  get<CodebaseFile>(`${codebaseFilePath(root, peer)}&path=${enc(path)}`, signal ? { signal } : undefined);
+  peer === undefined
+    ? reads.codebaseFile({ root, path }, { signal })
+    : get<CodebaseFile>(codebaseFilePath(apiPath("codebaseFile", { root, path }), peer), { signal: signal ?? null });
 export async function saveCodebaseFile(
   root: string,
   path: string,
@@ -830,7 +855,7 @@ export async function saveCodebaseFile(
   identity: string | undefined,
   peer?: string,
 ): Promise<CodebaseSave> {
-  const response = await request(codebaseFilePath(root, peer), {
+  const response = await request(codebaseFilePath(`/api/codebase/file?root=${enc(root)}`, peer), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ path, text, revision, identity }),
@@ -840,22 +865,17 @@ export async function saveCodebaseFile(
   throw new Error(result.error ?? `The host answered ${response.status}.`);
 }
 
-export const pathAt = (path: string, root: string) =>
-  get<{ entries?: { name: string; dir: boolean }[]; revision?: string }>(
-    `/api/path?path=${enc(path)}&root=${enc(root)}`,
-  );
-
-const fileUrl = (path: string) => `/api/file?path=${enc(path)}`;
+export const pathAt = (path: string, root: string) => reads.pathAt({ path, root });
 
 export async function taskFile(path: string): Promise<TaskFile> {
-  const response = await request(fileUrl(path));
+  const response = await reads.file({ path });
   if (!response.ok) return { revision: "", text: `cannot load ${path}: ${(await response.json()).error}`, ok: false };
   return { revision: response.headers.get("x-revision")!, text: await response.text(), ok: true };
 }
 
 // An object URL for a task file's bytes, for an <img>; the caller revokes it.
 export async function taskFileImage(path: string) {
-  const response = await request(fileUrl(path));
+  const response = await reads.file({ path });
   return response.ok
     ? { url: URL.createObjectURL(await response.blob()), revision: response.headers.get("x-revision")! }
     : null;
@@ -875,9 +895,9 @@ export async function uploadAttachment(name: string, mimeType: string, data: str
   if (!response.ok) throw new Error(result.error ?? `The host answered ${response.status}.`);
   return result;
 }
-export const attachmentMetadata = (id: string) => get<Attachment>(`/api/attachments/${enc(id)}/meta`);
+export const attachmentMetadata = (id: string) => reads.attachmentMetadata({ id });
 export async function attachmentBlob(id: string): Promise<Blob> {
-  const response = await request(`/api/attachments/${enc(id)}`);
+  const response = await reads.attachment({ id });
   if (!response.ok) throw new Error(`Attachment unavailable (${response.status}).`);
   return response.blob();
 }
@@ -946,31 +966,6 @@ export async function postReceipt(
 // How many rows a paged read asks for at a time; each "show more" asks for one page more.
 export const PAGE = 50;
 
-// What an HTML page reads with the sources' rules: a file, the files of a glob, or a command run as the view's owner;
-// the value, or the error the page gets.
-export async function readViewSource(
-  read: {
-    path: string;
-    revision: string;
-    task?: number;
-    source: unknown;
-  },
-  signal: AbortSignal,
-): Promise<{ value: unknown } | { error: string }> {
-  try {
-    const response = await request("/api/views/read", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(read),
-      signal,
-    });
-    const result = await response.json().catch(() => ({}));
-    return response.ok ? result : { error: result.error ?? `The host answered ${response.status}.` };
-  } catch (error) {
-    return { error: (error as Error).message };
-  }
-}
-
 // The read an agent-made page asks for: the same introspect every agent has. Its refusal goes back to the page, not
 // to the human. JSON callers receive the complete rows.
 export async function introspect(
@@ -1028,7 +1023,7 @@ export async function retireBatch(
   }
 }
 export type AgentRecord = NonNullable<ReturnType<Store["record"]>>;
-export const agentRecord = (key: string) => get<AgentRecord>(`/api/trajectories/${enc(key)}`);
+export const agentRecord = (key: string) => reads.agentRecord({ name: key });
 export const setModel = (name: string, choice: { model: string; effort: string }) =>
   post(`/api/trajectories/${enc(name)}/model`, choice);
 export type BudgetChange =

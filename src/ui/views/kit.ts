@@ -1,3 +1,4 @@
+import { endpoints, workspaceClient } from "../../core/api.ts";
 import type { FrameIdentity } from "../../core/page-api.d.ts";
 import type { HostState } from "../api.ts";
 import { frameClient } from "./frame-client.ts";
@@ -69,6 +70,7 @@ const script = (
   nonce: string,
   tools: string,
   controls: string,
+  catalog: string,
 ) => `window.applePi=(()=>{let n=0,kit;const asked=new Map(),changed=[],parts=[];
 const {port1:channel,port2}=new MessageChannel();
 parent.postMessage({type:"apple-pi:connect",nonce:${nonce}},"*",[port2]);
@@ -84,8 +86,6 @@ dark.addEventListener("change",()=>{if(meta.content==="light dark")changed.forEa
 channel.onmessage=({data})=>{if(!data)return;
 if(data.type==="apple-pi:scheme"&&applyTheme(data))changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());
-if(data.type==="apple-pi:rows"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);
-data.error?no(new Error(data.error)):ok(data.rows.map((row)=>Object.fromEntries(data.columns.map((c,i)=>[c,row[i]]))))}
 if(data.type==="apple-pi:value"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);"error"in data?no(new Error(data.error)):ok(data.value)}};
 const render=(node,spec)=>{if(window.applePiKit)return applePiKit.render(node,spec);parts.push([node,spec]);
 kit??=ask({type:"apple-pi:kit"}).then(({js,css})=>{const style=document.createElement("style");style.textContent="@scope ([data-apple-pi-part]) {"+css+"}";document.head.prepend(style);
@@ -109,10 +109,7 @@ const modal=({title,body,footer,wide})=>{
   });
   document.body.append(dialog);dialog.showModal();return dialog;
 };
-return{...(${frameClient.toString()})(channel,${tools},${controls}),modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
-sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);post({type:"apple-pi:sql",id,sql,params})}),
-file:(path,as)=>ask({type:"apple-pi:read",source:{file:path,as}}),files:(glob,as)=>ask({type:"apple-pi:read",source:{files:glob,as}}),run:(command,args=[],input)=>ask({type:"apple-pi:read",source:{run:command,args,input}}),
-terminal:(terminal={})=>ask({type:"apple-pi:read",source:{terminal}}),
+return{...(${frameClient.toString()})(channel,${tools},${controls},${workspaceClient.toString()},${catalog}),modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},
 draft:(text,{refs,to}={})=>post({type:"apple-pi:draft",text,refs,to}),propose:(operation,params,more={})=>ask({type:"apple-pi:propose",operation,params,...more}),
@@ -142,7 +139,13 @@ export type { FrameIdentity };
 export function frameHead(view: FrameIdentity | undefined, nonce: string, api: HostState["appApi"]) {
   const literal = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
   return isolatedHead(
-    script(literal(view ?? null), literal(nonce), literal(api?.tools ?? []), literal(api?.controls ?? [])),
+    script(
+      literal(view ?? null),
+      literal(nonce),
+      literal(api?.tools ?? []),
+      literal(api?.controls ?? []),
+      literal(endpoints),
+    ),
   );
 }
 

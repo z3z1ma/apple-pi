@@ -1,23 +1,27 @@
+import type { ChangeSource, RevisionPair, GitMutationState } from "./api-results.d.ts";
+export type {
+  ChangeSource,
+  RevisionPair,
+  WorkspaceChange,
+  WorkspaceChangesList,
+  GitCommit,
+  GitRef,
+  WorkspaceHistory,
+  GitMutationState,
+} from "./api-results.d.ts";
+
 // The explicit Git comparisons offered by the workspace inspector. No agent or task ownership is implied.
-export const changeSources = ["unstaged", "staged", "untracked", "revisions"] as const;
-export type ChangeSource = (typeof changeSources)[number];
+export const changeSources = [
+  "unstaged",
+  "staged",
+  "untracked",
+  "revisions",
+] as const satisfies readonly ChangeSource[];
 export const changeSourceLabel: Record<ChangeSource, string> = {
   unstaged: "Unstaged · index → working tree",
   staged: "Staged · HEAD → index",
   untracked: "Untracked · not ignored by Git",
   revisions: "Revisions · commit → commit",
-};
-export type RevisionPair = { base: string; target: string };
-export type WorkspaceChange = { path: string; status: string };
-export type WorkspaceChangesList = {
-  project: string; // canonical directory compared with the Git root for a nested or aliased explorer
-  root: string;
-  source: ChangeSource;
-  revisions?: RevisionPair;
-  files: WorkspaceChange[];
-  mutationState: GitMutationState | null;
-  truncated: boolean;
-  readAt: string;
 };
 export type WorkspacePatch = {
   root: string;
@@ -34,51 +38,6 @@ export type WorkspacePatch = {
 // this marker survives list/capture round trips without needing to write an empty tree object.
 export const emptyTreeBase = "empty-tree";
 
-export type GitCommit = {
-  id: string;
-  parents: string[];
-  subject: string;
-  author: string;
-  date: string; // ISO author date
-  committedAt?: string; // ISO committer date; older hosts only report the author date
-  body?: string;
-};
-export type GitRef = {
-  name: string;
-  shortName: string;
-  kind: "local" | "remote" | "tag";
-  commit: string;
-  symbolicTarget?: string;
-};
-export type WorkspaceHistory = {
-  sync?: {
-    remotes: string[];
-    upstream: { remote: string; branch: string; ahead: number | null; behind: number | null } | null;
-    token: string; // Opaque snapshot of effective config and remote-tracking refs, not an authorization.
-  };
-  root: string;
-  head: string | null;
-  currentBranch: string | null;
-  scope?: string; // resolved tip when the history is scoped to a ref/commit
-  commits: GitCommit[];
-  refs: GitRef[];
-  workingFiles?: Record<"staged" | "unstaged" | "untracked", WorkspaceChange[] | null>;
-  workingTree: Record<"staged" | "unstaged" | "untracked", number | null>;
-  mutationState: GitMutationState | null;
-  truncated: boolean;
-  refsTruncated: boolean;
-  shallow: boolean;
-  readAt: string;
-};
-
-// An optimistic guard on the repository, checked-out ref and semantic index contents. It does
-// not freeze live worktree bytes or prevent a separate Git process from starting afterwards.
-export type GitMutationState = {
-  root: string;
-  head: string | null;
-  currentBranch: string | null;
-  index: string;
-};
 export function sameMutationState(
   a: GitMutationState | null | undefined,
   b: GitMutationState | null | undefined,
