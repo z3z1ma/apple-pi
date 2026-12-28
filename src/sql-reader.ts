@@ -1,4 +1,5 @@
 // Keep the child import graph independent of store initialization, migrations and the host SDK.
+import { createHash } from "node:crypto";
 import { constants as sqlite, DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
 import type { ReferenceRules } from "./browser-contract.ts";
 import { workObject } from "./core/work-object.ts";
@@ -7,6 +8,9 @@ import { registerRegex } from "./sql-regex.ts";
 
 export function registerReadFunctions(db: DatabaseSync) {
   registerRegex(db);
+  db.function("sha256", { deterministic: true, directOnly: true, useBigIntArguments: true }, (text) =>
+    typeof text === "string" ? createHash("sha256").update(text).digest("hex") : null,
+  );
   // Standalone readers can open historical databases with no configuration.
   // Read on first use within the running statement's snapshot, never per row.
   const read = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='reference_rules'").get()

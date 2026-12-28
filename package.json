@@ -23,7 +23,6 @@
     "apps/activity-factory/sources.mjs",
     "apps/activity-factory/preview.webp",
     "apps/second-opinion/Second opinion.html",
-    "apps/second-opinion/setup.mjs",
     "apps/second-opinion/preview.webp",
     "hub/Cargo.toml",
     "hub/Cargo.lock",

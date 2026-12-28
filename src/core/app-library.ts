@@ -20,7 +20,7 @@ export const catalog = {
     details:
       "Review the brief before starting two paid agents. Their conversations and workspace history remain after removal. Stop either agent in the agent list.",
     file: "Second opinion.html",
-    support: ["setup.mjs"],
+    support: [],
     example: "Two assessments of the same brief",
   },
   "github-reviews": {

@@ -160,7 +160,7 @@ Use deterministic read-only SQL over ordinary tables and views with up to 256 po
 
 ## Read-only SQL
 
-introspect accepts positional ? params (string, number, null). Discover relations with sqlite_schema and columns with PRAGMA table_info. HTTP JSON returns complete {text,columns,rows}, encoding unsafe integers, blobs and infinities as {integer:"decimal"}, {blob:"base64"} and {real:"Infinity"} or {real:"-Infinity"}.
+introspect accepts positional ? params (string, number, null). sha256(text) returns the lowercase hex digest of UTF-8 text, or NULL for non-text values. Discover relations with sqlite_schema and columns with PRAGMA table_info. HTTP JSON returns complete {text,columns,rows}, encoding unsafe integers, blobs and infinities as {integer:"decimal"}, {blob:"base64"} and {real:"Infinity"} or {real:"-Infinity"}.
 
 - inferences.context_tokens is a dispatch estimate. When calibrated, context_calibrations records raw_tokens and baseline_id (previous compatible provider input including cache). Save-only checkpoints preserve the baseline via context_continuity. Edits invalidate it.
 - context_recoveries links rejected_id to recovery_run, detached repair_version, replacement_version and failure. Repair inferences and tools are recorded and billed normally. A repair version is never a working head; use inference_messages or the transcript for evidence.
@@ -193,7 +193,7 @@ Set both fields in model.json: {"model":"provider/id","effort":null}. Null inher
 
 Design apps as native parts of Apple Pi. Use host APIs where they help the person do the work. For example, show live task data and let someone draft a message to the team. Compose native components and actions in JSON, or use the applePi API in HTML for custom interactions alongside native components. See ${join(stateDir, "reference", "views.md")}.
 
-In HTML, call shared tools and host controls directly as the app owner: await applePi.tools.peers(), await applePi.controls.network(). Use await applePi.fetch("/api/decisions") for a Response. Types: ${join(stateDir, "reference", "views", "apple-pi.d.ts")}.
+In HTML, call shared tools and host controls directly as the app owner: await applePi.tools.peers(), await applePi.controls.network(). Read workspace data with await applePi.api.decisionHistory({status:"pending"}); list with await applePi.api.list() or see ${join(stateDir, "reference", "views", "api.md")}. Use applePi.fetch for raw HTTP. Types: ${join(stateDir, "reference", "views", "apple-pi.d.ts")}.
 
 An HTML app can call a script as its owner with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing apps/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
 
