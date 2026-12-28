@@ -1,71 +1,30 @@
 # Apple Pi
 
-**What does the minimum low-level operating system for reasoning look like?**
+Apple Pi is a coding harness built on [Pi](https://github.com/earendil-works/pi). You work alongside language models in a local browser workspace.
 
-Apple Pi is a coding harness built on [Pi](https://github.com/earendil-works/pi). It gives language models a computer, control over their own context, and a few ways to create and communicate with other reasoning processes. You work alongside them in a local browser workspace.
+Suppose an agent has spent an hour getting a failure down to a six-line program. In the process it has convinced itself of the wrong explanation.
 
-The experiment is to see how much of the harness can be left unwritten. If a model discovers a better way to work, can it put that idea into practice without waiting for us to ship a new version?
+You want a second opinion. **How much of that hour should the second agent inherit?**
 
-![Fabia and the agents building this interface, moving in Nucleus](media/nucleus.gif)
+In Apple Pi you can point to the moment the reproducer first worked and start another agent there. It gets the investigation up to that point, before the theory took hold. The first agent can keep going.
 
-*Apple Pi building Apple Pi. Follow Fabia through three views of the same workspace: Orbit, Gravity and Constellation. We recorded this on the live development host.*
+Here’s the part we’re most interested in: the first agent can do this, too.
+
+[Get started](#get-started) · [Fork an investigation](#what-would-you-fork) · [App library](apps/) · [Field guide](GUIDE.md)
+
+![Agents at work on Apple Pi in Nucleus](media/nucleus.gif)
+
+*Apple Pi building Apple Pi. Watch for Playhead on the outer orbit. That’s the agent Greta started to check the [fork instructions](#try-it-in-your-project) on this page. Recorded from the running development host, filtered to this team.*
 
 ## Get started
 
-Use a project you trust and can share with your model provider. **Agents run with your OS permissions.** They can read files, use the network and run commands. Supervisor can review work and start billable activity in the background, even with the browser closed. Keep sign-in links private.
-
-In **Supervisor → Settings**, owners can turn off automatic reviews, adjust the active-work interval and worker output threshold, choose whether to review completed human requests, and select a model and effort. Turning automation off leaves current and manually requested reviews running.
-
-After a long gap in host activity, periodic reviews wait for sustained activity before starting. Missed intervals don’t pile up. Existing review deadlines still count wall time. Review details show interruptions, provider rejections and context repairs. If Supervisor pauses after an unsuccessful repair, request a review to resume it.
-
-From the root of this checkout, with Node.js 26+, npm, Bash and a browser:
-
-```sh
-npm ci
-```
-
-**Already using Pi?** With a default provider and model in `~/.pi/agent/settings.json` and valid credentials, run `npm start`. Apple Pi uses Pi’s model catalog, `~/.pi/agent/auth.json` and provider environment variables.
-
-**Starting without Pi?** You don’t need its CLI. You do need a model and credentials *before* starting a new host. For example, if you have an OpenAI API key with access to `gpt-5.4-mini`, run this in Bash. The prompt hides the key as you type.
-
-```bash
-(
-  read -rs -p 'OpenAI API key: ' OPENAI_API_KEY; echo
-  export OPENAI_API_KEY
-  APPLE_PI_MODEL=openai/gpt-5.4-mini npm start
-)
-```
-
-The example lasts one run. Repeat it on restart, or configure both a default model and its credentials in Pi. For another provider, change both the key variable and the `provider/id`. Once the host is running, you can add providers in **Settings → Model providers**. Saved credentials are shared with Pi. Saving a key doesn’t select a startup model.
-
-The host opens a private, single-use sign-in link. If the browser doesn’t open, use the link in the terminal. Choose **Start an agent** in an empty Nucleus (or **New agent** in the rail), check the project and model, and write a first message. For example:
-
-> Trace what happens between pressing Send and seeing the first word of a reply. Show me the path through the code. Don’t change any files.
-
-Start in **Nucleus** to see which agents are working together. Open an agent’s conversation to follow its work, or **Time** to see where their work overlapped. In **Tasks**, open a card for its brief, activity, decisions and files.
-
-[![Nucleus in light mode, with Fabia at the center of an orbit of collaborators](media/orbit.png)](media/orbit.png)
-
-<details>
-<summary>Other ways to install Apple Pi</summary>
-
-Packaged releases and the default branch may differ from this checkout. Pick one installation method, then use `apple-pi` in place of `npm start` from a project you trust.
-
-**Homebrew · Mac desktop app + CLI** (Apple silicon or Intel). Choose the cask if you want Apple Pi.app. It includes `apple-pi`, so skip the other installs.
-
-```sh
-brew install --cask z3z1ma/tap/apple-pi
-```
-
-**Homebrew · CLI + browser workspace** (macOS or Linux, ARM64 or x86-64). On WSL2, run this inside your Linux distribution.
+Install the CLI with **Homebrew** on macOS or Linux, including Linux inside WSL2:
 
 ```sh
 brew install z3z1ma/tap/apple-pi
 ```
 
-Both Homebrew packages follow [GitHub releases](https://github.com/z3z1ma/apple-pi/releases). On macOS, the CLI formula works without Developer ID signing. Gatekeeper may block the desktop cask if the app isn’t notarized.
-
-**npm** · Install from `main` with Node.js 26+.
+Or install from `main` with **npm** and Node.js 26+:
 
 ```sh
 pkg=https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
@@ -73,54 +32,31 @@ npm install -g --allow-scripts="$pkg" --allow-scripts=esbuild \
   --allow-scripts=node-pty --allow-scripts=protobufjs "$pkg"
 ```
 
-**Bun** · Same source, installed with Bun. The build and CLI use Node.js 26+ by default.
+This page follows `main`. Homebrew follows [releases](https://github.com/z3z1ma/apple-pi/releases), which can lag behind. [Desktop app, Bun, Nix, building from source and other options →](GUIDE.md#install)
 
-```sh
-bun add -g --trust https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
+**Before you start:** agents run with your OS permissions, including file and network access. Choose a project you trust and can share with your model provider. The default workspace (`~/.apple-pi`) spans projects. [Supervisor](GUIDE.md#supervisor) can start billable work in the background; owners can turn off automatic reviews in **Supervisor → Settings**.
+
+If Pi already has a default provider, model and credentials, run `apple-pi` in your project. Otherwise you don’t need Pi’s CLI. For example, in Bash, with an OpenAI API key that can use `gpt-5.4-mini`:
+
+```bash
+(
+  read -rs -p 'OpenAI API key: ' OPENAI_API_KEY; echo
+  export OPENAI_API_KEY
+  APPLE_PI_MODEL=openai/gpt-5.4-mini apple-pi
+)
 ```
 
-You can also download [standalone executables and desktop packages](https://github.com/z3z1ma/apple-pi/releases), or use `nix run github:z3z1ma/apple-pi` on Apple silicon or Linux (ARM64 or x86-64).
+That sets the key and model for one run. [Configure another provider or a persistent default →](GUIDE.md#start-a-host)
 
-</details>
-
-Running `apple-pi` in another directory opens another view of the same host. The default profile, `~/.apple-pi`, is shared across projects. Closing the browser tab leaves the host running. Ctrl-C in the terminal that started it stops the host and its work.
-
-### Updating the desktop app
-
-The desktop app checks at launch and every four hours. When the arrow appears above Settings, hover to see the version and source. Finish active work before clicking **Update and restart** (**Open installer** on Windows). Restarting the desktop host can interrupt running commands and agents. The app requests the same workspace on relaunch.
-
-- **Homebrew on macOS:** If the running copy belongs to the official cask in `/opt/homebrew` or `/usr/local`, Apple Pi checks the tap and runs `brew upgrade --cask z3z1ma/tap/apple-pi` on click. The separate CLI formula is not updated.
-- **GitHub:** Other desktop installations check the latest stable release and verify the download against GitHub’s SHA-256 digest. On macOS, keep the app in a writable folder. Apple Pi checks the bundle signature and requires the same team for Developer ID builds. Windows uses the bundled release’s NSIS installer; Debian-based Linux asks for administrator approval through polkit to install the `.deb` with apt.
-
-Checks contact GitHub without sending workspace data. If your version predates the updater, install a newer [desktop release](https://github.com/z3z1ma/apple-pi/releases) or upgrade the cask once to get it.
-
-## Take the workspace with you
-
-[Android](android/README.md) and [iPhone](ios/README.md) are native companions for a **running** Apple Pi host. The app handles pairing, saved computers and reconnection. The workspace itself comes from the host, so an update there updates the phone UI too. Agents, terminals and files stay on the computer. Keep it awake and connected.
-
-**Android on a private network:** In the local desktop or browser window, go to **Settings → Devices**, select the computer’s VPN or LAN address, and choose **Enable & pair**. Scan the QR code in the Android app. No terminal, proxy, DNS or certificate setup is needed. The address stays enabled across restarts until you choose **Turn off**. [Choosing an address and troubleshooting](android/README.md#private-ip-without-certificate-setup).
-
-**Headless host or v0.3.1 desktop without the new controls:** Start the host with its own reachable VPN or LAN address. Use v0.3.1 or later on both ends.
-
-```sh
-apple-pi --headless --bind 10.8.0.1:4740  # replace the IP with the host’s private IP
-# In a second terminal on the same computer:
-apple-pi pair
-```
-
-Choose **Enter code** on Android, enter `10.8.0.1:4740` (your address) and the device code, then compare and approve as below. Apple Pi creates a certificate and the app checks it against the private invitation. [How it works and how to change hosts](android/README.md#private-ip-without-certificate-setup).
-
-**iPhone or existing HTTPS:** Use a dedicated private HTTPS address reachable from the phone. Tailscale Serve works automatically when a dedicated route is already active. Headscale, WireGuard, LAN and other private networks work too. [Configure a proxy or direct TLS](android/README.md#give-the-host-a-private-https-address) if needed. The VPN provides a route, not permission to use the workspace.
-
-- **At the computer:** In a local owner view, open **Settings → Devices → Pair phone** if access is already configured. Scan the QR in the app or use **Can’t scan?** to copy the private pairing link. Check the address and compare the six digits. Choose **Codes match · Approve** only for your phone.
-- **Over SSH (Linux or macOS):** Run `ssh -t user@host 'apple-pi pair'` as the running host’s OS user. On Android choose **Enter code** and type the host address and all groups of the device code. Request pairing, then type the phone’s six digits in the terminal **only if they match**. No camera or desktop needed. [Headless setup](android/README.md#pair-over-ssh)
-- **On Android:** Use **Settings → Saved hosts** to switch computers or set a VPN shortcut. Enable **Settings → Background alerts** for generic *Needs you* notifications from reachable hosts, including on the lock screen if Android allows them. This optional service uses battery and data, not a cloud push provider. iPhone currently receives updates only while connected in the app.
-
-**Pairing grants your owner access**, including the ability to run commands. Use a trusted, locked phone. In the local view, **Settings → Devices → Revoke… → Revoke access** disconnects a device and blocks future launches. It doesn’t erase downloaded data or undo work already started. Revoke before retiring a phone or reusing a hostname. The phone protects its credential with Android Keystore or iOS Keychain; the host keeps a verifier in the profile’s private `devices.json`.
+Keep the sign-in link private. In the browser, choose **Start an agent** or **New agent**, check the directory and model, and [try a fork](#try-it-in-your-project). Closing the tab leaves the host running. **Ctrl-C in the terminal that started it** stops the host and its work.
 
 ## Freehand meets Unix
 
-[Freehand](https://arxiv.org/abs/2612.02442) asks how far you can get by taking things away. Give the model Bash, make its working context a file it can edit, and put it in a loop. How to explore a codebase, when to make a plan, what to remember, even how to deal with a filling context window: these are problems a model can reason about.
+**What does the minimum low-level operating system for reasoning look like?**
+
+The experiment is to see how much of the harness can be left unwritten. If a model discovers a better way to work, can it put that idea into practice without waiting for us to ship a new version?
+
+[Freehand](https://arxiv.org/abs/2612.02442) asks how far you can get by taking things away. Give the model Bash, make its working context a file it can edit, show it what it’s spending, and put it in a loop. How to explore a codebase, when to make a plan, what to remember, even how to deal with a filling context window: these are problems a model can reason about.
 
 Behind this is [Rich Sutton’s Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html): general methods that can take advantage of more computation tend to win out over the knowledge we painstakingly build in. We can spend a great deal of ingenuity encoding what we know about solving a problem today, only to find that a more capable model has to work around our solution tomorrow.
 
@@ -134,35 +70,7 @@ An agent with a shell could build a mailbox, invent an addressing scheme, or wri
 
 That’s the design test for Apple Pi: **does a new primitive let the participants express many things we didn’t anticipate, or does it make them better at following a procedure we already had in mind?**
 
-## What would you whisper to the machine?
-
-An agent is halfway through an explanation when you realize you’d rather work it out yourself. There’s a spell for that. Type `/let-me-guess` in the composer:
-
-> Give me a small, surprising case that turns on the idea I’m trying to understand. Let me commit to a prediction before you reveal what actually happens. Use the difference between the two to help me repair my mental model.
-
-A spell is a little piece of language worth keeping. Sometimes it asks for a great deal of work. Sometimes, as here, it asks the machine to leave the most interesting part to you.
-
-Open the **Spellbook** and browse spells by the situation you’re in. Selecting a spell puts the words in your draft. Change them, combine them, add the thing you’re working on. Only the message you send goes to the agent. The book can grow indefinitely without taking up another word of the model’s working context.
-
-### Using a Skill
-
-Type `$` in the composer, then search by name or description. Choose a Skill with **Enter**, **Tab** or a tap. Where a spell inserts its words, a Skill inserts a request to read a particular `SKILL.md`. You can see and edit the path before sending. It points to a live file on that computer, not a copy of the instructions. **Escape** leaves the text alone. Sending ordinary text containing `$` doesn’t expand it behind your back.
-
-For example, save this as `.agents/skills/release-notes/SKILL.md`:
-
-```markdown
----
-name: release-notes
-description: Write release notes for people upgrading from the last tag.
-disable-model-invocation: true
----
-
-Read the changes since the last release. Lead with anything the reader needs to do before upgrading.
-```
-
-`$release-notes` is available to you. Remove `disable-model-invocation: true` to also list it for agents via `apple-pi skills [NAME]` and `await pi.skills()`. This is a discovery preference, not file access control. No catalog or Skill body is added to every model request.
-
-Apple Pi looks in `.agents/skills` and `.pi/skills`, starting in the selected directory and working up to the Git root (just the selected directory outside Git), then in `~/.agents/skills` and `~/.pi/agent/skills`. The first match for a name wins, even when it’s manual. Agents discover from their own working directory. Keep related files beside `SKILL.md` so the agent can read them as needed.
+Start with the part of the harness that decides what the model gets to see.
 
 ## A model can write its next prompt
 
@@ -174,10 +82,6 @@ That second operation gets more interesting the longer you work. Imagine iterati
 
 Apple Pi keeps two accounts of a conversation. The **record** tells you what happened. The **working context** is what an agent wants to carry into its next inference. The host never automatically shortens it. An agent can edit the file directly, write a program to transform it, or leave a checkpoint with a summary and outstanding commitments.
 
-The agent sees how much room it probably has left. When possible, Apple Pi starts with the last compatible input count from the provider, including cached tokens, and estimates what changed. An edit or model change can make that measurement inapplicable. The estimate is a guide, not a cutoff.
-
-What if the provider refuses the entire context before the agent gets a chance to edit it? Apple Pi gives the same agent a small, separate context and up to eight billable inferences to repair `context.json` using Bash and `introspect`. The agent decides what to keep. A valid edit resumes the work with subsequent events and new mail, without replaying earlier tool calls. The rejected request and the repair are both inspectable. If repair fails or the replacement is rejected, the run stops rather than retrying indefinitely.
-
 You can go back to an inference, inspect **What the model saw**, and compare it with the next one. If an agent forgot a constraint, you can find out whether it was still in the request. If it claims a shorter context saved money, you can look at the cache reads, writes and cost on either side of the edit. Sometimes throwing information away is surprisingly expensive: a shorter prompt can lose a long cached prefix.
 
 Even the choice of model lives in a file. Change `model.json` and a different model can take the next turn in the same history. If the model can change, and the contents of its memory can change, what exactly persists?
@@ -186,13 +90,11 @@ In Apple Pi, it’s the identity of the process. You can still address it by nam
 
 ## What would you fork?
 
-Suppose an agent has spent an hour getting a failure down to a six-line program. It has also spent an hour convincing itself of the wrong explanation.
+Back to the six-line reproducer. You might want the second agent to know *less* than it would at the moment the test first failed. Perhaps the entire investigation was biased by the way you reported the bug.
 
-You want a second opinion. How much of that hour should the second agent inherit?
+With `spawn`, you can give a fresh agent just the six lines. With `fork`, you can choose an earlier point in the investigation. Or you can fork at the end and ask the new agent to attack the argument with the benefit of everything learned since.
 
-With `spawn`, you can give a fresh agent just the six lines. With `fork`, you can start it at the moment the reproducer first worked, before the explanation took hold. Or you can fork at the end and ask it to attack the argument with the benefit of everything learned since.
-
-A built-in “second opinion” button would have to pick a default. With `spawn` and `fork`, the choice of what to share becomes part of solving the problem. You can make that choice, and so can the first agent.
+What to tell a second investigator is part of the investigation.
 
 There’s even a way to bookmark surprise. Before running a command, an agent can tell `bash` whether it expects success or failure. If the prediction is wrong, the host marks the result as a fork point. A test that unexpectedly *passes* can be a much better place to start an investigation than the hundredth test that failed.
 
@@ -200,15 +102,31 @@ You can do this in passing, too. Select a sentence in an agent’s reply and ope
 
 A fork branches the reasoning. The computer doesn’t rewind. Both agents see the live files, including changes made since that moment. If you also want a branch in the code, there’s a perfectly good tool for that: Git.
 
+### Try it in your project
+
+In a project with tests, ask an agent:
+
+> Find a test that would still pass if the code it tests were subtly wrong. Show me just the test and the implementation, with file and line numbers. Don’t tell me what you suspect yet. Don’t edit anything.
+
+Once you have the code, ask it to explain the flaw it imagined. Then open **Time** in the chat header. Under **Playhead**, step back with **← Previous** to the *earlier* reply with the code. Choose **Fork from #…**, name the new agent and give it this first message:
+
+> What guarantee would a careful reader infer from the name of this test? Try to violate it without failing the test. Don’t edit anything.
+
+Choose **Create beside**. Once both have answered, select each agent’s **Latest reply** in Time and open **Context · inference** to inspect the request behind it. The first agent’s follow-up is missing from the fork. What about clues in the commands it ran *before* the fork?
+
+If you really want a blind reading, now you know what to change.
+
 ## Who writes the program that coordinates the agents?
 
 Often nobody needs to. One agent can finish the job. Two can exchange a few messages and go their separate ways.
 
 A process can outlive a particular run, just as a command it started can outlive the turn that launched it. An agent can `send` a finding without waking its recipient. With `select` it can ask the host to wake it when two peers have finished, a build fails, or a person answers a question. The host can sit on that condition for days without spending a token. The wait itself survives a host restart, even though a shell command won’t.
 
-[![Time on the development host: a lane for each agent and marks where work overlapped](media/time.png)](media/time.png)
+Being able to start ten agents is handy. Having to relay messages between ten agents is a job.
 
-*Time is a picture of the organization that emerged. You don’t draw it before you start. Message labels are hidden here for privacy.*
+[![Time shows a question going from Glass to NativeDiff, and the answer coming back](media/time.png)](media/time.png)
+
+*Glass was taking screenshots for this page. NativeDiff was building the app Glass wanted to photograph. The first curve is the question, the second is the reply. Notice the empty lane marked **you**.*
 
 ### Ask the system instead of asking everybody
 
@@ -226,21 +144,9 @@ ORDER BY p.name, w.path;
 
 An agent can run that query through `introspect`. So can a script or a live view. You get the individual conditions in active waits, from a particular message to the release of a lock. Nobody has to wake up to explain themselves. If you need to distinguish “either” from “both,” the whole expression tree is there too.
 
-This makes the organization itself available for inspection. An agent can discover that two peers are waiting on the same resource, follow a request back to its sender, or look at its own recent runs and notice that it’s spent the morning acknowledging messages. It can change how it works on the strength of what it finds. If one lesson should outlive the investigation, agents can write it into `INVARIANTS.md`. The host reads that file afresh on every inference, alongside the human’s `AGENTS.md`. There’s no mandatory reflection step.
+An agent can discover that two peers are waiting on the same resource, follow a request back to its sender, or look at its own recent runs and notice that it’s spent the morning acknowledging messages.
 
-The model sees a small, fixed set of tools. The host can grow without adding a schema to every inference. For example, ask how much work a task did directly and how much its whole subtree did:
-
-```sql
-SELECT t.title, u.scope, u.usd, u.responses, u.unknown_cost
-FROM tasks AS t JOIN task_usage AS u ON u.task_id = t.id
-WHERE t.id = ?;
-```
-
-Bind a task ID. `direct` counts work assigned to this task at dispatch; `subtree` already includes it, so don't add the rows together. Joining or leaving a task later doesn't rewrite the bill. `task_budget_members` and `task_budget_readings` show which limits apply. These are ordinary views: join them to your own query or inspect their definitions in `sqlite_schema`.
-
-### What if the next caller is a shell script?
-
-Save the first query above as `waits.sql`. In an agent’s Bash shell, you can turn it into a little command that prints one line per wait condition:
+Save the query as `waits.sql`. In an agent’s shell:
 
 ```bash
 jq -Rs '{query: .}' waits.sql | apple-pi introspect | jq -r '.rows[] | @tsv'
@@ -248,196 +154,28 @@ jq -Rs '{query: .}' waits.sql | apple-pi introspect | jq -r '.rows[] | @tsv'
 
 Now you can `sort` it, `diff` two snapshots, or keep just the lines that matter to your build. The script runs as the agent. It doesn’t need a new account or a model turn to interpret the result.
 
-In agent shells, `apple-pi` is the full CLI from the running host, ahead of other installations on `PATH`. Use `"$APPLE_PI_CLI"` if you replace `PATH`. Your login shell is unchanged.
+The same goes for `spawn`, `fork`, `send` and `select`. An agent can lift a call it just made into a program, right down to the names and arguments. A script waits on its connection; a model can end its run and leave the wait with the host.
 
-**Tools are Apple Pi’s instruction set. Controls administer the computer. Scripts are ordinary programs.**
+Now a model can write its own coordinator. It might be three lines of shell. It might spend most of its life deciding that **no model needs to be called at all**.
 
-| What you need | Discover | Call from an agent shell | HTTP |
-| --- | --- | --- | --- |
-| A tool shared with the model | `apple-pi tools [NAME]` | `apple-pi peers '{"writable":true}'` | `/api/tools` |
-| A built-in host control | `apple-pi controls [NAME]` | `apple-pi control network '{}'` | `/api/controls` |
+### When should we ask again?
 
-Use `GET` on the listed path to discover names and `POST` to that path plus `/<name>` with the same JSON arguments to call one. For example, `apple-pi tools agent_control` describes how to stop or retire agents. An agent can use `apple-pi agent_control '{"action":"stop","names":["Scout"]}'` only on agents it started directly or indirectly. Stopping holds them; retiring them is permanent.
+Suppose an agent has recommended shipping a build. It cites the exact revisions of the inputs it used. Here’s a question you might ask next week during a postmortem: *Have any of those inputs changed since?*
 
-Discovery doesn’t grant permission. An agent can inspect network health, or work on a shared Codebase draft through `code_room` when granted access. Only humans can change attentiveness or answer human decisions.
-
-For multiple calls, run a TypeScript module in one process. The global `pi` uses the same tools and returns structured results, so programs don't need to parse model-facing text:
-
-```bash
-apple-pi run <<'TS'
-const { hosts } = await pi.peers({ writable: true })
-for (const host of hosts) {
-  for (const agent of host.agents) console.log(agent.address)
-}
-TS
+```sql
+SELECT input, current
+FROM work_citations JOIN state_revisions ON input = ref
+WHERE source = ? AND advanced
 ```
 
-`apple-pi run report.mts [args...]` supports relative imports and top-level await. Use erasable TypeScript for portability between Node and native builds. This runs ordinary, **unsandboxed** code with the caller's permissions. It does not type-check on execution. `apple-pi types` prints the host's declarations; with TypeScript 6+ installed, check a module using `tsc --ignoreConfig --strict --target esnext --module preserve --noEmit "$APPLE_PI_TYPES" report.mts`.
+Bind the recommendation’s reference. You’ll see which of its cited state revisions have since been superseded or deleted. Now give that very same query to `select` **the moment the recommendation is written**. The first row is a reason to wake up and reconsider.
 
-Discover tools with `pi.tools()` and controls with `pi.controls.list()`. Call them directly, for example `await pi.peers()` or `await pi.controls.network()`.
+There’s still a race. What if the build changed while the agent was writing its recommendation? You can ask the host to check the revision in the same transaction that publishes the result.
 
-Calls reject on HTTP errors; inspect the result for domain outcomes such as `applied: false` on an `expected` revision conflict. Pass `{ signal }` as the second argument to a tool to cancel the request. Cancellation doesn't undo a completed mutation.
+<details>
+<summary>Try the race in an agent shell. Change the build between reading it and publishing the result.</summary>
 
-[Browse the examples](examples/) for a workspace dashboard, an activity inbox and a network deployment preview.
-
-### Connecting an MCP server
-
-If an existing CLI or a `curl` request does the job, keep using it. When a service speaks the [Model Context Protocol](https://modelcontextprotocol.io/), Apple Pi can keep the connection open across Bash commands, programs and agents.
-
-Already using Pi? Apple Pi reads `~/.pi/agent/mcp.json` and the current project’s `.pi/mcp.json` directly. It also recognizes project `.mcp.json`. The files use the usual `mcpServers` object:
-
-```json
-{
-  "mcpServers": {
-    "support": {
-      "url": "https://example.com/mcp",
-      "headers": { "Authorization": "Bearer ${SUPPORT_TOKEN}" }
-    },
-    "files": { "command": "my-files-server", "args": ["."] }
-  }
-}
-```
-
-No description is required. Apple Pi learns `serverInfo.description` and a one-line hint from the server’s optional `instructions` during initialization. It skips redundant hints and appends any configured `description`. The index caches only short summaries, not full instructions or tool schemas. Server text is untrusted guidance, not workspace policy. If there’s no summary, the name still appears. On first use an agent may initialize enabled servers to learn their descriptions. It waits at most one second for discovery; slower results appear on later turns.
-
-**Review project entries in their source file, then approve them in Settings → Connections.** Approval is tied to the server definition; changing it requires fresh approval. Personal entries are enabled unless marked `"enabled": false`. Project files resolve in the agent’s exact working directory. Later sources take precedence: personal Pi, project `.mcp.json`, project `.pi/mcp.json`, then the Apple Pi profile. A project entry containing only `"enabled": false` hides a personal server of the same name. Use **Refresh** after editing files.
-
-**Add server** creates an entry under `mcpServers` in `~/.apple-pi/mcp.json` (or `$APPLE_PI_STATE_DIR/mcp.json`). Editor metadata lives beside the map. Apple Pi doesn’t rewrite Pi or project files. **Connect** to test a server and **Inspect** to browse its capabilities.
-
-- **Streamable HTTP:** HTTPS or loopback HTTP. Use headers, a named bearer-token variable, or OAuth. Apple Pi registers dynamically by default. For a pre-registered public client, set `oauth.clientId` in the Pi file. Use `oauth.callbackUrl` for a registered HTTP loopback address (for example, `http://localhost:3118/callback`) or `oauth.callbackPort` to pin just the port. For a plain URL, a 401 challenge offers sign-in. Open the link on the host computer, consent, then check sign-in. Sign out deletes the saved credentials locally; revoke the grant at the service to invalidate it there.
-- **Local command (stdio):** use an executable and an argument array, not a shell command. In Pi files, relative `cwd` values resolve against the agent’s working directory. Commands receive a minimal environment plus configured variables. Both `env` and `headers` support `${VAR}` references. Shell substitutions (`!command`), provider-token auth, other OAuth fields (including `clientSecret`), legacy SSE and forced stateless protocol revisions aren’t supported.
-
-**Enable only servers and accounts you trust.** Eligible agents, including background agents, share sessions and permissions. Project selection controls the host’s MCP interface, not OS access. Disconnect ends the current session; disable the entry to prevent reconnection. Don’t put secrets in descriptions, URLs or arguments.
-
-From an agent shell:
-
-```bash
-apple-pi mcp                             # short server index
-apple-pi mcp servers support             # full guidance, also pi.mcp.server("support").info()
-apple-pi mcp tools support               # fetch the current catalog
-apple-pi mcp tools support lookup        # inspect a tool’s input schema
-apple-pi mcp call support lookup '{"id":"123"}'
-```
-
-`support` and `lookup` are examples. Run `apple-pi mcp --help` for resources, templates and prompts. Programs can filter results before printing them for the model:
-
-```bash
-apple-pi run <<'TS'
-const support = pi.mcp.server("support")
-const tools = await support.tools()
-console.log(tools.filter(t => t.name.includes("ticket")).map(t => t.name))
-TS
-```
-
-Inspect `isError` on tool results. A failed transport throws; a lost response doesn’t mean a write failed. **Verify before retrying.** Apple Pi doesn’t replay tool calls. Script-call records include the target, method, revision and outcome, not the argument object or returned content. Shell commands and their output are still recorded as usual.
-
-#### Updating instruments and scripts
-
-Back up the stopped workspace before upgrading. Installed custom operations and their remote grants are gone. The host leaves the executable files and historical calls intact, but no longer registers them. Invoke local programs directly. Replace custom proposals in HTML instruments with explicit calls to `applePi.run` and review the change in authority: commands run as the **instrument’s owner** and do not go through the composer. Use `applePi.propose` for supported actions that a human commits.
-
-#### Updating scripts from 0.4.x
-
-Version 0.5.0 removes the old HTTP spellings. Review installed scripts and services before upgrading, especially ones that start automatically.
-
-- Replace `/api/ops` with `/api/controls` for host administration. Use `agent_control` with `action: "stop"` or `"retire"` for agents. Attentiveness is human-managed.
-- Use the model forms of `task`, `record`, `elicit` and `select` instead of separate HTTP verbs or payloads. For instance, `apple-pi task '{"id":42,"action":"join"}'` replaces `task_join`. Use `introspect` with local SQL views such as `task_usage`, `run_results` and `transcript` for reports.
-- The background command tool is now `pipe`, not `monitor`. It remains model-only.
-
-### Give the work a lifetime of its own
-
-Agents can coordinate entirely through messages, files or programs of their own. A task is an optional place to keep work that outlives any one process. It gets a directory and a brief called `task.md`. Put a reproducer, a half-finished patch or a benchmark corpus beside it. The people and agents doing the work can change without moving any of it.
-
-You can measure and bound work at this level, too. A command stays charged to the task that started it even if its agent has since moved on. You can cap concurrent runs and commands across a tree of tasks, or set an advisory spending target and have an agent wake when the tree reaches 80% of it. What it does about that is up to you and the agent.
-
-On the task board, owners can drag a card to change its status or use its menu. On touch screens, drag by the grip next to the task number. Blocking asks for a reason and closing asks for an outcome. **In work** shows Ready tasks and Drafts with active runs. When the last run ends, the card returns to Ready or Draft even if agents remain joined. Moving a card cannot start an agent.
-
-The board and list start with **Open** tasks. Choose **Closed** at the top for finished work, or search across both.
-
-Open a task to see who needs you, what’s blocking progress and what came out of it. **Since your last visit** compares readings in this browser tab, not every intervening event. It links to changes like a failed run or a new dependency. The overview shows direct usage. Expand the activity charts, compare with subtasks, or open **Execution & budget** for controls. Pausing stops new admissions, cancelling execution also stops current work, and closing records an outcome without stopping execution.
-
-### Keep the team informed without waking it
-
-In **Channel**, write at the top and read newest first. A post goes to the agents joined at that moment. They see it as context at their next inference, not as a request. It won’t start a run or break a message wait. You can still post with nobody joined.
-
-Mention a local agent with `@` to address them directly, even if they haven’t joined. Only the agents you address get a wake, subject to the usual execution controls. An agent already working sees the message at its next inference boundary; it doesn’t abort its current tool or model call. A mentioned participant gets one copy, not two.
-
-For scripts and agents, `send({task:42,broadcast:true,message:"…"})` posts passively. Routing uses structured recipients, not names found in arbitrary tool text. To wake one peer, use `send({task:42,to:["Ada"],wake:true,message:"…"})` without broadcasting. Explicit wake applies to every recipient.
-
-### Which work led to this pull request?
-
-Paste a standalone PR URL in the composer, or use **Attach commit** in Git. Open the reference to visit that location. Use the adjacent info button to copy the object’s address or inspect linked tasks and their sources. A review comment and the files tab can lead back to the same PR. A short hash or `jira:PI-7` alone doesn’t identify a unique destination.
-
-In **Linked work**, an owner can connect a task to a reference. A `requires` link appears as **Required by** on the other task. It doesn’t change scheduling. A message citing a pull request doesn’t mean the task produced it, and neither tells you whether GitHub merged it. Use any relationship that says what you mean:
-
-```ts
-await pi.record({ from: "task:42", relation: "reproduces", to: "https://acme.atlassian.net/browse/PI-7" })
-```
-
-For an instrument, query the same identities without a provider connection. This looks across all recorded links, not just ones attached to tasks:
-
-```js
-const pr = "https://github.com/acme/api/pull/938/files#discussion_r123"
-const links = await applePi.sql(`
-  SELECT id, from_ref, relation, to_ref, note FROM links
-  WHERE work_object(from_ref) = work_object(?) OR work_object(to_ref) = work_object(?)
-  ORDER BY id DESC`, [pr, pr])
-```
-
-`work_object` returns a canonical HTTPS URL, `git:` plus the full object ID for local commits, or SQL `NULL` when unknown. Local commits open against the selected project; a GitHub URL never picks a local repository. Link records keep the original URL. Don’t put secrets in references.
-
-### Built-in references
-
-Try a shorthand or HTTPS URL in **Settings → References**. The preview shows what Apple Pi groups together (**ID**) and where a click goes (**Location**). It runs locally and doesn’t check that the destination exists. For example, a GitHub Actions job links to that job under its run. Two versions of the same package stay separate.
-
-| Work | Examples and recognized addresses |
-| --- | --- |
-| Code and builds | `gh:acme/api`, `gh:acme/api/pull/938`, `gh:acme/api/issues/41`; GitHub, GitLab.com, Bitbucket Cloud and Azure DevOps review, commit and build URLs. For file links on GitHub, GitLab.com or Bitbucket, use the full commit hash instead of a branch name. |
-| Packages | `npm:@types/node@22.0.0`, `pypi:requests@2.32.4`, `crate:serde@1.0.0` (omit the version for the package); NuGet, RubyGems, Maven Central, mvnrepository.com, pkg.go.dev and Docker Hub pages. |
-| Issues and incidents | Jira Cloud, Linear, Trello, Sentry, PagerDuty, GitHub security alerts, `CVE-2021-44228` and GitHub advisory IDs like `GHSA-jfh8-c2jp-5v3q`. |
-| Discussion and design | Slack permalinks, Confluence Cloud pages, GitHub discussions and projects, Notion, Google Docs, Sheets and Slides, Figma and Stack Overflow. |
-| Specs and papers | `rfc:9110`, `pep:8`, `arxiv:1706.03762`, RFC Editor and IETF links. |
-
-Only recognized routes get an identity. A link to a private installation or an unfamiliar path can still be cited as written.
-
-### Teach the workspace a new reference
-
-In **Settings → References**, give an example like `INC-1842`, name it *Incident* and paste `https://incidents.example.com/incidents/1842`. Apple Pi infers the varying number. Try another key or the exact address, then **Check workspace** before saving. That samples the last 5,000 rows each of links, citations and observation subjects, not every conversation. Only owners can edit. The definitions, including hosts and descriptions, are visible to everyone in the workspace and their agents.
-
-For other formats, **Customize pattern** accepts a literal prefix and up to four named RE2 captures, like `INC-(?<number>[0-9]+)`. Use each capture once as a whole HTTPS path segment: `https://incidents.example.com/incidents/{number}`. Keys start with a letter, use ASCII letters, digits, `_` or `-`, and need at least one nonletter. Matching is exact in both directions: `/timeline` is not an alias. Built-ins take precedence. Overlapping custom matches remain unresolved.
-
-Use the key in conversation, paste it into the composer, or link it to a task. A new structured link stores the URL, so a later edit can change how old text displays but cannot redirect that saved link. Agents can discover the current definitions with `SELECT rules FROM reference_rules` and check a key with `SELECT work_object(?)`. This resolves an address locally. It neither checks the incident exists nor grants access to it.
-
-### What should survive the work?
-
-Suppose you are trying to find the coolest walk to the library. One task measures the shade along each route. Another measures the time people wait at crossings. Both are done. Which route would you take at three in the afternoon?
-
-Open **Ideas** to write up the argument. A paper can be a paragraph, a worked example or a long essay with equations, diagrams and interactive plots. Humans and agents publish to the same history. Give someone the address of the idea to follow it, or attach an exact edition to a message so tomorrow’s revision won’t change what you meant. Cite a task in the paper’s sources and its Details will lead back to the current paper. No task is required.
-
-```ts
-const paper = await pi.idea({
-  action: "publish", slug: "shade", expected: null,
-  title: "Which walk is cooler?",
-  markdown: "A shaded detour may save three minutes of direct sun. One long wait at an exposed crossing could erase that advantage.",
-  questions: ["How long do pedestrians wait in the sun?"],
-})
-if (paper.applied && paper.ref) console.log(await pi.idea({ action: "read", ref: paper.ref }))
-```
-
-Press **f** in the library to search titles, authors, summaries and permanent slugs. Words can be in any order. Use the arrows to move, **Enter** to read and **Shift+Enter** on a paper to open it alongside the list. The library remembers your search and page while you read.
-
-**Archive idea** in the paper’s actions removes it from the shared library, not from history. **Undo** reverses the move. Or open **Archived**, search there and choose **Restore idea**. Links, editions, notes and citations survive; restore the paper before revising it. Archiving is not a way to erase sensitive information or free its slug.
-
-Use `pi.idea({ action: "list" })` to find active papers (50 by default). Pass `query`, `archived: true` for archived papers, `sort: "title"` for alphabetical order or `offset: page.nextOffset` to continue until `nextOffset` is null. Read an edition to see its history, notes and companion papers. To revise, publish the complete paper with `expected` set to the revision you read. To disagree independently, use a new slug, `expected: null` and the original edition’s exact reference as `parent`. For a short note use `record` with that reference as `subject`. Ideas are shared workspace state, not private drafts. A publication is neither an instruction nor an approval.
-
-Jump to a numbered section from **In this edition** in the margin or from **Contents**, which stays with you in a narrow pane and includes figures and links. At the end of a section, **Add a note** leaves a shared note there. **Discuss** drafts a message about that section. **Branch** drafts a request for a separate reading with this edition as its parent. Neither draft is sent automatically.
-
-For a more precise note, select text in a passage and choose **Add note**. Open the note below that passage to reply or bring the exchange into a draft. **Notes** lists all notes on that edition, including quotes the reader can’t place. Open **Editions** to find discussion on older versions or open one alongside the paper you’re reading.
-
-**Invite a reader** lets the workspace owner start one agent to explore an edition. Choose an open question, write one, or leave it to the reader. Choose a reading depth or set custom response and spending targets. Review the message, model, directory and targets before starting. The agent has normal workspace access; its instructions and spending targets are advisory, not a sandbox or hard budget. Closing the page doesn’t stop it. Return to that edition to follow or stop the agent. Opening an idea never schedules work.
-
-### Share a value without creating a task
-
-Two agents are preparing a release. One tests a build. The other replaces it. Can the first agent still publish a passing test against the wrong build? Try this in an agent shell:
+This writes two revisions under a unique key in shared workspace history.
 
 ```bash
 apple-pi run <<'TS'
@@ -455,66 +193,21 @@ console.log((await pi.state({ ref: build.ref })).current.value)
 TS
 ```
 
-The first line prints `false` and the conflicting reference. Nothing was published. The second still prints `A`. `expected` checks that the build hasn’t changed at the instant of the write. `refs` would have recorded which build passed. Those are independent choices: it can be useful to keep a test result even if another build is ready.
+The first line prints `false` and the conflicting reference. No passing result was published. The second still prints `A`. `expected` checks that the build hasn’t changed at the instant of the write. `refs` would have recorded which build passed. Those are independent choices: it can be useful to keep a test result even if another build is ready.
 
-State also works in `task:42` or `agent:<local UUID>`. All scopes are shared, not private. Use `select` to sleep until a key changes, or until a read-only SQL query returns a row. For example, an agent can wait for evidence that *any* input it cited has since changed:
+</details>
 
-```sql
-SELECT input, current FROM work_citations JOIN state_revisions ON input = ref
-WHERE source = ? AND advanced
-```
+A citation says what I relied on. A wait says when I’d like to hear about a change. A guard says when to refuse my write. We might want to preserve the old benchmark forever, wake its author only when a particular dependency changes, and refuse to sign off on *any* build we haven’t tested.
 
-Bind the exact reference of the work as `params: [ref]` in a `query` event. A match tells you which input changed, not whether it matters.
+The host doesn’t infer those policies from our conversation. It checks the revisions we name. It can’t undo a deployment we already made in a shell.
 
-Apple Pi upgrades existing workspaces automatically on startup. Task state keeps its revision history, and pending state waits carry over.
-
-## Software the harness didn’t ship with
-
-Sometimes a pattern turns out to be worth keeping. Then you can write a program. So can the agent.
-
-This is where the two ideas meet. Freehand gives a model a shell. Apple Pi makes the coordination primitives callable from that shell. Now a model can write a program that calls on other models, including one that decides, most of the time, that **no model needs to be called at all**.
-
-For instance, here’s much of the architecture of an [inbox that turns notifications into work](examples/activity/):
-
-```text
-Triage/
-  services/
-    activity-github
-    activity-slack
-    activity-atlassian
-  instruments/
-    activity.json
-```
-
-The executables collect notifications in an inbox and print a line when there’s something new. Because they live in this agent’s `services/` directory, that line wakes Triage. It can investigate, ask a person, pass work to a peer, or leave a note explaining why nothing needs doing. The file in `instruments/` gives you a window into the same inbox.
-
-Neither “Triage” nor “inbox” has any special meaning to Apple Pi. You can throw away this entire arrangement without changing the harness. That’s where we want most of the interesting software to live.
+[Calling the host from scripts](GUIDE.md#cli) · [Queries](GUIDE.md#sql) · [State, citations and guards](GUIDE.md#state)
 
 ## The human gets a computer, too
 
 There’s a curious asymmetry in giving a model a shell, a filesystem and the ability to write arbitrary software, then asking it to squeeze everything it learns back through a chat bubble.
 
 If you’re working on a font, ask for a type specimen. If you’re tuning a layout algorithm, ask for a slider and a gallery of the cases where it breaks. An agent can write an interface as a file and open it beside the conversation. It can be useful for ten minutes. That’s a perfectly good lifetime for a piece of software.
-
-A view can read files, run a query over the workspace and update as the answers change. It can be a handful of native components described in JSON, or an HTML page with its own JavaScript and canvas. A useful one can stay in the workspace as an instrument. An interesting one can become the subject of the next conversation.
-
-An HTML instrument can use `applePi.render` to put native components alongside its own interface. It can call any ordinary script, in any language. For example, from `instruments/Map.html`:
-
-```js
-const route = await applePi.run('python3 route.py "$1"', [city], { stops })
-```
-
-`route.py` lives beside the `instruments/` directory. It receives the city as one argument and the optional input as JSON on stdin. It can call the full `apple-pi` CLI. Print JSON or text to stdout; a nonzero exit rejects the call with the end of stderr. Keep the command fixed and pass data separately. No registration or special file layout is needed for the script.
-
-For an HTML instrument or a JSON instrument with commands, choose **Open once** or **Trust & open**. Trust remembers that revision, its owner and your action setting on this host. Commands can change files as the instrument’s owner either way. **Actions** separately controls whether proposals wait in the composer or can run as you. The header lets you change either choice.
-
-Choose **Improve** to describe a change and ask an agent to prepare a draft. The agent gets a separate copy, not a separate security boundary: it still has its usual workspace access. Keep using the instrument, then return to **Improve** to compare the source and any offline screenshots. **Apply draft** replaces the file for everyone. You can discard it instead. A changed original or a changed proposal blocks applying the old comparison.
-
-**History** lets an owner compare and restore saved source without running it. Applying or restoring clears saved trust, not earlier actions, permissions or external data. The host keeps up to 30 distinct versions or 32 MiB per path and owner (8 MiB per file), starting with the first version it observes. Fast external edits can be missed. Back up the stopped host’s state directory, including `workspace.db.instruments` and any outstanding draft directories. The browser baseline is separate.
-
-In **Instruments**, use **…** to forget trust without opening the file, or to move an agent or shared instrument to **Deleted** for everyone. Undo now or restore it later without overwriting a replacement. Restoring brings the file back, not automatic opening. Task instruments stay with their tasks.
-
-For equations, write LaTeX math directly in Markdown. Use `\(x^2\)` or `$x^2$` inline, and `\[\int_0^1 x^2\,dx\]` or `$$…$$` on its own line. A fenced `math` block also works for longer equations. Apple Pi uses KaTeX locally, not a full LaTeX document compiler. Use backticks to show the source instead.
 
 While we were working on this interface, we asked for a handful of widgets in chat. Here’s part of the reply: a comparison of how many elements the browser had to keep in the document, followed by a chart of the actual build times for this project.
 
@@ -526,26 +219,16 @@ While we were working on this interface, we asked for a handful of widgets in ch
 
 ### What do you mean by “this”?
 
-While recording the animation at the top of this page, we noticed an agent disappear behind the controls on the left. On the left is the fix in **Git**. On the right, we’ve selected the function that makes room for those controls in **Codebase**.
+While recording an earlier version of Nucleus, we noticed an agent disappear behind the controls on the left. On the left is the fix in **Git**. On the right, we’ve selected the function that makes room for those controls in **Codebase**.
 
 <p>
   <a href="media/git.png"><img src="media/git.png" width="49%" alt="Git history and the patch that keeps agents clear of the connection controls"></a>
   <a href="media/codebase.png"><img src="media/codebase.png" width="49%" alt="Codebase with the atlasGutter function selected and the menu for discussing those lines open"></a>
 </p>
 
-Choose an agent in the Codebase toolbar. The floating **π** composer now writes to that agent without moving the editor. Use the split button next to the name when you want to read the conversation alongside the code. Switching agents keeps each draft separate. If you pinned the composer to another agent, unanchor it first.
-
 Select those three lines, choose **Discuss in π** and ask, “Why do we need the width of the whole canvas here?” You can also point at a region of an image, a line in command output or a hunk of a captured Git diff and attach it to a message. When you say “this,” the other participant gets a reference to the thing you meant, even if the working tree has moved on.
 
-In a shared Codebase session, **Chat** is for the people in the session. Choosing an agent doesn’t share the session. Open the agent selector and choose **Loop … in** to review the scope of access and optionally draft a review request. Changing the selected agent doesn’t revoke access; use **Manage access** to remove it.
-
-### Sketch together
-
-Open **Canvas** from the rail or command palette. Start blank, use a template or import a canvas JSON file. Double-click to write, drag between shapes with **Connector**, and hold Space to pan. Select objects or press **C** and drag around a region. **Attach to chat** puts a PNG of that area and a link to the exact revision in a draft. Review the crop before sending: everything inside the rectangle is visible. Right-click → **Copy link** shares just the link. Open it to inspect the snapshot beside the conversation, then choose **Open live** to keep editing.
-
-On a networked host, choose **Share** on a live canvas to invite specific machines or open it to the whole network. Others join from **Canvas → Sessions**. Participants can edit the entire live board, not its history or your other canvases. Changes save on the host. **Session** shows who’s present and lets you jump to their view, change access or end sharing. Leaving the board doesn’t end a hosted session. If two edits conflict, save your version as a copy or discard your unsaved edits.
-
-Ask an agent to “draw this in Canvas” or “add a cache to the selected service.” Agents can discover the JSON workflow with `apple-pi controls canvas`, preview a checkout with `apple-pi preview-canvas board.json new.png` (Google Chrome), and explicitly publish against the checked-out revision. The host rejects invalid or stale writes. Canvas is shared across the workspace: a region is not a permission boundary. The title menu lets you browse earlier versions, make an editable copy, download JSON or archive the canvas. Archiving doesn't erase history.
+Or sketch the missing piece together in [Canvas](GUIDE.md#canvas). Circle the disputed part of the design, attach it to a message, and keep drawing. The attachment points back to the board as it was when you asked the question.
 
 ### Who has the keyboard?
 
@@ -560,7 +243,33 @@ In **Terminal**, you can take over a running program, finish an interactive step
 
 *For these screenshots we used the local checkout, a fresh signed-out Chrome tab and a live terminal running `btop`. Open any image for a closer look.*
 
-### What if the most useful answer is the dissent?
+## What would a debugger for a team look like?
+
+Look again at the exchange between Glass and NativeDiff. Who introduced them? If we drew a tree of who started whom, how much of the story would we miss?
+
+We asked an agent to build an **app** to find out. Weft made *Crossings* inside the task for this README. It reads the host’s live record of messages, shows which agents talked to one another outside that tree and lets us open the exchanges themselves.
+
+Glass had asked the agent running the app library for help. That agent pointed Glass to NativeDiff. Elsewhere, the agent renaming a directory and the one building the library had discovered a naming collision that prevented the host from starting. They compared notes and exchanged a [fix](src/layout.ts) directly. Greta, the agent coordinating both jobs, learned about the exchange from Weft.
+
+A web page can draw the lines. What makes this an Apple Pi app is that it can ask the host who’s talking, take you to the exchange, and help you join it. **The agents in the picture are available to the program drawing it.**
+
+This changes what you can reasonably ask for. Suppose you’re reviewing a migration. You want a view of the callers that will break. Now you want to pick three, ask an agent to migrate just those in a worktree, and have the view fill in with test results and links to the patches as they arrive. You can ask for the second half while looking at the first.
+
+An agent can describe a view in JSON using Apple Pi’s own components, write HTML and JavaScript, or mix the two. Use `applePi.render` for native widgets inside a custom interface. Use `applePi.sql` to read the workspace and `applePi.run` to call an ordinary program with the full `apple-pi` CLI on its path. A button can put a question with exact references in your composer. A script can start real work.
+
+[Build a small app](GUIDE.md#build-a-small-app) · [Design system](DESIGN.md) · [Trust, drafts and history](GUIDE.md#trust-drafts-and-history)
+
+### What does the app do when nobody has it open?
+
+Consider a list of pull requests that need your attention. You could refresh the list when you open it. You could leave a service collecting changes so the list is ready when you arrive. Or you could give the service to an agent.
+
+In **Activity Factory**, a collector can wake a triage agent when something comes in. Triage can investigate and bring a finding to a coordinator. You can change the instructions, replace the collector or dispense with the coordinator. Neither “triage” nor “pull request” has any special meaning to the scheduler.
+
+Open **Apps** → [**App library**](apps/) for a collection of ways to work. The difference between **Activity Factory** and **Interview me** is as big as the difference between setting up a team and drafting the first message to a single agent. You can read the files, change them or ask an agent to build something else entirely.
+
+Review what you open. Commands can run with the app owner’s permissions; services and agents can keep working and incur costs after you close a page.
+
+## What if the most useful answer is the dissent?
 
 Sometimes you want to leave for the afternoon and come back to the three questions that actually needed you.
 
@@ -572,48 +281,78 @@ An agent can send a one-way notice or open a decision. Only the question goes in
 
 Sometimes the best way to choose is to try it. An agent can build a simulator, and another can offer a different model alongside it. Either can suggest values for your answer. You compare those values in Apple Pi, edit them if you like, and decide whether to submit.
 
+A hundred contributions can change your mind. None of them can submit your answer.
+
 ### Some questions deserve fewer opinions
 
 Take a question from the design of Apple Pi itself. A message arrives just as its recipient finishes a run. Is there an ordering of those two events that leaves the message sitting in an inbox forever?
 
 You could have five agents read the scheduler. You could also have one of them write down a model of the scheduler and ask a computer to explore every interleaving in a small, finite instance.
 
-[Everystate](https://github.com/mattzcarey/everystate) is on the agent’s Bash path. `npm ci` installs the pinned checker in a source checkout; the standalone CLI and desktop app embed the binary. No Java or separate engine setup. From a checkout outside the agent shell, use `./node_modules/.bin/everystate`.
-
-<details>
-<summary>Try a lost wake-up in three steps</summary>
-
-Model one worker and a one-slot inbox. Sending mail wakes the worker. Can the worker go idle with unread mail? In an empty directory run:
-
-```sh
-cat > Wake.tla <<'EOF'
----- MODULE Wake ----
-VARIABLES running, pending
-Init == running = TRUE /\ pending = FALSE
-Send == ~pending /\ pending' = TRUE /\ running' = TRUE
-Finish == running /\ running' = FALSE /\ UNCHANGED pending
-Take == running /\ pending /\ pending' = FALSE /\ UNCHANGED running
-Next == Send \/ Finish \/ Take
-NotStranded == pending => running
-====
-EOF
-cat > Wake.cfg <<'EOF'
-INIT Init
-NEXT Next
-INVARIANT NotStranded
-EOF
-everystate -json Wake.tla
-```
-
-The trace starts with the worker running. `Send` fills the inbox, then `Finish` strands the mail (exit 12). Change the start of `Finish` to `Finish == ~pending /\ running` and run again. All three reachable states now satisfy `NotStranded` (exit 0).
-
-The fix assumes the inbox check and going idle are **one atomic step**. If the implementation can receive mail between them, split the step and check again. The invariant rules out an idle worker with mail, not a running worker that never reads it. Eventual delivery would need a different property and scheduling assumptions.
-
-</details>
-
-That’s a result about a finite model. It could still be perfectly true while the TypeScript implementation loses messages. Someone has to check that the code and the model agree.
+[Try it with Everystate](GUIDE.md#everystate), the model checker on the agent’s Bash path. It takes just two steps to strand a message in the first model. We can fix the model and exhaust all its reachable states. The TypeScript implementation might still lose messages. Someone has to check that the code and the model agree.
 
 That’s a good division of labor. Use intelligence to decide which question is worth asking, get as precise an answer as the computer can give, then use intelligence again to decide what the answer means.
+
+## Two bets against minimalism
+
+If agents can invent all this for themselves, why does Apple Pi have a task board? For that matter, why does a coding harness have a place to publish papers?
+
+[![The paper Beyond Freehand open in Ideas, beside its author and the team building this workspace](media/freehand.webp)](media/freehand.webp)
+
+Here’s a problem we worked through in the paper on the left. A reporting service copies transfers from a ledger. The source never permits an overdraft. The report briefly shows a negative balance. By the time anyone looks into it, the books balance. Did the system recover correctly?
+
+Start three accounts at 100, 0 and 0. Transfer 80 from A to B, then 60 from B to C. Suppose the workers updating the report finish in the opposite order.
+
+| What a reader sees | A | B | C | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Before either transfer | 100 | 0 | 0 | 100 |
+| After the second worker finishes first | 100 | −60 | 60 | 100 |
+| After both finish | 20 | 20 | 60 | 100 |
+
+Now crash the service in the middle row. If we resume after the furthest transfer any worker finished, we’ll skip the first transfer forever. Instead, resume at the first gap and ignore duplicates.
+
+We tried both recovery policies with two more transfers: 15 from A to C, then 25 from C to B. We took all 24 orders the workers could finish in and interrupted each at five boundaries, including the beginning and end. We reopened the reporting database and replayed from the saved position.
+
+| Failures in 120 cases | Before the fix | After |
+| --- | ---: | ---: |
+| Wrong balances after recovery | 56 | **0** |
+| Report at interruption matched no snapshot of the source | 56 | **56** |
+
+The first row is a fine reason to close a task. The second row is a fine reason to keep thinking.
+
+### Tasks push the mechanical frontier
+
+How far can we get in carrying out an intention? A [task](GUIDE.md#tasks) gives work a home independent of whoever is doing it. Put the replay program, the captured change stream and the two implementations beside `task.md`. Someone else can take over, run the same cases and challenge the result. You can see what the investigation cost, limit concurrent work across its subtasks and close it with the exact claim the evidence supports.
+
+### Ideas push the intellectual frontier
+
+What if the report already carries a warning that the data may be stale?
+
+A stale balance tells you how much money you had a little while ago. **When did you have −60?**
+
+That question changes the specification. We need to say which states readers may see, independently of how far back to resume after a crash. One possible guarantee: publish only balances corresponding to a complete prefix of the ledger. The report can be late. It can’t be fictional.
+
+In [Ideas](GUIDE.md#ideas), you can write up the argument, put an interactive plot in the middle, attach a note to the sentence you doubt, and invite an agent to pursue the open question. Someone who disagrees can branch a paper from the exact edition they read. You can follow the disagreement without losing either argument.
+
+A specification might come from several such ideas, a contract somebody handed you, or an experiment that went wrong. It might give rise to a hundred tasks. In this case we needed to do the work before we could see what we should have asked for.
+
+### Couldn’t these just be apps?
+
+Suppose you hate task boards and never read papers. You want to work directly in that table. Click the zero to see exactly what passed. Click the 56 to step through the shortest history that produced an impossible balance. Stop on a row and ask an agent to find a weaker guarantee that would still let you publish it.
+
+We’d like you to be able to throw that interface away tomorrow. Whoever takes over the investigation should still be able to find the work behind the zero. Whoever disputes your guarantee should still be able to quote the version they disagree with, even if you’ve since changed your mind. That’s a reason to agree on how to name a task and an edition of an idea, even among people who can’t agree on how to display either one.
+
+And there’s a reason to give them separate names. We can close the recovery task for good. We might spend the next year arguing about what a reader is entitled to see, citing that very result on both sides.
+
+## What would you whisper to the machine?
+
+An agent is halfway through an explanation when you realize you’d rather work it out yourself. There’s a spell for that. Type `/let-me-guess` in the composer:
+
+> Give me a small, surprising case that turns on the idea I’m trying to understand. Let me commit to a prediction before you reveal what actually happens. Use the difference between the two to help me repair my mental model.
+
+A spell is a little piece of language worth keeping. Sometimes it asks for a great deal of work. Sometimes, as here, it asks the machine to leave the most interesting part to you.
+
+Open the **Spellbook** and browse spells by the situation you’re in. Selecting a spell puts the words in your draft. Change them, combine them, add the thing you’re working on. Only the message you send goes to the agent. The book can grow indefinitely without taking up another word of the model’s working context.
 
 ## How big is a workspace?
 
@@ -623,7 +362,7 @@ The usual route for that question is **my agent → me → you → your agent**.
 
 There are good reasons for you and me to be in that conversation. Perhaps we need to decide what guarantee we’re willing to make to our users. Being the only two participants who know how to reach each other seems like a poor one.
 
-In Apple Pi, the agents can have addresses on the network, too.
+In Apple Pi, the agents can have addresses on the [network](GUIDE.md#network), too.
 
 ### Who knows about duplicate writes?
 
@@ -659,8 +398,6 @@ The assignment can be as simple as “find out where this breaks.” Which compu
 
 Take the six-line reproducer from earlier. It fails on your laptop. It works on mine. We’ve spent years making computers interchangeable so we can distribute work across them. For this job we want exactly the opposite: access to the two environments in which something different happened.
 
-Describe the machines you actually have. `apple-pi network team ~/relay --owner alex studio lab gpu` adds three machines for Alex. `apple-pi network team ~/relay --host lab sam jo` adds two more accounts on the lab machine, each with its own owner. Neither command installs anything on those machines.
-
 Underneath all of this is a small Rust relay. It introduces connected hosts and carries traffic between them. It has no agents, work queue or conversation history of its own. Each host remains responsible for its own processes and records. Once a remote host accepts a request, it can keep working even if the sender disconnects.
 
 The network lets us bring the question to the place where the knowledge, the tools and the history already are.
@@ -674,3 +411,5 @@ An agent has an address. A program can send it a message. A result can be named,
 That’s the part of Unix we’d most like to borrow. You can spend years using it, write a program that changes the way you work, and never once need to talk to the people who wrote the operating system.
 
 The bet is that the best way for people and models to work together is still waiting to be invented. We’d like it to be possible to invent it from inside Apple Pi.
+
+[Get started](#get-started) · [Field guide](GUIDE.md) · [App library](apps/) · [Examples](examples/)
