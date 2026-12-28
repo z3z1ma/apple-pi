@@ -18,7 +18,8 @@ export function observationBody(selection: SelectionNote | undefined, comment: s
     .split("\n")
     .map((line) => "> " + line)
     .join("\n");
-  return `${passage ? `Passage ${passage}\n\n` : ""}${quote}\n\n${comment.trim()}`;
+  const label = passage?.startsWith("s") ? "Section" : "Passage";
+  return `${passage ? `${label} ${passage}\n\n` : ""}${quote}\n\n${comment.trim()}`;
 }
 function quoted(body: string) {
   const match = /^(?:Passage p([1-9]\d*)\n\n)?((?:> [^\n]*\n)+)\n([\s\S]+)$/.exec(body);
@@ -45,13 +46,16 @@ function locate(elements: HTMLElement[], text: string, index: number | null, cac
   return first >= 0 && elements.findLastIndex(matches) === first ? first : -1;
 }
 type Comment = { note: IdeaNote; text: string; comment: string };
-function groupNotes(elements: HTMLElement[], notes: IdeaNote[]) {
+function groupNotes(elements: HTMLElement[], notes: IdeaNote[], sections: HTMLElement[]) {
   const groups = new Map<HTMLElement, Comment[]>();
   const cache = new Map<HTMLElement, string>();
   for (const note of notes) {
-    const quote = quoted(note.body);
+    const section = /^Section s([1-9]\d*)\n\n/.exec(note.body);
+    const quote = quoted(section ? note.body.slice(section[0].length) : note.body);
     if (!quote) continue;
-    const element = elements[locate(elements, quote.text, quote.index, cache)];
+    const element = section
+      ? sections[Number(section[1]) - 1]
+      : elements[locate(elements, quote.text, quote.index, cache)];
     if (!element) continue;
     const group = groups.get(element) ?? [];
     group.push({ ...quote, note });
@@ -93,14 +97,15 @@ function useThreads(node: RefObject<HTMLDivElement | null>, notes: IdeaNote[]) {
   const [threads, set] = useContext(DiscussionContext)!;
   useLayoutEffect(() => {
     const elements = Array.from(node.current!.querySelectorAll<HTMLElement>(passages));
-    const groups = groupNotes(elements, notes);
+    const sections = Array.from(node.current!.querySelectorAll<HTMLElement>(".ideas-prose > [data-section-end]"));
+    const groups = groupNotes(elements, notes, sections);
     const next: Thread[] = [];
     for (const [element, slot] of slots.current)
       if (!groups.has(element)) {
         slot.remove();
         slots.current.delete(element);
       }
-    elements.forEach((element, index) => {
+    [...elements, ...sections].forEach((element, index) => {
       const comments = groups.get(element);
       if (!comments) return;
       let target = slots.current.get(element);
@@ -112,7 +117,7 @@ function useThreads(node: RefObject<HTMLDivElement | null>, notes: IdeaNote[]) {
       }
       next.push({
         target,
-        passage: `p${index + 1}`,
+        passage: element.dataset.sectionEnd ?? `p${index + 1}`,
         comments: comments.reverse(),
       });
     });
@@ -134,7 +139,10 @@ function Discussion({ thread, edition, reply }: { thread: Thread; edition: strin
   const { passage, comments } = thread;
   return (
     <details>
-      <summary>{comments.length === 1 ? "1 note" : `${comments.length} notes`} on this passage</summary>
+      <summary>
+        {comments.length === 1 ? "1 note" : `${comments.length} notes`} on this{" "}
+        {passage.startsWith("s") ? "section" : "passage"}
+      </summary>
       {comments.map(({ note, text, comment }) => (
         <div className="ideas-response" key={note.id} data-note={note.id} tabIndex={-1}>
           <small>

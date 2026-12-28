@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { withAbstract, withoutAbstract, SectionActions, type Action, type SectionDraft } from "./idea-sections.tsx";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { IdeaEdition, IdeaNote } from "../core/ideas.ts";
 import {
@@ -18,21 +20,87 @@ import "./idea-paper.css";
 export { PaperDiscussion } from "./idea-discussion.tsx";
 
 type Props = { edition: IdeaEdition; refresh: () => void };
-function Note({ edition, refresh, selection, close }: { selection?: SelectionNote; close: () => void } & Props) {
+const actions = {
+  note: ["Add a note", "Shared note", "Save note", "", ""],
+  discuss: [
+    "Discuss this section",
+    "What would you like to discuss?",
+    "Draft message",
+    "I’d like to discuss this section.",
+    "This edition and section will be attached to your draft. Nothing is sent yet.",
+  ],
+  branch: [
+    "Branch from here",
+    "What premise should change?",
+    "Draft branch",
+    "",
+    "Ask for a separate reading of this section. You’ll review the draft before sending it.",
+  ],
+} as const;
+function NoteContext({
+  edition,
+  heading,
+  selection,
+}: {
+  edition: IdeaEdition;
+  heading: string;
+  selection: SelectionNote | undefined;
+}) {
+  const chapter = selection?.passage?.startsWith("s") ? selection.passage.slice(1) : undefined;
+  return (
+    <div className="ideas-note-context">
+      <strong>{selection?.reply ? `Reply to note #${selection.reply}` : heading}</strong>
+      <span>
+        {edition.title} · r{edition.revision}
+      </span>
+      {selection && (
+        <blockquote>
+          {chapter && <span className="ideas-ordinal">{chapter}</span>}
+          {selection.text}
+        </blockquote>
+      )}
+    </div>
+  );
+}
+function ReadingAction({
+  edition,
+  refresh,
+  selection,
+  close,
+  action = "note",
+}: { selection?: SelectionNote; close: () => void; action?: Action } & Props) {
+  const { annotate, focusComposer } = useContext(Workspace);
+  const [heading, label, submitLabel, initial, hint] = actions[action];
   const live = useContext(Live);
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, fail] = useState("");
-  const [text, edit] = useState("");
+  const [text, edit] = useState<string>(initial);
   const [saving, save] = useState(false);
   useLayoutEffect(() => {
     const d = dialog.current!;
     d.showModal();
-    d.querySelector("textarea")!.focus();
+    d.querySelector("textarea")!.select();
     return () => d.close();
   }, []);
   const canSave = live && !saving && !!text.trim();
+  function draft() {
+    if (!selection?.passage) return;
+    const prompt =
+      action === "branch"
+        ? `Develop a separate reading in Ideas. Publish under a new slug with expected:null and ${edition.ref} as parent. Leave the original unchanged.`
+        : "";
+    const message = [`Section ${selection.passage.slice(1)} · ${selection.text}`, text.trim(), prompt]
+      .filter(Boolean)
+      .join("\n\n");
+    if (!annotate?.(message, [edition.ref]))
+      return fail("Couldn’t add to the draft. Check your composer and try again.");
+    dialog.current!.close();
+    close();
+    focusComposer?.();
+  }
   async function submit() {
     if (!canSave) return;
+    if (action !== "note") return draft();
     save(true);
     fail("");
     try {
@@ -51,7 +119,7 @@ function Note({ edition, refresh, selection, close }: { selection?: SelectionNot
   return (
     <dialog
       className="ideas-note"
-      aria-label="New note"
+      aria-label={heading}
       ref={dialog}
       onCancel={(e) => {
         e.preventDefault();
@@ -66,14 +134,9 @@ function Note({ edition, refresh, selection, close }: { selection?: SelectionNot
           void submit();
         }}
       >
-        <div className="ideas-note-context">
-          <strong>
-            {selection?.reply ? `Reply to note #${selection.reply}` : "Note"} on {edition.title} · r{edition.revision}
-          </strong>
-          {selection && <blockquote>{selection.text}</blockquote>}
-        </div>
+        <NoteContext edition={edition} heading={heading} selection={selection} />
         <label>
-          Shared note
+          {label}
           <textarea
             required
             maxLength={6000}
@@ -87,19 +150,20 @@ function Note({ edition, refresh, selection, close }: { selection?: SelectionNot
             }}
           />
         </label>
-        {!live && <p role="status">Reconnect to save this note.</p>}
+        {hint && <p className="ideas-draft-hint">{hint}</p>}
+        {!live && <p role="status">Reconnect to continue.</p>}
         {error && <p role="alert">{error}</p>}
-        <div className="ideas-tools">
+        <div className="row">
           <button type="button" className="btn" disabled={saving} onClick={close}>
             Cancel
           </button>
           <button
             className="btn primary"
             aria-keyshortcuts="Control+Enter Meta+Enter"
-            title="Save note (⌘ Enter or Ctrl Enter)"
+            title={`${submitLabel} (⌘ Enter or Ctrl Enter)`}
             disabled={!canSave}
           >
-            {saving ? "Saving…" : "Save note"}
+            {saving ? "Saving…" : submitLabel}
           </button>
         </div>
       </form>
@@ -115,7 +179,7 @@ export function IdeaNotes({ edition, notes, refresh }: Props & { notes: IdeaNote
       <button className="link" onClick={() => show(true)}>
         Add a note
       </button>
-      {open && <Note edition={edition} refresh={refresh} close={() => show(false)} />}
+      {open && <ReadingAction edition={edition} refresh={refresh} close={() => show(false)} />}
       {notes.map((n) => {
         const location = locations.get(n.id);
         return (
@@ -148,7 +212,11 @@ function useQuote(node: React.RefObject<HTMLDivElement | null>) {
           : "";
       if (!text || text.length > 1600) return set((last) => (last.text ? { text: "" } : last));
       const range = selection!.getRangeAt(0);
-      if (Array.from(node.current!.querySelectorAll(".ideas-thread")).some((el) => range.intersectsNode(el)))
+      if (
+        Array.from(node.current!.querySelectorAll(".ideas-thread, [data-section-end]")).some((el) =>
+          range.intersectsNode(el),
+        )
+      )
         return set({ text: "" });
       const start = range.commonAncestorContainer;
       const index = Array.from(node.current!.querySelectorAll(passages)).findIndex((p) => p.contains(start));
@@ -161,14 +229,14 @@ function useQuote(node: React.RefObject<HTMLDivElement | null>) {
 }
 // Number each kind separately within a pinned edition. Figure shells exist even
 // before the chart library has loaded, or if the supplied drawing fails.
-type Landmark = { element: HTMLElement; address: string; title: string };
+type Landmark = { element: HTMLElement; address: string; title: string; slot?: HTMLElement | undefined };
 function figureLabel(element: HTMLElement, number: number) {
   const caption = element.nextElementSibling?.querySelector(":scope > em:first-child")?.textContent;
   return caption && /^Figure \d+\b/i.test(caption) ? caption : `Figure ${number}`;
 }
 function outline(node: HTMLElement) {
-  let section = 0,
-    figure = 0;
+  let figure = 0;
+  const slots = node.querySelectorAll<HTMLElement>(".ideas-prose > [data-section-end]");
   return Array.from(node.querySelectorAll<HTMLElement>(".ideas-prose > :is(h1,h2,h3,h4,h5,h6,.drawing)"), (element) => {
     if (element.classList.contains("drawing")) {
       figure++;
@@ -177,7 +245,9 @@ function outline(node: HTMLElement) {
     // Imported papers already have section links starting at the introduction.
     if (element.matches(".ideas-with-abstract > h2:first-child"))
       return { element, address: "abstract", title: element.textContent };
-    return { element, address: `s${++section}`, title: element.textContent };
+    const number = element.dataset.chapter!;
+    const title = element.textContent.trim().replace(/\s+/g, " ") || `Section ${number}`;
+    return { element, address: `s${number}`, title, slot: slots[Number(number) - 1] };
   });
 }
 // Keep a place in the text, not a percentage of a changing scroll range.
@@ -244,7 +314,48 @@ function currentLandmark(items: Landmark[], edge: number) {
   }
   return items[start - 1];
 }
-function Contents({ edition, items }: { edition: IdeaEdition; items: Landmark[] }) {
+// A short final chapter can never reach the sticky bar. At the end, honor
+// the actual jump, even when several headings share the same scroll offset.
+function readingLocation(items: Landmark[], edge: number, scroll: Element) {
+  const atEnd = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 1;
+  if (!atEnd) return currentLandmark(items, edge);
+  const jump = items.find((item) => item.element === document.activeElement);
+  if (jump && jump.element.getBoundingClientRect().top >= edge - 2) return jump;
+  return scroll.scrollTop ? items.at(-1) : currentLandmark(items, edge);
+}
+function MarginContents({ items, current }: { items: Landmark[]; current: Landmark | undefined }) {
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const side = nav.current?.closest(".ideas-side");
+    const row = nav.current?.querySelector("[aria-current]");
+    if (!side || !row || !side.clientHeight || side.contains(document.activeElement) || side.matches(":hover")) return;
+    const { top, bottom } = row.getBoundingClientRect();
+    const box = side.getBoundingClientRect();
+    if (top < box.top || bottom > box.bottom)
+      side.scrollTop += ((top - box.top) / box.height - 1 / 3) * side.clientHeight;
+  }, [current]);
+  const chapters = items.filter((item) => item.slot);
+  if (!chapters.length) return null;
+  const active =
+    current && (current.slot ? current : items.slice(0, items.indexOf(current)).findLast((item) => item.slot));
+  return (
+    <nav ref={nav} aria-label="In this edition" className="ideas-index">
+      <h2>In this edition</h2>
+      {chapters.map(({ address, title, element }) => (
+        <button
+          key={address}
+          title={title}
+          aria-current={active?.address === address ? "location" : undefined}
+          onClick={() => jump(element)}
+        >
+          <span className="ideas-ordinal">{address.slice(1)}</span>
+          <span>{title}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+function Contents({ edition, items, margin }: { edition: IdeaEdition; items: Landmark[]; margin: HTMLElement | null }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLElement>(null);
@@ -258,15 +369,22 @@ function Contents({ edition, items }: { edition: IdeaEdition; items: Landmark[] 
     const read = () => {
       const inset = parseFloat(getComputedStyle(scroll).scrollPaddingTop) || 0;
       // Match scrollIntoView's landing line, including fractional scroll rounding.
-      const edge = scroll.getBoundingClientRect().top + bar.offsetHeight + inset + 1;
-      select(currentLandmark(items, edge));
+      const height = bar.getBoundingClientRect().height;
+      const zoom = height / (bar.offsetHeight || 1);
+      const edge = scroll.getBoundingClientRect().top + height + inset * zoom + 1;
+      select(readingLocation(items, edge, scroll));
     };
     const observer = new ResizeObserver(read);
     observer.observe(bar.closest("article")!);
     scroll.addEventListener("scroll", read);
+    scroll.addEventListener("focusin", focused);
+    function focused(event: Event) {
+      if (items.some((item) => item.element === event.target)) read();
+    }
     read();
     return () => {
       scroll.removeEventListener("scroll", read);
+      scroll.removeEventListener("focusin", focused);
       observer.disconnect();
     };
   }, [items]);
@@ -283,9 +401,13 @@ function Contents({ edition, items }: { edition: IdeaEdition; items: Landmark[] 
   }
   return (
     <>
+      {margin && createPortal(<MarginContents items={items} current={current} />, margin)}
       <button className="ideas-contents" ref={trigger} popoverTarget={id}>
         Contents <span aria-hidden="true" className="disclosure-chevron" />
-        <span>{current?.title}</span>
+        <span>
+          {current?.slot && <span className="ideas-ordinal">{current.address.slice(1)}</span>}
+          {current?.title}
+        </span>
       </button>
       <nav
         className="ideas-sections"
@@ -308,6 +430,7 @@ function Contents({ edition, items }: { edition: IdeaEdition; items: Landmark[] 
                 aria-current={current?.address === address ? "location" : undefined}
                 onClick={() => visit(element)}
               >
+                {address.startsWith("s") && <span className="ideas-ordinal">{address.slice(1)}</span>}
                 {title}
               </button>
               <Copy
@@ -324,27 +447,39 @@ function Contents({ edition, items }: { edition: IdeaEdition; items: Landmark[] 
 // source positions span sections). Never relabel an ordinary lead paragraph.
 export function PaperText({ markdown }: { markdown: string }) {
   const abstract = /^\s*##[ \t]+Abstract[ \t]*\r?\n/i.test(markdown);
-  return <Words text={markdown} className={abstract ? "ideas-prose ideas-with-abstract" : "ideas-prose"} />;
+  return (
+    <Words
+      text={markdown}
+      decorate={abstract ? withAbstract : withoutAbstract}
+      className={abstract ? "ideas-prose ideas-with-abstract" : "ideas-prose"}
+    />
+  );
 }
 export function IdeaPaper({
   edition: e,
+  margin,
   section,
   refresh,
   notes,
-}: Props & { section: string | undefined; notes: IdeaNote[] }) {
+}: Props & { margin: HTMLElement | null; section: string | undefined; notes: IdeaNote[] }) {
   const node = useRef<HTMLDivElement>(null);
   const { items, missing } = useContents(node, e.ref, section);
   const selection = useQuote(node);
   const { text: quote, passage } = selection;
-  const [noting, set] = useState<SelectionNote>();
+  const [noting, open] = useState<SectionDraft>();
+  const set = (selection: SelectionNote) => open({ action: "note", selection });
   const { annotate } = useContext(Workspace);
   return (
     <>
       {missing && <p role="alert">This location is not in this edition.</p>}
-      {items.length > 0 && <Contents edition={e} items={items} />}
+      {items.length > 0 && <Contents edition={e} items={items} margin={margin} />}
       <div ref={node}>
         <PaperText markdown={e.markdown} />
       </div>
+      {items.map(
+        ({ slot, address, title }) =>
+          slot && createPortal(<SectionActions address={address} title={title} open={open} />, slot, address),
+      )}
       <PassageDiscussions node={node} notes={notes} edition={e.ref} reply={set} />
       {quote && !noting && (
         <div className="ideas-selection ideas-tools" onMouseDown={(e) => e.preventDefault()}>
@@ -359,7 +494,7 @@ export function IdeaPaper({
           )}
         </div>
       )}
-      {noting && <Note edition={e} selection={noting} refresh={refresh} close={() => set(undefined)} />}
+      {noting && <ReadingAction edition={e} {...noting} refresh={refresh} close={() => open(undefined)} />}
     </>
   );
 }

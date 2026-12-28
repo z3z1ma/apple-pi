@@ -65,7 +65,8 @@ function remarkBreaks() {
 }
 
 // Put the caret inside the final text block, without changing how the Markdown parses.
-type WordNode = {
+export type WordNode = {
+  value?: string;
   type: string;
   tagName?: string;
   properties?: Record<string, unknown>;
@@ -273,21 +274,23 @@ function ViewBlock({
   );
 }
 
-// Only text, shorthand rules and caret placement affect the Markdown tree. Line selections,
+// Only text, shorthand rules and decorations affect the Markdown tree. Line selections,
 // attribution and view state still reach its descendants through context.
 const ParsedWords = memo(function ParsedWords({
   words,
   caret,
+  decorate,
   rules,
 }: {
   words: string;
   caret: boolean;
+  decorate: Decoration | undefined;
   rules: readonly ReferenceRule[] | undefined;
 }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm, ...mathPlugins, remarkBreaks, () => remarkRefs(rules)]}
-      rehypePlugins={caret ? [rehypeTypingCaret] : []}
+      rehypePlugins={caret ? [rehypeTypingCaret] : decorate ? [decorate] : []}
       components={components}
       urlTransform={(url) => url}
     >
@@ -296,12 +299,15 @@ const ParsedWords = memo(function ParsedWords({
   );
 });
 
+type Decoration = () => (root: WordNode) => void;
+
 export function Words({
   text,
   className = "",
   source = null,
   said = null,
   typing = false,
+  decorate,
   children,
 }: {
   text: string;
@@ -309,6 +315,7 @@ export function Words({
   source?: Source | null;
   said?: Said | null;
   typing?: boolean;
+  decorate?: Decoration;
   children?: ReactNode;
 }) {
   const rules = useContext(Workspace).state?.referenceRules?.rules;
@@ -318,7 +325,7 @@ export function Words({
       <Written.Provider value={source}>
         <Saying.Provider value={said}>
           <Raw.Provider value={words}>
-            <ParsedWords words={words} rules={rules} caret={typing && refs.length === 0} />
+            <ParsedWords decorate={decorate} caret={typing && !refs.length} words={words} rules={rules} />
           </Raw.Provider>
         </Saying.Provider>
       </Written.Provider>

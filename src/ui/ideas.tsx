@@ -172,15 +172,16 @@ function Sources({ edition }: { edition: IdeaEdition }) {
           })}
         </details>
       )}
-      <details>
-        <summary>Sources · {others.length}</summary>
-        {others.map((r) => (
-          <p key={r}>
-            <RefChip value={r} />
-          </p>
-        ))}
-        <InspectIdeaState address={edition.ref} />
-      </details>
+      {others.length > 0 && (
+        <details>
+          <summary>Sources · {others.length}</summary>
+          {others.map((r) => (
+            <p key={r}>
+              <RefChip value={r} />
+            </p>
+          ))}
+        </details>
+      )}
     </>
   );
 }
@@ -201,34 +202,43 @@ function Margin({
     <aside className="ideas-margin" aria-label="About this edition">
       <h2>Explore this edition</h2>
       <IdeaInquiry state={state} edition={e} />
-      <details>
-        <summary>Other readings · {contributions.length}</summary>
-        {e.parent && (
-          <p>
-            Responding to <RefChip value={e.parent} />
-          </p>
-        )}
-        <Papers papers={contributions} />
+      {(e.parent || contributions.length > 0) && (
+        <details>
+          <summary>Other readings{contributions.length > 0 && ` · ${contributions.length}`}</summary>
+          {e.parent && (
+            <p>
+              Responding to <RefChip value={e.parent} />
+            </p>
+          )}
+          <Papers papers={contributions} />
+        </details>
+      )}
+      {e.questions.length > 0 && (
+        <details>
+          <summary>Open questions · {e.questions.length}</summary>
+          {e.questions.map((q, i) => (
+            <p key={i}>
+              {q}{" "}
+              <button className="link" onClick={() => annotate?.(q, [e.ref])}>
+                Discuss
+              </button>
+            </p>
+          ))}
+        </details>
+      )}
+      <IdeaNotes edition={e} notes={notes} refresh={refresh} />
+      <Sources edition={e} />
+      <div className="ideas-margin-actions">
         <button className="link" onClick={() => write({ parent: e.ref })}>
           Write a companion paper
         </button>
-      </details>
-      <details>
-        <summary>Open questions · {e.questions.length}</summary>
-        {e.questions.map((q, i) => (
-          <p key={i}>
-            {q}{" "}
-            <button className="link" onClick={() => annotate?.(q, [e.ref])}>
-              Discuss
-            </button>
-          </p>
-        ))}
-      </details>
-      <IdeaNotes edition={e} notes={notes} refresh={refresh} />
-      <Sources edition={e} />
-      <button type="button" className="link" onClick={refresh}>
-        Refresh notes & editions
-      </button>
+        <div className="ideas-tools">
+          <button type="button" className="link" onClick={refresh} aria-label="Refresh notes and editions">
+            Refresh
+          </button>
+          <InspectIdeaState address={e.ref} />
+        </div>
+      </div>
     </aside>
   );
 }
@@ -283,6 +293,7 @@ function EditionBar({
 function Edition({ reading, place, state, write, refresh, refreshing }: HistoryProps & { write: Write } & Props) {
   const { edition: e, head } = reading;
   const margin = useRef<HTMLDivElement>(null);
+  const [index, placeIndex] = useState<HTMLDivElement | null>(null);
   const archive = useArchive(refresh);
   return (
     <>
@@ -315,10 +326,18 @@ function Edition({ reading, place, state, write, refresh, refreshing }: HistoryP
                   In response to <RefChip value={e.parent} />
                 </p>
               )}
-              <IdeaPaper notes={reading.notes} edition={e} section={place.section} refresh={refresh} />
+              <IdeaPaper margin={index} notes={reading.notes} edition={e} section={place.section} refresh={refresh} />
               <footer className="ideas-tools">
-                <button className="link" onClick={() => write({ parent: e.ref })}>
-                  Write a companion paper
+                <button
+                  className="link"
+                  onClick={(event) => {
+                    const title = event.currentTarget.closest("article")!.querySelector("h1")!;
+                    title.tabIndex = -1;
+                    title.closest(".ideas-scroll")!.scrollTop = 0;
+                    title.focus({ preventScroll: true });
+                  }}
+                >
+                  ↑ Back to title
                 </button>
                 <button className="link" onClick={() => go(paths.ideas())}>
                   Back to Ideas →
@@ -326,6 +345,7 @@ function Edition({ reading, place, state, write, refresh, refreshing }: HistoryP
               </footer>
             </article>
             <div className="ideas-side" ref={margin} tabIndex={-1}>
+              <div ref={placeIndex} />
               <Margin reading={reading} state={state} write={write} refresh={refresh} />
               {head === e.ref && !e.archived && (
                 <details className="idea-archive">
