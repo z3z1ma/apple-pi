@@ -127,7 +127,7 @@ To find changed state reachable through explicit state, message, observation, ta
 
 ## Linking work
 
-Use a full provider URL, including the exact review comment, page revision or thread if relevant. For a local Git commit use git:<full object ID>. No short hashes, guessed Jira sites or credentials. The written URL stays intact; work_object(ref) in introspect and select gives the grouping identity or NULL. It recognizes local Git, github.com pulls/issues/commits, Jira Cloud browse links, Confluence Cloud pages and Slack permalinks. It makes no provider request. Any other reference kind still works.
+Use a full provider URL, including the exact review comment, page revision or thread if relevant. For a local Git commit use git:<full object ID>. No short hashes, guessed Jira sites or credentials. The written URL stays intact; work_object(ref) in introspect and select gives the grouping identity or NULL. It recognizes code reviews, builds, packages, advisories, issues, incidents, documents and permalinks across common developer tools. Built-in shorthand includes gh:acme/api/pull/938, npm:@types/node@22.0.0, pypi:requests@2.32.4, crate:serde@1.0.0, CVE-2021-44228, GHSA IDs, rfc:9110, pep:8 and arxiv:1706.03762. It makes no provider request. Any other reference kind still works.
 
 Owners can define workspace shorthand in Settings → References. Discover current examples and meanings with introspect:
 

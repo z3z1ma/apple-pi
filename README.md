@@ -383,7 +383,21 @@ const links = await applePi.sql(`
   ORDER BY id DESC`, [pr, pr])
 ```
 
-`work_object` returns a canonical HTTPS URL for recognized GitHub, Jira Cloud, Confluence Cloud and Slack links, `git:` plus the full object ID for local commits, or SQL `NULL` when unknown. Local commits open against the selected project; a GitHub URL never picks a local repository. Link records keep the original URL. Don’t put secrets in references.
+`work_object` returns a canonical HTTPS URL, `git:` plus the full object ID for local commits, or SQL `NULL` when unknown. Local commits open against the selected project; a GitHub URL never picks a local repository. Link records keep the original URL. Don’t put secrets in references.
+
+### Built-in references
+
+Try a shorthand or HTTPS URL in **Settings → References**. The preview shows what Apple Pi groups together (**ID**) and where a click goes (**Location**). It runs locally and doesn’t check that the destination exists. For example, a GitHub Actions job links to that job under its run. Two versions of the same package stay separate.
+
+| Work | Examples and recognized addresses |
+| --- | --- |
+| Code and builds | `gh:acme/api`, `gh:acme/api/pull/938`, `gh:acme/api/issues/41`; GitHub, GitLab.com, Bitbucket Cloud and Azure DevOps review, commit and build URLs. For file links on GitHub, GitLab.com or Bitbucket, use the full commit hash instead of a branch name. |
+| Packages | `npm:@types/node@22.0.0`, `pypi:requests@2.32.4`, `crate:serde@1.0.0` (omit the version for the package); NuGet, RubyGems, Maven Central, mvnrepository.com, pkg.go.dev and Docker Hub pages. |
+| Issues and incidents | Jira Cloud, Linear, Trello, Sentry, PagerDuty, GitHub security alerts, `CVE-2021-44228` and GitHub advisory IDs like `GHSA-jfh8-c2jp-5v3q`. |
+| Discussion and design | Slack permalinks, Confluence Cloud pages, GitHub discussions and projects, Notion, Google Docs, Sheets and Slides, Figma and Stack Overflow. |
+| Specs and papers | `rfc:9110`, `pep:8`, `arxiv:1706.03762`, RFC Editor and IETF links. |
+
+Only recognized routes get an identity. A link to a private installation or an unfamiliar path can still be cited as written.
 
 ### Teach the workspace a new reference
 
