@@ -50,7 +50,7 @@ function inlineModel(files: Files, revision: string): Model {
   return {
     source: "",
     revision,
-    title: "Read-only",
+    title: "Patch",
     hint: "Supplied hunks · no local file references",
     files: files.map(inlineFile),
     sides: false,

@@ -752,11 +752,6 @@
         "Stop polling",
         "Unregister the GitHub Reviews service on this host. Keep the last snapshot and shared marks. An interrupted setup will also be cleared.",
       ];
-    if (mode === "demo")
-      return [
-        "Create sample queue",
-        "Save five sample PRs on this host. Marks and snoozes are shared. No GitHub access, polling or agent reviews.",
-      ];
     const live = mode === "live" || action === "start";
     const cadence = live
       ? " Start a host service to read again every 10 minutes, even when Reviews is closed."
@@ -782,7 +777,12 @@
         }
       }
     }
-    if (!(await ask(...promptFor(action, mode, request.login ?? snapshot.source?.login)))) return;
+    if (
+      mode !== "demo" &&
+      action !== "refresh" &&
+      !(await ask(...promptFor(action, mode, request.login ?? snapshot.source?.login)))
+    )
+      return;
     working = true;
     ++generation;
     const buttons = document.querySelectorAll("#manage, #setup button, #login");
@@ -931,7 +931,7 @@
         ${p.seen ? action("unseen", "Mark unreviewed") : action("seen", "Mark reviewed locally")}
         ${later(p) ? action("restore", "Restore") : action("snooze", "Snooze until tomorrow")}
       </div>
-      <p class="sub">${blocked ? pending.get(key(p)) || "Invalid repository, PR number or commit." : demo ? "Demo · local actions only. GitHub and agent review are off." : "Local marks are shared."}</p>
+      <p class="sub">${blocked ? pending.get(key(p)) || "Invalid repository, PR number or commit." : demo ? "Demo · shared marks only. GitHub and agent review are off." : "Local marks are shared."}</p>
       ${demo ? "" : launcher(blocked)}
       <section id="evidence">${evidence(p, data, blocked, demo)}</section>
     </article>`;
@@ -1255,18 +1255,10 @@ ${instruction}`;
     noticeTimer = setTimeout(() => ($("#notice").textContent = ""), 8000);
   }
 
-  function confirmAction(button, p) {
-    const local = !["open", "compare"].includes(button.dataset.action);
-    return ask(
-      button.textContent,
-      `${esc(key(p))} · head ${short(p.head)}${local ? `<br>This changes the shared desk, not GitHub.${button.dataset.action === "snooze" ? " Returns tomorrow at 09:00 on the host." : ""}` : ""}`,
-      "Confirm",
-    );
-  }
-  function ask(label, text, confirm = label) {
+  function ask(label, text) {
     const body = fragment(text);
     const footer = fragment(
-      `<div class="row"><button id="cancel">Cancel</button><button id="confirm" class="primary">${esc(confirm)}</button></div>`,
+      `<div class="row"><button id="cancel">Cancel</button><button id="confirm" class="primary">${esc(label)}</button></div>`,
     );
     const dialog = applePi.modal({ title: label + "?", body, footer });
     $("#cancel").onclick = () => dialog.close();
@@ -1279,7 +1271,6 @@ ${instruction}`;
     if (!valid(p) || pending.has(key(p))) return;
     const { repo, number, head } = p;
     const { instance } = desk;
-    if (action !== "agent" && !(await confirmAction(button, p))) return;
     if (action === "agent" && (desk.mode === "demo" || !/^[a-zA-Z0-9-]{1,39}$/.test(desk.login))) return;
     if (
       updates &&
@@ -1304,7 +1295,8 @@ ${instruction}`;
           action,
           from: p.review?.sha,
         });
-      if (action !== "open" && action !== "compare") await read(action !== "agent" && selected === key(p));
+      if (action !== "open" && action !== "compare")
+        await read(action !== "agent" && (!selected || selected === key(p)));
       notice(
         `${key(p)} · ${{ agent: "Agent started", seen: "Reviewed locally", unseen: "Marked unreviewed", snooze: "Snoozed until tomorrow at 09:00 on the host", restore: "Restored", open: "Opened on host", compare: "Comparison opened on host" }[action]}`,
       );
