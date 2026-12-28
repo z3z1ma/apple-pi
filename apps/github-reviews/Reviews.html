@@ -465,27 +465,16 @@
       border-top: 1px solid var(--line);
       padding-top: var(--s5);
     }
-    #setup label,
     #setup h3 {
       color: var(--fg);
       font: 600 var(--sans-l)/1.4 var(--f-sans);
       margin: 0 0 var(--s1);
-    }
-    #login {
-      padding: 6px 10px;
-      width: min(100%, 19rem);
     }
     #setup .row {
       margin-top: var(--s3);
     }
     #progress:not(:empty) {
       margin-top: var(--s4);
-    }
-    @media (pointer: coarse) {
-      #login {
-        min-height: 44px;
-        font-size: 16px;
-      }
     }
     .focus-question {
       display: block;
@@ -550,16 +539,11 @@
     <p>See direct requests, changes since your last review and team requests in one shared queue.</p>
     <button id="demo">Try 5 sample PRs</button>
     <div class="block">
-      <label for="login">GitHub username</label>
-      <p id="hint">Use the account signed in to <code>gh</code> on this host. Never enter a token.</p>
-      <input
-        id="login"
-        aria-describedby="hint"
-        placeholder="octocat"
-        autocomplete="off"
-        autocapitalize="none"
-        spellcheck="false"
-      />
+      <h3>Connect GitHub.com</h3>
+      <p>
+        Reviews will check which account <code>gh</code> uses on this host. Confirm the account before reading pull
+        requests.
+      </p>
       <div class="row">
         <button id="snapshot" class="primary">Read once</button><button id="live">Keep in sync</button>
       </div>
@@ -692,6 +676,12 @@
   }
 
   async function fetchDesk(login) {
+    // The active account can change between confirmation and a queued or scheduled run.
+    const { data, errors } = await applePi.run(
+      "GH_PROMPT_DISABLED=1 gh api --hostname github.com graphql -f 'query={viewer{login}}'",
+    );
+    if (errors?.length || !data?.viewer?.login) throw Error("GitHub query failed");
+    if (data.viewer.login.toLowerCase() !== login.toLowerCase()) throw Error("account");
     const prs = new Map();
 
     let partial = false;
@@ -967,7 +957,7 @@
       // Neither gh output nor exception text is safe to put on a failed run.
       const reason =
         error.message === "account"
-          ? "The gh account doesn’t match. Check the username and the active account on the host."
+          ? "The active GitHub account changed. Check gh auth status on the host and try again."
           : "GitHub sync failed. Check gh authentication, organization access, network and rate limits.";
       if (previous) {
         if (previous.error === reason) await badge(previous);
@@ -1004,9 +994,9 @@
       if (
         !["live", "snapshot"].includes(mode) ||
         typeof login !== "string" ||
-        !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(login)
+        !/^[a-zA-Z0-9_-]{1,100}$/.test(login)
       )
-        throw Error("Enter the GitHub username used by gh on the host.");
+        throw Error("Invalid GitHub account or sync mode. Reopen Reviews and try again.");
       await refresh({ instance: event.id, mode, login, prs: [] }, null);
     }
   } else {
@@ -1150,7 +1140,7 @@
     $("#settings").hidden = !source;
     const hint = workerHint();
     $("#alert").textContent = hint;
-    for (const b of document.querySelectorAll("#setup button:not(#retry), #login")) b.disabled = !!hint || working;
+    for (const b of document.querySelectorAll("#setup button:not(#retry)")) b.disabled = !!hint || working;
     if (!source) return;
     $("#source").textContent = demo ? "Sample reviews" : `@${source.login} on GitHub.com`;
     $("#summary").textContent =
@@ -1203,50 +1193,62 @@
     ];
   }
 
+  async function activeLogin() {
+    try {
+      const { data, errors } = await applePi.run(
+        "GH_PROMPT_DISABLED=1 gh api --hostname github.com graphql -f 'query={viewer{login}}'",
+      );
+      const login = data?.viewer?.login;
+      if (!errors?.length && typeof login === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(login)) return login;
+    } catch (error) {
+      if (error.message.includes("command not found"))
+        throw Error("GitHub CLI (gh) isn’t on the host’s PATH. Install it and restart Apple Pi.");
+    }
+    throw Error(
+      "Couldn’t identify the GitHub.com account. Run gh auth status --hostname github.com on the host and check the network, then try again.",
+    );
+  }
+
   async function setup(action, mode) {
     if (working || !snapshot) return;
     const request = { action, ...snapshot.expected };
-    if (action === "create") {
-      request.mode = mode;
-      if (mode !== "demo") {
-        const login = $("#login");
-        request.login = login.value.trim().replace(/^@/, "");
-        if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(request.login)) {
-          $("#progress").textContent = "Enter the GitHub username used by gh on the host.";
-          login.focus();
-          return;
-        }
-      }
-    }
-    if (
-      mode !== "demo" &&
-      action !== "refresh" &&
-      !(await ask(...promptFor(action, mode, request.login ?? snapshot.source?.login)))
-    )
-      return;
+    if (action === "create") request.mode = mode;
     working = true;
     ++generation;
-    const buttons = document.querySelectorAll("#manage, #setup button, #login");
+    const buttons = document.querySelectorAll("#manage, #setup button");
     for (const button of buttons) button.disabled = true;
     const progress = $("#progress");
     progress.className = "";
-    progress.textContent =
-      action === "stop"
-        ? "Stopping polling…"
-        : mode === "demo" || action === "erase"
-          ? "Updating the shared desk…"
-          : "Reading GitHub… You can close Reviews while the worker runs.";
-    progress.scrollIntoView({ block: "nearest" });
+    progress.textContent = "";
     let failure;
     try {
+      if (action === "create" && mode !== "demo") {
+        progress.textContent = "Checking the GitHub account on this host…";
+        request.login = await activeLogin();
+        progress.textContent = "";
+      }
+      if (
+        mode !== "demo" &&
+        action !== "refresh" &&
+        !(await ask(...promptFor(action, mode, request.login ?? snapshot.source?.login)))
+      )
+        return;
+      progress.textContent =
+        action === "stop"
+          ? "Stopping polling…"
+          : mode === "demo" || action === "erase"
+            ? "Updating the shared desk…"
+            : "Reading GitHub… You can close Reviews while the worker runs.";
+      progress.scrollIntoView({ block: "nearest" });
       await submit(request);
     } catch (error) {
       failure = error.message || String(error);
+    } finally {
+      await read(true);
+      working = false;
+      for (const button of buttons) button.disabled = false;
+      settings();
     }
-    await read(true);
-    working = false;
-    for (const button of buttons) button.disabled = false;
-    settings();
     if (failure) {
       if (!configuring()) configure(true);
       progress.className = "bad";
@@ -1255,7 +1257,6 @@
       return;
     }
     if (problem) return;
-    $("#login").value = "";
     configure(!desk || action === "stop");
     if (action === "stop" && snapshot.source?.mode === "snapshot") progress.textContent = "Polling stopped.";
     (desk ? $("#manage") : $("#demo")).focus();
@@ -1908,7 +1909,7 @@ ${instruction}`;
     if (!valid(p) || pending.has(key(p))) return;
     const { repo, number, head } = p;
     const { instance } = desk;
-    if (action === "agent" && (desk.mode === "demo" || !/^[a-zA-Z0-9-]{1,39}$/.test(desk.login))) return;
+    if (action === "agent" && (desk.mode === "demo" || !/^[a-zA-Z0-9_-]{1,100}$/.test(desk.login))) return;
     if (
       updates &&
       (instance !== updates.instance || !updates.prs.some((pr) => key(pr) === key(p) && pr.head === head))

@@ -14,7 +14,7 @@ Choose **Try 5 sample PRs**. Open _Retry interrupted tile downloads_. Choose **S
 
 **Use a trusted private workspace.** Only an owner can use the HTML page. Assume the snapshot and triage are accessible to other workspace users and agents. Queue sync reads private PR titles, authors, file paths and stats, checks, reviews and commit metadata. Sync doesn't download code, save credentials or post. Opening files, loading a diff or starting an agent is separate. Code and comments can remain in shared command or agent history.
 
-Sign in with `gh` on the host. The host process needs `gh` on its PATH (`node` too for live details) and access to the intended organizations. Enter that account's username, **not a token**, and confirm the connection in Reviews:
+Sign in with `gh` on the host. The host process needs `gh` on its PATH (`node` too for live details) and access to the intended organizations. Choose a mode below. Reviews asks GitHub.com which account `gh` is using and shows you the login before it reads pull requests. If it’s the wrong account, cancel and use `gh auth switch --hostname github.com` on the host. Never enter a token in Reviews.
 
 - **Read once** saves a snapshot. Choose **Manage → Read once** to refresh it on demand.
 - **Keep in sync** reads now and lets the worker check GitHub on host startup and every five minutes, even with the app closed. No agent or model required. **Manage → Stop polling** keeps the snapshot and marks. You can resume with **Keep in sync**.
