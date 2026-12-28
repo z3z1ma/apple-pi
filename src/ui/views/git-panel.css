@@ -1,0 +1,78 @@
+.app-git-panel {
+  width: min(88rem, 96vw);
+  max-width: 100%;
+  max-height: 95dvh;
+  min-width: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  border-radius: var(--control-radius);
+  margin: auto;
+  overflow: hidden;
+}
+.app-git-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+.app-git-panel[data-workbench] {
+  height: 95dvh;
+}
+.app-git-panel::backdrop {
+  background: color-mix(in srgb, var(--ink) 24%, transparent);
+}
+.app-git-panel > header,
+.app-git-panel > footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex: none;
+  padding: var(--s2) var(--s3);
+}
+.app-git-panel > header {
+  border-bottom: 1px solid var(--line);
+}
+.app-git-panel > header strong {
+  white-space: nowrap;
+}
+.app-git-panel > header span {
+  font: var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-3);
+}
+.app-git-panel > footer {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.app-git-panel > footer code {
+  font: var(--mono-s)/1.5 var(--f-mono);
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow: auto;
+}
+.app-git-panel > header .btn,
+.app-git-panel > footer form {
+  margin-inline-start: auto;
+  flex: none;
+}
+.app-git-reader {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  min-width: 0;
+}
+@media (width < 36rem) {
+  .app-git-panel {
+    width: 100vw;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .app-git-panel[data-workbench] {
+    height: 100dvh;
+  }
+}
+@media (pointer: coarse) {
+  .app-git-panel > :is(header, footer) .btn {
+    min-height: 44px;
+  }
+}

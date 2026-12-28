@@ -506,10 +506,10 @@ function Authored({
     // A view written in a message drafts to its author unless it names others.
     draft:
       reply ??
-      ((text, refs) =>
+      ((text, refs, to) =>
         workspace.draft({
           task: home.task?.id ?? null,
-          ...optional("to", spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined)),
+          ...optional("to", to ?? spec.to ?? (!file.revision && home.agent ? [home.agent] : undefined)),
           path,
           revision: file.revision,
           text,
@@ -548,8 +548,8 @@ function Authored({
     },
     draft: (params: Record<string, unknown>) => {
       const parsed = actions.draft.params.safeParse(params);
-      if (parsed.success) host.draft(parsed.data.text);
-      else onRefused("The view's draft had no text; nothing was offered.");
+      if (parsed.success) host.draft(parsed.data.text, parsed.data.refs, parsed.data.to);
+      else onRefused("Check the draft text, agent names and references. Nothing was offered.");
     },
     propose: (params: Record<string, unknown>) => {
       const by = emitting.current;
@@ -686,7 +686,7 @@ function Sourced({
 }) {
   const store = useStateStore();
   const data = useData(spec, view, store.state);
-  const [shown, setShown] = useState<typeof data>();
+  const [shown, setShown] = useState(data);
   useEffect(() => {
     if (!data) return;
     store.update(Object.fromEntries(Object.entries(data.values).map(([name, value]) => [`/data/${name}`, value])));

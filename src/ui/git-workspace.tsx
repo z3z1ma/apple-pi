@@ -107,9 +107,9 @@ function watchHistory(
   };
 }
 
-function useHistory(body: React.RefObject<HTMLDivElement | null>, target?: string) {
+function useHistory(body: React.RefObject<HTMLDivElement | null>, target?: string, embedded = false) {
   const root = useViewRoot();
-  const [back, setBack] = useState(() => returningReview(root));
+  const [back, setBack] = useState(() => (embedded ? undefined : returningReview(root)));
   const [scope, setScope] = useState(back ? back.scope : target);
   const [trail, setTrail] = useState<{ scope: string | undefined; id: string | undefined }[]>([]);
   const [refresh, setRefresh] = useState(0);
@@ -141,7 +141,7 @@ function useHistory(body: React.RefObject<HTMLDivElement | null>, target?: strin
   return { root, back, data, error, busy, scope, setScope, trail, setTrail, refresh: () => setRefresh((n) => n + 1) };
 }
 
-function HistoryScope({
+export function HistoryScope({
   history,
   all,
   older,
@@ -366,7 +366,13 @@ function ListingStatus({ changes }: { changes: Changes }) {
   );
 }
 
-function ChangedFiles({ changes, selection }: { changes: Changes; selection: Selection }) {
+export function ChangedFiles({
+  changes,
+  selection,
+}: {
+  changes: Changes;
+  selection: Pick<Selection, "flat" | "setFlat">;
+}) {
   const { flat, setFlat } = selection;
   const value = listingOf(changes);
   const matching = matchingFiles(value, changes.filter);
@@ -1134,9 +1140,17 @@ export function GitWorkspace({ state }: { state: HostState }) {
   return <GitVisit key={target} state={state} target={target} />;
 }
 
-function GitVisit({ state, target }: { state: HostState; target: string | undefined }) {
+export function GitVisit({
+  state,
+  target,
+  embedded = false,
+}: {
+  state: HostState;
+  target: string | undefined;
+  embedded?: boolean;
+}) {
   const body = useRef<HTMLDivElement>(null);
-  const history = useHistory(body, target);
+  const history = useHistory(body, target, embedded);
   if (target && !history.back)
     return (
       <div className="git-commit-lookup" ref={body}>

@@ -24,10 +24,7 @@ type RefBrowserProps = {
   history: WorkspaceHistory;
   selection: string | null;
   select: (ref: GitRef) => void;
-  all: () => void;
-  refresh: () => void;
-  busy?: boolean;
-};
+} & ({ readOnly: true } | { readOnly?: false; all: () => void; refresh: () => void; busy?: boolean });
 
 // Only remote HEAD supplies a declared default. Otherwise promote one conventional
 // name, never a nested branch such as feature/main or another ref at the same tip.
@@ -574,7 +571,8 @@ function useRefFilter(history: WorkspaceHistory) {
   };
 }
 
-export function RefBrowser({ history, selection, select, all, refresh, busy = false }: RefBrowserProps) {
+export function RefBrowser(props: RefBrowserProps) {
+  const { history, selection, select } = props;
   const [pickedRef, setPickedRef] = useState<string>();
   const { filter, changeFilter, kind, changeKind, query, filtering, expanded, setExpanded, matching } =
     useRefFilter(history);
@@ -602,30 +600,37 @@ export function RefBrowser({ history, selection, select, all, refresh, busy = fa
       select(ref);
     } else setExpanded((old) => (old.includes(name) ? old.filter((id) => id !== name) : [...old, name]));
   };
+  const search = (
+    <input
+      type="search"
+      placeholder="Filter refs"
+      aria-label="Filter Git references"
+      value={filter}
+      autoCorrect="off"
+      autoCapitalize="none"
+      spellCheck={false}
+      autoComplete="off"
+      title="Filter by name or commit prefix · Enter to view · ↓ Browse · Esc Clear"
+      onKeyDown={(event) => filterKeys(event, query, matching, pick, () => changeFilter(""))}
+      onChange={(e) => changeFilter(e.target.value)}
+    />
+  );
   return (
     <nav className="git-refs" aria-label="Git references">
-      <BranchOperations
-        history={history}
-        selection={selection}
-        picked={picked?.kind === "local" ? picked : undefined}
-        busy={busy}
-        refresh={refresh}
-        renamePick={setPickedRef}
-      >
-        <input
-          type="search"
-          placeholder="Filter refs"
-          aria-label="Filter Git references"
-          value={filter}
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          autoComplete="off"
-          title="Filter by name or commit prefix · Enter to view · ↓ Browse · Esc Clear"
-          onKeyDown={(event) => filterKeys(event, query, matching, pick, () => changeFilter(""))}
-          onChange={(e) => changeFilter(e.target.value)}
-        />
-      </BranchOperations>
+      {props.readOnly ? (
+        <div className="git-search">{search}</div>
+      ) : (
+        <BranchOperations
+          history={history}
+          selection={selection}
+          picked={picked?.kind === "local" ? picked : undefined}
+          busy={!!props.busy}
+          refresh={props.refresh}
+          renamePick={setPickedRef}
+        >
+          {search}
+        </BranchOperations>
+      )}
       <RefFilters history={history} active={kind} count={matching.length} filtering={filtering} change={changeKind} />
       <div
         ref={results}
@@ -635,9 +640,11 @@ export function RefBrowser({ history, selection, select, all, refresh, busy = fa
             event.target.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
         }}
       >
-        <button className="git-ref-all" onClick={all} aria-current={!history.scope ? "true" : undefined}>
-          <GitGlyph /> All branches
-        </button>
+        {!props.readOnly && (
+          <button className="git-ref-all" onClick={props.all} aria-current={!history.scope ? "true" : undefined}>
+            <GitGlyph /> All branches
+          </button>
+        )}
         {matching.length ? (
           <TreeList
             label="Branches and tags"

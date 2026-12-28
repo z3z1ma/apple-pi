@@ -1,0 +1,75 @@
+.git-workspace.git-browse {
+  flex: none;
+  container-name: git-center;
+  border: 1px solid var(--line);
+}
+.git-browse-list > :is(.git-history, .git-refs) {
+  height: clamp(20rem, 46vh, 32rem);
+  border: 0;
+}
+.git-browse-list > .git-detail-summary {
+  max-height: none;
+  border-top: 1px solid var(--line);
+}
+.git-browse-list .git-history-search {
+  flex: none;
+  flex-wrap: wrap;
+  padding: var(--s2);
+  gap: var(--s1);
+  min-height: var(--control-height);
+}
+.git-browse-list .git-history-search input {
+  flex: 1 1 10rem;
+  min-width: 7rem;
+  max-width: none;
+}
+.git-browse-list .git-search input {
+  max-width: none;
+}
+.git-browse-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  border-top: 1px solid var(--line);
+  padding: var(--s2) var(--s3);
+  overflow-wrap: anywhere;
+}
+.git-browse-bar > :first-child {
+  margin-inline-end: auto;
+  min-width: 0;
+}
+.git-browse-selection {
+  flex: 1 1 12rem;
+}
+.git-browse-selection > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container git-center (width < 28rem) {
+  .git-browse-bar > .git-browse-selection {
+    flex-basis: 100%;
+  }
+  .git-browse-list .git-detail-summary .workspace-revisions {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .git-browse-list .workspace-source:last-of-type {
+    grid-column: 1;
+  }
+}
+@container git-center (width < 24rem) {
+  .git-browse-list .git-history-search input {
+    flex-basis: 100%;
+  }
+  .git-browse-list .git-compare {
+    margin-inline-start: auto;
+  }
+}
+@media (pointer: coarse) {
+  .git-browse-list .git-history-search :is(input, button),
+  .git-browse-bar button {
+    min-height: 44px;
+  }
+}

@@ -21,7 +21,7 @@ import { getByPath } from "@json-render/core";
 import { z } from "zod";
 import { revisionOf, taskOwner, versionLimitBytes } from "./history.ts";
 import { formatOf, formats, globBase, parse, type Format } from "./parse.ts";
-import { runView } from "./run.ts";
+import { runTerminal, runView } from "./run.ts";
 import { argument, bind, query } from "./source-values.ts";
 import { validateApp, viewBlocks, type Option, type Source, type View } from "./validate.ts";
 
@@ -734,7 +734,15 @@ export async function readViewSource(
     path: string;
     task?: number;
     revision: string;
-    source: { file?: unknown; files?: unknown; run?: unknown; args?: unknown; input?: unknown; as?: Format };
+    source: {
+      terminal?: unknown;
+      file?: unknown;
+      files?: unknown;
+      run?: unknown;
+      args?: unknown;
+      input?: unknown;
+      as?: Format;
+    };
   },
   signal: AbortSignal,
 ) {
@@ -743,7 +751,9 @@ export async function readViewSource(
       throw new Error(`as is ${JSON.stringify(source.as)}; it is one of ${formats.join(", ")}`);
     if (!("file" in source) && !("files" in source)) {
       if (!/\.html$/i.test(path)) throw new Error("Only an HTML app requests commands directly.");
-      return await readCommandSource(host, () => commandHome(host, path, task, revision), path, source, signal);
+      const home = () => commandHome(host, path, task, revision);
+      if ("terminal" in source) return await runTerminal(host, home, path, revision, source.terminal, signal);
+      return await readCommandSource(host, home, path, source, signal);
     }
     const home = await viewHome(host, path, task);
     if ("file" in source) return { value: await readFileValue(host, pathIn(home.dir, source.file), source.as) };

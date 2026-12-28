@@ -121,6 +121,7 @@ function useEmulator() {
 // the PTY's size.
 export function usePublicScreen(id: string) {
   const emulator = useEmulator();
+  const [waiting, setWaiting] = useState(true);
   const [screen, setScreen] = useState<{ lines: string[]; cols: number; rows: number }>({
     lines: [],
     cols: 80,
@@ -144,28 +145,35 @@ export function usePublicScreen(id: string) {
     const scheduleRead = () => {
       if (!abort.signal.aborted) frame ??= requestAnimationFrame(read);
     };
-    api.watchTerminal(
-      id,
-      otherView,
-      (event) => {
-        if (abort.signal.aborted) return;
-        if (event.type === "state") {
-          term.resize(event.terminal.cols, event.terminal.rows);
-          scheduleRead();
-        } else if (event.type === "reset") {
-          term.reset();
-          term.write(event.screen, scheduleRead);
-        } else if (event.type === "data") term.write(event.data, scheduleRead);
-      },
-      abort.signal,
-    );
+    api.subscribe(abort.signal, async () => {
+      await api.watchTerminal(
+        id,
+        otherView,
+        (event) => {
+          if (abort.signal.aborted) return;
+          if (event.type === "state") {
+            term.resize(event.terminal.cols, event.terminal.rows);
+            scheduleRead();
+          } else if (event.type === "reset") {
+            term.reset();
+            term.write(event.screen, () => {
+              setWaiting(false);
+              scheduleRead();
+            });
+          } else if (event.type === "data") term.write(event.data, scheduleRead);
+        },
+        abort.signal,
+      );
+      if (!abort.signal.aborted) setWaiting(true);
+    });
     return () => {
       abort.abort();
       if (frame !== undefined) cancelAnimationFrame(frame);
       term.dispose();
     };
   }, [id, emulator]);
-  return emulator instanceof Error ? { ...screen, lines: [`Terminal unavailable: ${emulator.message}`] } : screen;
+  if (emulator instanceof Error) return { ...screen, lines: [`Terminal unavailable: ${emulator.message}`] };
+  return waiting ? { ...screen, lines: ["Connecting…"] } : screen;
 }
 
 // Serialize record requests; bursts of stream state changes need only the latest record,
@@ -519,7 +527,7 @@ function SessionResult({ t, current }: { t: TerminalInfo; current: boolean }) {
 
 type VisitSession = (id: string, split: boolean) => void;
 
-function SessionSearch({
+export function SessionSearch({
   id,
   sessions,
   side,
@@ -555,48 +563,53 @@ function SessionSearch({
   }
   return (
     <>
-      <input
-        role="combobox"
-        aria-label="Find terminal"
-        placeholder="Filter by process, owner, path or ID…"
-        autoComplete="off"
-        spellCheck={false}
-        aria-controls={listId}
-        aria-expanded="true"
-        aria-autocomplete="list"
-        aria-activedescendant={current ? `${listId}-${index}` : undefined}
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setActive("");
-        }}
-        onKeyDown={keys}
-      />
-      <div id={listId} role="listbox" className="term-results" aria-label="Terminal sessions">
-        {rows.map((t, i) => (
-          <div
-            key={t.id}
-            id={`${listId}-${i}`}
-            role="option"
-            aria-selected={i === index}
-            aria-current={t.id === id || undefined}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={(event) => visit(t.id, split || event.shiftKey)}
-          >
-            <SessionResult t={t} current={t.id === id} />
+      {sessions.length === 0 && !home && <p role="status">No live terminals available here</p>}
+      {sessions.length > 0 && (
+        <>
+          <input
+            role="combobox"
+            aria-label="Find terminal"
+            placeholder="Filter by process, owner, path or ID…"
+            autoComplete="off"
+            spellCheck={false}
+            aria-controls={listId}
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-activedescendant={current ? `${listId}-${index}` : undefined}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive("");
+            }}
+            onKeyDown={keys}
+          />
+          <div id={listId} role="listbox" className="term-results" aria-label="Terminal sessions">
+            {rows.map((t, i) => (
+              <div
+                key={t.id}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === index}
+                aria-current={t.id === id || undefined}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => visit(t.id, split || event.shiftKey)}
+              >
+                <SessionResult t={t} current={t.id === id} />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      {!current && <p role="status">{sessions.length ? "No matching sessions" : "No live terminals available here"}</p>}
-      <div className="term-search-keys">
-        <span>↑ ↓ Select · Enter to open</span>
-        {!side && (
-          <label>
-            <input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} />
-            Open in split <kbd>⇧↵</kbd>
-          </label>
-        )}
-      </div>
+          {!current && <p role="status">No matching sessions</p>}
+          <div className="term-search-keys">
+            <span>↑ ↓ Select · Enter to open</span>
+            {!side && (
+              <label>
+                <input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} />
+                Open in split <kbd>⇧↵</kbd>
+              </label>
+            )}
+          </div>
+        </>
+      )}
       {home && <NewTerminal home={home} visit={(next, shift) => visit(next, split || shift)} />}
     </>
   );
@@ -701,7 +714,17 @@ function SessionPicker({ id }: { id: string }) {
   );
 }
 
-function TerminalHeader({ id, status, onClose }: { id: string; status: Status; onClose: () => void }) {
+function TerminalHeader({
+  id,
+  status,
+  onClose,
+  change,
+}: {
+  id: string;
+  status: Status;
+  onClose: () => void;
+  change: (() => void) | undefined;
+}) {
   const short = id.slice(0, 8);
   return (
     <header className="viewhead">
@@ -712,7 +735,13 @@ function TerminalHeader({ id, status, onClose }: { id: string; status: Status; o
         <LifeFact status={status} />
       </div>
       <div className="actions">
-        <SessionPicker id={id} />
+        {change ? (
+          <button type="button" className="btn" onClick={change}>
+            Sessions
+          </button>
+        ) : (
+          <SessionPicker id={id} />
+        )}
         <SessionActions
           kind="terminal"
           minimize={onClose}
@@ -816,7 +845,7 @@ type Quote = (to: string | null, text: string) => void;
 function PrivateInputNotice({ status }: { status: Status }) {
   return (
     <p className="banner" role="status">
-      Not recorded or sent to agents. A tab that takes control can see this screen.
+      Private stream. The program receives your input. Another tab can take control and see this screen.
       {status.t?.returns_to && " New output is shared after release."}
     </p>
   );
@@ -833,10 +862,10 @@ function TerminalActions({
   status: Status;
   selection: string;
   interrupt: () => void;
-  onQuote: Quote;
+  onQuote: Quote | undefined;
 }) {
   const canInterrupt = status.controlling;
-  const canQuote = Boolean(selection.trim()) && !status.mine && !status.t?.private;
+  const canQuote = !!onQuote && Boolean(selection.trim()) && !status.mine && !status.t?.private;
   if (!canInterrupt && !canQuote) return null;
   const agent = quoteRecipient(status);
   function quote() {
@@ -844,7 +873,7 @@ function TerminalActions({
       .trimEnd()
       .split("\n")
       .map((line) => `> ${line}`);
-    onQuote(agent, `${lines.join("\n")}\n(screen text from terminal ${id}; not a host record)\n\n`);
+    onQuote?.(agent, `${lines.join("\n")}\n(screen text from terminal ${id}; not a host record)\n\n`);
   }
   return (
     <div className="terminal-actions">
@@ -865,7 +894,60 @@ function TerminalActions({
   );
 }
 
-export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: () => void; onQuote: Quote }) {
+// The host, not an app, owns this button, the immutable proposed bytes and the controller ID.
+function SuggestedInput({
+  id,
+  input,
+  status: terminal,
+  focus,
+}: {
+  id: string;
+  input: string | undefined;
+  status: Status;
+  focus: () => void;
+}) {
+  const controlling = terminal.controlling;
+  const [status, setStatus] = useState<"ready" | "pending" | "sent" | "failed">("ready");
+  if (!input || terminal.ended) return null;
+  async function insert(input: string) {
+    if (!controlling || status !== "ready") return;
+    setStatus("pending");
+    try {
+      if (await act(id, "input", { data: input })) {
+        setStatus("sent");
+        focus();
+      } else setStatus("failed");
+    } catch {
+      setStatus("failed");
+    }
+  }
+  return (
+    <div className="term-offer">
+      <div>
+        <span>App suggestion · sends keystrokes without Enter</span>
+        <code dir="ltr">{input}</code>
+      </div>
+      {status === "failed" ? (
+        <span role="alert">Delivery uncertain. Check the screen.</span>
+      ) : (
+        <button
+          type="button"
+          className="btn"
+          disabled={!controlling || status !== "ready"}
+          onClick={() => insert(input)}
+        >
+          {status === "sent" ? "Sent" : status === "pending" ? "Sending…" : "Send text"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+type TerminalProps = { id: string; onClose: () => void } & (
+  | { onQuote: Quote; panel?: never }
+  | { onQuote?: never; panel: { change: () => void; input: string | undefined } }
+);
+export function TerminalView({ id, onClose, onQuote, panel }: TerminalProps) {
   const live = useContext(Live);
   const session = useTerminal(id, live);
   const status = terminalStatus(session, live);
@@ -876,7 +958,7 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
       aria-label={`Terminal ${id.slice(0, 8)}`}
       className={`terminal-view${status.t?.private ? " private" : ""}${status.lost ? " gone" : ""}`}
     >
-      <TerminalHeader id={id} status={status} onClose={onClose} />
+      <TerminalHeader id={id} status={status} onClose={onClose} change={panel?.change} />
       <div className="term-body">
         <div className="term-wrap">
           <TerminalBar id={id} status={status} since={history.since} session={session} />
@@ -892,6 +974,12 @@ export function TerminalView({ id, onClose, onQuote }: { id: string; onClose: ()
             />
           </div>
           <TerminalNotices status={status} stale={session.stale} lastTake={history.lastTake} />
+          <SuggestedInput
+            id={id}
+            input={panel?.input}
+            status={status}
+            focus={() => session.box.current?.querySelector("textarea")?.focus()}
+          />
           <TerminalActions
             id={id}
             status={status}

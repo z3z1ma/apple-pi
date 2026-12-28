@@ -319,7 +319,9 @@ function inlineErrors(spec: View): string[] {
   return [
     ...(spec.data ? ["data: a view in a message shows what was written; live data needs a view file"] : []),
     ...Object.entries(spec.elements).flatMap(([key, el]) =>
-      el.type in families.live ? [`${key}: ${el.type} reads the live workspace, which needs a view file`] : [],
+      el.type in families.live || el.type in families.terminals || (el.type in families.git && el.type !== "GitPatch")
+        ? [`${key}: ${el.type} reads the live workspace, which needs a view file`]
+        : [],
     ),
   ];
 }

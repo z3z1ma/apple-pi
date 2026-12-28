@@ -408,6 +408,43 @@ The page uses `applePi.sql` to read task data and `applePi.render` to draw a nat
 
 The running host writes its component reference and examples to `reference/views.md` and `reference/views/` in the profile. Validate JSON with `apple-pi check-view file.json` (`--inline` for a reply block). Use `apple-pi preview-view file.json new-directory` for an offline preview. HTML is shown as written; check it in a browser. See the [Studio example](examples/studio/) for a larger dashboard.
 
+### Go from a commit to a conversation
+
+In a Git project, save this as `shared/apps/Inspect.html`. Choose a commit in the project’s history and **Share commit with app**. The app opens a dialog with a suggested command for a terminal and a question you can send to an agent. Both refer to the same commit, even if the branch moves.
+
+```html
+<div id="history"></div>
+<script>
+  applePi.render(document.querySelector("#history"), {
+    type: "GitHistory", props: { revision: "HEAD" }, on: { press: inspect }
+  })
+  function inspect(sha) {
+    const body = document.createElement("div")
+    const ask = document.createElement("button")
+    ask.textContent = "Draft a question"
+    ask.onclick = () => applePi.draft("What could break after this change?", {
+      refs: [`git:${sha}`]
+    })
+    applePi.modal({ title: `Inspect ${sha.slice(0, 8)}`, body, footer: ask })
+    applePi.render(body, { type: "Terminal", props: { input: `git show --stat ${sha}` } })
+  }
+</script>
+```
+
+`Terminal` opens the host’s interactive terminal. Pick a session in that repository or start one. A suggestion doesn’t type or press Enter for you. **Take control** makes the host’s stream private to your view, but the program running in that terminal still receives what you type.
+
+To drive an interactive program from JavaScript, use `applePi.terminal` instead. The app can create a session, send input and read its screen. For example, in a button handler:
+
+```js
+const { id } = await applePi.terminal({ input: "python3 -q\n" })
+await applePi.terminal({ id, input: "6 * 7\n" })
+applePi.render(node, { type: "Terminal", props: { id } })
+```
+
+Read a snapshot with `await applePi.terminal({ id })`. A write doesn’t wait for a result. Only the same app revision can drive this session through that API, and not while you have control. Closing the page leaves it running. Use `await applePi.terminal({ id, close: true })` or end it in **Terminals**.
+
+JSON apps can bind `GitHistory` or `GitRefs` to a selected commit and feed it to `GitCompare`. Use `GitWorkspace` to open the full Git interface, `GitPatch` for supplied changes such as a pull request, and `Modal` to show any group of components on demand.
+
 ### Call an ordinary program
 
 An HTML app can use any language through `applePi.run`. For example, from `apps/Map.html`:

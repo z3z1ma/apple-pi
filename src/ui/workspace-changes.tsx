@@ -164,15 +164,19 @@ function PatchView({ patch }: { patch: WorkspacePatch }) {
 
 // The snapshot and the path list are independent reads. Selecting a file captures a fresh, exact patch, not an assumed
 // revision of the earlier list. Refresh is explicit, and superseded async results cannot replace a newer selection.
-export function useChangeReadings(initial?: { pair: RevisionPair; file: string | null }) {
+export function useChangeReadings(
+  initial?: { pair: RevisionPair; file: string | null } | { source: Exclude<ChangeSource, "revisions"> },
+) {
   const root = useViewRoot();
   const [{ source, requested }, setComparison] = useState<{ source: ChangeSource; requested?: RevisionPair }>(
-    initial ? { source: "revisions", requested: initial.pair } : { source: "unstaged" },
+    initial && "pair" in initial
+      ? { source: "revisions", requested: initial.pair }
+      : { source: initial?.source ?? "unstaged" },
   );
   const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState("");
   const [listing, setListing] = useState<Reading<WorkspaceChangesList>>(null);
-  const [file, setFile] = useState<string | null>(initial?.file ?? null);
+  const [file, setFile] = useState<string | null>(initial && "file" in initial ? initial.file : null);
   const [patch, setPatch] = useState<Reading<WorkspacePatch>>(null);
   const reset = () => {
     setFilter("");

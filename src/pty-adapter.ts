@@ -3,15 +3,39 @@ import { constants } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 import type { IPty, IPtyForkOptions } from "node-pty";
 
-export type HostPty = Pick<IPty, "pid" | "rows" | "cols" | "onData" | "onExit" | "resize" | "write"> & {
+export type HostPty = Pick<IPty, "pid" | "rows" | "cols" | "onData" | "onExit" | "resize" | "write" | "kill"> & {
   // Fast native hint on node-pty. Bun needs a sampled ps lookup instead.
   readonly process?: string;
 };
+
+// macOS hides the environment of system binaries like /bin/bash from ps. A marker sweep
+// alone can miss even the shell, and killing just the shell can orphan background jobs.
+// Only follow ancestry from a PTY leader still parented by this host, never a TTY name.
+export function killMacPty(leader: number, snapshot: string) {
+  const rows = Array.from(snapshot.matchAll(/^ *(\d+) +(\d+) +(\d+) *$/gm), ([, pid, parent, group]) => ({
+    pid: Number(pid),
+    parent: Number(parent),
+    group: Number(group),
+  }));
+  const children = Map.groupBy(rows, (row) => row.parent);
+  if (!children.get(process.pid)?.some(({ pid, group }) => pid === leader && group === leader)) return;
+  const tree = new Set([leader]);
+  for (const pid of tree) {
+    for (const child of children.get(pid) ?? []) tree.add(child.pid);
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  }
+}
+
 type Terminal = { close(): void; resize(cols: number, rows: number): void; write(data: string | Buffer): number };
 type Child = {
   pid: number;
   terminal: Terminal;
   exited: Promise<number>;
+  kill(): void;
   signalCode: keyof typeof constants.signals | null;
 };
 // The Bun API used here is deliberately small; Node can still build and run the host without Bun installed.
@@ -82,6 +106,7 @@ export function spawnPty(file: string, args: string[], options: IPtyForkOptions)
     get rows() {
       return rows;
     },
+    kill: () => child.kill(),
     onData: data.listen,
     onExit: exit.listen,
     resize(nextCols, nextRows) {

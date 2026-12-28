@@ -61,12 +61,6 @@ export const live = {
       "Commands queued or running for the agents (else those on this view's task): state, duration, load, output tail. A press opens the entry that called it.",
     example: { type: "Commands", props: { names: ["Mira", "Sol"] } },
   },
-  Terminal: {
-    props: z.strictObject({ id: z.string().min(1) }),
-    description:
-      "A host terminal's public screen, live and read only, scaled to the frame; hatched while a human holds it. It opens the terminal page.",
-    example: { type: "Terminal", props: { id: "6c1e0b2a" } },
-  },
   Usage: {
     props: z.strictObject({ names }),
     description: "Spend and tokens of the named agents (else every agent): totals, per agent, per model, over time.",

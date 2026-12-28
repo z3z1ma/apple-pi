@@ -1467,7 +1467,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
   };
   const idOf = (key: string) => record(key)?.id ?? null;
 
-  const actorId = (name: string) => (name === "human" ? null : trajectory(name)!.id);
+  const actorId = (name: string) => (name === "human" ? null : name === WORKSPACE ? WORKSPACE : trajectory(name)!.id);
 
   const latestStack = db.prepare(
     "SELECT max(id) AS id FROM stack_versions WHERE trajectory_id = ? AND id NOT IN (SELECT repair_version FROM context_recoveries)",

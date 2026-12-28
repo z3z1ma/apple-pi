@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { truncateTail } from "@earendil-works/pi-coding-agent";
 import type { Host } from "../host.ts";
@@ -34,6 +36,48 @@ function ownerOf(host: Host, home: Home) {
 
 const held = (host: Host, owner: Trajectory): Outcome | null =>
   host.store.trajectoryById(owner.id)!.held ? { stopped: `${owner.name} is stopped` } : null;
+
+const terminal = z.union([
+  z.strictObject({
+    cwd: z.string().refine(isAbsolute, "expected an absolute path").optional(),
+    input: z.string().optional(),
+  }),
+  z.strictObject({ id: z.uuid(), input: z.string().optional() }),
+  z.strictObject({ id: z.uuid(), close: z.literal(true) }),
+]);
+
+// Interactive equivalent of an HTML run source. A PTY survives closing the page,
+// but its app identity does not travel to another file, revision, task or owner.
+export async function runTerminal(
+  host: Host,
+  home: Command["home"],
+  path: string,
+  revision: string,
+  input: unknown,
+  signal: AbortSignal,
+) {
+  const params = terminal.parse(input);
+  const place = await home();
+  const owner = ownerOf(host, place);
+  function check(current: Home) {
+    signal.throwIfAborted();
+    if (ownerOf(host, current).id !== owner.id || held(host, owner) || current.task?.status === "closed")
+      throw new Error("App owner changed, stopped, or task closed.");
+  }
+  check(place);
+  return {
+    value: await host.terminals.appCall(
+      {
+        key: JSON.stringify([path, revision, place.task?.id, owner.id]),
+        owner: owner.name,
+        cwd: place.dir,
+        check: async () => check(await home()),
+      },
+      params,
+      signal,
+    ),
+  };
+}
 
 async function launch(host: Host, view: Command, signal: AbortSignal, onStdout?: (text: string) => void) {
   const home = await view.home();

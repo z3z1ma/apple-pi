@@ -41,6 +41,21 @@ const style = `
 :where(button.pi-primary:enabled:hover){background:color-mix(in srgb,var(--ink) 94%,var(--bg))}
 :where(button.pi-primary:enabled:active){background:color-mix(in srgb,var(--ink) 90%,var(--bg))}
 :where(svg.pi-svg:not([fill])){fill:currentColor}
+
+:where(html:has(dialog.pi-modal:modal)){overflow:hidden}
+:where(dialog.pi-modal){box-sizing:border-box;width:34rem;max-width:calc(100% - 2 * var(--s3));max-height:calc(100dvh - 2 * var(--s3));padding:0;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);color:var(--fg);background:var(--bg-float);font:400 var(--sans)/1.45 var(--f-sans);overflow-wrap:anywhere;text-align:left}
+:where(dialog.pi-modal[open]){display:flex;flex-direction:column}
+:where(dialog.pi-modal[data-wide]){width:72rem}
+:where(dialog.pi-modal)::backdrop{background:var(--scrim)}
+:where(.pi-modal-head,.pi-modal-footer){flex:none;display:flex;gap:var(--s2);align-items:center;padding:var(--s3) var(--s4)}
+:where(.pi-modal-head){border-bottom:1px solid var(--line)}
+:where(.pi-modal-head h2){flex:1;margin:0;overflow:auto;max-height:20dvh}
+:where(.pi-modal-body){flex:auto;overflow:auto;overscroll-behavior:contain;padding:var(--s4);min-height:min(3rem,25dvh)}
+:where(.pi-modal-body>:first-child){margin-top:0}
+:where(.pi-modal-body>:last-child){margin-bottom:0}
+:where(.pi-modal-footer){flex-wrap:wrap;justify-content:flex-end;border-top:1px solid var(--line)}
+:where(.pi-modal-head,.pi-modal-footer) :where(button){min-height:var(--control-height);height:auto;border-radius:var(--control-radius);max-width:100%;white-space:normal}
+@media(pointer:coarse){:where(.pi-modal-head,.pi-modal-footer) :where(button){min-height:44px}}
 ::selection{background:color-mix(in srgb,var(--ink) 18%,transparent)}`;
 
 // applePi asks the host by id and gets one answer per id; a propose is answered when the human commits, removes or the
@@ -63,9 +78,29 @@ if(data.type==="apple-pi:value"&&asked.has(data.id)){const[ok,no]=asked.get(data
 const render=(node,spec)=>{if(window.applePiKit)return applePiKit.render(node,spec);parts.push([node,spec]);
 kit??=ask({type:"apple-pi:kit"}).then(({js,css})=>{const style=document.createElement("style");style.textContent="@scope ([data-apple-pi-part]) {"+css+"}";document.head.prepend(style);
 const code=document.createElement("script");code.textContent=js;document.head.append(code);applePiKit.ask=ask;parts.splice(0).forEach(([node,spec])=>applePiKit.render(node,spec))})};
-return{view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
+const modal=({title,body,footer,wide})=>{
+  if(typeof title!=="string"||!title.trim()||body==null)throw new TypeError("applePi.modal needs a title and body");
+  const make=(tag,name)=>Object.assign(document.createElement(tag),{className:name});
+  const dialog=make("dialog","pi-modal"),head=make("div","pi-modal-head"),heading=make("h2","pi-modal-title"),close=make("button","pi-modal-close"),content=make("div","pi-modal-body");
+  heading.id="pi-modal-title-"+n++;heading.textContent=title;dialog.setAttribute("aria-labelledby",heading.id);
+  dialog.toggleAttribute("data-wide",!!wide);
+  close.type="button";close.textContent="Close";close.title="Close · Escape";close.onclick=()=>{
+    if(dialog.requestClose)dialog.requestClose();
+    else if(dialog.dispatchEvent(new Event("cancel",{cancelable:true})))dialog.close();
+  };
+  head.append(heading,close);content.tabIndex=0;content.append(body);dialog.append(head,content);
+  if(footer!=null){const foot=make("div","pi-modal-footer");foot.append(footer);dialog.append(foot)}
+  dialog.addEventListener("close",()=>{
+    if(dialog.open)return;
+    for(let i=parts.length-1;i>=0;i--)if(dialog.contains(parts[i][0]))parts.splice(i,1);
+    dialog.remove();
+  });
+  document.body.append(dialog);dialog.showModal();return dialog;
+};
+return{modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 sql:(sql,params=[])=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);post({type:"apple-pi:sql",id,sql,params})}),
 file:(path,as)=>ask({type:"apple-pi:read",source:{file:path,as}}),files:(glob,as)=>ask({type:"apple-pi:read",source:{files:glob,as}}),run:(command,args=[],input)=>ask({type:"apple-pi:read",source:{run:command,args,input}}),
+terminal:(terminal={})=>ask({type:"apple-pi:read",source:{terminal}}),
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},
 draft:(text,{refs,to}={})=>post({type:"apple-pi:draft",text,refs,to}),propose:(operation,params,more={})=>ask({type:"apple-pi:propose",operation,params,...more}),

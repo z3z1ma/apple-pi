@@ -1,5 +1,5 @@
 import { commandIndex } from "../record-tail.ts";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useBoundProp } from "@json-render/react";
 import type { live as schemas } from "../../apps/components/live.ts";
 import {
@@ -19,10 +19,8 @@ import { Tail } from "../agent-tail.tsx";
 import { streamingText } from "../record-facts.ts";
 import { agentStyle, HumanMark, Mark, viewTitle } from "../marks.tsx";
 import { roster } from "../rail.tsx";
-import { go, paths } from "../route.ts";
 import { When } from "../shell.tsx";
 import { Messages as Thread } from "../task-history.tsx";
-import { terminalFacts, usePublicScreen } from "../terminal.tsx";
 import { Score } from "../timeline.tsx";
 import {
   Author,
@@ -410,58 +408,6 @@ function CommandRow({ state, c, now }: { state: HostState; c: Command; now: numb
         </div>
       )}
     </article>
-  );
-}
-
-// Fit the public grid down to the smallest readable mono size. Pan wider grids rather than shrinking further.
-function Screen({ id }: { id: string }) {
-  const { live } = useView();
-  const info = live.state?.terminals.find((t) => t.id === id);
-  const screen = usePublicScreen(id);
-  const pre = useRef<HTMLPreElement>(null);
-  const [size, setSize] = useState<number>();
-  useLayoutEffect(() => {
-    const element = pre.current!;
-    const frame = element.parentElement!;
-    const fit = () => {
-      const style = getComputedStyle(element);
-      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-      if (!frame.clientWidth || !element.offsetWidth) return;
-      const ch = (element.offsetWidth - padding) / screen.cols / parseFloat(style.fontSize);
-      setSize(Math.min(parseFloat(getComputedStyle(frame).fontSize), (frame.clientWidth - padding) / screen.cols / ch));
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(frame);
-    document.fonts.ready.then(fit);
-    return () => observer.disconnect();
-  }, [screen.cols]);
-  const lines = [...screen.lines];
-  while (lines.length > 1 && !lines.at(-1)!.trim()) lines.pop();
-  return (
-    <figure className="live-terminal" data-private={info?.private || undefined}>
-      <figcaption>
-        <b>{id.slice(0, 8)}</b>
-        <span>
-          {screen.cols}×{screen.rows}
-        </span>
-        <span className="facts">{info ? terminalFacts(info) : "not live"}</span>
-        <button className="btn small" onClick={() => go(paths.terminal(id))}>
-          Open
-        </button>
-      </figcaption>
-      <div className="live-screen-frame">
-        <pre
-          className="live-screen"
-          ref={pre}
-          style={
-            { "--cols": screen.cols, fontSize: size ? `max(var(--mono-s), ${size}px)` : undefined } as CSSProperties
-          }
-        >
-          {lines.join("\n")}
-        </pre>
-        {info?.private && <p className="live-private">private</p>}
-      </div>
-    </figure>
   );
 }
 
@@ -1070,12 +1016,6 @@ export const live: Renderers<typeof schemas> = {
         {!list.length && <None>Nothing runs.</None>}
       </div>
     );
-  },
-  Terminal: ({ props }) => {
-    const { live } = useView();
-    if (!live.state) return reading;
-    const t = live.state.terminals.find((x) => x.id === props.id || x.id.startsWith(props.id));
-    return t ? <Screen key={t.id} id={t.id} /> : <None>No live terminal {props.id}.</None>;
   },
   Usage: ({ props }) => <UsageView names={props.names} />,
   Score: ({ props }) => {

@@ -9,6 +9,7 @@ import { RefChip } from "../words.tsx";
 import { reference } from "../../apps/catalog.ts";
 import { proposal } from "../../apps/validate.ts";
 import { absolute, useView, watchedPath, within, Workspace, type SourceView } from "./host.tsx";
+import { useFramePanel } from "./app-panel.tsx";
 import { frameHead, frameTheme, postFrame, watchFrameTheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
 import { log } from "./log.tsx";
@@ -170,6 +171,7 @@ export function HtmlFrame(props: FrameProps) {
 
 function ActiveFrame({ html, title, view }: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const panel = useFramePanel();
   const workspace = useContext(Workspace);
   const doc =
     useMemo(
@@ -232,16 +234,19 @@ function ActiveFrame({ html, title, view }: FrameProps) {
           key!,
           api.watchPath(at.path, at.deep, () => tell({ type: "apple-pi:changed" })),
         );
-      tell({
-        type: "apple-pi:value",
-        id,
-        ...(await api.readViewSource({
+      const gone = new AbortController();
+      relays.set(id, gone);
+      const result = await api.readViewSource(
+        {
           path: view.path,
           revision: view.revision,
           ...(view.task === undefined ? {} : { task: view.task }),
           source,
-        })),
-      });
+        },
+        gone.signal,
+      );
+      relays.delete(id);
+      if (!gone.signal.aborted) tell({ type: "apple-pi:value", id, ...result });
     };
     // A read of the host's components in the page, made with the human's token and answered with its status, two headers
     // and its bytes, or line by line for a stream. Errors are reported as the page's own; nothing else is written.
@@ -280,6 +285,7 @@ function ActiveFrame({ html, title, view }: FrameProps) {
         relays.delete(id);
       }
     };
+    const isRequest = (id: unknown): id is string | number => typeof id === "string" || typeof id === "number";
     const receive = async ({ source, data }: MessageEvent) => {
       if (source !== frame.current?.contentWindow || !data || typeof data !== "object") return;
       const { workspace, view } = latest.current;
@@ -288,7 +294,9 @@ function ActiveFrame({ html, title, view }: FrameProps) {
       const { type, id } = data;
       if (type === "apple-pi:abort") return relays.get(id)?.abort();
       handleNotice(data, view, workspace, using);
-      if (typeof id !== "string" && typeof id !== "number") return;
+      if (!isRequest(id)) return;
+      if (type === "apple-pi:panel")
+        return panel.show(using, data.kind, data.request, (value) => tell({ type: "apple-pi:value", id, value }));
       await answer(data, id, view, workspace, using);
     };
     const answer = async (
@@ -333,7 +341,10 @@ function ActiveFrame({ html, title, view }: FrameProps) {
     };
   }, []);
   return (
-    <iframe ref={frame} onLoad={sendTheme} name={name} className="html-frame" title={title} sandbox="allow-scripts" />
+    <>
+      <iframe ref={frame} onLoad={sendTheme} name={name} className="html-frame" title={title} sandbox="allow-scripts" />
+      {panel.surface}
+    </>
   );
 }
 

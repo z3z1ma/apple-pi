@@ -577,7 +577,7 @@
 }
 
 /* a terminal's public screen: the rows that hold text on the terminal's own ground, every column scaled into the frame;
-   hatched over the screen it froze while a human holds it */
+   hatched instead of streaming while a human holds it */
 .live-terminal {
   margin: 0;
   display: grid;
@@ -626,8 +626,7 @@
   user-select: text;
 }
 .live-private {
-  position: absolute;
-  inset: 0;
+  margin: 0;
   display: flex;
   align-items: flex-end;
   padding: var(--s3);
@@ -2117,4 +2116,13 @@ button.d-ln:focus-visible {
   .rv-tests-sum .rv-fact {
     margin-left: 0;
   }
+}
+
+.app-panel-status {
+  position: fixed;
+  inset: var(--s4) auto auto 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  background: var(--bg-float);
+  box-shadow: var(--shadow);
 }

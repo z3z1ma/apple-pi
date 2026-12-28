@@ -21,6 +21,9 @@
 import { z } from "zod";
 import type { parameters } from "../parameters.ts";
 import { charts } from "./components/charts.ts";
+import { dialogs } from "./components/dialogs.ts";
+import { git } from "./components/git.ts";
+import { terminals } from "./components/terminals.ts";
 import { data } from "./components/data.ts";
 import { display, viewReference } from "./components/display.ts";
 import { drawing } from "./components/drawing.ts";
@@ -38,7 +41,20 @@ export type ComponentDef = {
   events?: string[];
 };
 
-export const families = { layout, data, display, charts, drawing, evidence, review, inputs, live };
+export const families = {
+  dialogs,
+  git,
+  terminals,
+  layout,
+  data,
+  display,
+  charts,
+  drawing,
+  evidence,
+  review,
+  inputs,
+  live,
+};
 type Family = (typeof families)[keyof typeof families];
 type FamilyKey<F> = F extends unknown ? keyof F : never;
 type FamilyComponent<F, K> = F extends Record<K & string, unknown> ? F[K & string] : never;
@@ -90,9 +106,13 @@ export const actions = {
   draft: {
     execution: "host",
     verb: "drafts a message for you to send",
-    params: z.strictObject({ text: z.string().min(1) }),
+    params: z.strictObject({
+      text: z.string().min(1),
+      to: z.array(z.string().trim().min(1)).min(1).optional(),
+      refs: z.array(z.string().trim().min(1)).optional(),
+    }),
     description:
-      "offers text to the human's composer on this task with a reference to this view's revision. Only the human sends it; it never replaces what they typed.",
+      "offers text and refs to the human’s composer with this view’s revision. Use to for the agent names to address instead of the view default. Only the human sends it; it never replaces what they typed.",
   },
   propose: {
     execution: "host",

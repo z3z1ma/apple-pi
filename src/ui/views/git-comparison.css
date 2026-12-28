@@ -1,0 +1,66 @@
+.app-git-comparison.git-workspace {
+  flex: none;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.app-git-comparison > header,
+.app-git-comparison > details,
+.app-git-comparison > p {
+  padding: var(--s2) var(--s3);
+}
+.app-git-comparison > header {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 550;
+}
+.app-git-comparison > details {
+  padding-block-start: 0;
+  font: var(--mono-s)/1.5 var(--f-mono);
+  color: var(--fg-2);
+}
+.app-git-comparison > details summary {
+  cursor: pointer;
+}
+.app-git-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.app-git-files > .git-files {
+  max-height: 18rem;
+  min-height: 8rem;
+  min-width: 0;
+}
+.app-git-files .git-diff-pane {
+  height: clamp(26rem, 65vh, 50rem);
+}
+.app-git-files .git-diff-title {
+  justify-content: space-between;
+}
+.app-git-files .git-diff-title strong {
+  font: 550 var(--mono)/1.45 var(--f-mono);
+  overflow: auto;
+  max-height: 4.5em;
+}
+.app-git-files .git-diff-title .btn {
+  flex: none;
+}
+@container (width >= 48rem) {
+  .app-git-files[data-reading] {
+    grid-template-columns: minmax(14rem, 25%) minmax(0, 1fr);
+  }
+  .app-git-files[data-reading] > .git-files {
+    max-height: clamp(26rem, 65vh, 50rem);
+    border-inline-end: 1px solid var(--line);
+  }
+}
+@media (pointer: coarse) {
+  .app-git-comparison > header .btn,
+  .app-git-files .git-diff-title .btn,
+  .app-git-comparison .git-file-tree .tree-list-row {
+    min-height: 44px;
+  }
+}

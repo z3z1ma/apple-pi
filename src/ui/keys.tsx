@@ -563,6 +563,8 @@ const open: { layer: HTMLElement; opener: Element | null; generation: number }[]
 const shown = (layer: HTMLElement) =>
   layer.isConnected && (layer.matches(":popover-open") || (layer instanceof HTMLDialogElement && layer.open));
 
+const topLayer = () => open.findLast((l) => shown(l.layer))?.layer;
+
 // A sibling can reuse both a popover and its opener. Never return keyboard
 // focus across the switch. Stateful dialogs are dismissed by their owners.
 addEventListener("paneactivate", () => {
@@ -612,8 +614,9 @@ addEventListener(
     if (event.key !== "Escape" || !event.isTrusted || event.defaultPrevented) return;
     const target = event.target as HTMLElement;
     const stop = () => (event.preventDefault(), event.stopPropagation());
-    const layer = open.findLast((l) => shown(l.layer))?.layer;
+    const layer = topLayer();
     if (layer) return closeLayer(event, layer, target);
+    if (target.closest(".view-modal")) return;
     if (dismissCodebaseComposer()) return stop();
     if (typing(target)) return;
     if (!target.closest(".rail-spine[data-labels]")) closeSelectionOrPanel(target, stop);
@@ -624,8 +627,7 @@ addEventListener(
 // Android Back has no trusted Escape event or browser default action. Respect
 // cancel handlers (including unsaved-change guards) before WebView history.
 export function dismissLayer() {
-  const layer =
-    open.findLast((l) => shown(l.layer))?.layer ?? document.querySelector<HTMLElement>("dialog[open], :popover-open");
+  const layer = topLayer() ?? document.querySelector<HTMLElement>("dialog[open], :popover-open");
   if (!layer) return dismissCodebaseComposer();
   if (layer instanceof HTMLDialogElement) {
     if (typeof layer.requestClose === "function") layer.requestClose();

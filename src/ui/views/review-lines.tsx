@@ -18,7 +18,7 @@ import { fileName } from "./file-facts.ts";
 import { useLive, useView } from "./host.tsx";
 
 export type Seg = { text: string; cls: string };
-export type Note = z.infer<typeof lineNote>;
+export type Note = z.infer<typeof lineNote> & { external?: boolean };
 
 // Coloring by a small tokenizer: comments, strings, numbers and keywords for the common language families, in the
 // neutral inks. A language it does not know stays plain.
@@ -439,14 +439,22 @@ function SentNote({ id, words, replies = [] }: { id: number; words: string; repl
 
 export function AgentNote({ note, where }: { note: Note; where?: string }) {
   const { state } = useView().live;
+  // Repository discussions are untrusted text, not workspace agents or authored view fences.
+  const agent = note.external ? undefined : note.author;
   return (
-    <div className="rv-note" style={note.author ? agentStyle(state, note.author) : undefined}>
+    <div className="rv-note" style={agent ? agentStyle(state, agent) : undefined}>
       <p className="rv-who">
-        {note.author && <Mark {...(state ? { state } : {})} name={note.author} size="xs" />}
-        <b>{note.author ?? "agent"}</b>
+        {agent && <Mark {...(state ? { state } : {})} name={agent} size="xs" />}
+        <b>{note.author ?? (note.external ? "Comment" : "agent")}</b>
         {where && <span>{where}</span>}
       </p>
-      <Words text={note.text} className="rv-words" />
+      {note.external ? (
+        <div className="rv-words" dir="auto">
+          {note.text}
+        </div>
+      ) : (
+        <Words text={note.text} className="rv-words" />
+      )}
     </div>
   );
 }

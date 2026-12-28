@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
-import { spawnPty, type HostPty } from "./pty-adapter.ts";
+import { killMacPty, spawnPty, type HostPty } from "./pty-adapter.ts";
 import headless from "@xterm/headless";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import type { Admission } from "./admission.ts";
@@ -23,7 +23,11 @@ interface Viewer {
   ready: boolean;
 }
 
+type App = { key: string; owner: string; cwd: string; check: () => Promise<void> };
+type AppCall = { id?: string; input?: string | undefined; cwd?: string | undefined; close?: boolean | undefined };
+
 interface Terminal {
+  app?: string;
   id: string;
   cwd: string;
   openedBy: string;
@@ -35,6 +39,7 @@ interface Terminal {
   probe: { timer: NodeJS.Timeout; again: boolean } | undefined;
   pty: HostPty;
   screen: headless.Terminal;
+  pending: Set<() => void>;
   serializer: SerializeAddon;
   // Public output, appended in the directory of the agent that opened the terminal or first called it.
   output: { path: string; file: WriteStream } | null;
@@ -174,10 +179,24 @@ export function createTerminals({
   }
 
   // Waits until every byte written to the screen so far has been parsed.
-  const flushed = (t: Terminal) => new Promise<void>((resolve) => t.screen.write("", resolve));
+  const flushed = (t: Terminal) =>
+    new Promise<void>((resolve) => {
+      t.pending.add(resolve);
+      t.screen.write("", () => {
+        t.pending.delete(resolve);
+        resolve();
+      });
+    });
+
+  // A handoff or exit may discard queued writes, including their callbacks.
+  function disposeScreen(t: Terminal) {
+    t.screen.dispose();
+    for (const finish of t.pending) finish();
+    t.pending.clear();
+  }
 
   function newScreen(t: Terminal) {
-    t.screen?.dispose();
+    if (t.screen) disposeScreen(t);
     t.screen = new headless.Terminal({ cols: t.pty.cols, rows: t.pty.rows, allowProposedApi: true });
     t.serializer = new SerializeAddon();
     t.screen.loadAddon(t.serializer);
@@ -193,34 +212,35 @@ export function createTerminals({
   }
 
   // A live terminal holds one unit of the Bash budget until it exits; typing and extra views reserve nothing more.
-  async function open(by: NonNullable<Controller>, cwd: string, signal?: AbortSignal) {
+  async function open(by: NonNullable<Controller>, cwd: string, signal?: AbortSignal, app?: App) {
     const identity = directoryIdentity(cwd);
     const release = await reserve(DEFAULT_LOAD, signal);
     // Admission may have waited behind another command. A moved folder or
     // retargeted symlink must not send an already requested PTY elsewhere.
+    const id = randomUUID();
+    let pty: HostPty;
     try {
+      if (app) await app.check();
       if (directoryIdentity(cwd) !== identity) throw new Error(`Directory changed: ${cwd}. No terminal was opened.`);
+      if (stopping()) {
+        throw new Error("The host is stopping; no terminal was opened.");
+      }
+      // An interactive bash ignores SIGTERM; the non-interactive one above it makes `kill <pid>` end the terminal.
+      pty = spawnPty("bash", ["--noprofile", "--norc", "-c", "bash --noprofile --norc; exit $?"], {
+        cwd,
+        cols: 80,
+        rows: 24,
+        env: {
+          ...("trajectory" in by ? env(by.trajectory) : hostEnv),
+          [TERMINAL_MARKER]: id,
+          TERM: "xterm-256color",
+          HISTFILE: "",
+        },
+      });
     } catch (error) {
       release();
       throw error;
     }
-    if (stopping()) {
-      release();
-      throw new Error("The host is stopping; no terminal was opened.");
-    }
-    const id = randomUUID();
-    // An interactive bash ignores SIGTERM; the non-interactive one above it makes `kill <pid>` end the terminal.
-    const pty = spawnPty("bash", ["--noprofile", "--norc", "-c", "bash --noprofile --norc; exit $?"], {
-      cwd,
-      cols: 80,
-      rows: 24,
-      env: {
-        ...("trajectory" in by ? env(by.trajectory) : hostEnv),
-        [TERMINAL_MARKER]: id,
-        TERM: "xterm-256color",
-        HISTFILE: "",
-      },
-    });
     const t = {
       id,
       cwd,
@@ -235,10 +255,12 @@ export function createTerminals({
       previous: null,
       ending: null,
       viewers: new Set(),
+      pending: new Set(),
     } as unknown as Terminal;
     t.openedBy = label(by)!;
     newScreen(t);
-    if ("trajectory" in by) setOutput(t, by.trajectory);
+    if (app) t.app = app.key;
+    else if ("trajectory" in by) setOutput(t, by.trajectory);
     t.prompted = new Promise((resolve) => {
       const first = pty.onData(() => (first.dispose(), resolve()));
     });
@@ -260,7 +282,7 @@ export function createTerminals({
         store.endTerminal(id, t.ending ?? (signal ? `killed by signal ${signal}` : "exited"), code);
         const reason = `Terminal ${id} ${t.ending ?? "exited"}; its shell exited with code ${code}.`;
         t.viewers.forEach((viewer) => viewer.send({ type: "gone", reason }));
-        t.screen.dispose();
+        disposeScreen(t);
         changed();
         endMarked(TERMINAL_MARKER, id).finally(() => resolve(code));
       }),
@@ -288,6 +310,11 @@ export function createTerminals({
 
   async function hangup(t: Terminal, reason: string) {
     t.ending = reason;
+    if (process.platform === "win32") t.pty.kill();
+    if (process.platform === "darwin") {
+      const { stdout } = await exec("/bin/ps", ["-A", "-o", "pid=,ppid=,pgid="], { timeout: 2000 });
+      if (live.has(t.id)) killMacPty(t.pty.pid, stdout);
+    }
     await endMarked(TERMINAL_MARKER, t.id);
     return t.exited;
   }
@@ -304,20 +331,30 @@ export function createTerminals({
     }
   }
 
-  async function describeScreen(t: Terminal, head: string) {
-    if (!live.has(t.id))
-      return `${head}\nThe terminal's shell exited with code ${await t.exited}; the terminal is gone.`;
-    await flushed(t);
+  function screenLines(t: Terminal) {
     const buffer = t.screen.buffer.active;
     const lines = Array.from(
       { length: t.pty.rows },
       (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "",
     );
     while (lines.length && !lines.at(-1)) lines.pop();
+    return lines.join("\n");
+  }
+
+  function checkPublic(t: Terminal) {
+    if (held(t)) throw new Error(`The human holds terminal ${t.id}; wait until they give it back.`);
+  }
+
+  async function describeScreen(t: Terminal, head: string) {
+    if (live.has(t.id)) await flushed(t);
+    if (!live.has(t.id))
+      return `${head}\nThe terminal's shell exited with code ${await t.exited}; the terminal is gone.`;
+    checkPublic(t);
+    const buffer = t.screen.buffer.active;
     return [
       head,
       `Cursor: row ${buffer.cursorY + 1}, column ${buffer.cursorX + 1} of ${t.pty.rows}x${t.pty.cols}.`,
-      `Screen:\n${lines.join("\n")}`,
+      `Screen:\n${screenLines(t)}`,
     ].join("\n");
   }
 
@@ -331,8 +368,34 @@ export function createTerminals({
     const input = (params.input ?? "").replaceAll("\n", "\r");
     if (input && params.id !== undefined) claimForInput(t, caller);
     if (params.id === undefined) await Promise.race([t.prompted, t.exited]);
+    checkPublic(t);
     if (input && live.has(t.id)) t.pty.write(input);
     return describeScreen(t, describeTerminal(t, input));
+  }
+
+  async function appCall(app: App, params: AppCall, signal: AbortSignal) {
+    const t = params.id
+      ? liveTerminal(params.id)
+      : await open({ trajectory: app.owner }, params.cwd ?? app.cwd, signal, app);
+    if (t.app !== app.key) throw new Error("This terminal belongs to another app or revision.");
+    if (!params.id) await Promise.race([t.prompted, t.exited]);
+    const snapshot = (closed: boolean) => ({
+      id: t.id,
+      cols: t.pty.cols,
+      rows: t.pty.rows,
+      closed,
+      screen: closed ? "" : screenLines(t),
+    });
+    if (!live.has(t.id)) return snapshot(true);
+    if (!isTrajectory(t, app.owner) || t.ending) throw new Error(`Terminal ${t.id} is not under the app's control.`);
+    if (params.close) {
+      await hangup(t, "closed by its app");
+      return snapshot(true);
+    }
+    if (params.input) t.pty.write(params.input.replaceAll("\n", "\r"));
+    await flushed(t);
+    checkPublic(t);
+    return snapshot(!live.has(t.id));
   }
 
   function describeTerminal(t: Terminal, input: string) {
@@ -344,7 +407,7 @@ export function createTerminals({
     const viewer: Viewer = { view, send, ready: false };
     t.viewers.add(viewer);
     flushed(t).then(() => {
-      if (!t.viewers.has(viewer)) return;
+      if (!live.has(t.id) || !t.viewers.has(viewer)) return;
       viewer.ready = true;
       send({ type: "state", terminal: info(t), you: isView(t, view) });
       send({ type: "reset", screen: screenFor(t, view) });
@@ -359,11 +422,12 @@ export function createTerminals({
   async function takeControl(t: Terminal, view: string) {
     if (t.controller && "trajectory" in t.controller)
       [t.previous, t.taken] = [t.controller.trajectory, new Date().toISOString()];
+    if (!held(t)) refreshForeground(t);
     t.controller = { human: view };
-    refreshForeground(t);
     event(t, "human", "took control");
     publish(t);
     await flushed(t);
+    if (!live.has(t.id)) return;
     for (const viewer of t.viewers)
       if (viewer.ready && viewer.view === view) viewer.send({ type: "reset", screen: screenFor(t, view) });
   }
@@ -425,6 +489,7 @@ export function createTerminals({
     openForHuman: async (view: string, cwd = hostCwd) => (await open({ human: view }, cwd)).id,
     attach,
     humanAction,
+    appCall,
     agentCall,
     stop: () => Promise.all([...live.values()].map((t) => hangup(t, "ended with its host"))),
   };

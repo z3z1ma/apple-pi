@@ -5,6 +5,9 @@ import type { UIElement } from "@json-render/core";
 import type { ComponentRegistry, ComponentRenderProps, EventHandle } from "@json-render/react";
 import { components, definition, families, type ComponentDef } from "../../apps/catalog.ts";
 import { charts } from "./chart.tsx";
+import { dialogs } from "./dialogs.tsx";
+import { git } from "./git.tsx";
+import { terminals } from "./terminals.tsx";
 import { data } from "./data.tsx";
 import { display } from "./display.tsx";
 import { drawing } from "./drawing.tsx";
@@ -28,7 +31,20 @@ export type Renderers<F extends Record<string, ComponentDef>> = {
   [K in keyof F]: (view: ViewProps<z.infer<F[K]["props"]>>) => ReactNode;
 };
 
-const rendererFamilies = { layout, data, display, charts, drawing, evidence, review, inputs, live } satisfies {
+const rendererFamilies = {
+  dialogs,
+  git,
+  terminals,
+  layout,
+  data,
+  display,
+  charts,
+  drawing,
+  evidence,
+  review,
+  inputs,
+  live,
+} satisfies {
   [F in keyof typeof families]: Renderers<(typeof families)[F]>;
 };
 

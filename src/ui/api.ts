@@ -948,17 +948,21 @@ export const PAGE = 50;
 
 // What an HTML page reads with the sources' rules: a file, the files of a glob, or a command run as the view's owner;
 // the value, or the error the page gets.
-export async function readViewSource(read: {
-  path: string;
-  revision: string;
-  task?: number;
-  source: unknown;
-}): Promise<{ value: unknown } | { error: string }> {
+export async function readViewSource(
+  read: {
+    path: string;
+    revision: string;
+    task?: number;
+    source: unknown;
+  },
+  signal: AbortSignal,
+): Promise<{ value: unknown } | { error: string }> {
   try {
     const response = await request("/api/views/read", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(read),
+      signal,
     });
     const result = await response.json().catch(() => ({}));
     return response.ok ? result : { error: result.error ?? `The host answered ${response.status}.` };

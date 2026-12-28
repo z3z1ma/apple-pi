@@ -70,12 +70,13 @@ type Row = {
 type Pair = [Row | null, Row | null];
 type Hunk = { head: string; section: string; gap: number; rows: Row[]; split?: Pair[] };
 // full: the whole new side, when it is known, from which the unchanged lines between hunks are drawn.
-type FilePatch = {
+export type FilePatch = {
   path: string;
   from: string | null;
   status: "modified" | "added" | "deleted" | "renamed" | "compared";
   binary: boolean;
   incomplete?: boolean;
+  unavailable?: boolean;
   facts: string[];
   added: number;
   removed: number;
@@ -263,7 +264,7 @@ function patchMetadata(file: FilePatch, line: string) {
   else if (line.startsWith("Binary files") || line === "GIT binary patch") file.binary = true;
 }
 
-function parsePatch(text: string): FilePatch[] {
+export function parsePatch(text: string, initialPath?: string): FilePatch[] {
   const files: FilePatch[] = [];
   let file: FilePatch | undefined;
   let hunk: Hunk | undefined;
@@ -325,6 +326,7 @@ function parsePatch(text: string): FilePatch[] {
     minus = true;
     if (unquote(line.slice(4)) === "/dev/null") file!.status = "added";
   };
+  if (initialPath) start(initialPath);
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();
   lines.forEach((raw, i) => {
@@ -421,7 +423,7 @@ const sideOf = (r: Row): Side => (r.new === null ? "old" : "new");
 const STATUS = { modified: "", added: "new file", deleted: "deleted", renamed: "renamed", compared: "compared" };
 
 // What a Diff shows and how a place in it is referenced, for a patch or for two texts.
-type Model = {
+export type Model = {
   source: string;
   revision: string;
   title: string;
@@ -431,12 +433,12 @@ type Model = {
   sides: boolean;
   prose: boolean;
   viewed: string | null;
-  place: (f: FilePatch, side: Side, from: number, to: number) => { ref: string; quote: string[]; label: string };
+  place: (f: FilePatch, side: Side, from: number, to: number) => { ref: string; quote: string[]; label: string } | null;
   // Where a sent reference sits: its file, side and lines, and the label it was drafted under.
   find: (sent: Sent[]) => { id: number; ref: string; file: string; side: Side; to: number; words: string }[];
 };
 
-function patchModel(abs: string, file: TaskFile, captured?: { path: string; source: string }): Model {
+export function patchModel(abs: string, file: TaskFile, captured?: { path: string; source: string }): Model {
   const files = parsePatch(file.text);
   if (captured && files.length === 1) files[0]!.path = captured.path;
   const prefix = `file:${abs}@${file.revision}#`;
@@ -922,23 +924,27 @@ function DiffContent({ captured, children }: { captured: boolean; children: Reac
   );
 }
 
+function onlyFile(files: FilePatch[]) {
+  return files.length === 1 ? files[0] : undefined;
+}
+
 // A direct comparison already names both sources in the toolbar. Keep the full
 // path row when basenames alone would drop directory information.
 function toolbarPair(files: FilePatch[]) {
-  return files.length === 1 &&
-    files[0]?.status === "compared" &&
-    !files[0].path.includes("/") &&
-    !files[0].from?.includes("/")
-    ? files[0]
-    : undefined;
+  const file = onlyFile(files);
+  return file?.status === "compared" && !file.path.includes("/") && !file.from?.includes("/") ? file : undefined;
 }
 
-function Surface({
+export function Surface({
   model,
   file,
   setFile,
   annotations,
   layout,
+  picker,
+  renderSelection,
+  line: targetLine,
+  side: targetSide,
   captured,
 }: {
   model: Model;
@@ -946,6 +952,10 @@ function Surface({
   setFile: (path: string) => void;
   annotations: Annotation[];
   layout: "unified" | "split";
+  picker?: ReactNode;
+  renderSelection?: (value: { file: string; side: Side; start: number; end: number }) => ReactNode;
+  line?: number | null | undefined;
+  side?: Side | undefined;
   captured?: Captured;
 }) {
   const { dir, attach } = useView();
@@ -967,13 +977,35 @@ function Surface({
   const bar = useRef<HTMLElement>(null);
   const width = useFrame(root, bar);
   const wide = diffWide(captured, width);
-  const single = captured && files.length === 1 ? files[0] : undefined;
+  const single = captured && onlyFile(files);
+  const contiguous = Boolean(captured) || Boolean(picker);
   const sideBySide = split && wide;
   useEffect(() => {
     menu.close();
     setPicked(null);
+    setWriting(null);
     setClosed(new Set(viewed));
   }, [model.revision]);
+  useEffect(() => {
+    if (file && picked && picked.file !== file) {
+      menu.close();
+      setPicked(null);
+      setWriting(null);
+    }
+    if (!targetLine || !file) return;
+    const line = targetLine;
+    const side = targetSide ?? "new";
+    const match = files.find((f) => f.path === file);
+    if (!match || !rowsOf(match).some((r) => r[side] === line)) return;
+    setClosed((s) => new Set([...s].filter((p) => p !== file)));
+    setWriting(null);
+    setPicked({ file, side, anchor: line, head: line });
+    // Leave room for the thread immediately below the requested line.
+    const frame = requestAnimationFrame(() =>
+      root.current?.querySelector("[data-head]")?.scrollIntoView({ block: "center", inline: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [model.revision, file, targetLine, targetSide]);
   useFocus(review, source, (c) => {
     if (captured && !c.ref.startsWith(`file:${source}@${model.revision}#`)) return;
     const [target, side] = c.scope.split("\n");
@@ -995,7 +1027,7 @@ function Surface({
   const recorded = model.find(sent);
 
   const go = (next: Pick) => {
-    if (captured && document.activeElement?.matches(".d-ln")) root.current?.focus({ preventScroll: true });
+    if (contiguous && document.activeElement?.matches(".d-ln")) root.current?.focus({ preventScroll: true });
     setPicked(next);
     setWriting(null);
     setClosed((s) => new Set([...s].filter((p) => p !== next.file)));
@@ -1008,7 +1040,7 @@ function Surface({
   };
   const click = (f: FilePatch, side: Side, line: number, extend: boolean) => {
     const current = pickForSide(picked, f, side);
-    if (extend && current && (!captured || sameHunk(f, side, current.anchor, line)))
+    if (extend && current && (!contiguous || sameHunk(f, side, current.anchor, line)))
       setPicked({ ...current, head: line });
     else
       setPicked(
@@ -1018,7 +1050,7 @@ function Surface({
   };
   const move = (step: number, extend: boolean) => {
     if (!picked || !pickedFile) return shown[0] && pickRow(shown[0], firstChange(rowsOf(shown[0])));
-    if (captured) {
+    if (contiguous) {
       const next = nextCapturedLine(pickedFile, picked, step, extend);
       if (next) go(next);
       return;
@@ -1082,7 +1114,7 @@ function Surface({
     if (event.defaultPrevented) return;
     const point = { x: event.clientX, y: event.clientY };
     const next = contextDiffPick(point, f, r, picked, explicit, gutter);
-    if (!next || (captured && !sameHunk(f, next.side, next.anchor, next.head))) return;
+    if (!next || (contiguous && !sameHunk(f, next.side, next.anchor, next.head))) return;
     if (openLineMenu(next, event.currentTarget, point)) {
       event.preventDefault();
       event.stopPropagation();
@@ -1142,7 +1174,7 @@ function Surface({
     const listen = (event: KeyboardEvent) => {
       const owner = (event.target as HTMLElement).closest("[data-keys]");
       if (owner && owner !== root.current) return;
-      if (!owner && scope.querySelector(".rv-diff") !== root.current) return;
+      if (!owner && (picker || scope.querySelector(".rv-diff") !== root.current)) return;
       latest.current(event);
     };
     scope.addEventListener("keydown", listen as EventListener);
@@ -1215,7 +1247,7 @@ function Surface({
     );
   };
   const inPick = (f: FilePatch, r: Row) =>
-    captured && picked ? onSide(f, r, picked.side) : picked?.file === f.path && r.at >= atFrom && r.at <= atTo;
+    contiguous && picked ? onSide(f, r, picked.side) : picked?.file === f.path && r.at >= atFrom && r.at <= atTo;
   const onSide = (f: FilePatch, r: Row | null, side: Side) =>
     !!r && picked?.file === f.path && picked.side === side && r[side] !== null && r[side]! >= from && r[side]! <= to;
   const isHead = (f: FilePatch, r: Row | null, side: Side) =>
@@ -1227,7 +1259,7 @@ function Surface({
         className="d-ln"
         aria-label={`${side} line ${r[side]}`}
         aria-pressed={onSide(f, r, side)}
-        title={`Select ${side} line ${r[side]} · Shift-click to extend${captured ? " within this hunk" : ""}`}
+        title={`Select ${side} line ${r[side]} · Shift-click to extend${contiguous ? " within this hunk" : ""}`}
         data-head={isHead(f, r, side) || undefined}
         onClick={(e) => click(f, side, r[side]!, e.shiftKey)}
         onContextMenu={(e) => contextLine(e, f, r, side, true)}
@@ -1431,7 +1463,9 @@ function Surface({
   );
   const fileBody = (f: FilePatch) => (
     <div className="d-body">
-      {f.binary ? (
+      {f.unavailable ? (
+        <p className="rv-empty">Patch unavailable.</p>
+      ) : f.binary ? (
         <p className="rv-empty">{captured ? "Binary change · No text lines to select." : "Binary"}</p>
       ) : !f.hunks.length ? (
         f.status !== "compared" && (
@@ -1469,7 +1503,8 @@ function Surface({
   );
   const captionStats = () => (
     <span className="rv-fact">
-      {!single && model.viewed ? `${files.length} ${files.length === 1 ? "file" : "files"} ` : ""}
+      {picker && file ? "Total " : ""}
+      {!picker && !single && model.viewed ? `${files.length} ${files.length === 1 ? "file" : "files"} ` : ""}
       <span className="d-add">+{totals[0]}</span> <span className="d-del">−{totals[1]}</span>
       {!single && model.viewed && viewed.size > 0 && ` · ${files.filter((f) => viewed.has(f.path)).length} viewed`}
     </span>
@@ -1491,7 +1526,9 @@ function Surface({
       </span>
     );
   const pickedActions = () =>
-    place ? (
+    picked && !place && renderSelection ? (
+      renderSelection({ file: picked.file, side: picked.side, start: from, end: to })
+    ) : place ? (
       <PickActions
         label={captured ? `${picked!.side} ${lineLabel(from, to)}` : place.label}
         onComment={comment}
@@ -1530,6 +1567,7 @@ function Surface({
     <figcaption ref={bar} className="rv-bar">
       {pair && fold(pair, !closed.has(pair.path))}
       {captionIdentity()}
+      {picker}
       {pair && <Counts drafts={mine.length} sent={recorded.length} />}
       {!single?.binary && captionStats()}
       {single && <PatchOverview file={single} picked={picked} pick={(row) => pickRow(single, row)} />}

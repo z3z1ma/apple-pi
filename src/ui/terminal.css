@@ -440,3 +440,47 @@
     display: none;
   }
 }
+
+/* The app's request is a suggestion. The entire working session lives in host chrome. */
+dialog.term-panel {
+  width: min(1080px, calc(100vw - var(--s4)));
+  height: min(780px, calc(100dvh - var(--s4)));
+  padding: 0;
+}
+.term-panel .quote-hint {
+  display: none;
+}
+.term-panel-picker .term-launch code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.term-target {
+  display: grid;
+  gap: var(--s1);
+  font: 400 var(--mono)/1.45 var(--f-mono);
+}
+.term-offer {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex: none;
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+}
+.term-panel .term-offer {
+  padding: var(--s2) var(--s3);
+}
+.term-offer > div {
+  flex: 1;
+  min-width: 0;
+}
+.term-offer code {
+  display: block;
+  color: var(--fg);
+  font: 500 var(--mono)/1.5 var(--f-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.term-offer [role="alert"] {
+  color: var(--fail);
+}

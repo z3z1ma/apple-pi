@@ -103,7 +103,7 @@ A path an app names (a file source, Code, Diff, Preview and the like) is relativ
 ## JSON app
 
 { "root": key, "to"?: [agent names], "state"?: {...}, "data"?: { name: source }, "elements": { key: { "type", "props", "children"?: [keys], "visible"?, "repeat"?, "on"?: { event: { "action", "params"? } } } } }
-Any other key is an error. A draft from the app is addressed to the agents in "to"; without it, to those on the task (falling back to its creator if nobody joined), or to the owner of an app in its own directory.
+Any other key is an error. A draft action can specify its own to and refs. Otherwise a draft from the app is addressed to the agents in "to"; without it, to those on the task (falling back to its creator if nobody joined), or to the owner of an app in its own directory.
 
 Data sources load into state at /data/<name>, read by the host while a page shows the app, each again only on its own trigger; pages showing the app in the same state share each read. The app shows once each source has a value; a failing source prints its error in the app, one whose owner is stopped says so.
 - {"sql": query, "params"?: [value or {"$state": "/pointer"}], "from"?: [source names]}: rows [{column: value}] of introspect (read-only), params bound to its ? in order; read again at each host change. from makes each named source a table of its name in the query, ahead of a workspace table: a row per array item (an object is one row), a column per object key, nested values as JSON text for -> and ->>, any other item or text in the column value; read again when one of them changes. A cycle or an unknown name is an error.
@@ -141,7 +141,7 @@ Live app errors wake task participants or the trajectory owner, once per revisio
 
 Lead with the takeaway. For example, show a before-and-after comparison, explain the trade-off in a sentence, then offer a follow-up draft in a second view. Use a normal reply for interactive controls: exit and yield messages render read-only. No special completion call is needed.
 
-A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor and the task page. Its spec is frozen: no "data" and no live components. Use absolute paths; referenced evidence is not immutable unless revision-pinned. ${runtimeCommand("apps/check")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Choice works in place only, just as in an app. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
+A fenced block of language view holding a JSON view is drawn in place wherever the human reads the reply or message it is in: the record, the floor and the task page. Its spec is frozen: no "data", live components, Terminal or local Git workspace components. GitPatch and Modal work inline. Use absolute paths; referenced evidence is not immutable unless revision-pinned. ${runtimeCommand("apps/check")} --inline <file> checks one. A block the host refuses shows as code with its errors, which its author gets as a host fact at its next inference. Choice works in place only, just as in an app. A choice is the human's link to the record that holds the block, entry:<agent>/<entry id> for a reply or message:<id> for a message, with #view=<n> for its nth block when it holds several, then option=<id>; the author gets it as a message from the human. A draft goes to the author unless "to" names agents; a proposal waits in the human's composer.
 
 \`\`\`view
 {"root": "q", "elements": {"q": {"type": "Choice", "props": {"question": "Which parser first?", "options": [{"id": "rewrite", "label": "Rewrite it"}, {"id": "patch", "label": "Patch it"}, {"id": "later", "label": "Neither yet"}]}, "on": {"select": {"action": "choose"}}}}}
@@ -171,7 +171,7 @@ const html = (stateDir: string) => `# HTML apps
 
 Apps and inline views: ${join(stateDir, "reference", "views.md")}.
 
-An .html file in apps/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run launches ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page.
+An .html file in apps/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but applePi.run and applePi.terminal launch ordinary OS commands with owner authority, just like JSON run sources. Calls can execute without human approval and have side effects; review author and commands before showing the page.
 
 ## Match the interface
 
@@ -205,6 +205,17 @@ The page has applePi:
 - applePi.propose(operation, params): while the human uses the page, as the propose action: a promise of the record the act made, such as message:12, or null; it rejects with the host's refusal, or when the human removes the act.
 - applePi.withdraw(id): takes back a pending act of this page.
 - applePi.open(ref): while the human uses the page, as the open action. applePi.attach(ref): puts the reference in the human's message. Attach accepts built-in (e.g. rfc:9110) and workspace shorthand; open is local only. For reference chips use ref in List, Board, Steps, Feed or Tree, or a Table column with format ref. Use SQL SELECT work_object(?) to check a key or URL.
-- applePi.render(node, spec): mounts host components into an element of the page. spec is {type, props, on?: {event: function}} for one component, or a JSON view {root, elements, state?} with its actions and no data. It is checked as a view; errors print in its place. An event calls its function with the value it carries: a Board's move, a Table's edit, the item pressed. Calling render again on the node updates it in place, keeping what the human did in it; null removes it. The first call loads the components into the page, about 1.7 MB.
+- applePi.render(node, spec): mounts host components into an element of the page. spec is {type, props, on?: {event: function}} for one component, or a JSON view {root, elements, state?} with its actions and no data. It is checked as a view; errors print in its place. An event calls its function with the value it carries: a Board's move, a Table's edit, the item pressed. Calling render again on the node updates it in place, keeping what the human did in it; null removes it. The first call loads the components into the page. Removing the containing subtree also unmounts them.
+- applePi.modal({title, body, footer?, wide?}): opens a styled dialog in the app and returns the HTMLDialogElement. Supply text or DOM nodes (moved, not cloned); render components inside. Escape and Close dispatch a cancellable cancel event. Call dialog.close("done") and listen for close to read dialog.returnValue. The dialog is removed on close.
+- applePi.terminal({cwd?, input?}): starts interactive Bash as the app owner with the CLI on PATH. Default cwd is the directory containing apps/; overrides are absolute. Returns a promise of {id, screen, rows, cols, closed}. screen is the visible grid as plain text, not scrollback. Use {id} to sample, {id, input} to send keystrokes (\\n is Enter) or {id, close:true} to end it. Writes do not wait for output. An already exited session rejects as not live. Only the originating app revision can use this API for the session. Each live terminal uses one Bash slot and outlives its page until exit, hangup or host shutdown. Use run for one-shot results.
+
+Use Terminal to open a human session or show the app's session by id. The widget itself never sends keystrokes automatically. While the human controls it the app cannot drive it or read the host stream. The running program still sees input. In HTML, local Git and terminal panels open from the human's interaction with a widget; only selections come back. To display a remote PR directly, supply its hunks to GitPatch instead.
+
+    const body = document.createElement("div");
+    applePi.modal({title: "Pull request", body, wide: true});
+    applePi.render(body, {type: "GitPatch", props: {files}, on: {
+      select: ({file, side, start, end}) => applePi.draft("Review " + file + " (" + side + "), lines " + start + "–" + end)
+    }});
+
 An uncaught error is reported to the agents on the task, or to the owner of an app in its own directory, with its line and column in the file. The same revision/error deduplication and recipient rules as JSON apps apply.
 `;

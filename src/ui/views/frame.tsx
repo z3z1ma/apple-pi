@@ -150,6 +150,16 @@ function render(node: Element, spec: Record<string, unknown> | null) {
   return undefined;
 }
 
+// Removing a dialog or replacing a subtree must also stop the live reads of
+// its components. A move within the page keeps its existing React state.
+new MutationObserver((records) => {
+  for (const node of parts.keys()) {
+    if (node.isConnected) continue;
+    if (records.some(({ removedNodes }) => Array.from(removedNodes).some((removed) => removed.contains(node))))
+      render(node, null);
+  }
+}).observe(document, { childList: true, subtree: true });
+
 const kit = window as unknown as {
   applePiKit: { render: typeof render; ask?: (message: object) => Promise<{ js: string }> };
   applePiLibrary: never;

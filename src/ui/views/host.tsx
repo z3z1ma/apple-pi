@@ -107,7 +107,7 @@ export type ViewHost = {
   reviewReferences?: string;
   theme: "light" | "dark";
   attach: (ref: string) => void;
-  draft: (text: string, refs?: string[]) => void;
+  draft: (text: string, refs?: string[], to?: string[]) => void;
   open: (ref: string) => void;
   report: (message: string) => void;
   sent: SentMessage[];
