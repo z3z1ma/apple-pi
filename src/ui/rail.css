@@ -42,12 +42,25 @@
   .rail-spine {
     flex: none;
     max-height: 45%;
+    display: flex;
+    flex-direction: column;
     padding: var(--s2);
   }
   .rail-spine .go-to {
+    min-height: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s1);
+  }
+  .rail-spine .navigation-scroll {
+    display: grid;
+    grid-column: 1/-1;
+    grid-template-columns: subgrid;
+    gap: inherit;
+    overflow: auto;
+    scrollbar-width: thin;
+    min-height: 40px;
+    overscroll-behavior: contain;
   }
   .rail-spine .row.go {
     padding: 0 4px;
@@ -112,9 +125,6 @@
   }
   .rail-jump {
     display: contents;
-  }
-  .rail-jump > button:not(.browse-agents) {
-    order: 1;
   }
   .rail-spine .row.go[title="Split right"] {
     order: 2;
@@ -1514,12 +1524,6 @@ button.proc:active {
   .rail[data-context="timeline"] .rail-scroll > #time-navigation,
   .rail[data-context="place"] .rail-scroll > .places {
     display: block;
-  }
-  .rail-spine .destination:has([title="Nucleus"]) {
-    order: -2;
-  }
-  .rail-spine .browse-agents {
-    order: -1;
   }
   .rail-spine .destination:has([data-place="codebase"]) {
     margin-top: 13px;

@@ -1,3 +1,5 @@
+import type { AppMetadata } from "../core/page-api.d.ts";
+import { appMetadata } from "./metadata.ts";
 import { currentSession } from "../people.ts";
 import {
   closeSync,
@@ -100,12 +102,13 @@ export async function commandHome(host: Host, path: string, task: number | undef
     throw new Error("Commands require an app in the displayed owner's directory; nothing ran.");
   const file = await open(home.real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await file.stat()).isFile() || revisionOf(await file.readFile()) !== revision)
-      throw new Error("The app changed. Open the current revision; nothing ran.");
+    if (!(await file.stat()).isFile()) throw new Error("Expected a regular file.");
+    const bytes = await file.readFile();
+    if (revisionOf(bytes) !== revision) throw new Error("The app changed. Open the current revision; nothing ran.");
+    return { ...home, dir: dirname(dirname(home.real)), bytes };
   } finally {
     await file.close();
   }
-  return { ...home, dir: dirname(dirname(home.real)) };
 }
 
 // The text of an agent's entry or message, and its author.
@@ -183,7 +186,13 @@ const folders = {
   services: (name: string, mode: number) => !name.startsWith(".") && (mode & 0o111) !== 0,
 };
 export type Folder = keyof typeof folders;
-export type HomeFile = { folder: Folder; path: string; revision: string; created: string; changed: string };
+export type HomeFile = AppMetadata & {
+  folder: Folder;
+  path: string;
+  revision: string;
+  created: string;
+  changed: string;
+};
 const isFolder = (folder: string | undefined): folder is Folder =>
   folder !== undefined && Object.hasOwn(folders, folder);
 
@@ -242,7 +251,14 @@ function homeFile(
       const bytes = readFileSync(fd);
       const revision = revisionOf(bytes);
       if (folder === "apps") observeVersion(store, path, owner, before, bytes, revision);
-      return { folder, path, revision, created: before.birthtime.toISOString(), changed: before.mtime.toISOString() };
+      return {
+        ...(folder === "apps" ? appMetadata(owner, path, bytes, revision) : {}),
+        folder,
+        path,
+        revision,
+        created: before.birthtime.toISOString(),
+        changed: before.mtime.toISOString(),
+      };
     } finally {
       closeSync(fd);
     }
@@ -466,11 +482,10 @@ export async function listApps(host: Host, taskId: number) {
   const task = host.store.task(taskId);
   const paths = await appPaths(task);
   return Promise.all(
-    paths.map(async ({ name, path }) => ({
-      name,
-      path,
-      revision: (await readApp(host, path, path, task)).revision,
-    })),
+    paths.map(async ({ name, path }) => {
+      const { bytes, revision } = await readApp(host, path, path, task);
+      return { name, path, revision, ...host.appState.decorate(appMetadata(task, path, bytes, revision)) };
+    }),
   );
 }
 
@@ -737,7 +752,9 @@ export async function readViewSource(
     revision,
     source,
     project,
+    runId,
   }: {
+    runId?: number | undefined;
     path: string;
     project?: string | undefined;
     task?: number;
@@ -761,7 +778,7 @@ export async function readViewSource(
       if (!/\.html$/i.test(path)) throw new Error("Only an HTML app requests commands directly.");
       const home = () => commandHome(host, path, task, revision);
       if ("terminal" in source) return await runTerminal(host, home, path, revision, source.terminal, signal);
-      return await readCommandSource(host, home, path, source, signal);
+      return await readCommandSource(host, home, path, source, signal, runId !== undefined);
     }
     const home = await viewHome(host, path, task);
     if ("file" in source)
@@ -782,6 +799,7 @@ async function readCommandSource(
   path: string,
   source: { run?: unknown; args?: unknown; input?: unknown; as?: Format },
   signal: AbortSignal,
+  worker: boolean,
 ) {
   if (typeof source.run !== "string" || !source.run)
     throw new Error(`run is ${JSON.stringify(source.run ?? null)}, not a command`);
@@ -790,6 +808,7 @@ async function readCommandSource(
     host,
     {
       home,
+      worker,
       key: `view:${path}#${source.run}`,
       command: source.run,
       args,

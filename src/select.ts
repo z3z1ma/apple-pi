@@ -33,9 +33,12 @@ const commandResult = Type.Object({
   exit_code: Type.Union([Type.Integer(), Type.Null()]),
 });
 const finishOutcome = Type.Union([Type.Literal("success"), Type.Literal("failure"), Type.Literal("cancelled")]);
-const completionOutcome = Type.Enum([...finishOutcome.anyOf.map((item) => item.const), "suspended", "interrupted"], {
-  type: "string",
-});
+export const completionOutcome = Type.Enum(
+  [...finishOutcome.anyOf.map((item) => item.const), "suspended", "interrupted"],
+  {
+    type: "string",
+  },
+);
 const timeoutMs = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 const receiptId = Type.String({
   pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",

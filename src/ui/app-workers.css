@@ -1,0 +1,56 @@
+.worker-button.btn {
+  min-width: 10.5em;
+  justify-content: center;
+}
+.worker-body .app-shelf button {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--s3);
+}
+.worker-body .app-shelf strong {
+  color: var(--fg);
+}
+.worker-body h4 {
+  font: 560 var(--sans-l)/1.35 var(--f-sans);
+  color: var(--fg);
+  margin: var(--s5) 0 var(--s2);
+}
+.worker-reading pre {
+  overflow: auto;
+  max-height: 34vh;
+  margin: var(--s2) 0;
+  padding: var(--s3);
+  white-space: pre-wrap;
+  tab-size: 2;
+  background: var(--bg-2);
+  color: var(--fg);
+  font: 400 var(--mono)/1.55 var(--f-mono);
+}
+.worker-reading .primary {
+  margin-top: var(--s3);
+}
+.worker-body [role="alert"],
+.worker-body .fail-fact {
+  color: var(--fail);
+}
+.worker-body .app-details > [role="alert"] {
+  overflow: auto;
+  max-height: 20%;
+  padding: var(--s2) var(--s4);
+}
+.worker-history details {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  font: 400 var(--mono)/1.55 var(--f-mono);
+}
+.worker-history summary {
+  padding-block: var(--s2);
+}
+.worker-history time {
+  color: var(--fg-3);
+  font-weight: 400;
+}
+@media (pointer: coarse) {
+  .view-line > .worker-button.btn {
+    min-height: 44px;
+  }
+}

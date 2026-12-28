@@ -126,7 +126,7 @@ ${empty}    ${name}<const I extends ${args}>(params: I & Exact<I, ${args}>, opti
 export interface ApiInputs {
 ${inputs.join("\n")}
 }
-type PageResults = ApiResults<PageState, Skill>;
+type PageResults = ApiResults<PageState, Skill, AppMetadata>;
 export interface EndpointDescriptor {
   name: keyof ApiInputs;
   method: "GET";
@@ -184,6 +184,12 @@ ${methods(tools, "Tool")}
   };
 ${controls}
 }
+/** The host invokes a script once per event. No DOM, open streams or browser globals. */
+export type WorkerKit = Pick<ApplePi,"worker"|"file"|"files"|"run"|"terminal"|"sql"|"tools"|"controls"> & {
+  api:Omit<WorkspaceApi,"events"|"watch"|"terminalStream">;
+  app: Omit<ApplePi["app"],"sidebar"|"state"> & {state:Omit<ApplePi["app"]["state"],"watch">};
+  fetch(path:string,options?:{method?:"GET"|"POST";body?:string;headers?:Record<string,string>}):Promise<Pick<Response,"ok"|"status"|"statusText"|"headers"|"json"|"text"|"arrayBuffer">>;
+};
 declare global {
   const applePi: ApplePi;
   interface Window { applePi: ApplePi }

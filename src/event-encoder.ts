@@ -20,9 +20,14 @@ export function eventEncoder(compact = false) {
           workspaceReport: _report,
           taskViewChanges: _taskViews,
           trustRevision: _trust,
+          appWorkers: _workers,
+          appStateRevision: _appState,
           ...shared
         } = state;
-        return { ...shared, browsers: [] };
+        // Trigger predicates can contain paths and matching values; an app's
+        // badge can summarize records available only to owners.
+        const views = shared.views.map(({ worker: _trigger, badge: _badge, ...view }) => view);
+        return { ...shared, views, browsers: [] };
       });
     },
     delta(before: HostState, after: HostState): string {

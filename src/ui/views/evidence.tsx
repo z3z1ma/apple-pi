@@ -1,4 +1,5 @@
 import { workObject } from "../../core/work-object.ts";
+import { AppSidebarHost, connectSidebar } from "../app-sidebar.tsx";
 import { frameFetch } from "./frame-fetch.ts";
 import { safeViews, ViewSource } from "./safe.tsx";
 import { useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
@@ -148,6 +149,7 @@ export function HtmlFrame(props: FrameProps) {
 function ActiveFrame({ html, title, view, name }: FrameProps & { name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const panel = useFramePanel();
+  const sidebarTitle = useContext(AppSidebarHost);
   const workspace = useContext(Workspace);
   const latest = useRef({ workspace, view });
   latest.current = { workspace, view };
@@ -177,7 +179,15 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
   }, [told]);
   useEffect(() => {
     const themed = watchFrameTheme(sendTheme);
-    const unwatch = api.onHostEvent((event) => event.type !== "partial" && tell({ type: "apple-pi:changed" }));
+    const sidebar = sidebarTitle ? connectSidebar(sidebarTitle, tell) : undefined;
+    let revision: number | undefined;
+    const unwatch = api.onHostEvent((event) => {
+      if (event.type !== "partial") tell({ type: "apple-pi:changed" });
+      if (event.type === "state" && revision !== event.state.appStateRevision) {
+        revision = event.state.appStateRevision;
+        tell({ type: "apple-pi:app-state" });
+      }
+    });
     const watching = new Map<string, () => void>();
     const lifetime = new AbortController();
     const watch = (source: unknown, view: FrameView) => {
@@ -191,14 +201,19 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
         );
     };
     const isRequest = (id: unknown): id is string | number => typeof id === "string" || typeof id === "number";
-    const receive = async ({ ports, data }: MessageEvent) => {
+    const receive = ({ ports, data }: MessageEvent) => {
       if (!frame.current || lifetime.signal.aborted || !data) return;
       const { workspace, view } = latest.current;
-      const { type, id } = data;
+      const { type } = data;
       if (type === "apple-pi:disconnect") return close();
       if (type === "apple-pi:fetch" && ports[0]) return frameFetch(view, data, ports[0], lifetime.signal);
       if (!view) return;
       if (type === "apple-pi:watch") return watch(data.source, view);
+      return dispatch(data, view, workspace);
+    };
+    const dispatch = async (data: Record<string, any>, view: FrameView, workspace: FrameWorkspace) => {
+      if (data.type === "apple-pi:sidebar") return sidebar?.(data.spec, data.generation);
+      const { id } = data;
       const using = document.activeElement === frame.current;
       handleNotice(data, view, workspace, using);
       if (!isRequest(id)) return;
@@ -253,6 +268,7 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       channel.current?.close();
       channel.current = null;
       lifetime.abort();
+      sidebar?.(null);
       themed.disconnect();
       unwatch();
       watching.forEach((stop) => stop());

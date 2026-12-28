@@ -1,0 +1,229 @@
+.navigation-toggle svg {
+  flex: none;
+}
+.navigation-scroll {
+  display: contents;
+}
+@media (width > 760px) {
+  .rail-spine .go-to {
+    gap: inherit;
+  }
+  .rail-spine .navigation-scroll {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    scrollbar-width: none;
+    gap: inherit;
+    width: 100%;
+    flex: 0 1 auto;
+    min-height: 38px;
+    padding-block: 3px;
+    margin-block: -3px;
+  }
+  .navigation-scroll > .destination {
+    flex: none;
+  }
+}
+.rail-spine .row.go > .rail-label,
+.navigation-item bdi {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+}
+.rail-spine .row.go > .rail-label {
+  unicode-bidi: isolate;
+}
+.navigation-panel[popover] {
+  position-area: none;
+  position-try-fallbacks: none;
+  inset: 0 auto 0 calc(var(--spine) + var(--s2));
+  width: min(400px, calc(100vw - var(--spine) - var(--s5)));
+  max-height: calc(var(--app-height, 100dvh) - var(--s5));
+  margin: auto 0;
+  padding: 0;
+  overflow: auto;
+  font: 400 var(--sans)/1.4 var(--f-sans);
+  color: var(--fg);
+}
+.navigation-panel:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.navigation-panel > :is(header, footer),
+.shortcut-edit footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  flex: none;
+}
+.navigation-panel > header strong {
+  margin-right: auto;
+}
+.navigation-panel > header {
+  border-bottom: 1px solid var(--line);
+  font-size: var(--sans-l);
+}
+.navigation-panel > footer,
+.shortcut-edit footer {
+  border-top: 1px solid var(--line);
+  color: var(--fg-2);
+}
+.navigation-panel > footer > span {
+  flex: 1;
+  min-width: 9em;
+}
+.navigation-items {
+  min-height: 80px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--s2);
+}
+.navigation-items h3 {
+  margin: var(--s2);
+}
+.navigation-item {
+  display: flex;
+  align-items: center;
+}
+.navigation-item button,
+.shortcut-icons button {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--fg-2);
+  padding: var(--s1) var(--s2);
+  min-width: 32px;
+  min-height: 34px;
+  font-size: var(--sans);
+}
+.navigation-item svg,
+.shortcut-icons svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.navigation-item button:first-child {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 500;
+  color: var(--fg);
+}
+.navigation-item button[aria-current="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+  border-radius: 0;
+}
+.navigation-item button:enabled:hover,
+.shortcut-icons button:hover {
+  background: var(--select);
+  color: var(--fg);
+}
+.navigation-item button:last-child {
+  min-width: 5em;
+}
+.shortcut-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  padding: var(--s4);
+  overflow: auto;
+}
+.shortcut-edit strong {
+  overflow-wrap: anywhere;
+}
+.shortcut-edit label {
+  display: grid;
+  gap: var(--s1);
+}
+.shortcut-edit footer {
+  padding: var(--s3) 0 0;
+}
+.shortcut-edit footer .link {
+  margin-right: auto;
+}
+.shortcut-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(38px, 1fr));
+  gap: var(--s1);
+}
+.shortcut-icons button {
+  display: grid;
+  place-items: center;
+}
+.shortcut-icons button[aria-pressed="true"] {
+  border-color: var(--ink);
+  color: var(--fg);
+  background: var(--select);
+}
+.place .place-badge {
+  grid-area: 1 / 3 / 3;
+  flex: none;
+  font: 600 var(--mono-s)/1 var(--f-mono);
+  color: var(--fg);
+}
+.place:has(.place-badge) .when {
+  display: none;
+}
+.place-badge:has(.app-active, .app-progress) {
+  background: var(--bg);
+  color: var(--fg);
+  padding: 0;
+}
+.app-active,
+.app-progress {
+  display: block;
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  border: 1px solid currentColor;
+}
+.app-active {
+  background: currentColor;
+  width: 7px;
+  height: 7px;
+}
+.place .place-badge[data-app-status="error"] {
+  color: var(--fail);
+}
+@media (width <= 760px) {
+  .navigation-panel[popover] {
+    inset: 0;
+    margin: auto;
+    width: min(420px, calc(100vw - var(--s3)));
+  }
+  .navigation-item button {
+    padding: var(--s1);
+  }
+  .rail-spine .row.go {
+    min-width: 0;
+  }
+}
+@media (pointer: coarse) {
+  .navigation-item button,
+  .shortcut-icons button,
+  .navigation-panel > :is(header, footer) .btn {
+    min-width: 40px;
+    min-height: 44px;
+  }
+  .shortcut-icons {
+    grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+  }
+}
+@media (forced-colors: active) {
+  .navigation-item button[aria-current="true"],
+  .shortcut-icons button[aria-pressed="true"] {
+    border-color: Highlight;
+  }
+}

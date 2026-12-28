@@ -612,7 +612,7 @@ button.btn.queue-option[data-recorded]:disabled {
 }
 @container (width < 560px) {
   .view-line > .place-name:has(.place-switch) {
-    flex-basis: calc(100% - 52px);
+    flex-basis: calc(100% - 94px);
     padding-left: var(--s1);
   }
   .view-line:has(.place-switch) > .view-pin.btn {

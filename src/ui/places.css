@@ -297,13 +297,14 @@
 }
 .places-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
   flex: none;
   padding: var(--s2) var(--s2) 0;
   border-top: 1px solid var(--line);
 }
-.places-footer > button {
+.places-footer > button:last-child {
   margin-left: auto;
 }
 .place-deleted {

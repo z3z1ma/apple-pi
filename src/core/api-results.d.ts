@@ -347,7 +347,7 @@ type ApiTaskMessage = {
   }[];
 };
 
-export interface ApiResults<State = unknown, Skill = unknown> {
+export interface ApiResults<State = unknown, Skill = unknown, Metadata = unknown> {
   state: State;
   models: { model: string; context_window: number; input_price: number; output_price: number }[];
   decisionHistory: { rows: ApiDecisionRow[]; total: number; tasks: { task: number | null; count: number }[] };
@@ -767,8 +767,8 @@ export interface ApiResults<State = unknown, Skill = unknown> {
     }[];
     total: number;
   };
-  taskViews: Record<number, ApiApp[]>;
-  apps: ApiApp[];
+  taskViews: Record<number, (ApiApp & Metadata)[]>;
+  apps: (ApiApp & Metadata)[];
   viewNamed: { path: string; agent: string; task: null } | { path: string; agent: null; task: number };
   viewChoices: {
     id: number;

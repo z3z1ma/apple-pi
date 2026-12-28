@@ -1,6 +1,7 @@
 import { endpointList, type Endpoint, readPattern } from "./core/api.ts";
 import { appFetchRoute, apiTarget } from "./core/app-fetch.ts";
-import { appCaller, type AppCaller } from "./apps/fetch.ts";
+import { workerTransport } from "./apps/worker-fetch.ts";
+import { appCaller, type AppCaller, self, manageWorker } from "./apps/fetch.ts";
 import { validateReferenceRules } from "./core/work-object.ts";
 import { supervisorSettings } from "./supervisor-settings.ts";
 import type { ReportArgs, ReportName } from "./reports.ts";
@@ -192,6 +193,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   const sessionDetails = (session: BrowserSession) =>
     access.desktop(session) ? { ...session, preferences: readDesktopPreferences(host.stateDir) } : session;
   let origin = "";
+  const workers = workerTransport(() => origin);
   // Never trust forwarded headers to establish the public authority.
   const explicit = readPublicOrigin();
   const devices = deviceRegistry(host, (address) =>
@@ -1014,6 +1016,15 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         return { requested: true };
       },
     ],
+    ["POST", /^\/api\/apps\/self$/, ({ app, body }) => self(host, app, body)],
+    [
+      "POST",
+      /^\/api\/apps\/worker$/,
+      ({ caller, body }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        return manageWorker(host, body);
+      },
+    ],
     ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
     [
       "POST",
@@ -1143,7 +1154,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       return;
     }
     const path = url.pathname;
-    if (app && ["/api/views/errors", "/api/views/read"].includes(path)) return;
+    if (app && ["/api/apps/self", "/api/views/errors", "/api/views/read"].includes(path)) return;
     if (["/api/session", "/api/presence", "/api/providers", "/api/mcp-settings"].includes(path))
       refuse(403, "A browser session is required.");
     if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|mcp)\/|browser-agent$)/.test(path))
@@ -1178,6 +1189,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/returns/read", 2048],
     ["/api/desktop-preferences", maxPreferenceBytes],
     ["/api/apps/trust", 32768],
+    ["/api/apps/worker", 32768],
+    ["/api/apps/self", 4 * 1024 * 1024],
     ["/api/apps/change", 65536],
     ["/api/apps/library", 1024],
     ["/api/apps/delete", 32768],
@@ -1205,12 +1218,21 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   // An app borrows the browser's connection, never its identity. Switch to the
   // app principal before running the ordinary access checks and route handler.
   function principal(request: IncomingMessage, response: ServerResponse, source: string, url: URL) {
+    const invocation = source === origin ? workers.take(bearer(request), url) : undefined;
+    if (invocation)
+      return {
+        session: undefined,
+        caller: null,
+        encoded: invocation.target,
+        project: undefined,
+        signal: invocation.signal,
+      };
     const user = identify(request, response, source);
     const wrapped = appFetchRoute.exec(url.pathname);
-    if (!wrapped) return { ...user, encoded: undefined, project: undefined };
+    if (!wrapped) return { ...user, encoded: undefined, project: undefined, signal: undefined };
     if (user.session?.person.role !== "owner") return refuse(403, "An owner session is required to run an app.");
     url.pathname = wrapped[2]!;
-    return { session: undefined, caller: null, encoded: wrapped[1]!, project: user.session.cwd };
+    return { session: undefined, caller: null, encoded: wrapped[1]!, project: user.session.cwd, signal: undefined };
   }
 
   async function dispatchRoute(
@@ -1220,7 +1242,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     plain: boolean,
     source: string,
   ) {
-    const { caller, session, encoded, project } = principal(request, response, source, url);
+    const auth = principal(request, response, source, url);
+    const { caller, session, encoded, project } = auth;
     response.setHeader("cache-control", "private, no-store");
     if (/^\/api\/network(?:\/|$)/.test(url.pathname)) {
       if (session?.person.id !== "solo") return refuse(403, "A local owner browser session is required.");
@@ -1230,6 +1253,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     checkRouteAccess(session, method, url, !!encoded);
     const body = await routeBody(request, url.pathname);
     const app = encoded ? await appCaller(host, encoded, url, project) : undefined;
+    auth.signal?.throwIfAborted();
     if (response.destroyed) return; // The device may have been revoked during upload.
     const value = await withSession(session, () =>
       handle({ request, response, url, params, body, app, caller: app?.caller ?? caller }),
@@ -1278,7 +1302,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       const { token } = access.exchange(access.issue(host.cwd, "solo", false, origin), origin);
       host.network.start(ownerApi(origin, token));
     }
-    host.serving(origin);
+    host.serving(origin, workers.request);
   } catch (error) {
     await close();
     throw error;

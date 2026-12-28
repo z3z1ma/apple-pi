@@ -34,6 +34,7 @@ import { decisionRoomStore, installDecisionRoom } from "./decision-room.ts";
 import { decisionAnchors } from "./decision-anchors.ts";
 import { decisionHistoryStore, installDecisionHistory } from "./decision-history.ts";
 import { planApps, finishApps } from "./apps/upgrade.ts";
+import { workerEventSchema, workerEvents } from "./apps/worker-event-store.ts";
 import { appHistory } from "./apps/history.ts";
 import { canvasSchema, canvasStore } from "./canvas-store.ts";
 import { consultationSchema, consultationStore } from "./consultation-store.ts";
@@ -587,6 +588,10 @@ CREATE TABLE IF NOT EXISTS script_calls (
   -- The structured operation result, or the error it returned. Older calls have only result text.
   result_json TEXT
 );
+CREATE TABLE IF NOT EXISTS app_calls (
+  script_call_id INTEGER PRIMARY KEY REFERENCES script_calls(id),
+  app_id TEXT NOT NULL, path TEXT NOT NULL, revision TEXT NOT NULL, worker_run_id INTEGER
+);
 CREATE TABLE IF NOT EXISTS extension_files (
   id INTEGER PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('view', 'service')),
@@ -678,7 +683,7 @@ CREATE TABLE IF NOT EXISTS terminal_events (
   note TEXT,
   created_at TEXT NOT NULL
 );
-${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${stateSchema}${claimsSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}${canvasSchema}
+${personMailSchema}${baseDirectorySchema}${taskWorkspaceSchema}${stateSchema}${claimsSchema}${selectSchema}${networkMailSchema}${diagnosticsSchema}${workerEventSchema}${taskAccountingSchema}${taskExecutionSchema}${taskCompletionSchema}${coordinationProjectionsSchema}${elicitationSchema}${consultationSchema}${canvasSchema}
 -- Clear quiescence synchronously with activity, including ancestors, even if a scheduler
 -- check sees only the state before and after a short run or membership change.
 ${quiescenceResetTrigger("quiescence_member_join", "AFTER INSERT ON participation WHEN NEW.left_at IS NULL", "SELECT NEW.task_id")}
@@ -2647,6 +2652,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
       return rows.map((row) => ({ ...row, refs: JSON.parse(row.refs) as string[] }));
     },
 
+    workerEvents: workerEvents(db),
     appHistory: history,
     appTrust: {
       list: (person: string) =>
@@ -2711,12 +2717,34 @@ export function openStore(path: string, writer?: DatabaseSync) {
         created_at: string;
       }[],
 
-    addScriptCall: (trajectoryId: string | null, name: string, args: unknown, seq: number) =>
-      Number(
-        db
-          .prepare("INSERT INTO script_calls (trajectory_id, name, arguments, seq, created_at) VALUES (?, ?, ?, ?, ?)")
-          .run(trajectoryId, name, JSON.stringify(args), seq, now()).lastInsertRowid,
-      ),
+    addScriptCall: (
+      trajectoryId: string | null,
+      name: string,
+      args: unknown,
+      seq: number,
+      app?: { appId: string; path: string; revision: string; runId: number | undefined },
+    ) => {
+      const insert = () =>
+        Number(
+          db
+            .prepare(
+              "INSERT INTO script_calls (trajectory_id, name, arguments, seq, created_at) VALUES (?, ?, ?, ?, ?)",
+            )
+            .run(trajectoryId, name, JSON.stringify(args), seq, now()).lastInsertRowid,
+        );
+      if (!app) return insert();
+      return transaction(() => {
+        const id = insert();
+        db.prepare("INSERT INTO app_calls VALUES (?,?,?,?,?)").run(
+          id,
+          app.appId,
+          app.path,
+          app.revision,
+          app.runId ?? null,
+        );
+        return id;
+      });
+    },
 
     progressScriptCall: (id: number, progress: string) =>
       db.prepare("UPDATE script_calls SET result=? WHERE id=? AND is_error IS NULL").run(progress, id),

@@ -541,7 +541,13 @@ export function createCommands({
   async function view(
     trajectory: Trajectory,
     key: string,
-    { command, args, cwd, input }: { command: string; args: string[]; cwd: string; input: string | undefined },
+    {
+      command,
+      args,
+      cwd,
+      input,
+      worker,
+    }: { worker: boolean; command: string; args: string[]; cwd: string; input: string | undefined },
     signal: AbortSignal,
     onStdout?: (text: string) => void,
   ) {
@@ -559,6 +565,7 @@ export function createCommands({
     signal.addEventListener("abort", abort, { once: true });
     store.startCommand(id);
     const ran = runCommand(command, {
+      worker,
       cwd,
       args,
       ...(input === undefined ? {} : { input }),

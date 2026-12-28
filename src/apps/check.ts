@@ -1,3 +1,5 @@
+import { manifest } from "./metadata.ts";
+import { revisionOf } from "./history.ts";
 // Prints the errors the host would show for a view file, or with --inline for a view block in a message, exiting
 // non-zero when it cannot be shown. Run by an agent, it asks its host which view each written-out open names.
 import { readFileSync } from "node:fs";
@@ -13,7 +15,15 @@ if (!path) {
   process.exit(2);
 }
 if (path.endsWith(".html")) {
-  console.log(`${path}: an HTML page is shown as written`);
+  const bytes = readFileSync(path);
+  const { worker } = manifest(bytes, revisionOf(bytes));
+  if (worker?.error) {
+    console.error(`${path}: ${worker.error}`);
+    process.exit(1);
+  }
+  console.log(
+    `${path}: an HTML page is shown as written${worker ? `; worker triggers: ${JSON.stringify(worker)}` : ""}`,
+  );
   process.exit(0);
 }
 const result = validateApp(readFileSync(path, "utf8"), inline);

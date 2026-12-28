@@ -61,7 +61,8 @@ export function useRailSort(group: string) {
   }, [saved, group]);
 }
 
-type Source = { row: HTMLElement; id: string; path: string | undefined };
+type Source = { row: HTMLElement; id: string; path: string | undefined; drop?: CustomDrop | undefined };
+type CustomDrop = (event: globalThis.DragEvent) => Destination | undefined;
 function targetFor(event: globalThis.DragEvent, source: Source, group: string, ids: string[]): Destination | undefined {
   const element = event.target as HTMLElement;
   const canvas = element.closest<HTMLElement>(".body > .main, .body > .panel");
@@ -99,11 +100,11 @@ export function useRailHandles<T>(group: string, rows: readonly T[], id: (item: 
     return trackRailDrag(
       source.row,
       source.path ? "root" : undefined,
-      (event) => targetFor(event, source, group, ids),
+      (event) => source.drop?.(event) ?? targetFor(event, source, group, ids),
       () => setSource(undefined),
     );
   });
-  function drag(item: T, path?: string) {
+  function drag(item: T, path?: string, drop?: CustomDrop) {
     const key = id(item);
     return {
       draggable: true,
@@ -113,7 +114,7 @@ export function useRailHandles<T>(group: string, rows: readonly T[], id: (item: 
         event.stopPropagation();
         event.dataTransfer.clearData();
         startRailDrag(event, preferenceId(key));
-        setSource({ row: event.currentTarget, id: key, path });
+        setSource({ row: event.currentTarget, id: key, path, drop });
       },
     };
   }

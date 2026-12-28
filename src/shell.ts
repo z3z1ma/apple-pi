@@ -115,6 +115,7 @@ export async function endMarked(name: string, value: string) {
 }
 
 export interface RunOptions {
+  worker?: boolean;
   cwd: string;
   env: NodeJS.ProcessEnv;
   stdoutPath: string;
@@ -151,6 +152,34 @@ async function outputError(files: WriteStream[]): Promise<Error | undefined> {
   return error;
 }
 
+// A worker command must not outlive its invocation. A host crash closes fd 3
+// even on macOS where ps hides the environment of system binaries from the
+// marker sweep. A sibling in the same group holds its group ID live until it
+// signals that group. Never signal a saved PID from a previous host.
+// Exec preserves bash's stdin, positional arguments and exit status; close the
+// lifeline in bash so neither the command nor its children can consume it.
+const guard = `(read -r line <&3; kill -KILL "-$$") </dev/null >/dev/null 2>&1 &
+exec "$@" 3<&-`;
+function spawnCommand(command: string, options: RunOptions) {
+  const guarded = options.worker && process.platform !== "win32";
+  const args = ["-c", command, "bash", ...(options.args ?? [])];
+  const stdin = options.input === undefined ? "ignore" : "pipe";
+  const child = spawn(
+    guarded ? "/bin/sh" : bashExecutable(),
+    guarded ? ["-c", guard, "sh", bashExecutable(), ...args] : args,
+    {
+      cwd: options.cwd,
+      env: options.env,
+      detached: process.platform !== "win32",
+      windowsHide: true,
+      stdio: guarded ? [stdin, "pipe", "pipe", "pipe"] : [stdin, "pipe", "pipe"],
+    },
+  );
+  const lifeline = child.stdio[3];
+  if (lifeline) child.once("exit", () => lifeline.destroy());
+  return child;
+}
+
 // Runs a command as its own process group with stdout and stderr kept apart, each also written to its file.
 // The result ends when the shell exits. A job it left running (`cmd &`) keeps writing to the files until it
 // closes the pipes, without keeping the host's event loop alive.
@@ -167,13 +196,7 @@ export async function runCommand(command: string, options: RunOptions): Promise<
     files.push(stdoutFile);
     stderrFile = createWriteStream(options.stderrPath, { fd: openSync(options.stderrPath, "w") });
     files.push(stderrFile);
-    child = spawn(bashExecutable(), ["-c", command, "bash", ...(options.args ?? [])], {
-      cwd: options.cwd,
-      env: options.env,
-      detached: process.platform !== "win32",
-      windowsHide: true,
-      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-    }) as typeof child;
+    child = spawnCommand(command, options) as typeof child;
     // A command that exits without reading its stdin closes the pipe; that is no error.
     child.stdin?.on("error", () => {}).end(options.input);
   } catch (error) {

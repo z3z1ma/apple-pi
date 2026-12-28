@@ -1,3 +1,4 @@
+import { navigationIcons } from "../core/desktop-preferences.ts";
 import { endpointList } from "../core/api.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -100,9 +101,9 @@ Put a .json or .html file directly in one of these locations:
 - <your stack's directory>/apps/ for an app you own in the workspace's Apps list.
 - ${join(stateDir, "shared", "apps")} for a shared app that outlives you.
 
-Changing the file contents makes a new revision.
+Changing the file contents makes a new revision. HTML apps can publish a sidebar, store state and a badge, and declare an optional event-driven worker. See ${part("html")} before building a separate service.
 
-Check a JSON app before a human sees it: ${runtimeCommand("apps/check")} <file> checks the spec and exits non-zero on errors. With host URL and token it also checks written-out view: open targets. It does not run data commands or prove rendering will succeed; for .html it only reports that the page is shown as written.
+Check a JSON app before a human sees it: ${runtimeCommand("apps/check")} <file> checks the spec and exits non-zero on errors. With host URL and token it also checks written-out view: open targets. It does not run data commands or prove rendering will succeed; for .html it checks worker declarations, not JavaScript behavior.
 
 For an Improve request, work on the supplied copy. Keep relative paths meaningful in the original home, but do not change the live file or its dependencies. Only put the final proposal in the requested location. The person can compare and apply or discard it there; History restores source, not data or past actions.
 
@@ -182,6 +183,47 @@ const html = (stateDir: string) => `# HTML apps
 Apps and inline views: ${join(stateDir, "reference", "views.md")}.
 
 An .html file in apps/ is a live page in a frame without persistent storage or direct network fetches. Embed images, fonts, audio and video as data: or blob: URLs. Network isolation beyond content security policy varies by web engine. The frame is sandboxed, but the page can call the host and launch ordinary OS commands as its owner. Opening it can start paid work and change files. Keep side effects behind explicit actions, not in startup or onChange.
+
+## Installable apps
+
+A single file can keep working when no page is open. The host derives an opaque appId from the home (shared, stable agent ID, or task and creator) and filename. await applePi.app.identity() gives {appId,path,revision,task?}. Edits keep data, badges and personal shortcuts. Removing and re-adding in the same slot can expose the previous data to the new code. A different filename or home is a different app. Never store secrets here. App state and badge history are workspace records, not per-viewer preferences.
+
+    <meta name="apple-pi-title" content="Task watch">
+    <meta name="apple-pi-icon" content="activity">
+    <script type="apple-pi-worker" startup every="5m" manual>
+      const tasks = await applePi.sql("SELECT id,title FROM tasks WHERE status='blocked' ORDER BY id");
+      await applePi.app.state.set("blocked", tasks);
+      await applePi.app.setBadge({count: tasks.length, label: tasks.length + " blocked tasks"});
+    </script>
+    <p id="summary">Enable the worker to collect tasks.</p>
+    <script>
+      applePi.app.state.watch("blocked", rows => {
+        if (rows) document.querySelector("#summary").textContent = rows.map(t => t.title).join(", ") || "Nothing blocked";
+      });
+    </script>
+
+Optional presentation hints, not authority. A person chooses Add to navigation, label and icon. Icons: ${navigationIcons.join(", ")}. A badge needs a short accessible label; add count (nonnegative integer), progress (0–1), or status (active or error). Pass null to setBadge to clear. It never requests a decision. Use elicit for that.
+
+- applePi.app.state.get(key) → value or undefined. read(key) → {value?,revision}, revision null if absent. set(key,value,expected?) → revision. remove(key,expected?) deletes. JSON null is a value. expected is the revision or null for absence. A mismatch throws with status 409; re-read, don't blindly repeat side effects.
+- transaction([{key,value,expected?},{key,remove:true,expected?},{key,expected}]) commits all mutations or none; a guard alone just checks. Returns revisions in order (null for absence). Up to 128 unique keys; 1–200 characters each, @badge reserved. Max 4 MiB JSON request. Identical writes coalesce. Read history via state_events and state_current (scope app:<appId>); only that app writes through the API.
+- Page only: watch(key, (value,revision)=>{}, onError?) returns unsubscribe. Initial value, then latest changes including deletion; intermediate revisions may coalesce. No polling loop needed.
+- Page only: const clear = applePi.app.sidebar({selected:"new",sections:[{title:"Queues",items:[{id:"new",label:"New",count:4}]}]}, id=>show(id), visible=>{tabs.hidden=visible}); Call again to replace, clear() to remove. Publish plain text only (nonempty, ≤256 characters), ≤32 sections, ≤500 items total, unique ids. Optional selected must name an item. Keep an in-page path: the optional third callback reports true only for a persistent visible sidebar, not a phone drawer, embed, secondary pane or Apps browser. Navigation never grants the app control of the shell.
+
+## Background workers
+
+One inline script of type apple-pi-worker (≤512 KiB in an HTML app ≤8 MiB). It is the async function body, not a module or a registration program. A host owner must review and enable this exact revision separately from opening the page. Applies to the whole workspace. Like an open app it runs as the app owner, not a human. It can launch ordinary OS commands and costly agents. A changed script dependency is NOT pinned. Don't arrange a service or start work from the page to bypass this choice.
+
+Combine trigger attributes as needed. Each run gets event = {id,type,data?}:
+- startup: type startup on enable and host start. every="5m": schedule with data.due (epoch ms). Integer s/m/h/d, 1 minute to 30 days. Missed ticks coalesce.
+- manual: await applePi.worker.run(data?) returns {id} after enqueue, not completion (64 KiB JSON; 32 waiting manual jobs per app). The run sees type manual and event.data. Save results in app state. await applePi.worker.status() reads {worker?,runs} (pending and 50 recent terminal runs, latest first, epoch ms). An enabled worker is required for run, not status.
+- file="data/report.json": file with {path,exists}; one absolute path or relative to the home containing apps/. The host samples file metadata about once per second. Changes can coalesce, transient files may be missed.
+- on='{"state":{"scope":"app","key":"input"}}': event with the matching local select leaf in event.data, e.g. event.data.state. Use app for this app, or a normal state scope. Other examples: on='{"observation":{"subject":"task:42"}}', on='{"link":{"relation":"requires"}}', on='{"run_completion":{"agent":"Ada","outcome":"failure"}}', on='{"task_result":{"task":42}}'. One leaf; the worker owns the cursor, starting at enable. Do not feed a worker's output back into its input. Event payloads over 1 MiB can pause a worker.
+
+Fresh QuickJS runtime per invocation. Use applePi.api, tools, controls, sql, file, files, run, terminal, app.state and setBadge. No Node imports, global network fetch, DOM or timers. URL, URLSearchParams, Headers and text codecs are available. applePi.fetch takes a local /api/ path, GET or POST, string body, Accept and Content-Type. Buffered replies have ok, status, statusText, headers, json(), text(), arrayBuffer(); no streams. Await all work. Limit 128 MiB guest heap, 8 concurrent calls, 1024 total, 8 MiB encoded request and 16 MiB response per call; routes can be stricter.
+
+One run at a time per app, four at once per host. Runs time out after ten minutes. Starts are at least a second apart; an attempt beyond 60 starts in 15 minutes pauses the worker. Queued jobs survive restart. Claimed jobs interrupted by a crash are not retried automatically: use event.id for deduplication and verify the external result before doing it again. A new startup event can still run. Direct worker tool calls are attributed in app_calls (join script_calls via script_call_id).
+
+More → Workers works without opening an app. Pause cancels the active run but keeps the queue. Stop cancels active and queued work, not future triggers. Disable withdraws permission. Stop all pauses workers. Edits, removal, owner retirement and task closure invalidate registrations. Cancellation doesn't undo commits or terminate independent agents, terminals or services. Use services/ for a true daemon, not a scheduled check.
 
 ## Call the host
 

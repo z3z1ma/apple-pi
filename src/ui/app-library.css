@@ -1,5 +1,7 @@
 /* Keep the entry point near the apps, outside the rows that open files. */
-.places-preview > .apps-button {
+.app-management {
+  display: flex;
+  flex-wrap: wrap;
   flex: none;
   gap: var(--s2);
   width: 100%;
@@ -7,7 +9,7 @@
   border-top: 1px solid var(--line);
   border-radius: 0;
   margin-top: var(--s2);
-  height: 38px;
+  min-height: 38px;
   font-size: var(--sans);
   background: var(--bg-2);
   color: var(--fg-2);
@@ -16,12 +18,20 @@
   .rail[data-context="place"] .rail-scroll:has(.apps-button) {
     scroll-padding-bottom: 48px;
   }
-  .places-preview > .apps-button {
+  .app-management {
     position: sticky;
     bottom: calc(-1 * var(--s4));
   }
 }
-.places-preview > .apps-button:hover {
+.app-management > button {
+  background: none;
+  border: 0;
+  flex: 1 0 auto;
+  min-height: 38px;
+  font-size: inherit;
+  color: inherit;
+}
+.app-management > button:hover {
   color: var(--fg);
   background: var(--bg-3);
 }
@@ -213,7 +223,7 @@
 @media (pointer: coarse) {
   .app-library :is(.btn, .link, .places-clear),
   .app-reading summary,
-  .places-preview > .apps-button {
+  .app-management > button {
     min-height: 44px;
   }
 }

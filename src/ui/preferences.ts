@@ -86,7 +86,7 @@ export function preferenceChanged(event: StorageEvent, ...keys: string[]) {
   return event.key === null || keys.some((key) => event.key === personalKey(key));
 }
 
-function subscribePreference(key: keyof DesktopPreferences) {
+export function subscribePreference(key: keyof DesktopPreferences) {
   return (update: () => void) => {
     const changed = (event: StorageEvent) => {
       if (preferenceChanged(event, key)) update();

@@ -1,3 +1,5 @@
+import { appTitle, NavigationToggle } from "./navigation.tsx";
+import { AppSidebarHost } from "./app-sidebar.tsx";
 import { JsonTree } from "./views/matrix.tsx";
 import { Copy } from "./controls.tsx";
 import { unchangedTask, useTaskDrag } from "./task-drag.tsx";
@@ -69,7 +71,7 @@ import { AppView, openView, Path, taskHome, Workspace } from "./apps.tsx";
 import { Live, useMarkRoster } from "./facts.ts";
 import { typing } from "./keys.tsx";
 import { RegisterFilter } from "./register-filter.tsx";
-import { Mark, viewTitle } from "./marks.tsx";
+import { Mark } from "./marks.tsx";
 import { openSplit, workspaceHref, writeRoute, go, paths, setParam } from "./route.ts";
 import { When } from "./shell.tsx";
 import { EvidenceRefs, WorkspaceChip } from "./ref-chip.tsx";
@@ -777,15 +779,21 @@ export function TaskView({
   if (open)
     return (
       <Workspace.Provider value={here}>
-        <AppView
-          key={open.path}
-          path={open.path}
-          revision={open.revision}
-          home={taskHome(task)}
-          state={state}
-          finished={task.status === "closed"}
-          tabs={tabs}
-        />
+        <AppSidebarHost value={appTitle(open)}>
+          <AppView
+            app={open}
+            key={open.path}
+            home={taskHome(task)}
+            state={state}
+            finished={task.status === "closed"}
+            tabs={
+              <>
+                {tabs}
+                <NavigationToggle app={open} task={task.id} />
+              </>
+            }
+          />
+        </AppSidebarHost>
       </Workspace.Provider>
     );
   return (
@@ -934,7 +942,7 @@ function Outputs({ task, list }: { task: TaskInfo; list: App[] }) {
               <rect x="2" y="2" width="14" height="14" rx="2" />
               <path d="M2 6h14M8 6v10" />
             </svg>
-            <bdi>{viewTitle(view.path)}</bdi>
+            <bdi>{appTitle(view)}</bdi>
             <span>{view.path.split(".").at(-1)}</span>
           </button>
         ))}
@@ -1168,11 +1176,11 @@ function Tabs({
       role="tab"
       aria-selected={view.path === current}
       aria-current={view.path === current}
-      title={viewTitle(view.path)}
+      title={appTitle(view)}
       onClick={() => onOpen(view.path)}
-      onContextMenu={(event) => menu.view(event, view.path, view.revision, () => onOpen(view.path))}
+      onContextMenu={(event) => menu.view(event, view, () => onOpen(view.path))}
     >
-      {viewTitle(view.path)}
+      {appTitle(view)}
     </button>
   );
   return (
@@ -1243,15 +1251,10 @@ function Tabs({
                   role="menuitem"
                   onClick={() => (document.getElementById(id)?.hidePopover(), onOpen(view.path))}
                   onContextMenu={(event) =>
-                    menu.view(
-                      event,
-                      view.path,
-                      view.revision,
-                      () => (document.getElementById(id)?.hidePopover(), onOpen(view.path)),
-                    )
+                    menu.view(event, view, () => (document.getElementById(id)?.hidePopover(), onOpen(view.path)))
                   }
                 >
-                  {viewTitle(view.path)}
+                  {appTitle(view)}
                 </button>
               ))}
             </div>
@@ -1428,11 +1431,11 @@ function TaskViewLinks({ views, task, onSelect }: LineViews) {
     <button
       key={app.path}
       className="view-link"
-      title={viewTitle(app.path)}
+      title={appTitle(app)}
       onClick={() => launch(app.path)}
-      onContextMenu={(event) => menu.view(event, app.path, app.revision, () => launch(app.path))}
+      onContextMenu={(event) => menu.view(event, app, () => launch(app.path))}
     >
-      {viewTitle(app.path)}
+      {appTitle(app)}
     </button>
   );
   return (

@@ -1,4 +1,4 @@
-import type { workspaceClient, endpoints } from "../../core/api.ts";
+import type { AppSidebar } from "../../core/page-api.d.ts";
 export type FrameRequest = {
   type: "apple-pi:fetch";
   path: string;
@@ -15,13 +15,7 @@ export type FrameReply =
 
 // Serialized into the one-line document head by kit.ts. Keep this function self-contained
 // (no captures, imports or line comments) and pass manifest data in, never host credentials.
-export function frameClient(
-  channel: MessagePort,
-  tools: readonly string[],
-  controls: readonly string[],
-  client: typeof workspaceClient,
-  catalog: typeof endpoints,
-) {
+export function frameFetchClient(channel: MessagePort) {
   function exchange(request: FrameRequest, signal: AbortSignal) {
     return new Promise<Response>((resolve, reject) => {
       const { port1: port, port2 } = new MessageChannel();
@@ -117,61 +111,74 @@ export function frameClient(
     return exchange({ type: "apple-pi:fetch", method, path, headers: [...headers], body }, signal);
   };
 
-  const { api, json } = client(fetch, catalog);
-  async function result(path: string, init: RequestInit) {
-    return json(await fetch(path, init), init.signal);
-  }
+  return fetch;
+}
 
-  type Options = Pick<RequestInit, "signal">;
-  function operation(path: string) {
-    return async (params: unknown = {}, { signal }: Options = {}) =>
-      result(path, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(params),
-        signal: signal ?? null,
-      });
+// Validate on both sides of the private port. Neither markup nor callbacks cross it.
+export function readSidebar(spec: AppSidebar): AppSidebar | null {
+  const text = (x: unknown) => typeof x === "string" && x.length <= 256 && !!x.trim();
+  if (!Array.isArray(spec?.sections) || spec.sections.length > 32) return null;
+  const ids = new Set<string>();
+  const sections: AppSidebar["sections"] = [];
+  type Section = AppSidebar["sections"][number];
+  function readItem(item: Section["items"][number]) {
+    if (!text(item?.id) || ids.has(item.id) || !text(item.label)) return null;
+    const { id, label, count } = item;
+    if (count !== undefined && (!Number.isSafeInteger(count) || count < 0)) return null;
+    ids.add(id);
+    return count === undefined ? { id, label } : { id, label, count };
   }
-  function group(path: string, names: readonly string[]) {
-    return {
-      ...Object.fromEntries(names.map((name) => [name, operation(`/api/${path}/${name}`)])),
-      async list({ signal }: Options = {}) {
-        const discovery = await result(`/api/${path}`, { signal: signal ?? null });
-        return discovery[path];
-      },
+  function readSection(section: Section): Section | null {
+    if (!Array.isArray(section?.items) || section.items.length + ids.size > 500) return null;
+    if (section.title !== undefined && !text(section.title)) return null;
+    const items: Section["items"] = [];
+    for (const input of section.items) {
+      const item = readItem(input);
+      if (!item) return null;
+      items.push(item);
+    }
+    return section.title === undefined ? { items } : { title: section.title, items };
+  }
+  for (const input of spec.sections) {
+    const section = readSection(input);
+    if (!section) return null;
+    if (section.items.length) sections.push(section);
+  }
+  if (spec.selected === undefined) return { sections };
+  return ids.has(spec.selected) ? { sections, selected: spec.selected } : null;
+}
+
+export function sidebarClient(channel: MessagePort, read: typeof readSidebar) {
+  let generation = 0;
+  let visible = false;
+  let notify: ((visible: boolean) => void) | undefined;
+  let select: ((id: string) => unknown) | undefined;
+  channel.addEventListener("message", ({ data }) => {
+    if (data?.type === "apple-pi:sidebar-visible" && data.visible !== visible) {
+      visible = data.visible;
+      notify?.(visible);
+    }
+    if (data?.type === "apple-pi:select" && data.generation === generation) select?.(data.id);
+  });
+  return (spec: AppSidebar, callback: (id: string) => unknown, visibility?: (visible: boolean) => void) => {
+    const list = read(spec);
+    if (!list || typeof callback !== "function" || (visibility !== undefined && typeof visibility !== "function"))
+      throw new TypeError("Invalid applePi.app.sidebar list or callback");
+    const next = generation + 1;
+    channel.postMessage({ type: "apple-pi:sidebar", generation: next, spec: list });
+    generation = next;
+    select = callback;
+    notify = visibility;
+    queueMicrotask(() => {
+      if (next === generation) notify?.(visible);
+    });
+    return () => {
+      if (next !== generation) return;
+      generation++;
+      select = undefined;
+      notify = undefined;
+      channel.postMessage({ type: "apple-pi:sidebar", spec: null });
+      if (visible) visibility?.(false);
     };
-  }
-  const introspect = operation("/api/tools/introspect");
-  const readSource = operation("/api/views/read");
-  let reads = Promise.resolve();
-  async function sql(query: string, params: unknown[] = []) {
-    /* One query at a time per document, including when the previous query failed. */
-    const args = { query, params: [...params] };
-    const pending = reads.then(() => introspect(args));
-    reads = pending.then(
-      () => {},
-      () => {},
-    );
-    const { rows, columns, error } = await pending;
-    if (!Array.isArray(rows) || !Array.isArray(columns))
-      throw new Error(error || "The host did not return columns and rows.");
-    return rows.map((row) => Object.fromEntries(columns.map((column, i) => [column, row[i]])));
-  }
-  async function sourceValue(source: object) {
-    if ("file" in source || "files" in source) channel.postMessage({ type: "apple-pi:watch", source });
-    const result = await readSource({ source });
-    if ("error" in result) throw new Error(result.error);
-    return result.value;
-  }
-  return {
-    fetch,
-    api,
-    tools: group("tools", tools),
-    controls: group("controls", controls),
-    sql,
-    file: (file: string, as?: string) => sourceValue({ file, as }),
-    files: (files: string, as?: string) => sourceValue({ files, as }),
-    run: (run: string, args: unknown[] = [], input?: unknown) => sourceValue({ run, args, input }),
-    terminal: (terminal = {}) => sourceValue({ terminal }),
   };
 }

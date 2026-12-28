@@ -117,6 +117,8 @@ const sdkTypeLayers = new Set(["browser", "pure"]);
 const filePackages = new Map([
   ["src/private-tls.ts", ["reflect-metadata", "@peculiar/x509"]],
   ["src/sql-regex.ts", ["re2js"]],
+  ["src/apps/worker-runtime.ts", ["quickjs-wasi"]],
+  ["src/apps/metadata.ts", ["parse5"]],
   ["src/apps/offline.ts", ["playwright-core"]],
 ]);
 

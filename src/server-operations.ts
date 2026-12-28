@@ -1,3 +1,4 @@
+import type { AppCaller } from "./apps/fetch.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { callerScope } from "./core/operation-names.ts";
 import type { Host } from "./host.ts";
@@ -14,6 +15,7 @@ interface Call {
   params: string[];
   body: unknown;
   caller: string | null;
+  app?: AppCaller | undefined;
 }
 
 // Do not fire cancellation on the ordinary close event after a successful call.
@@ -90,7 +92,10 @@ export function invokeOperation(host: Host, call: Call, namespace: Namespace) {
   const view = parameter(url, "proposed_by");
   if (view !== undefined) proposal(namespace, view, caller, name, body);
   return connected(response, async (signal) => {
-    const result = await host.call(caller, name, body, signal, acceptsJson(request));
+    // Live page SQL is deliberately observational. Recording a query on
+    // every event would make the dashboard itself part of the activity.
+    const audit = name === "introspect" && !call.app?.runId ? undefined : call.app;
+    const result = await host.call(caller, name, body, signal, acceptsJson(request), audit);
     if (!view || !result.ref) return result;
     // A committed act still needs its provenance even if the client disconnected.
     const link = await host.call(null, "record", { from: result.ref, relation: "proposed-by", to: view });

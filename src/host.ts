@@ -1,3 +1,6 @@
+import { createAppState } from "./apps/state.ts";
+import { createWorkers, type Workers } from "./apps/workers.ts";
+import type { WorkerFetch } from "./apps/worker-fetch.ts";
 import { ideaOperation } from "./idea-operation.ts";
 import { stateOperation } from "./state-operation.ts";
 import { claimOperation } from "./claim-operation.ts";
@@ -418,6 +421,12 @@ export async function createHost({
     viewRevisions.set(id, { id, revision: (viewRevisions.get(id)?.revision ?? 0) + 1 });
     taskViewChanges = undefined;
   }
+  const appState = createAppState(store, (task) => {
+    if (task !== undefined) invalidateViews(task);
+    emitState();
+  });
+  let workers: Workers | undefined;
+  let workerFetch: WorkerFetch;
   const appWatches = new Map<number, ReturnType<typeof watchTree>>();
   const unwatch = (id: number) => {
     appWatches.get(id)?.close();
@@ -433,6 +442,7 @@ export async function createHost({
   }
   function watchApps({ id, dir, status }: ReturnType<Store["task"]>) {
     if (status === "closed") {
+      workers?.removeTask(id);
       unwatch(id);
       retryWatches.delete(id);
       return;
@@ -512,6 +522,8 @@ export async function createHost({
       trustRevision,
       passiveChannel: true,
       appApi,
+      appStateRevision: appState.cursor(),
+      appWorkers: workers?.list() ?? [],
       referenceRules: store.referenceRules(),
       supervisorPaused: paused,
       supervisorRunning: store.supervisorRunning(),
@@ -536,15 +548,13 @@ export async function createHost({
       views: placed([
         ...views
           .list()
-          .flatMap(({ trajectory, path, revision, created, changed }) =>
-            names.has(trajectory)
-              ? [{ trajectory, agent: names.get(trajectory)!, path, revision, created, changed }]
-              : [],
+          .flatMap((view) =>
+            names.has(view.trajectory) ? [{ ...appState.decorate(view), agent: names.get(view.trajectory)! }] : [],
           ),
         ...shared
           .all()
-          .flatMap(({ folder, path, revision, created, changed }) =>
-            folder === "apps" ? [{ trajectory: WORKSPACE, agent: WORKSPACE, path, revision, created, changed }] : [],
+          .flatMap(({ folder, ...view }) =>
+            folder === "apps" ? [{ ...appState.decorate(view), trajectory: WORKSPACE, agent: WORKSPACE }] : [],
           ),
       ]),
       terminals: terminals.list(),
@@ -1280,7 +1290,14 @@ export async function createHost({
   const humanCwd = () => currentSession()?.cwd ?? cwd;
   const human: Caller = { trajectory: null, cwd, position: () => ({ seq: -1, entryId: null, callId: null }) };
 
-  async function call(by: string | null, name: string, params: unknown, signal?: AbortSignal, fullResult = false) {
+  async function call(
+    by: string | null,
+    name: string,
+    params: unknown,
+    signal?: AbortSignal,
+    fullResult = false,
+    app?: Parameters<Store["addScriptCall"]>[4],
+  ) {
     if (closed) throw new Error("The host is stopping; nothing was done.");
     const own: Operation | undefined = [...sharedTools, ...controls].find((candidate) => candidate.name === name);
     if (!own) throw new Error(`No built-in ${name}.`);
@@ -1288,11 +1305,11 @@ export async function createHost({
     const checked = () => validate(own, params);
     if (by === null) return own.run({ ...human, cwd: humanCwd(), fullResult }, checked(), signal);
     const trajectory = acting(by);
-    if (name === "introspect")
+    if (name === "introspect" && !app)
       return own.run({ trajectory, cwd: trajectory.cwd, position: human.position, fullResult }, checked(), signal);
     const seq = await scriptPosition(trajectory);
     signal?.throwIfAborted();
-    const callId = store.addScriptCall(trajectory.id, name, params, seq);
+    const callId = store.addScriptCall(trajectory.id, name, params, seq, app);
     try {
       const result = await own.run(
         {
@@ -2412,6 +2429,7 @@ export async function createHost({
     consultations.suspendAll();
     const live = terminals.list().map((t) => `${t.id} (opened by ${t.opened_by})`);
     mcp.cancel();
+    await workers?.pause();
     await made!.pause();
     await commands.cancelOwned(WORKSPACE, "because the human stopped all work");
     await endMarked(TRAJECTORY_MARKER, WORKSPACE);
@@ -2434,6 +2452,7 @@ export async function createHost({
       resetPatrol();
       login.cancel();
       selectShutdown.abort();
+      await workers?.close();
       store.selectQueries.close();
       await Promise.all([network.connection?.close(), mcp.reset(true)]);
       consultations.close();
@@ -2521,8 +2540,16 @@ export async function createHost({
     throw error;
   }
 
-  return {
+  const host = {
     identity,
+    appState,
+    appApi,
+    get workers() {
+      return workers!;
+    },
+    get workerFetch() {
+      return workerFetch;
+    },
     state,
     review,
     dismissReview(id: number, person: string) {
@@ -2578,8 +2605,12 @@ export async function createHost({
       ...views.list(),
       ...shared.all().flatMap(({ folder, ...view }) => (folder === "apps" ? [{ ...view, trajectory: WORKSPACE }] : [])),
     ],
-    serving: (at: string) => {
+    serving: (at: string, request: WorkerFetch) => {
       url = at;
+      workerFetch = request;
+      workers = createWorkers(host, emitState);
+      watchers.add(workers.reconcile);
+      workers.start();
       const result = made!.serve();
       checkSelects();
       return result;
@@ -2627,4 +2658,5 @@ export async function createHost({
       return () => listeners.delete(listener);
     },
   };
+  return host;
 }

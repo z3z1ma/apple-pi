@@ -148,6 +148,7 @@ export function deleteApp(host: Host, input: unknown) {
   } finally {
     host.refreshApp(trajectory, name);
   }
+  host.workers.remove(path);
   host.trustChanged();
   return { undo, trash };
 }
@@ -191,6 +192,7 @@ export function restoreApp(host: Host, input: unknown) {
     putBack(trash, path, info);
   });
   removeEmpty(dir);
+  host.workers.remove(path);
   host.trustChanged();
   host.refreshApp(trajectory, name);
   return { path };

@@ -1,7 +1,9 @@
 import { endpoints, workspaceClient } from "../../core/api.ts";
 import type { FrameIdentity } from "../../core/page-api.d.ts";
 import type { HostState } from "../api.ts";
-import { frameClient } from "./frame-client.ts";
+import { appClient } from "../../core/app-client.ts";
+import { nonvisualClient } from "../../core/nonvisual-client.ts";
+import { frameFetchClient, sidebarClient, readSidebar } from "./frame-client.ts";
 
 // What every agent-made HTML page gets in its head: the interface tokens as CSS variables, quiet styles for plain
 // elements that any style of the page overrides, and `applePi` over the page's one message channel to the host,
@@ -71,7 +73,7 @@ const script = (
   tools: string,
   controls: string,
   catalog: string,
-) => `window.applePi=(()=>{let n=0,kit;const asked=new Map(),changed=[],parts=[];
+) => `window.applePi=(()=>{let n=0,kit;const asked=new Map(),changed=[],appChanged=[],parts=[];
 const {port1:channel,port2}=new MessageChannel();
 parent.postMessage({type:"apple-pi:connect",nonce:${nonce}},"*",[port2]);
 const post=(m)=>channel.postMessage(m);
@@ -85,6 +87,7 @@ const dark=matchMedia("(prefers-color-scheme: dark)");
 dark.addEventListener("change",()=>{if(meta.content==="light dark")changed.forEach((fn)=>fn())});
 channel.onmessage=({data})=>{if(!data)return;
 if(data.type==="apple-pi:scheme"&&applyTheme(data))changed.forEach((fn)=>fn());
+if(data.type==="apple-pi:app-state")appChanged.forEach((fn)=>fn());
 if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:value"&&asked.has(data.id)){const[ok,no]=asked.get(data.id);asked.delete(data.id);"error"in data?no(new Error(data.error)):ok(data.value)}};
 const render=(node,spec)=>{if(window.applePiKit)return applePiKit.render(node,spec);parts.push([node,spec]);
@@ -109,7 +112,9 @@ const modal=({title,body,footer,wide})=>{
   });
   document.body.append(dialog);dialog.showModal();return dialog;
 };
-return{...(${frameClient.toString()})(channel,${tools},${controls},${workspaceClient.toString()},${catalog}),modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
+const client=(${nonvisualClient.toString()})((${frameFetchClient.toString()})(channel),${tools},${controls},${workspaceClient.toString()},${catalog},${appClient.toString()},appChanged,source=>post({type:"apple-pi:watch",source}));
+const sidebar=(${sidebarClient.toString()})(channel,${readSidebar.toString()});
+return{...client,app:{...client.app,sidebar},modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},
 draft:(text,{refs,to}={})=>post({type:"apple-pi:draft",text,refs,to}),propose:(operation,params,more={})=>ask({type:"apple-pi:propose",operation,params,...more}),

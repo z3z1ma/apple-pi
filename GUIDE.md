@@ -379,6 +379,8 @@ For equations, write LaTeX math directly in Markdown. Use `\(x^2\)` or `$x^2$` i
 
 Open **Apps → App library** to browse [bundled apps](apps/). A host owner can add a copy to the shared home. Review the files, setup steps and any accounts or services involved. Use the library’s removal instructions for a bundled app; deleting its page alone won’t necessarily stop automation.
 
+**Add to navigation** in an app’s header or menu puts it on the far-left bar. You can also drag it there from Apps. Drag to reorder, or use **More** to move, edit or remove shortcuts, hide and reopen built-in destinations, or restore defaults. **Places** expands the labels. Pinning an app keeps it near the top of Apps instead. These navigation choices are personal to this workspace and browser or desktop profile; they don't grant permission or start work.
+
 ### Build a small app
 
 A JSON app describes native components and how they use data. An HTML app can mix those components with its own JavaScript. Both can draw on the host’s records and put the result back into a conversation. Save this as `shared/apps/Blockers.html` inside your profile, then open it from **Apps**. It offers to draft a question about the lowest-numbered blocked task:
@@ -407,6 +409,61 @@ A JSON app describes native components and how they use data. An HTML app can mi
 The page uses `applePi.sql` to read task data and `applePi.render` to draw a native button or a message. It refreshes when the workspace changes. Pressing the button puts a question and a task reference in the composer. **Only you send it.** Keep writes and other side effects out of `onChange`.
 
 The running host writes its component reference and examples to `reference/views.md` and `reference/views/` in the profile. Validate JSON with `apple-pi check-view file.json` (`--inline` for a reply block). Use `apple-pi preview-view file.json new-directory` for an offline preview. HTML is shown as written; check it in a browser. See the [Studio example](examples/studio/) for a larger dashboard.
+
+### Work while the page is closed
+
+A page is interactive. A worker wakes for a job and exits. A [service](#services) stays running. To try a worker, add this to the top of `Blockers.html`:
+
+```html
+<meta name="apple-pi-title" content="Task watch">
+<meta name="apple-pi-icon" content="activity">
+<script type="apple-pi-worker" startup every="5m" manual>
+  const rows = await applePi.sql("SELECT id,title FROM tasks WHERE status='blocked' ORDER BY id")
+  await applePi.app.state.set("blocked", rows)
+  await applePi.app.setBadge({count: rows.length, label: `${rows.length} blocked tasks`})
+</script>
+<p id="saved">Waiting for the worker…</p>
+<script>
+  applePi.app.state.watch("blocked", rows => {
+    if (rows) document.querySelector("#saved").textContent = rows.map(t => t.title).join(", ") || "Nothing blocked"
+  })
+</script>
+```
+
+As a host owner, open **More → Workers** or choose **Worker · Off** on the app. Review the triggers, source and owner. **Enable worker** applies to this revision across the workspace, separately from opening the page. It can run ordinary commands as its owner and start billable work. Dependencies outside the app can change. **Add to navigation**, close the page and check the badge. Try **Run now**. The host needs to be running, but no browser or model session does.
+
+Use one inline worker script, with any combination of these triggers:
+
+| Attribute | When it runs |
+| --- | --- |
+| `startup` | On enable and host startup. |
+| `every="5m"` | Periodically, from `1m` to `30d`. Missed ticks coalesce. |
+| `manual` | **Run now** or `await applePi.worker.run(data)`. Returns `{id}` after enqueue, not completion. |
+| `file="data/input.json"` | File metadata changes, sampled once a second. Relative to the directory containing `apps/`. Transient changes can be missed. |
+| `on='{"state":{"scope":"app","key":"input"}}'` | One local `select` filter with a host-managed cursor. Also supports `observation`, `link`, `task_result` and `run_completion`, e.g. `on='{"run_completion":{"outcome":"failure"}}'`. |
+
+The script receives `event` with `id`, `type` and optional `data`. Use `applePi.worker.status()` for recent runs. Await all work. Each invocation gets fresh JavaScript, not Node or a hidden browser. Use the same nonvisual APIs as the page, including `applePi.run` for ordinary programs. No timers, DOM or open-ended response streams. See `reference/views/html.md` for limits. Each app runs one job at a time, up to four apps at once. Runs have a ten-minute deadline; more than 60 starts in 15 minutes pauses the worker.
+
+**Pause** interrupts active work and keeps the queue. **Stop** cancels active and queued work without turning off future triggers. **Disable** does both and removes permission. **Stop all** pauses workers. Queued jobs survive a restart, but an interrupted invocation isn't retried automatically. Check the external result before repeating an action. Stopping a worker doesn't undo writes, stop an independent agent or close a terminal. Editing or removing the app invalidates its worker. A new revision needs a new review.
+
+### Keep state and publish a sidebar
+
+`await applePi.app.identity()` returns the host's `appId`, path, revision and optional task. The same filename in the same home keeps its identity across edits and even removal and reinstallation. A rename or different home is a new identity. Shared app data is **workspace history**, not a place for credentials. A new revision can read previous data. Don't use an old app's filename if you want a fresh start.
+
+`applePi.app.state` uses the transactional state ledger. `get(key)` returns `undefined` for absence; `read(key)` also gives the revision. Use `set(key, value, expected)` or `remove(key, expected)` for a guarded change, `null` for expected absence, or omit the guard. `transaction([{key, value, expected}, …])` checks all guards together. A mismatch throws with status 409. `watch` delivers the initial value and subsequent changes; call its return value to unsubscribe. Use `setBadge(null)` on `applePi.app` to clear a badge.
+
+For optional navigation, give the host text and counts, not shell HTML. Call again to replace the list, or call the returned function to remove it. Keep controls in the page when the persistent sidebar isn't visible:
+
+```js
+const clear = applePi.app.sidebar({
+  selected: "inbox",
+  sections: [{title: "Queues", items: [
+    {id: "inbox", label: "Inbox", count: 4}, {id: "done", label: "Reviewed"}
+  ]}]
+}, id => showQueue(id), visible => { tabs.hidden = visible })
+```
+
+See [GitHub Reviews](apps/github-reviews/) for a working example with a sample queue. To update an old service-based copy, [stop its service before removing it](apps/github-reviews/#pause-update-or-remove); installing the new page doesn't migrate the old queue or grant background access.
 
 ### Go from a commit to a conversation
 

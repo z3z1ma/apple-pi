@@ -111,7 +111,11 @@ import {
   Mark,
   PinGlyph,
 } from "./marks.tsx";
-import { openPlace } from "./apps.tsx";
+import { goToView } from "./apps.tsx";
+import { SidebarList, useAppSidebar } from "./app-sidebar.tsx";
+import { NavigationBar } from "./navigation-bar.tsx";
+import { type Native, workspaceKey, useNavigation } from "./navigation-model.ts";
+import { type DestinationSpec, useAppDestinations, directDestination } from "./navigation.tsx";
 import { PlacesNav, RailPlaceLibrary } from "./places.tsx";
 import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
@@ -1983,50 +1987,6 @@ function CommandRows({
   );
 }
 
-function Destination({
-  drag,
-  title,
-  path,
-  current,
-  id,
-  children,
-}: {
-  drag: DragProps;
-  title: string;
-  path: string;
-  current: boolean;
-  id?: string;
-  children: ReactNode;
-}) {
-  const menu = useRef<HTMLDivElement>(null);
-  const split = () => openSplit(path);
-  return (
-    <div className="destination" data-route={title}>
-      <button
-        className="row go"
-        {...drag}
-        data-place={id}
-        title={title}
-        aria-current={current}
-        aria-keyshortcuts="Shift+Enter"
-        aria-description="Shift-click or press Shift + Enter to open in split."
-        onClick={visit(path)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          showMenu(menu.current!, event.currentTarget, { x: event.clientX, y: event.clientY });
-        }}
-      >
-        {children}
-      </button>
-      <RailMenu menu={menu} label={`Actions for ${title}`}>
-        <button role="menuitem" onClick={() => (menu.current!.hidePopover(), split())}>
-          <span>Open in split</span> <small aria-hidden="true">Shift-click</small>
-        </button>
-      </RailMenu>
-    </div>
-  );
-}
-
 function nucleusPath(state: HostState | undefined, place: Place) {
   return place.view === "trajectory" && state?.trajectories.some((t) => t.name === place.name)
     ? paths.nucleus(place.name)
@@ -2084,7 +2044,6 @@ function Navigation({
   unread: number;
   model: RailModel | null;
 }) {
-  const shortcuts = useRailShortcuts(place, model, unread);
   const count = useContext(CatchUpSummary)?.count;
   const root = projectDestination(useViewRoot());
   const mapPath = nucleusPath(state, place);
@@ -2106,204 +2065,129 @@ function Navigation({
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [place.view]);
-  const nav = useRailList(
-    "navigation",
-    [
-      "nucleus",
-      "tasks",
-      "time",
-      "catchUp",
-      "decisions",
-      "supervisor",
-      "codebase",
-      "changes",
-      "ideas",
-      "canvas",
-      "terminals",
-      "browsers",
-      "split",
-    ] as const,
-    (id) => id,
-  );
-  const links = {
-    nucleus: (
-      <Destination
-        drag={nav.drag("nucleus", mapPath)}
-        title="Nucleus"
-        path={mapPath}
-        current={place.view === "nucleus"}
-      >
+  const space = state ? workspaceKey(state) : "";
+  const nav = useNavigation(space);
+  const { destinations, active } = useAppDestinations(state, nav.apps, goToView);
+  const shortcuts = useRailShortcuts(place, model, unread, active);
+  const links: Record<Native, DestinationSpec | false> = {
+    nucleus: {
+      title: "Nucleus",
+      path: mapPath,
+      current: place.view === "nucleus",
+      icon: (
         <svg viewBox="0 0 18 18">
           <path d="M3 12A7.4 7.4 0 0 1 12 2m3 4A7.4 7.4 0 0 1 6 16" />
           <circle cx="9" cy="9" r="2.4" />
           <circle cx="14.5" cy="3.5" r="1.8" />
           <circle cx="3.5" cy="14.5" r="1.8" />
         </svg>
-        <span className="rail-label">Nucleus</span>
-      </Destination>
-    ),
-    catchUp: (
-      <Destination
-        drag={nav.drag("catchUp", paths.catchUp)}
-        title="Catch up"
-        path={paths.catchUp}
-        current={place.view === "catchUp"}
-      >
-        <CatchUpGlyph />
-        <span className="rail-label">Catch up</span>
-        <PlaceBadge count={count} label="unread results" />
-      </Destination>
-    ),
-    time: (
-      <Destination
-        drag={nav.drag("time", paths.timeline())}
-        title="Time"
-        path={paths.timeline()}
-        current={place.view === "timeline"}
-      >
-        <TimeGlyph />
-        <span className="rail-label">Time</span>
-      </Destination>
-    ),
-    tasks: (
-      <Destination
-        drag={nav.drag("tasks", paths.tasks)}
-        title="Tasks"
-        path={paths.tasks}
-        current={place.view === "tasks" || place.view === "task"}
-        id="tasks"
-      >
+      ),
+    },
+    catchUp: {
+      title: "Catch up",
+      path: paths.catchUp,
+      current: place.view === "catchUp",
+      icon: <CatchUpGlyph />,
+      badge: <PlaceBadge count={count} label="unread results" />,
+    },
+    time: {
+      title: "Time",
+      path: paths.timeline(),
+      current: place.view === "timeline",
+      icon: <TimeGlyph />,
+    },
+    tasks: {
+      title: "Tasks",
+      path: paths.tasks,
+      current: !active && ["task", "tasks"].includes(place.view),
+      icon: (
         <svg viewBox="0 0 18 18">
           <path d="M9 4h7M9 9h7M9 14h7M2 4l1 1 3-3M2 9l1 1 3-3M2 14l1 1 3-3" />
         </svg>
-        <span className="rail-label">Tasks</span>
-        {state && <TaskBadge state={state} />}
-      </Destination>
-    ),
-    decisions: (
-      <Destination
-        drag={nav.drag("decisions", paths.decisions)}
-        title="Decisions"
-        path={paths.decisions}
-        current={place.view === "decisions"}
-      >
-        <DecisionsGlyph />
-        <span className="rail-label">Decisions</span>
-        <PlaceBadge count={openDecisionCount(state)} label="open decisions" />
-      </Destination>
-    ),
-    supervisor: localOwner() && (
-      <Destination
-        drag={nav.drag("supervisor", paths.supervisor())}
-        title="Supervisor"
-        path={paths.supervisor()}
-        current={place.view === "supervisor"}
-      >
-        <SupervisorGlyph />
-        <span className="rail-label">Supervisor</span>
-        <SupervisorDot state={state} />
-      </Destination>
-    ),
-    codebase: (
-      <Destination
-        drag={nav.drag("codebase", projectPath(paths.codebase, root))}
-        title="Codebase"
-        path={projectPath(paths.codebase, root)}
-        current={place.view === "codebase"}
-        id="codebase"
-      >
+      ),
+      badge: state && <TaskBadge state={state} />,
+    },
+    decisions: {
+      title: "Decisions",
+      path: paths.decisions,
+      current: place.view === "decisions",
+      icon: <DecisionsGlyph />,
+      badge: <PlaceBadge count={openDecisionCount(state)} label="open decisions" />,
+    },
+    supervisor: localOwner() && {
+      title: "Supervisor",
+      path: paths.supervisor(),
+      current: place.view === "supervisor",
+      icon: <SupervisorGlyph />,
+      badge: <SupervisorDot state={state} />,
+    },
+    codebase: {
+      title: "Codebase",
+      path: projectPath(paths.codebase, root),
+      current: place.view === "codebase",
+      icon: (
         <svg viewBox="0 0 18 18">
           <path d="M3 9V3q0-1.5 1.5-1.5H11L15 6v9q0 1.5-1.5 1.5H12M10 2v5h5M4 11l-2.5 2.5L4 16m3-5 2.5 2.5L7 16" />
         </svg>
-        <span className="rail-label">Codebase</span>
-        <SessionCount />
-      </Destination>
-    ),
-    changes: (
-      <Destination
-        drag={nav.drag("changes", projectPath(paths.changes, root))}
-        title="Git changes"
-        path={projectPath(paths.changes, root)}
-        current={place.view === "changes"}
-      >
-        <GitGlyph />
-        <span className="rail-label">Git changes</span>
-      </Destination>
-    ),
-    ideas: localOwner() && (
-      <Destination
-        drag={nav.drag("ideas", paths.ideas())}
-        title="Ideas"
-        path={paths.ideas()}
-        current={place.view === "ideas"}
-      >
-        <IdeasGlyph />
-        <span className="rail-label">Ideas</span>
-      </Destination>
-    ),
-    canvas: (
-      <Destination
-        drag={nav.drag("canvas", paths.canvas())}
-        title="Canvas"
-        path={paths.canvas()}
-        current={place.view === "canvas"}
-      >
-        <CanvasGlyph />
-        <span className="rail-label">Canvas</span>
-        <AvailableSessions canvas />
-      </Destination>
-    ),
-    terminals: (
-      <Destination
-        drag={nav.drag("terminals", paths.terminals)}
-        title="Terminals"
-        path={paths.terminals}
-        current={place.view === "terminal" || place.view === "terminals"}
-      >
+      ),
+      badge: <SessionCount />,
+    },
+    changes: {
+      title: "Git changes",
+      path: projectPath(paths.changes, root),
+      current: place.view === "changes",
+      icon: <GitGlyph />,
+    },
+    ideas: localOwner() && {
+      title: "Ideas",
+      path: paths.ideas(),
+      current: place.view === "ideas",
+      icon: <IdeasGlyph />,
+    },
+    canvas: {
+      title: "Canvas",
+      path: paths.canvas(),
+      current: place.view === "canvas",
+      icon: <CanvasGlyph />,
+      badge: <AvailableSessions canvas />,
+    },
+    terminals: {
+      title: "Terminals",
+      path: paths.terminals,
+      current: ["terminal", "terminals"].includes(place.view),
+      icon: (
         <svg viewBox="0 0 18 18">
           <rect x="1.5" y="3" width="15" height="12" rx="2" />
           <path d="m4.5 6.5 2.5 2.5-2.5 2.5m4.5 0h4" />
         </svg>
-        <span className="rail-label">Terminals</span>
-      </Destination>
-    ),
-    browsers: (
-      <Destination
-        drag={nav.drag("browsers", paths.browsers)}
-        title="Browsers"
-        path={paths.browsers}
-        current={place.view === "browser" || place.view === "browsers"}
-      >
+      ),
+    },
+    browsers: {
+      title: "Browsers",
+      path: paths.browsers,
+      current: ["browser", "browsers"].includes(place.view),
+      icon: (
         <svg viewBox="0 0 18 18">
           <circle cx="9" cy="9" r="7.5" />
           <ellipse cx="9" cy="9" rx="3.5" ry="7.5" />
           <path d="M2 9h14" />
         </svg>
-        <span className="rail-label">Browsers</span>
-      </Destination>
-    ),
-    split: (
-      <button {...nav.drag("split")} className="row go" title="Split right" onClick={chooseSplit}>
+      ),
+    },
+    ...shortcuts.places,
+  };
+  for (const [key, value] of Object.entries(links)) if (value) destinations.set(key, value);
+  return (
+    <section className="go-to" aria-label="Go to">
+      <NavigationBar space={space} nav={nav} destinations={destinations} />
+      {shortcuts.add}
+      <button className="row go" title="Split right" onClick={chooseSplit}>
         <svg viewBox="0 0 18 18">
           <rect x="2" y="2" width="14" height="14" rx="2" />
           <path d="M9 2v14" />
         </svg>
         <span className="rail-label">Split right</span>
       </button>
-    ),
-  };
-  return (
-    <section className="go-to" aria-label="Go to">
-      {links.nucleus}
-      {shortcuts.agents}
-      {nav.rows
-        .filter((id) => id !== "nucleus" && id !== "split")
-        .map((id) => (
-          <Fragment key={id}>{links[id]}</Fragment>
-        ))}
-      {shortcuts.apps}
-      {shortcuts.add}
-      {links.split}
       <DesktopUpdate />
       {shortcuts.settings}
     </section>
@@ -2346,7 +2230,7 @@ function appDestination(last: Place | undefined, views: HostState["views"]) {
 }
 
 // Remember selections in this window, including visits via links and Back.
-function useRailShortcuts(place: Place, model: RailModel | null, unread: number) {
+function useRailShortcuts(place: Place, model: RailModel | null, unread: number, active: boolean) {
   const state = model?.state;
   const suggested = useViewRoot();
   const agents = useSection("agents");
@@ -2374,7 +2258,8 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number)
   function visitApps() {
     openRail();
     const target = appDestination(lastApp.current, state?.views ?? []);
-    if (target && paths.place(target.agent, target.path) !== location.pathname) openPlace(target.agent, target.path);
+    if (target) goToView(`${paths.place(target.agent, target.path)}?browse=1`);
+    else document.getElementById("places-more")?.showPopover();
   }
   return {
     add: (
@@ -2399,44 +2284,32 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number)
         </button>
       </div>
     ),
-    agents: (
-      <div className="rail-jump">
-        {" "}
-        <button
-          className="row go browse-agents"
-          title="Agents"
-          aria-label="Agents"
-          aria-description={unread ? `${unread} unread messages` : undefined}
-          aria-current={current === "agents"}
-          onClick={visitAgents}
-        >
+    places: {
+      agents: {
+        title: "Agents",
+        current: current === "agents",
+        open: visitAgents,
+        description: unread ? `${unread} unread messages` : undefined,
+        icon: (
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M3 3.5h9v8H7L3 14zm12 4h2V17l-4-2H9" />
           </svg>
-          <PlaceBadge count={unread} label="unread messages" />
-        </button>
-      </div>
-    ),
-    apps: (
-      <div className="rail-jump">
-        {" "}
-        {state && (state.views.length > 0 || viewer()?.person.role === "owner") && (
-          <button
-            className="row go browse-apps"
-            title="Apps"
-            aria-label="Apps"
-            aria-current={current === "place"}
-            popoverTarget={state.views.length ? undefined : "places-more"}
-            onClick={state.views.length ? visitApps : undefined}
-          >
+        ),
+        badge: <PlaceBadge count={unread} label="unread messages" />,
+      },
+      apps: !!state &&
+        (state.views.length > 0 || viewer()?.person.role === "owner") && {
+          title: "Apps",
+          current: !active && current === "place",
+          open: visitApps,
+          icon: (
             <svg viewBox="0 0 18 18">
               <rect x="2" y="2" width="14" height="14" rx="2" />
               <path d="M2 7h14M8 7v9M11 13v-1m2 1v-3" />
             </svg>
-          </button>
-        )}
-      </div>
-    ),
+          ),
+        },
+    },
   };
 }
 
@@ -2534,9 +2407,18 @@ function PlacesSpine({ children }: { children: ReactNode }) {
     </div>
   );
 }
+function useNavigator(place: Place, state: HostState | undefined) {
+  const offered = useAppSidebar();
+  const sidebar =
+    (place.view === "place" || place.view === "task") &&
+    new URLSearchParams(location.search).get("browse") !== "1" &&
+    offered;
+  const panel = sidebar ? "app" : directDestination(place, state) ? undefined : defaultNavigator(place.view);
+  return { sidebar, panel };
+}
 function RailDrawer({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
   const sections = useSections(place.view);
-  const panel = defaultNavigator(place.view);
+  const { sidebar, panel } = useNavigator(place, state);
   const active = compact ? undefined : panel;
   const unread = useUnreadMessages(model);
   const navigation = <Navigation model={model} state={state} place={place} unread={unread} />;
@@ -2555,7 +2437,7 @@ function RailDrawer({ compact, state, place, needs, model, filter, setFilter, se
           {compact && panel && <RailToggle compact />}
         </PlacesSpine>
         <div className="rail-scroll" data-custom={active === "agents" || undefined}>
-          {!compact && <ContextSlot place={place} />}
+          {!compact && (sidebar ? <SidebarList sidebar={sidebar} /> : <ContextSlot place={place} />)}
           <Sections.Provider value={sections}>
             {sections.rows.map((id) => (
               <Fragment key={id}>{content[id]}</Fragment>

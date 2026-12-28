@@ -25,15 +25,15 @@ export const catalog = {
   },
   "github-reviews": {
     name: "GitHub Reviews",
-    kind: "Review · Optional service",
+    kind: "Review · Worker",
     purpose:
       "Find pull requests that need another look. Read diffs and discussion together, then ask an agent for a second pass.",
     details:
-      "Try sample PRs or connect gh on this host. Details can share private code and discussion. Agents you ask to review post findings by default. You can choose comments yourself or ask for a read-only review.",
+      "Enable the worker to try sample PRs or connect gh for one read or ongoing sync. Details can share private code and discussion. Agents you ask to review post findings by default. You can choose comments yourself or ask for a read-only review.",
     file: "Reviews.html",
-    support: ["desk.mjs", "setup.mjs"],
+    support: [],
     example: "Review queue with a changed pull request selected",
-    stop: "Move shared/services/github-reviews outside services. Check Commands for polling to end before moving shared/github-reviews/.active aside. Review agents run independently.",
+    stop: "For old service installs, move shared/services/github-reviews outside services. Check Commands for polling to end before moving shared/github-reviews/.active aside. Review agents run independently.",
   },
   "data-diff": {
     name: "Data diff",

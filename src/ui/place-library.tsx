@@ -1,3 +1,6 @@
+import { AppWorkersButton } from "./app-workers.tsx";
+import { appTitle, AppGlyph, AppBadge } from "./navigation.tsx";
+import { workspaceKey, navigationDrop } from "./navigation-model.ts";
 // The rail and the title switcher browse the same host listing, without opening any files.
 import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { AppLibraryButton } from "./app-library.tsx";
@@ -27,7 +30,8 @@ export function matching(rows: Place[], query: string) {
   const words = query.trim().toLowerCase().split(/\s+/);
   if (!words[0]) return rows;
   return rows.filter((v) => {
-    const haystack = `${viewTitle(v.path)} ${ownerLabel(v)} ${v.agent} ${v.path} ${v.revision}`.toLowerCase();
+    const haystack =
+      `${appTitle(v)} ${viewTitle(v.path)} ${ownerLabel(v)} ${v.agent} ${v.path} ${v.revision}`.toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
 }
@@ -141,7 +145,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
     if (!v) return;
     close();
     if (split) openSplit(address(v));
-    else if (!here(v)) open(v.agent, v.path);
+    else if (!here(v) || new URLSearchParams(location.search).has("browse")) open(v.agent, v.path);
     else document.querySelector<HTMLElement>("#drawer:popover-open")?.hidePopover();
   }
   function source(v: Place, library: boolean, saved: string | undefined) {
@@ -155,7 +159,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
   }
   function link(v: Place, library = false) {
     const saved = trust.saved(v);
-    const title = viewTitle(v.path);
+    const title = appTitle(v);
     const toggle = () => pin(v);
     const pinLabel = v.pinned ? "Unpin" : "Pin";
     function actions(event: MouseEvent<HTMLElement>) {
@@ -184,7 +188,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
           keepLibrary: true,
           run: () => setRemoving({ view: v, row }),
         });
-      menu.view(event, v.path, v.revision, () => visit(v), extra);
+      menu.view(event, v, () => visit(v), extra);
     }
     return (
       <div
@@ -196,7 +200,11 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
       >
         <a
           className="place"
-          {...(v.pinned ? pinned : recent).drag(v, address(v))}
+          {...(v.pinned ? pinned : recent).drag(
+            v,
+            address(v),
+            state && v.appId ? navigationDrop(workspaceKey(state), v.appId, {}) : undefined,
+          )}
           href={workspaceHref(address(v))}
           title={`${title} · ${ownerLabel(v)} · ${formatLabel(v)}\nChanged ${fullTime(v.changed)}\nCreated ${fullTime(v.created)}\n${v.path} · ${short(v.revision)}`}
           aria-current={here(v) ? "page" : undefined}
@@ -208,10 +216,9 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
           }}
         >
           <span className="place-name rail-label">{title}</span>
-          <svg className="rail-symbol" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2.5 3h11v10h-11zM2.5 6h11m-7 0v7" />
-          </svg>
+          <AppGlyph className="rail-symbol" icon={v.icon} />
           {source(v, library, saved)}
+          <AppBadge badge={v.badge} />
           {(!v.pinned || library) && <When at={v.changed} />}
         </a>
         {library && (
@@ -271,7 +278,7 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
 }
 
 function sortRows(rows: Place[], order: string) {
-  if (order === "name") rows.sort((a, b) => viewTitle(a.path).localeCompare(viewTitle(b.path)));
+  if (order === "name") rows.sort((a, b) => appTitle(a).localeCompare(appTitle(b)));
   if (order === "changed") rows.sort((a, b) => Date.parse(b.changed) - Date.parse(a.changed));
   if (order === "owner") rows.sort((a, b) => ownerLabel(a).localeCompare(ownerLabel(b)));
 }
@@ -349,6 +356,7 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
       </div>
       <div className="places-footer">
         <AppLibraryButton open={openApp} />
+        <AppWorkersButton />
         {!!all.length && <span className="places-hints fact-line">↑↓ Move · Enter Open · ⇧↵ Split · P Pin</span>}
         {session()?.person.role === "owner" && (
           <button className="btn small" onClick={() => setDeleted(true)}>

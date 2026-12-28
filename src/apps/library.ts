@@ -194,6 +194,7 @@ export async function changeApp(host: Host, body: unknown, signal: AbortSignal) 
       if (request.action === "add") add(host, app);
       else remove(host, app);
     } finally {
+      host.workers.remove(app.path);
       host.trustChanged();
       host.refreshApp(WORKSPACE, app.entry.file);
     }

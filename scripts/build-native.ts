@@ -46,6 +46,8 @@ try {
   file("core/page-api.d.ts", join(root, "src/core/page-api.d.ts"));
   file("core/api-results.d.ts", join(root, "src/core/api-results.d.ts"));
   file("core/tool-results.d.ts", join(root, "src/core/tool-results.d.ts"));
+  for (const asset of ["quickjs.wasm", "url.so", "encoding.so", "headers.so"])
+    file(`quickjs/${asset}`, require.resolve(`quickjs-wasi/${asset}`));
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
   for (const name of ["example.json", "live.json"]) file(`apps/${name}`, join(root, "src/apps", name));
@@ -91,6 +93,7 @@ globalThis.applePiNativeAssets = assets;
 const command = process.argv[2];
 if (command === "__browser") await import("../../src/browser-agent-cli.ts");
 else if (command === "__network") (await import("../../src/network-engine.ts")).runNetworkEngine();
+else if (command === "__app_worker") (await import("../../src/apps/worker-runtime.ts")).runAppWorker();
 else if (command === "__writer") (await import("../../src/writer.ts")).runWriter(process.argv[3], process.argv[4]);
 else if (command === "__reader") (await import("../../src/reader.ts")).runReader(process.argv[3]);
 else await (await import("../../src/cli.ts")).cli(() => ${JSON.stringify(version)}, async () => {

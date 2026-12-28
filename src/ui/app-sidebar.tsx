@@ -1,0 +1,100 @@
+import { createContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { revealMain } from "./route.ts";
+import { useDesktopRail, RailToggle } from "./layout.tsx";
+import { readSidebar } from "./views/frame-client.ts";
+import type { AppSidebar } from "../core/page-api.d.ts";
+import "./app-sidebar.css";
+
+// Only the main, named app page has a slot. A preview or the same app in a
+// second pane cannot publish to it, even when it knows the path and revision.
+export const AppSidebarHost = createContext<string | null>(null);
+type Sidebar = {
+  title: string;
+  list: AppSidebar;
+  select: (id: string) => void;
+  visibility: (visible: boolean) => void;
+};
+let current: Sidebar | undefined;
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+export function useAppSidebar() {
+  return useSyncExternalStore(subscribe, () => current);
+}
+
+export function connectSidebar(title: string, tell: (message: unknown) => void) {
+  let mine: Sidebar | undefined;
+  const visibility = (visible: boolean) => tell({ type: "apple-pi:sidebar-visible", visible });
+  return (spec: AppSidebar | null, generation?: number) => {
+    const list = spec && readSidebar(spec);
+    if (spec !== null && (!list || !Number.isSafeInteger(generation))) return;
+    if (list?.sections.length) {
+      mine = { title, list, visibility, select: (id) => tell({ type: "apple-pi:select", generation, id }) };
+    } else {
+      if (!mine || current !== mine) return;
+      mine = undefined;
+    }
+    current = mine;
+    listeners.forEach((listener) => listener());
+  };
+}
+
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+export function SidebarList({ sidebar }: { sidebar: Sidebar }) {
+  const desktop = useDesktopRail();
+  const { title, list, select, visibility } = sidebar;
+  const menu = useRef<HTMLElement>(null);
+  // A phone drawer is transient, not a replacement for navigation in the page.
+  useLayoutEffect(() => {
+    if (!desktop) return;
+    const observer = new ResizeObserver(([entry]) =>
+      visibility(!!entry?.contentRect.width && !!entry.contentRect.height),
+    );
+    observer.observe(menu.current!);
+    return () => {
+      observer.disconnect();
+      visibility(false);
+    };
+  }, [desktop, visibility]);
+  function choose(id: string) {
+    revealMain();
+    document.querySelector<HTMLElement>("#drawer:popover-open")?.hidePopover();
+    select(id);
+  }
+  return (
+    <nav ref={menu} className="app-sidebar" aria-label={title}>
+      <h2 className="sec-h places-heading">
+        <bdi title={title}>{title}</bdi>
+        {desktop && <RailToggle compact={false} />}
+      </h2>
+      {list.sections.map((section, i) => (
+        <section key={i}>
+          {section.title && (
+            <h3 title={section.title}>
+              <bdi>{section.title}</bdi>
+            </h3>
+          )}
+          {section.items.map(({ id, label, count }) => (
+            <button
+              key={id}
+              type="button"
+              className="row"
+              aria-current={list.selected === id}
+              title={label}
+              aria-label={count === undefined ? undefined : `${label} · ${count}`}
+              onClick={() => choose(id)}
+            >
+              <bdi>{label}</bdi>
+              {count !== undefined && (
+                <span title={String(count)}>{count >= 100_000 ? compact.format(count) : count}</span>
+              )}
+            </button>
+          ))}
+        </section>
+      ))}
+    </nav>
+  );
+}

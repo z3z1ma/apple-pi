@@ -92,6 +92,7 @@ function entries(input: Input) {
 
 export function stateOperation(store: Store, changed: () => void) {
   function write(caller: Caller, scope: string, input: Input) {
+    if (scope.startsWith("app:")) throw new Error("Only that app can write its state. Use applePi.app.state.");
     const result = store.transactState(
       scope,
       entries(input).map((entry) =>
@@ -142,7 +143,7 @@ export function stateOperation(store: Store, changed: () => void) {
   return defineOperation({
     name: "state",
     description:
-      "Shared JSON in scope workspace, task:<id> or agent:<local UUID>. List all or slash prefix; read key, set value (including null) or remove:true. Read exact state:scope/key@N via ref alone. refs cite inputs (pin state values). expected: revision (null=absent) or array of state:scope/key@N, state:scope/key@absent or decision:N@R pins. Atomic transaction: unique keys, writes or guards. Identical writes coalesce. snapshot:true or at:cursor returns states and global cursor; watch deletions too via select state.after.",
+      "Shared JSON in scope workspace, task:<id> agent:<local UUID> or read-only app:<appId>. List all or slash prefix; read key, set value (including null) or remove:true. Read exact state:scope/key@N via ref alone. refs cite inputs (pin state values). expected: revision (null=absent) or array of state:scope/key@N, state:scope/key@absent or decision:N@R pins. Atomic transaction: unique keys, writes or guards. Identical writes coalesce. snapshot:true or at:cursor returns states and global cursor; watch deletions too via select state.after.",
     parameters,
     prepareArguments(input) {
       if (!Value.Check(guards, input))

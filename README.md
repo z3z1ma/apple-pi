@@ -269,7 +269,7 @@ And here’s the photograph Glass was after. On a separate host we saved measure
 
 Between those two builds the library UI shrank. The catalog more than tripled in size. Click **Draft question** on that row and the composer gets both exact revisions and the paths to the two values. You can ask, “What moved from one file to the other? How much of this has to load before I open the library?” Even if a third build finishes while you’re typing, the question is still about the two you saw.
 
-Our built-in interfaces call APIs on the Apple Pi host. So can an app you ask for this afternoon. That’s the design ambition: you should be able to tell which tool was made for your particular problem, but you shouldn’t have to guess which one can talk to the rest of the workspace.
+**Apple Pi is a programmable environment, not a fixed collection of screens.** The built-in interfaces and an app you ask for this afternoon share the same workspace APIs. An app can last for one conversation, stay with a project or become part of how you work every day.
 
 An agent can describe a view in JSON using Apple Pi’s own components, write HTML and JavaScript, or mix the two. `applePi.render` puts native widgets inside a custom interface. `applePi.tools.spawn` starts an agent. `applePi.api` uses the same workspace reads as the native interface. `applePi.controls` calls host controls and `applePi.fetch` handles raw HTTP. `applePi.sql` queries the workspace. `applePi.run` calls an ordinary program with the full `apple-pi` CLI on its path. Put the file in `apps/` in a task, an agent’s directory or the shared home.
 
@@ -277,9 +277,15 @@ An agent can describe a view in JSON using Apple Pi’s own components, write HT
 
 ### What does the app do when nobody has it open?
 
-Consider a list of pull requests that need your attention. You could refresh the list when you open it. You could leave a service collecting changes so the list is ready when you arrive. [GitHub Reviews](apps/github-reviews/) can do either. Open a diff, follow a thread back to the line it’s about, or start a review. **Review & comment** lets the agent post findings on GitHub directly. You can also pick which comments to post or request a read-only review.
+[![A customized Apple Pi workspace: Reviews and Build watch among the built-ins, review queues in the sidebar and a pull request open beside them](media/installed-apps.png)](media/installed-apps.png)
 
-Or you could give the service to an agent.
+*An example workspace with sample data. Look at the first column. We put two apps between Agents and Tasks and hid six built-ins. Reviews has two requests for us. Build watch, a small app we made for this example, has four results.*
+
+[GitHub Reviews](apps/github-reviews/) is [one HTML file](apps/github-reviews/Reviews.html). The page presents the pull requests. The sidebar lets you switch queues and repositories. A **worker** can check GitHub every five minutes on the host, save the queue and change the number on the icon. You can quit the browser. Come back on another device and the queue is there.
+
+Click **Reviews** to go straight to that desk. Open a diff, follow a thread back to the line it’s about, or start a review. **Review & comment** lets the agent post findings on GitHub directly. You can also pick which comments to post or request a read-only review.
+
+For continuous work, you can also give a **service** to an agent.
 
 In [Activity Factory](apps/activity-factory/), a collector can wake Triage when something comes in. Triage might dismiss a routine notification but pass two apparently unrelated requests to Coordinator. Coordinator can put a question in front of you. You can inspect both agents’ work, answer in Apple Pi or stop the team.
 
@@ -287,7 +293,7 @@ Where’s the code that knows how to set up a team like that? In [the app’s ow
 
 Open **Apps → App library** to [browse the collection](apps/). Try [**API Explorer**](apps/api-explorer/) to run a workspace read and copy the working JavaScript. [**Second opinion**](apps/second-opinion/) gives two readers the same brief and brings their findings back together. The readers come and go. The brief, the passages they cited and your notes are still there when you reopen the app. You can read the files, change them or ask an agent to build something else entirely.
 
-Review what you open. Commands can run with the app owner’s permissions; services and agents can keep working and incur costs after you close a page.
+Try **Add to navigation** on an app, or drag it onto the far-left bar. **More** lets you edit a shortcut, find hidden destinations or restore the defaults. [Workers](GUIDE.md#work-while-the-page-is-closed) require separate approval for each revision. Inspect or disable them from **More → Workers** without opening a page. Review what you enable: commands have the app owner’s permissions and agents can incur costs while you’re away.
 
 ## What if the most useful answer is the dissent?
 

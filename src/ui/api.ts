@@ -1,3 +1,4 @@
+import type { AppMetadata, WorkerTarget, WorkerResult, WorkerAction } from "../core/page-api.d.ts";
 import type { ApiResults } from "../core/api-results.d.ts";
 import { createApi } from "../core/api.ts";
 import { operationPath } from "../core/operation-names.ts";
@@ -75,7 +76,7 @@ export type TaskLinks = ReturnType<Store["taskLinks"]>;
 export type ScriptCall = ReturnType<Store["scriptCalls"]>[number];
 export type Mentions = ReturnType<Store["mentions"]>;
 export type CommandRecord = ReturnType<Store["commands"]>[number];
-export type App = { name: string; path: string; revision: string };
+export type App = AppMetadata & { name: string; path: string; revision: string };
 export type TaskSummary = ReturnType<typeof import("../apps/files.ts").taskSummary>;
 export type TaskFiles = Awaited<ReturnType<typeof import("../apps/files.ts").taskFiles>>;
 export type MessageRecord = NonNullable<ReturnType<Store["message"]>>;
@@ -698,6 +699,12 @@ export const changeApp = (input: AppChange) =>
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
+  });
+export const appWorker = ({ appId, path, revision, task }: WorkerTarget, action: WorkerAction) =>
+  get<WorkerResult>("/api/apps/worker", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ appId, path, revision, task, action }),
   });
 export type AppEdit = import("../apps/improve.ts").AppEdit;
 export const editApp = (view: AppEdit["view"], action: AppEdit["action"]) =>

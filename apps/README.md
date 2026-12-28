@@ -16,13 +16,15 @@ _Activity Factory sample preview in the App library. No agents are running for t
 | Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
 | Build an app with workspace data | [API Explorer](api-explorer/): find a read, try it with parameters and copy the exact JavaScript into your app. |
 
-**Add to Apps** copies a page to `shared/apps/` and any supporting scripts to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. Activity Factory and GitHub Reviews need Node.js 26+ on the host PATH. Second opinion, Data diff and API Explorer are single HTML files. GitHub connections use the host's authenticated `gh`.
+**Add to Apps** copies a page to `shared/apps/` and any supporting scripts to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. Activity Factory needs Node.js 26+ on the host PATH. The other four apps are single HTML files. GitHub Reviews uses Node.js for live details, not for the demo. GitHub connections use the host's authenticated `gh`.
 
-Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges. Closing a page doesn't stop agents or services.
+Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges. Closing a page doesn't stop workers, agents or services.
+
+**Add to navigation** gives the app its own destination. Pinning only changes its place in Apps. Open **More → Workers** to review the background code and enable an exact revision. GitHub Reviews can then maintain a queue and a badge without keeping a page open.
 
 ## Stop, change or remove a copy
 
-Pause the team or stop polling in the app first. If you can't trust the page anymore, open its entry in **App library** instead. **Stop service** can unregister an unchanged shared service without running the app. For Activity Factory, stop both named agents and move the collector out of Triage's `services/` directory. Follow **Stop without opening the app** for recovery. Never just rename an executable inside `services/`: it may run under the new name.
+For a worker, use **More → Workers → Disable…** to cancel pending work and withdraw permission. For a service, pause the team or stop polling in the app first. If you can't trust the page anymore, open its entry in **App library** instead. **Stop service** can unregister an unchanged shared service without running the app. For Activity Factory, stop both named agents and move the collector out of Triage's `services/` directory. Follow **Stop without opening the app** for recovery. Never just rename an executable inside `services/`: it may run under the new name.
 
 **Remove** deletes the recorded page and scripts, not your data, decisions, history or independent agents. Move edited files aside to keep them. After an interruption, refresh and remove any incomplete copy before adding again. Host upgrades don't overwrite installed copies. To pick up a new version, remove and add again. The library doesn't adopt a manual installation.
 
@@ -40,4 +42,4 @@ The command starts in the home containing `apps/`. The object arrives as JSON on
 
 For a bundled entry, add the files to `apps/<id>/` here, the [catalog](../src/core/app-library.ts) and `files` in [package.json](../package.json). Use a stable page filename, simple lowercase script names and a `preview.webp` captured with sample data. Keep credentials and live data out of the bundle.
 
-For background work, show the scope and cost before starting. Claim `<id>/.active` exclusively before starting work, recheck that setup is still installed and release the file only after stopping. Library removal claims the same file. A shared service can use its exact executable bytes as the marker for emergency stop. Provide a recovery path that doesn't require trusting a broken page.
+For scheduled or event-driven work, use [an inline worker](../GUIDE.md#work-while-the-page-is-closed). For a continuously running service, show the scope and cost before starting. Claim `<id>/.active` exclusively before starting work, recheck that setup is still installed and release the file only after stopping. Library removal claims the same file. A shared service can use its exact executable bytes as the marker for emergency stop. Provide a recovery path that doesn't require trusting a broken page.

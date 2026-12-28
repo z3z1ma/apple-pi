@@ -1,6 +1,78 @@
 // Also embedded in the standalone HTML app declarations. Keep this file import-free.
 export type FrameIdentity = { path: string; revision: string; owner: string | null; task: number | null; dir: string };
 
+export interface AppBadge {
+  label: string;
+  count?: number;
+  progress?: number;
+  status?: "active" | "error";
+}
+export interface AppMetadata {
+  appId?: string;
+  title?: string;
+  icon?: string;
+  badge?: AppBadge;
+  worker?: WorkerSpec;
+}
+export interface WorkerSpec {
+  every?: number;
+  startup: boolean;
+  manual: boolean;
+  file?: string;
+  on?: Record<string, unknown>;
+  error?: string;
+}
+export interface WorkerTarget {
+  appId: string;
+  path: string;
+  task?: number;
+  revision: string;
+}
+export interface WorkerEvent {
+  type: "startup" | "manual" | "schedule" | "event" | "file";
+  id: number;
+  data?: unknown;
+}
+export interface WorkerRun {
+  revision: string;
+  id: number;
+  type: WorkerEvent["type"];
+  status: "queued" | "running" | "completed" | "failed" | "stopped" | "interrupted";
+  queued: number;
+  started?: number;
+  finished?: number;
+  error?: string;
+}
+export interface WorkerInfo extends WorkerTarget {
+  owner: string;
+  spec: WorkerSpec;
+  paused: boolean;
+  queued: number;
+  next?: number;
+  running?: WorkerRun;
+  last?: WorkerRun;
+  error?: string;
+}
+export type WorkerAction = "enable" | "pause" | "resume" | "disable" | "stop" | "run" | "inspect";
+export interface WorkerResult {
+  worker?: WorkerInfo;
+  runs?: WorkerRun[];
+  code?: string;
+  id?: number;
+}
+export type AppMutation = { key: string; expected?: number | null | undefined } & (
+  | { value: unknown }
+  | { remove: true }
+  | { expected: number | null }
+);
+
+// Up to 32 sections and 500 items total. Text is nonblank and at most 256 UTF-16 units;
+// ids are unique across sections. selected names an item; count is a nonnegative safe integer.
+export interface AppSidebar {
+  selected?: string;
+  sections: { title?: string; items: { id: string; label: string; count?: number }[] }[];
+}
+
 // An act a view proposes: one call of a host operation by the human, done only when the human commits it, or at once when
 // the human lets this revision act directly. element and event name the component and the value its event carried.
 export type Proposal = {
@@ -38,7 +110,8 @@ export interface PageState {
   consultations?: { id: number }[];
   commands: { id: number; command: string }[];
   terminals: { id: string; cwd: string }[];
-  views: { path: string; revision: string; agent: string }[];
+  views: (AppMetadata & { path: string; revision: string; agent: string })[];
+  appWorkers?: WorkerInfo[];
 }
 
 interface FileValues {
@@ -77,6 +150,31 @@ type RenderSpec<C> =
     };
 
 export interface PageKit<Proposals = Record<string, Record<string, unknown>>, ComponentName = string> {
+  readonly app: {
+    identity(): Promise<WorkerTarget>;
+    setBadge(badge: AppBadge | null): Promise<void>;
+    sidebar(
+      spec: AppSidebar,
+      select: (id: string) => unknown,
+      onVisibilityChange?: (visible: boolean) => void,
+    ): () => void;
+    state: {
+      get<T = unknown>(key: string): Promise<T | undefined>;
+      read<T = unknown>(key: string): Promise<{ value: T; revision: number } | { value?: undefined; revision: null }>;
+      set(key: string, value: unknown, expected?: number | null): Promise<number>;
+      remove(key: string, expected?: number | null): Promise<void>;
+      transaction(edits: AppMutation[]): Promise<(number | null)[]>;
+      watch<T = unknown>(
+        key: string,
+        listener: (value: T | undefined, revision: number | null) => unknown,
+        onError?: (error: unknown) => void,
+      ): () => void;
+    };
+  };
+  readonly worker: {
+    run(data?: unknown): Promise<{ id: number }>;
+    status(): Promise<Omit<WorkerResult, "code" | "id">>;
+  };
   readonly view: FrameIdentity;
   readonly theme: "light" | "dark";
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;

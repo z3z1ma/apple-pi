@@ -1,3 +1,4 @@
+import type { AppMetadata, WorkerInfo } from "./core/page-api.d.ts";
 // Browser wire contract for the host state and event stream. This slice is shared by lockstep host and page;
 // it describes the existing JSON shape, not persistence queries or live host objects. SDK entries and partial
 // events retain their SDK types because they cross this boundary unchanged.
@@ -164,7 +165,7 @@ export interface Command {
   started_at: string | null;
 }
 
-interface ViewInfo {
+interface ViewInfo extends AppMetadata {
   trajectory: string;
   agent: string;
   path: string;
@@ -412,6 +413,8 @@ export interface HostState extends PageState {
   /** Owner-only invalidations since host startup; an empty list also advertises batch discovery. */
   taskViewChanges?: { id: number; revision: number }[];
   views: ViewInfo[];
+  appWorkers?: WorkerInfo[];
+  appStateRevision?: number;
   terminals: TerminalInfo[];
   browsers?: BrowserInfo[];
   extensions: ExtensionInfo[];

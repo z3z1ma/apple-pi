@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS state_events (
   ref TEXT NOT NULL UNIQUE
 );
 CREATE INDEX IF NOT EXISTS state_key ON state_events (scope, key, id);
+CREATE INDEX IF NOT EXISTS app_state_cursor ON state_events (id) WHERE scope GLOB 'app:*';
 CREATE INDEX IF NOT EXISTS state_cursor ON state_events (scope, id);
 CREATE VIEW IF NOT EXISTS state_current AS
   SELECT e.scope, e.key, e.value, e.id AS revision, e.changed_by, e.created_at, e.ref
@@ -164,5 +165,7 @@ export function stateStore(db: DatabaseSync, transaction: <T>(work: () => T) => 
       return { applied: true, conflicts, records: records() };
     });
   }
-  return { checkStateScope, readState, readStateRevision, snapshotState, transactState };
+  const appStateCursor = () =>
+    Number(db.prepare("SELECT coalesce(max(id),0) AS cursor FROM state_events WHERE scope GLOB 'app:*'").get()!.cursor);
+  return { appStateCursor, checkStateScope, readState, readStateRevision, snapshotState, transactState };
 }

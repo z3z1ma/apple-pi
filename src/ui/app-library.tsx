@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { catalog } from "../core/app-library.ts";
 import { appLibrary, changeApp, type AppChange, type LibraryApp } from "./api.ts";
 import { localOwner } from "./identity.ts";
@@ -180,15 +180,25 @@ function useApps() {
 function loadMessage(live: boolean, busy: boolean, error: string) {
   return !live ? "Disconnected." : busy ? "Working…" : error;
 }
-function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
+export function AppShelfDialog({
+  name,
+  close,
+  toolbar,
+  selected,
+  showing,
+  hide,
+  children,
+}: {
+  name: string;
+  close: () => void;
+  toolbar?: ReactNode;
+  selected: string | undefined;
+  showing: boolean;
+  hide: () => void;
+  children: ReactNode;
+}) {
   const title = useId();
-  const live = useContext(Live);
-  const { apps, busy, error, load } = useApps();
-  const [selected, choose] = useState<Id>();
-  const [showing, show] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const app = apps.find((a) => a.id === selected) ?? apps[0];
-  const disabled = busy || !live;
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
@@ -202,9 +212,8 @@ function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
       : modal.querySelector<HTMLElement>(`[data-app="${selected}"]`);
     target?.focus();
   }, [selected, showing]);
-  const message = loadMessage(live, busy, error);
   function back() {
-    if (showing && dialog.current?.querySelector<HTMLElement>(".app-back")?.offsetWidth) show(false);
+    if (showing && dialog.current?.querySelector<HTMLElement>(".app-back")?.offsetWidth) hide();
     else close();
   }
   return (
@@ -221,20 +230,43 @@ function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
     >
       <header>
         {showing && (
-          <button className="link app-back" onClick={() => show(false)}>
+          <button className="link app-back" onClick={hide}>
             ‹ All
           </button>
         )}
         <h2 id={title} tabIndex={-1}>
-          App library
+          {name}
         </h2>
-        <button className="btn small" disabled={disabled} onClick={() => void load()}>
-          Refresh
-        </button>
-        <button className="places-clear" aria-label="Close app library" onClick={close}>
+        {toolbar}
+        <button className="places-clear" aria-label={`Close ${name.toLowerCase()}`} onClick={close}>
           ×
         </button>
       </header>
+      {children}
+    </dialog>
+  );
+}
+function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
+  const live = useContext(Live);
+  const { apps, busy, error, load } = useApps();
+  const [selected, choose] = useState<Id>();
+  const [showing, show] = useState(false);
+  const app = apps.find((a) => a.id === selected) ?? apps[0];
+  const disabled = busy || !live;
+  const message = loadMessage(live, busy, error);
+  return (
+    <AppShelfDialog
+      name="App library"
+      close={close}
+      selected={selected}
+      showing={showing}
+      hide={() => show(false)}
+      toolbar={
+        <button className="btn small" disabled={disabled} onClick={() => void load()}>
+          Refresh
+        </button>
+      }
+    >
       {message && (
         <p className={error ? "fail-fact" : ""} role="status">
           {message}
@@ -256,7 +288,7 @@ function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
           </section>
         </div>
       )}
-    </dialog>
+    </AppShelfDialog>
   );
 }
 export function AppLibraryButton({ open }: { open: Open }) {

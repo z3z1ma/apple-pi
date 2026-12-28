@@ -1,3 +1,4 @@
+import { AppWorkersButton } from "./app-workers.tsx";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { validateApp } from "../apps/validate.ts";
 import * as api from "./api.ts";
@@ -8,6 +9,7 @@ import { fileName, isHtml, short } from "./views/file-facts.ts";
 import "./view-permission.css";
 
 type Access = {
+  app: api.App | api.HostState["views"][number];
   path: string;
   revision: string;
   file: api.TaskFile | undefined;
@@ -273,6 +275,7 @@ function SourceReview({
           <p>
             Opening this app lets it act as <strong>{maker ?? "the workspace"}</strong> without asking you. It can read
             workspace data, run commands, change files and start billable agents.
+            {access.app.worker && " Background workers are enabled separately."}
           </p>
           {commands.map(([name, source]) => (
             <div key={name}>
@@ -297,6 +300,7 @@ function SourceReview({
 function Permission({ access, trust, manage }: { access: Access; trust: Trust; manage: boolean }) {
   return (
     <>
+      <AppWorkersButton app={access.app} task={access.home.task} />
       <DirectControl access={access} trust={trust} manage={manage} />
       {access.unavailable && (
         <button type="button" className="btn small" onClick={access.retry}>

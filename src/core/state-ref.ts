@@ -18,7 +18,7 @@ function encodeKey(key: string) {
 const positive = (id: number) => Number.isSafeInteger(id) && id > 0;
 
 // Names can change. A trajectory namespace uses its immutable local ID, not a display name.
-export const scopePattern = String.raw`(?:workspace|task:[1-9]\d*|agent:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})`;
+export const scopePattern = String.raw`(?:workspace|app:[a-f0-9]{64}|task:[1-9]\d*|agent:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})`;
 const scopeRe = new RegExp(`^${scopePattern}$`);
 export const validScope = (scope: string) =>
   scopeRe.test(scope) && (!scope.startsWith("task:") || positive(Number(scope.slice(5))));

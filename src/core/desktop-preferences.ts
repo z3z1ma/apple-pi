@@ -58,6 +58,62 @@ export const nucleusPreference = z.strictObject({
   focus: z.uuid(),
   lens: z.enum(["orbit", "gravity", "constellation"]),
 });
+// Only the user's short caption, never a title, path or executable icon from app metadata.
+export const navigationIcons = [
+  "app",
+  "git-pull-request",
+  "inbox",
+  "activity",
+  "chart",
+  "code",
+  "book",
+  "calendar",
+  "clock",
+  "star",
+  "layers",
+  "grid",
+  "search",
+  "check",
+  "terminal",
+  "folder",
+] as const;
+export const nativePlaces = [
+  "nucleus",
+  "agents",
+  "tasks",
+  "time",
+  "catchUp",
+  "decisions",
+  "supervisor",
+  "codebase",
+  "changes",
+  "ideas",
+  "canvas",
+  "terminals",
+  "browsers",
+  "apps",
+] as const;
+const appId = z.string().regex(/^[0-9a-f]{64}$/);
+const navKey = z.union([z.enum(nativePlaces), appId]);
+export const navigationPreference = z.record(
+  fingerprint,
+  z.strictObject({
+    order: z.array(navKey),
+    hidden: z.array(z.enum(nativePlaces)),
+    apps: z.record(
+      appId,
+      z.strictObject({
+        task: z.int().positive().optional(),
+        label: z
+          .string()
+          .max(24)
+          .regex(/^[^\p{Cc}\p{Bidi_Control}]*$/u)
+          .optional(),
+        icon: z.enum(navigationIcons).optional(),
+      }),
+    ),
+  }),
+);
 export const desktopPreferences = z
   .strictObject({
     "apple-pi-chat-background": z.boolean(),
@@ -77,6 +133,7 @@ export const desktopPreferences = z
     "apple-pi-deferred": deferredNeeds,
     "apple-pi-snooze": z.record(z.uuid(), z.int().nonnegative()),
     "apple-pi-rail-layout": railLayout,
+    "apple-pi-navigation": navigationPreference,
     "apple-pi-rail-order": z.array(z.uuid()),
     "apple-pi-folds": z.record(z.uuid(), z.boolean()),
     "apple-pi:codebase-composer-position": z.strictObject({ x: coordinate, y: coordinate }),

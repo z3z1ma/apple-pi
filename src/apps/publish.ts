@@ -130,6 +130,7 @@ function replace(
     unchanged(path, prior.info);
     snapshot(path, app.revision);
     // Commit this first: even a crash immediately after rename must not restore a grant.
+    host.workers.remove(path);
     host.store.appTrust.clear(path);
     cleared = true;
     unchanged(temp, staged);

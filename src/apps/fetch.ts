@@ -1,3 +1,5 @@
+import { appId } from "./metadata.ts";
+import type { Invocation } from "./worker-fetch.ts";
 import { z } from "zod";
 import type { Host } from "../host.ts";
 import { refuse } from "../server-http.ts";
@@ -10,10 +12,14 @@ const identity = z.strictObject({
   task: z.int().positive().optional(),
 });
 
-// Only the authenticated shell supplies the path and revision. Resolve ownership
+function projectRoot(url: URL, cwd: string) {
+  if (/^\/api\/(workspace|codebase)\//.test(url.pathname) && !url.searchParams.has("root"))
+    url.searchParams.set("root", cwd);
+}
+// Only the authenticated shell or scheduler supplies the revision. Resolve ownership
 // here, on the host that will actually execute the call, after reading the body.
-export async function appCaller(host: Host, encoded: string, url: URL, project?: string) {
-  const app = identity.parse(JSON.parse(decodeURIComponent(encoded)));
+export async function appCaller(host: Host, encoded: string | Invocation, url: URL, project?: string) {
+  const app = typeof encoded === "string" ? identity.parse(JSON.parse(decodeURIComponent(encoded))) : encoded;
   const { path, task, revision } = app;
   const home = await commandHome(host, path, task, revision).catch(() =>
     refuse(409, "The app changed or is unavailable. Reopen the current revision."),
@@ -21,8 +27,39 @@ export async function appCaller(host: Host, encoded: string, url: URL, project?:
   if (home.task && host.store.task(home.task.id).status === "closed") refuse(409, "The app's task is closed.");
   const owner = ownerOf(host, home);
   if (owner.held) refuse(403, `${owner.name} is stopped and cannot act for this app.`);
-  if (/^\/api\/(workspace|codebase)\//.test(url.pathname) && !url.searchParams.has("root"))
-    url.searchParams.set("root", owner.cwd);
-  return { project, path, revision, ...(task === undefined ? {} : { task }), caller: owner.name };
+  projectRoot(url, owner.cwd);
+  const id = appId(home.task ?? owner.id, path);
+  if (typeof encoded !== "string" && encoded.appId !== id) return refuse(409, "Worker identity changed.");
+  return {
+    appId: id,
+    actor: owner.id,
+    runId: typeof encoded === "string" ? undefined : encoded.runId,
+    project,
+    path,
+    revision,
+    ...(task === undefined ? {} : { task }),
+    caller: owner.name,
+  };
 }
 export type AppCaller = Awaited<ReturnType<typeof appCaller>>;
+
+const management = identity.extend({
+  appId: z.string().regex(/^[0-9a-f]{64}$/),
+  action: z.enum(["enable", "pause", "resume", "stop", "disable", "inspect", "run"]),
+});
+export function manageWorker(host: Host, body: unknown) {
+  const { action, task, ...target } = management.parse(body);
+  return host.workers.control({ ...target, ...(task === undefined ? {} : { task }) }, action);
+}
+export async function self(host: Host, app: AppCaller | undefined, body: unknown) {
+  if (!app) return refuse(403, "An app revision is required.");
+  const { caller: _, project: _project, actor, runId: _run, ...target } = app;
+  const { action, data } = body as { action: string; data?: unknown };
+  if (action === "identity") return target;
+  if (action === "run") return host.workers.control(target, "run", data);
+  if (action === "status") {
+    const { worker, runs } = await host.workers.control(target, "inspect");
+    return { worker, runs };
+  }
+  return host.appState.apply(target, actor, body);
+}

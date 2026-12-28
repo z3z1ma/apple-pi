@@ -1,3 +1,4 @@
+import { navigationAction } from "./navigation-model.ts";
 import { useContext, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { clearMenuPoint, onMenuKeys, showMenu } from "./context-menu.ts";
@@ -82,22 +83,23 @@ export function useFileMenu() {
     ]);
   const view = (
     event: MouseEvent<HTMLElement>,
-    path: string,
-    revision: string,
+    { path, revision, appId }: { path: string; revision: string; appId?: string },
     open: () => void,
     extra: Action[] = [],
   ) => {
     const ref = `file:${path}@${revision}`;
+    const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/apps/`));
+    const action = navigationAction(state, appId, task?.id);
     const split = () => {
       const place = state?.views.find((v) => v.path === path);
       if (place) return openSplit(paths.place(place.agent, path));
-      const task = state?.tasks.find((t) => path.startsWith(`${t.dir}/apps/`));
       if (task) return openSplit(paths.task(task.id, path));
       openSide(`view:${path}`);
     };
     show(event, [
       { label: "Open app", detail: "Inspect this app", run: open },
       { label: "Open in split", detail: "Keep the current page visible", run: split },
+      ...(action ? [action] : []),
       { label: "Attach this revision", detail: "Add the exact revision to the composer", run: () => pick(ref) },
       {
         label: "Copy reference",

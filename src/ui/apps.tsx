@@ -1,3 +1,5 @@
+import { appTitle, NavigationToggle } from "./navigation.tsx";
+import { AppSidebarHost } from "./app-sidebar.tsx";
 import { useSourceReview } from "./view-permission.tsx";
 import { pauseViews, safeViews, ViewSource } from "./views/safe.tsx";
 import { session, namedViewer, humanAuthor, recipientLabel } from "./identity.ts";
@@ -360,7 +362,7 @@ function notesOf(spec: Spec) {
 
 // Where the human came from when they opened a view's page, so Escape returns there.
 let cameFrom: string | null = null;
-function goToView(to: string) {
+export function goToView(to: string) {
   cameFrom = location.pathname + location.search;
   go(to);
 }
@@ -1118,7 +1120,10 @@ function useAppPermissions(path: string, state: HostState | undefined) {
 
 // Never carry approval, loaded bytes or verified grants across a revision or task change.
 export function AppView(props: Parameters<typeof AppRevision>[0]) {
-  const { path, revision, home } = props;
+  const {
+    app: { path, revision },
+    home,
+  } = props;
   const scratch = useMemo(() => ({ text: "" }), [path, home.agent, home.task?.id, home.task?.created_by]);
   return (
     <ImprovementText.Provider value={scratch}>
@@ -1131,22 +1136,21 @@ export function AppView(props: Parameters<typeof AppRevision>[0]) {
 }
 
 function AppRevision({
-  path,
-  revision,
+  app,
   home,
   state,
   finished,
   tabs,
   beside = false,
 }: {
-  path: string;
-  revision: string;
+  app: App | HostState["views"][number];
   home: Home;
   state?: HostState | undefined;
   finished: boolean;
   tabs?: ReactNode;
   beside?: boolean;
 }) {
+  const { path, revision } = app;
   const { writeTo } = useContext(Workspace);
   const [file, setFile] = useState<TaskFile>();
   const [refused, setRefused] = useState("");
@@ -1172,6 +1176,7 @@ function AppRevision({
   const { mentions } = permissions;
   const granted = allowed(mentions, `file:${path}@${revision}`);
   const { review, permission, direct } = useSourceReview({
+    app,
     path,
     revision,
     file,
@@ -1398,9 +1403,9 @@ function PlaceHeading({ view, library }: { view: HostState["views"][number]; lib
       className="place-switch"
       popoverTarget={library}
       title="Switch apps"
-      aria-label={`${viewTitle(view.path)} · Switch apps`}
+      aria-label={`${appTitle(view)} · Switch apps`}
     >
-      <span className="place-name">{viewTitle(view.path)}</span>
+      <span className="place-name">{appTitle(view)}</span>
       <svg aria-hidden="true" viewBox="0 0 16 16">
         <path d="m4 6 4 4 4-4" />
       </svg>
@@ -1449,13 +1454,14 @@ export function AgentPlace({
     <>
       <h1
         className="place-name"
-        aria-label={viewTitle(view.path)}
-        title={viewTitle(view.path)}
-        onContextMenu={(event) => menu.view(event, view.path, view.revision, () => openPlace(agent, view.path))}
+        aria-label={appTitle(view)}
+        title={appTitle(view)}
+        onContextMenu={(event) => menu.view(event, view, () => openPlace(agent, view.path))}
       >
-        {onClose ? viewTitle(view.path) : <PlaceHeading view={view} library={library} />}
+        {onClose ? appTitle(view) : <PlaceHeading view={view} library={library} />}
       </h1>
       {menu.layer}
+      <NavigationToggle app={view} />
       <button
         className="btn small view-pin"
         aria-label="Pin current app"
@@ -1479,18 +1485,23 @@ export function AgentPlace({
   return (
     <>
       {browser}
-      <AppView
-        key={view.path}
-        path={view.path}
-        revision={view.revision}
-        home={home}
-        state={state}
-        finished={false}
-        tabs={title}
-        beside={Boolean(onClose)}
-      />
+      <AppSidebarHost value={onClose ? null : appTitle(view)}>
+        <AppView
+          app={view}
+          key={view.path}
+          home={home}
+          state={state}
+          finished={false}
+          tabs={title}
+          beside={Boolean(onClose)}
+        />
+      </AppSidebarHost>
     </>
   );
+}
+
+function besideTitle(path: string, listed?: App) {
+  return appTitle(listed ?? { path });
 }
 
 // A view in the side panel, beside an agent's record: the same view as on its page, read again on each new revision.
@@ -1510,6 +1521,7 @@ export function ViewBeside({
     if (task) api.apps(task.id).then(setList, () => {});
   }, [task?.id, state]);
   const listed = list.find((i) => i.path === path);
+  const title = besideTitle(path, listed);
   return (
     <>
       <header className="panel-h">
@@ -1518,18 +1530,17 @@ export function ViewBeside({
             <button
               className="link"
               onClick={() => openView(task.id, path)}
-              onContextMenu={(event) =>
-                listed && menu.view(event, path, listed.revision, () => openView(task.id, path))
-              }
+              onContextMenu={(event) => listed && menu.view(event, listed, () => openView(task.id, path))}
             >
-              <b>{viewTitle(path)}</b>
+              <b>{title}</b>
             </button>
           ) : (
-            <b>{viewTitle(path)}</b>
+            <b>{title}</b>
           )}
           {task && <span className="label">{task.title}</span>}
         </span>
         {menu.layer}
+        {task && listed && <NavigationToggle app={listed} task={task.id} />}
         <button className="close" aria-label="Close the side panel" onClick={onClose}>
           ✕
         </button>
@@ -1538,14 +1549,7 @@ export function ViewBeside({
         <p className="empty">{task ? "Reading…" : `No task has ${path}.`}</p>
       ) : (
         <div className="beside">
-          <AppView
-            key={path}
-            path={path}
-            revision={listed.revision}
-            home={taskHome(task)}
-            state={state}
-            finished={task.status === "closed"}
-          />
+          <AppView key={path} app={listed} home={taskHome(task)} state={state} finished={task.status === "closed"} />
         </div>
       )}
     </>
@@ -1570,9 +1574,9 @@ export function FocusViews({ state, name }: { state: HostState; name: string }) 
           key={i.path}
           className="link focus-view"
           onClick={() => setParam("panel", `view:${i.path}`)}
-          onContextMenu={(event) => menu.view(event, i.path, i.revision, () => setParam("panel", `view:${i.path}`))}
+          onContextMenu={(event) => menu.view(event, i, () => setParam("panel", `view:${i.path}`))}
         >
-          {viewTitle(i.path)}
+          {appTitle(i)}
         </button>
       ))}
       {menu.layer}

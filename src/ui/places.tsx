@@ -1,3 +1,4 @@
+import { AppWorkersButton } from "./app-workers.tsx";
 // Pins and a short preview stay in the rail; search reaches the entire directory.
 import { AppLibraryButton } from "./app-library.tsx";
 import { useState } from "react";
@@ -46,7 +47,9 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
             title="Hide apps"
             onClick={() => {
               dismiss();
-              document.querySelector<HTMLButtonElement>(".browse-apps")?.focus({ preventScroll: true });
+              document
+                .querySelector<HTMLButtonElement>(".navigation-scroll .browse-apps, .navigation-more")
+                ?.focus({ preventScroll: true });
             }}
           >
             <span className="rail-label">Apps</span>
@@ -104,7 +107,10 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
               </svg>
             </button>
           )}
-          <AppLibraryButton open={directory.openApp} />
+          <div className="app-management">
+            <AppLibraryButton open={directory.openApp} />
+            <AppWorkersButton />
+          </div>
         </div>
       )}
       {layer}

@@ -52,7 +52,7 @@ function holds(db: DatabaseSync, ref: string) {
 }
 
 export function checkStateScope(db: DatabaseSync, scope: string) {
-  if (scope === "workspace") return;
+  if (scope === "workspace" || (scope.startsWith("app:") && validScope(scope))) return;
   const table = scope.startsWith("task:") ? "tasks" : "trajectories";
   if (!validScope(scope) || !db.prepare(`SELECT 1 FROM ${table} WHERE id=?`).get(scope.slice(scope.indexOf(":") + 1)))
     throw new Error(`No such state scope: ${scope}.`);

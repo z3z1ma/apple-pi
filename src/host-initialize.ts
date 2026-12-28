@@ -197,6 +197,10 @@ In HTML, call shared tools and host controls directly as the app owner: await ap
 
 An HTML app can call a script as its owner with await applePi.run("node analyze.mjs", [], {sample: 12}). The script runs from the directory containing apps/, reads the JSON value on stdin and can call apple-pi on PATH. Print JSON or text to stdout. Pass values as arguments or input, never interpolate them into shell source. See ${join(stateDir, "reference", "views", "html.md")}.
 
+## App workers
+
+For scheduled checks, file changes, select events or a durable queue, put a script of type apple-pi-worker inside the HTML app. The owner can review and enable that revision without opening the page. See ${join(stateDir, "reference", "views", "html.md")} for triggers, persistent app state, navigation badges and sidebars. Query app_calls joined to script_calls on script_call_id = script_calls.id for direct calls with app_id, path, revision and worker_run_id.
+
 ## services/
 
 Put non-hidden executables directly in services/ under your stack directory (run as you), a task directory (as its creator) or ${join(stateDir, "shared")} (as the workspace, independent of agent lifetimes). See extensions in SQL. Tasks must be open with a non-retired creator.
