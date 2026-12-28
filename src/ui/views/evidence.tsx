@@ -1,3 +1,4 @@
+import { workObject } from "../../core/work-object.ts";
 import { operationPath } from "../../core/operation-names.ts";
 import { safeViews, ViewSource } from "./safe.tsx";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ContextType } from "react";
@@ -102,7 +103,14 @@ function handleNotice(data: Record<string, any>, view: FrameView, workspace: Fra
 }
 
 function navigateFrame(data: Record<string, any>, view: FrameView, workspace: FrameWorkspace) {
-  if (typeof data.ref !== "string" || !reference.safeParse(data.ref).success) return;
+  if (typeof data.ref !== "string") return;
+  if (!reference.safeParse(data.ref).success) {
+    // An active instrument may offer work to the draft, never navigate
+    // the human to an external site on its own.
+    if (data.type === "apple-pi:attach" && workObject(data.ref, workspace.state?.referenceRules?.rules))
+      workspace.pick(data.ref.trim());
+    return;
+  }
   const ref = absolute(data.ref, view.dir);
   if (data.type === "apple-pi:open") workspace.open(ref, view.path);
   else workspace.pick(ref);

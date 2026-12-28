@@ -14,10 +14,35 @@ import { Workspace } from "./views/host.tsx";
 import "./related-work.css";
 
 const names = { pull: "PR", issue: "Issue", jira: "Jira", slack: "Slack", confluence: "Confluence", commit: "Commit" };
-export function workLabel(object: WorkObject) {
+function kindName(object: WorkObject) {
+  return object.kind === "custom" ? (object.name ?? "Reference") : names[object.kind];
+}
+function workContext(object: WorkObject) {
+  if (object.kind === "custom") return `${kindName(object)} · ${new URL(object.id).hostname}`;
   const site =
     object.url && !object.url.startsWith("https://github.com/") ? new URL(object.id).hostname.split(".")[0] : null;
-  return `${names[object.kind]} ${site ? site + " · " : ""}${object.label}`;
+  return `${kindName(object)}${site ? " " + site + " ·" : ""}`;
+}
+export function workLabel(object: WorkObject) {
+  const context = workContext(object);
+  return object.kind === "custom" ? `${object.label} · ${context}` : `${context} ${object.label}`;
+}
+function WorkFace({ value, object }: { value: string; object: WorkObject }) {
+  const detail = <span className="work-context">{workContext(object)}</span>;
+  const id = <bdi>{object.label}</bdi>;
+  return (
+    <RefFace value={value} work={object.kind}>
+      {object.kind === "custom" ? (
+        <>
+          {id} · {detail}
+        </>
+      ) : (
+        <>
+          {detail} {id}
+        </>
+      )}
+    </RefFace>
+  );
 }
 
 function Destination({ object, children, close }: { object: WorkObject; children: ReactNode; close?: () => void }) {
@@ -53,18 +78,16 @@ export function WorkChip({ value, object }: { value: string; object: WorkObject 
       onContextMenu={(e) => e.stopPropagation()}
     >
       <Destination object={object}>
-        <RefFace value={value} work={object.kind}>
-          {workLabel(object)}
-        </RefFace>
+        <WorkFace value={value} object={object} />
       </Destination>
-      <Inspector value={value} object={object} compact />
+      <Inspector key={object.id} value={value} object={object} compact />
     </span>
   );
 }
 
 export function RelatedWork({ value }: { value: string }) {
-  const object = workObject(value);
-  return object && <Inspector key={value} value={value} object={object} />;
+  const object = workObject(value, useContext(Workspace).state?.referenceRules?.rules);
+  return object && <Inspector key={`${object.id}:${value}`} value={value} object={object} />;
 }
 
 function Inspector({ value, object, compact }: { value: string; object: WorkObject; compact?: boolean }) {
@@ -80,7 +103,23 @@ function Inspector({ value, object, compact }: { value: string; object: WorkObje
         className={compact ? "work-more" : "btn small"}
         onClick={() => setShown(true)}
       >
-        {compact ? "•••" : "Linked work"}
+        {compact ? (
+          <svg
+            aria-hidden="true"
+            width="15"
+            height="15"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          >
+            <circle cx="10" cy="10" r="8" />
+            <path d="M9 9h1v5m-1.5 0h3M10 6v.3" />
+          </svg>
+        ) : (
+          "Linked work"
+        )}
       </button>
       {shown && createPortal(<WorkDialog object={object} value={value} close={() => setShown(false)} />, document.body)}
     </>
@@ -116,31 +155,31 @@ function WorkDialog({ value, object, close }: { value: string; object: WorkObjec
     >
       <header>
         <h2 className="ref-heading">
-          <RefFace value={value} work={object.kind}>
-            {label}
-          </RefFace>
+          <WorkFace value={value} object={object} />
         </h2>
         <button type="button" className="btn small" onClick={close}>
           Close
         </button>
       </header>
       <div className="work-body">
-        {target !== object.id && (
-          <Address label="Cited location" value={target} object={object} attach={attach} close={close} />
-        )}
-        <Address
-          label="Canonical reference"
-          value={object.id}
-          object={{ ...object, url: object.url && object.id }}
-          attach={attach}
-          close={close}
-        />
-        {value !== target && (
-          <details>
-            <summary>Original reference · normalized for opening</summary>
-            <code>{value}</code>
-          </details>
-        )}
+        <div className="work-addresses">
+          {target !== object.id && (
+            <Address label="Cited location" value={target} object={object} attach={attach} close={close} />
+          )}
+          <Address
+            label="Canonical reference"
+            value={object.id}
+            object={{ ...object, url: object.url && object.id }}
+            attach={attach}
+            close={close}
+          />
+          {value !== target && (
+            <details>
+              <summary>Original reference · normalized for opening</summary>
+              <code>{value}</code>
+            </details>
+          )}
+        </div>
         {failed && <p role="alert">Couldn’t attach to the draft. Try again or copy the reference.</p>}
         {localOwner() ? (
           <LinkedTasks id={object.id} close={close} />
@@ -174,7 +213,17 @@ function Address({
         </button>
       </div>
       <Destination object={object} close={close}>
-        <bdi>{value}</bdi>
+        <bdi>
+          {value.startsWith(object.id) ? (
+            <>
+              {object.id}
+              <wbr />
+              <strong>{value.slice(object.id.length)}</strong>
+            </>
+          ) : (
+            value
+          )}
+        </bdi>
       </Destination>
     </div>
   );
@@ -195,7 +244,9 @@ function LinkedTasks({ id, close }: { id: string } & Dismiss) {
   if (!data.length) return <p role="status">No task links or recorded citations here.</p>;
   return (
     <section>
-      <h3>Linked tasks · {data.length}</h3>
+      <h3>
+        Linked tasks <span>{data.length}</span>
+      </h3>
       {data.map((row) => (
         <TaskSources row={row} close={close} key={row.task} />
       ))}
@@ -218,7 +269,7 @@ function TaskSources({ row, close }: { row: TaskWork } & Dismiss) {
         {row.title} <span>#{row.task}</span>
       </button>
       {row.sources.slice(0, limit).map((source, i) => (
-        <Source source={source} name={names[row.object.kind]} key={i} close={close} />
+        <Source source={source} name={kindName(row.object)} key={i} close={close} />
       ))}
       {row.sources.length > limit && (
         <button type="button" className="link" onClick={() => setLimit(limit + 20)}>
@@ -230,7 +281,7 @@ function TaskSources({ row, close }: { row: TaskWork } & Dismiss) {
 }
 
 function SourceLocation({ value }: { value: string }) {
-  const object = workObject(value);
+  const object = workObject(value, useContext(Workspace).state?.referenceRules?.rules);
   if (!object?.url || object.url === object.id) return null;
   return <Destination object={object}>{object.url.slice(object.id.length)} ↗</Destination>;
 }
@@ -279,12 +330,12 @@ function Source({ source, name, close }: { source: WorkSource; name: string } & 
         {pin && pin !== ref && <> · {record(pin)}</>}
       </div>
       {note && <p>{note}</p>}
-      <SourceLocation value={source.ref} />
-      <div>
+      <div className="work-by">
         {author ?? "Human"} ·{" "}
         <time dateTime={at} title={fullTime(at)}>
           {new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
         </time>
+        <SourceLocation value={source.ref} />
       </div>
     </div>
   );

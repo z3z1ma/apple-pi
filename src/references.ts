@@ -3,6 +3,7 @@
 // Shared state uses state:<scope>/<encoded-key>[@revision], with no fragments.
 
 import { parseStateRef, scopePattern } from "./core/state-ref.ts";
+import { customReferencePattern, type ReferenceRule } from "./core/reference-rules.ts";
 import { workObject } from "./core/work-object.ts";
 import { isHumanName } from "./core/trajectory-name.ts";
 
@@ -18,11 +19,28 @@ export interface Reference {
   fragment: string | null;
 }
 
+// Expand only a uniquely recognized bare name, never a URL (including a
+// subtarget or query), provider ID, local reference or unrecognized text.
+export function expandReference(value: string, rules?: readonly ReferenceRule[]) {
+  if (!rules?.length || value.includes(":")) return value;
+  return workObject(value, rules)?.id ?? value;
+}
+
+// Some evidence fields accept free text too. Only expand known shorthand;
+// unlike routed citations these inputs do not resolve peer addresses.
+export function expandReferences(refs: string[], rules?: readonly ReferenceRule[]) {
+  return refs.map((ref) => expandReference(ref, rules));
+}
+
 // Resolve only the origin. Paths (including @scope), revision bytes, and
 // fragments aren't addresses, and must survive routing unchanged.
-export function canonicalReference(value: string, address: (value: string) => string) {
+export function canonicalReference(
+  value: string,
+  address: (value: string) => string,
+  rules?: readonly ReferenceRule[],
+) {
   const match = /^((?:file|entry|run|observation|task|trajectory):)([^@/#\s]+@[^@/#\s]+\/.*)$/i.exec(value.trim());
-  return match ? match[1]! + address(match[2]!) : value;
+  return match ? match[1]! + address(match[2]!) : expandReference(value, rules);
 }
 
 // Lexical parsing, independent of the runtime's agent lookup and canonical identity.
@@ -96,12 +114,16 @@ export const stateToken = String.raw`(?<![\w/])state:${scopePattern}/[\w%./-]+(?
 const otherRefs =
   /(?<![\w/])(?<!state:)(?:(?:task|decision|elicitation|consultation|run|message|observation|link):(?:[^/\s`'"<>()[\]]+\/)?\d+(?:[@#][^\s`"'<>()[\]]+)?|(?:trajectory|entry|concept|git):[^\s`"'<>()[\]]+|file:[^/\s`"'<>()[\]]*\/[^\s`"'<>()[\]]+|[a-z][\w+.-]*:\/\/[^\s`"'<>()[\]]+)/gi;
 const written = new RegExp(`${stateToken}|${otherRefs.source}`, "gi");
-export const referencesIn = (text: string) => [
+const withShorthand = new RegExp(`${written.source}|${customReferencePattern.source}`, "gi");
+export const referencesIn = (text: string, rules?: readonly ReferenceRule[]) => [
   ...new Set(
     text
-      .match(written)
+      .match(rules?.length ? withShorthand : written)
       ?.map((ref) => ref.replace(/[.,;:!?]+$/, ""))
-      .filter((ref) => (/^git:(?!\/\/)/i.test(ref) ? workObject(ref) : !/^state:/i.test(ref) || parseStateRef(ref))),
+      .filter((ref) => {
+        if (!ref.includes(":") || /^git:(?!\/\/)/i.test(ref)) return workObject(ref, rules);
+        return !/^state:/i.test(ref) || parseStateRef(ref);
+      }),
   ),
 ];
 

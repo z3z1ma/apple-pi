@@ -26,6 +26,7 @@ import type {
   HostEvent,
   HostState,
   HostStreamEvent,
+  ReferenceRules,
   Inference,
   PromptTemplate,
   PromptContent,
@@ -624,6 +625,21 @@ export function taskMailPage(task: number, query: string, limit: number, before?
   return get<TaskMailPage | TaskMessage[]>(`/api/tasks/${task}/messages?${params}`, signal ? { signal } : {});
 }
 export const taskMessages = (task: number) => get<TaskMessage[]>(`/api/tasks/${task}/messages`);
+function ruleWrite(next: ReferenceRules, signal?: AbortSignal): RequestInit {
+  return {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(next),
+    signal: signal ?? null,
+  };
+}
+export const saveReferenceRules = (next: ReferenceRules) =>
+  get<ReferenceRules>("/api/reference-rules", ruleWrite(next));
+export const previewReferenceRules = (next: ReferenceRules, signal?: AbortSignal) =>
+  get<ReturnType<typeof import("../reference-rule-store.ts").previewReferenceRules>>(
+    "/api/reference-rules/preview",
+    ruleWrite(next, signal),
+  );
 export type TaskWork = ReturnType<Store["workObjects"]>[number];
 export type WorkSource = TaskWork["sources"][number];
 export const taskWork = (task: number, signal?: AbortSignal) =>

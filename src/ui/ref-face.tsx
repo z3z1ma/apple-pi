@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 // Shared by workspace links, view-local buttons and remote citations. The caller owns navigation.
 const workMarks = {
+  custom: "M3 3h7l8 8-7 7-8-8ZM7 6a1 1 0 1 0 0 2 1 1 0 1 0 0-2Z",
   commit: "M2 10h4m8 0h4M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z",
   pull: "M5 7v6M3 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM3 15a2 2 0 1 1 4 0 2 2 0 1 1-4 0Zm10 0a2 2 0 1 1 4 0 2 2 0 1 1-4 0Zm2-2V8q0-3-3-3h-2m2-2-2 2 2 2",
   issue: "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM10 9v2",

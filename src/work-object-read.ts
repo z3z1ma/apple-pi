@@ -1,3 +1,4 @@
+import type { ReferenceRules } from "./browser-contract.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { workObject, type WorkObject } from "./core/work-object.ts";
 
@@ -67,13 +68,16 @@ type Row = Omit<WorkSource, "inbound" | "focused" | "linkRef"> & {
   focused: number;
   agent: string | null;
 };
-function posting({ agent, inbound, focused, linkRef, ...source }: Row): Posting | undefined {
+function posting(
+  { agent, inbound, focused, linkRef, ...source }: Row,
+  rules: ReferenceRules["rules"],
+): Posting | undefined {
   const parts = /^task:([1-9]\d*)(?:@([1-9]\d*))?(?:#.*)?$/i.exec(source.taskRef);
   if (!parts) return;
   const task = Number(parts[1]);
   const pin = parts[2] ? Number(parts[2]) : null;
   if (!Number.isSafeInteger(task) || (pin !== null && !Number.isSafeInteger(pin))) return;
-  const object = workObject(source.ref);
+  const object = workObject(source.ref, rules);
   if (!object) return;
   return {
     task,
@@ -92,7 +96,7 @@ function rank({ source }: Posting) {
 // only recognized objects in memory, never the text of mail or observations.
 // Re-reading after a restart automatically applies the current recognizer to
 // history without a migration or requiring a UDF on every database writer.
-export function workObjectReader(db: DatabaseSync) {
+export function workObjectReader(db: DatabaseSync, referenceRules: () => ReferenceRules) {
   const latest = db.prepare(`SELECT coalesce(max(id),0) AS links,
     (SELECT coalesce(max(rowid),0) FROM work_citations) AS citations,
     (SELECT coalesce(max(id),0) FROM observations) AS observations FROM links`);
@@ -101,20 +105,31 @@ export function workObjectReader(db: DatabaseSync) {
   const name = db.prepare("SELECT name FROM trajectories WHERE id=?");
   const completion = db.prepare("SELECT 1 FROM task_status WHERE id=? AND task_id=? AND status='closed'");
   const index = new Map<number | string, Posting[]>();
+  let revision = -1;
   let seen = { links: 0, citations: 0, observations: 0 };
   function add(key: string | number, row: Posting) {
     const bucket = index.get(key);
     if (bucket) bucket.push(row);
     else index.set(key, [row]);
   }
+  function activeRules() {
+    const current = referenceRules();
+    if (current.revision !== revision) {
+      index.clear();
+      seen = { links: 0, citations: 0, observations: 0 };
+      revision = current.revision;
+    }
+    return current.rules;
+  }
   function lookup(key: string | number, transient: boolean) {
+    const rules = activeRules();
     const head = latest.get() as typeof seen;
     const matches = index.get(key) ?? [];
     if (head.links === seen.links && head.citations === seen.citations && head.observations === seen.observations)
       return matches;
     const added: Posting[] = [];
     for (const row of tail.iterate(seen)) {
-      const next = posting(row as Row);
+      const next = posting(row as Row, rules);
       if (next) added.push(next);
     }
     // Never cache provisional rows or rowids (which may be reused on rollback).

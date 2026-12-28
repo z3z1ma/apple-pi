@@ -14,7 +14,7 @@ import {
   DataFilter,
   field,
   formatted,
-  isRef,
+  useIsRef,
   Pending,
   proposes,
   RefButton,
@@ -69,6 +69,7 @@ const numbers = (value: unknown): (number | null)[] => {
 };
 
 function Shown({ value, format }: { value: Value | undefined; format: Format | undefined }) {
+  const isRef = useIsRef();
   const agent = useAgents()(format ? null : value);
   if (format === "status" && typeof value === "string") return <StatusMark status={value} />;
   if (format === "ref" && isRef(value)) return <RefButton value={value} />;
@@ -317,6 +318,7 @@ function useTableEdits(
   { columns, rows, valueOf, keyOf, byKey, byLabel }: ReturnType<typeof tableRows>,
 ) {
   const { props } = view;
+  const isRef = useIsRef();
   const { draft, actsOf, withdraw } = useView();
   const [held, setChanges] = useHeld<unknown>(props.edits ?? [], view.bindings?.edits);
   const carry = useCarried(view, "edit");

@@ -1,3 +1,4 @@
+import { shorthandToken } from "../../core/reference-rules.ts";
 import { parseStateRef } from "../../core/state-ref.ts";
 import { z } from "zod";
 import type { ComponentDef } from "../catalog.ts";
@@ -17,6 +18,11 @@ export const viewReference = (allowSpaces: boolean) =>
       "a reference: entry:, file:, task:, state:, run:, observation:, message:, decision:, agent: or view:",
     );
 export const reference = viewReference(false);
+
+// Display fields may carry work references. Unlike the open action they
+// don't navigate: the renderer resolves them under current workspace rules,
+// and shows unrecognized shorthand as text (never an entry lookup).
+const displayed = reference.or(z.string().regex(/^https:\/\/[^\s]+$/i)).or(z.string().regex(shorthandToken));
 const status = z.string();
 const picked = z.unknown().optional();
 const id = z.union([z.string(), z.number()]);
@@ -28,7 +34,7 @@ const item = {
   title: z.string(),
   status: status.optional(),
   facts: z.string().nullish(),
-  ref: reference.nullish(),
+  ref: displayed.nullish(),
 };
 
 export const display = {
@@ -93,7 +99,7 @@ export const display = {
           path: z.string().min(1),
           value: z.number().nullish(),
           status: status.nullish(),
-          ref: reference.nullish(),
+          ref: displayed.nullish(),
         }),
       ),
       format: format.optional(),
@@ -196,7 +202,7 @@ export const display = {
           title: z.string(),
           text: z.string().nullish(),
           status: status.nullish(),
-          ref: reference.nullish(),
+          ref: displayed.nullish(),
         }),
       ),
       selected: picked,

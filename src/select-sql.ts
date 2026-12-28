@@ -44,8 +44,13 @@ function permissions(db: DatabaseSync) {
         if (tables.get(name) === "table") reads.add(name);
         else if (!tables.has(name) && !jsonTables.has(name)) denied = `Unsupported query source: ${name}.`;
       }
-      if (action === sqlite.SQLITE_FUNCTION && !allowed.has(String(value).toLowerCase()))
-        denied = `Unsupported query function: ${value}. Use deterministic SQL; wait for time with timeout_ms.`;
+      if (action === sqlite.SQLITE_FUNCTION) {
+        const fn = String(value).toLowerCase();
+        // Subscribe to this implicit read before deciding whether to run the statement.
+        if (fn === "work_object") reads.add("reference_rules");
+        if (!allowed.has(fn))
+          denied = `Unsupported query function: ${value}. Use deterministic SQL; wait for time with timeout_ms.`;
+      }
       return denied ? sqlite.SQLITE_DENY : authorizeRead(action);
     });
     return () => denied;
@@ -73,10 +78,11 @@ export function openPredicateReader(path: string) {
   // Additional SQLite heap guard where supported (ineffective with MEMSTATUS=0).
   // Independent of the parent's wall-time, process count, queue and IPC bounds.
   db.exec("PRAGMA hard_heap_limit=67108864; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON");
-  registerReadFunctions(db);
+  const beginQuery = registerReadFunctions(db);
   const restrict = permissions(db);
   const clocks = db.prepare("SELECT name,tick FROM select_clocks");
   return (query: Predicate) => {
+    beginQuery();
     const params = bindings(query);
     const reads = new Set<string>();
     db.exec("BEGIN");

@@ -46,7 +46,7 @@ const browserPackages = new Set([
   "vega-lite",
   "vega-interpreter",
 ]);
-const purePackages = new Set(["typebox", "zod", "@json-render/core"]);
+const purePackages = new Set(["re2js", "typebox", "zod", "@json-render/core"]);
 const sdkPackages = new Set(["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent"]);
 const packageName = (specifier) =>
   specifier

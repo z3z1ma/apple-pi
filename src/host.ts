@@ -82,7 +82,7 @@ import {
 import type { CompletionInput } from "./diagnostics.ts";
 import { taskExecutionOperation } from "./task-execution-operation.ts";
 import { attentivenessOperation, createIdleAttention } from "./idle-attention.ts";
-import type { AttentionEvent, HostEvent, HostState, SupervisorSettings } from "./browser-contract.ts";
+import type { AttentionEvent, HostEvent, HostState, ReferenceRules, SupervisorSettings } from "./browser-contract.ts";
 
 // Bind exactly once. Missing, duplicate or unclassified definitions are a startup
 // error, never a second vocabulary silently reachable through only one transport.
@@ -510,6 +510,7 @@ export async function createHost({
       host: identity,
       workspaceCreatedAt,
       trustRevision,
+      referenceRules: store.referenceRules(),
       supervisorPaused: paused,
       supervisorRunning: store.supervisorRunning(),
       supervisorSettings: supervisorSettings(),
@@ -2527,6 +2528,11 @@ export async function createHost({
       return true;
     },
     configureSupervisor,
+    saveReferenceRules(next: ReferenceRules) {
+      const saved = store.saveReferenceRules(next);
+      if (saved) emitState();
+      return saved;
+    },
     cwd,
     stateDir,
     // A record by the agent's id, retired or not, or by the name it holds now.

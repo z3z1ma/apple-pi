@@ -1,6 +1,8 @@
 // What somebody wrote, set as words: Markdown without raw HTML or remote images, with each exact reference
 // shown as a chip that names its target and previews it.
 import { createContext, memo, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { Workspace } from "./views/host.tsx";
+import { customReferencePattern, type ReferenceRule } from "../core/reference-rules.ts";
 import { workObject } from "../core/work-object.ts";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -23,21 +25,29 @@ const otherRefs =
   /(?<![\w/])git:(?:[\da-fA-F]{64}|[\da-fA-F]{40})(?:#[^\s)]*[^\s).,;:!?])?(?=$|[\s),;!?]|\.(?=\s|$))|\b(?:decision|elicitation|consultation):[1-9]\d*(?:@[1-9]\d*)?\b(?![@#])|\b(?:entry|file):[^\s)]*[^\s).,;:!?]|\b(?<!state:)(?:(?:run|observation|task):[^/\s)]+\/|(?:run|message|observation):|task:(?=\d+@))\d+(?:[@#][^\s)]*[^\s).,;:!?])?/;
 export const refPattern = new RegExp(`(${stateToken}|${otherRefs.source})`, "g");
 
-// Splits each text node at exact references, so they become links the renderer draws as chips.
-function remarkRefs() {
+const withShorthand = new RegExp(`${refPattern.source}|${customReferencePattern.source}`, "g");
+
+// Leave ordinary words in one text node, even when looking for short names.
+function linkedText(value: string, rules?: readonly ReferenceRule[]) {
+  const nodes = [];
+  let start = 0;
+  for (const match of value.matchAll(rules?.length ? withShorthand : refPattern)) {
+    const part = match[0];
+    if (match[1] ? !isRef(part) : !workObject(part, rules)) continue;
+    if (match.index > start) nodes.push({ type: "text", value: value.slice(start, match.index) });
+    nodes.push({ type: "link", url: part, children: [{ type: "text", value: part }] });
+    start = match.index + part.length;
+  }
+  if (start < value.length) nodes.push({ type: "text", value: value.slice(start) });
+  return nodes;
+}
+
+function remarkRefs(rules?: readonly ReferenceRule[]) {
   const walk = (node: any) => {
-    if (!node.children || node.type === "link") return;
-    node.children = node.children.flatMap((child: any) => {
-      if (child.type !== "text") return (walk(child), [child]);
-      return child.value
-        .split(refPattern)
-        .filter(Boolean)
-        .map((part: string) =>
-          isRef(part)
-            ? { type: "link", url: part, children: [{ type: "text", value: part }] }
-            : { type: "text", value: part },
-        );
-    });
+    if (!node.children || node.type === "link" || node.type === "linkReference") return;
+    node.children = node.children.flatMap((child: any) =>
+      child.type === "text" ? linkedText(child.value, rules) : (walk(child), [child]),
+    );
   };
   return walk;
 }
@@ -94,8 +104,9 @@ function workspaceLink(href: string) {
 }
 
 const components: Components = {
-  a: ({ href = "", children }) => {
-    if (isRef(href) || (children === href && workObject(href))) return <RefChip value={href} />;
+  a: function MarkdownLink({ href = "", children }) {
+    const rules = useContext(Workspace).state?.referenceRules?.rules;
+    if (isRef(href) || (children === href && workObject(href, rules))) return <RefChip value={href} />;
     const target = workspaceLink(href);
     if (target)
       return (
@@ -260,12 +271,20 @@ function ViewBlock({
   );
 }
 
-// Only text and caret placement affect the Markdown tree. Line selections,
+// Only text, shorthand rules and caret placement affect the Markdown tree. Line selections,
 // attribution and view state still reach its descendants through context.
-const ParsedWords = memo(function ParsedWords({ words, caret }: { words: string; caret: boolean }) {
+const ParsedWords = memo(function ParsedWords({
+  words,
+  caret,
+  rules,
+}: {
+  words: string;
+  caret: boolean;
+  rules: readonly ReferenceRule[] | undefined;
+}) {
   return (
     <Markdown
-      remarkPlugins={[remarkGfm, ...mathPlugins, remarkBreaks, remarkRefs]}
+      remarkPlugins={[remarkGfm, ...mathPlugins, remarkBreaks, () => remarkRefs(rules)]}
       rehypePlugins={caret ? [rehypeTypingCaret] : []}
       components={components}
       urlTransform={(url) => url}
@@ -290,13 +309,14 @@ export function Words({
   typing?: boolean;
   children?: ReactNode;
 }) {
+  const rules = useContext(Workspace).state?.referenceRules?.rules;
   const { words, refs } = splitRefs(text);
   return (
     <div className={`md prose ${className}`}>
       <Written.Provider value={source}>
         <Saying.Provider value={said}>
           <Raw.Provider value={words}>
-            <ParsedWords words={words} caret={typing && refs.length === 0} />
+            <ParsedWords words={words} rules={rules} caret={typing && refs.length === 0} />
           </Raw.Provider>
         </Saying.Provider>
       </Written.Provider>

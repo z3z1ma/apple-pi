@@ -1,3 +1,4 @@
+import { expandReference } from "../references.ts";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { maxReferenceLength } from "../core/revision.ts";
 import type { Elicitation } from "../core/elicitation.ts";
@@ -125,7 +126,8 @@ function Search(props: Props) {
   const [text, setText] = useState("");
   const [open, toggle] = useState(false);
   const [active, focus] = useState("");
-  const query = text.trim();
+  const rules = props.state?.referenceRules?.rules;
+  const query = expandReference(text.trim(), rules);
   const found = useLookup(open, query, props.record.id);
   const [warning, warn] = useState("");
   const rows = open ? options(props, query, found?.hits ?? []) : [];
@@ -154,7 +156,7 @@ function Search(props: Props) {
     const lines = event.clipboardData
       .getData("text/plain")
       .split(/\r?\n/)
-      .map((s) => s.trim())
+      .map((s) => expandReference(s.trim(), rules))
       .filter(Boolean);
     if (!lines.length || !lines.every(isReference)) return;
     event.preventDefault();

@@ -1,13 +1,24 @@
 // Keep the child import graph independent of store initialization, migrations and the host SDK.
 import { constants as sqlite, DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
+import type { ReferenceRules } from "./browser-contract.ts";
 import { workObject } from "./core/work-object.ts";
+import { referenceRuleReader } from "./reference-rule-store.ts";
 import { registerRegex } from "./sql-regex.ts";
 
 export function registerReadFunctions(db: DatabaseSync) {
   registerRegex(db);
+  // Standalone readers can open historical databases with no configuration.
+  // Read on first use within the running statement's snapshot, never per row.
+  const read = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='reference_rules'").get()
+    ? referenceRuleReader(db)
+    : undefined;
+  let current: ReferenceRules | undefined;
   db.function("work_object", { deterministic: true, directOnly: true, useBigIntArguments: true }, (ref) =>
-    typeof ref === "string" ? (workObject(ref)?.id ?? null) : null,
+    typeof ref === "string" ? (workObject(ref, (current ??= read?.())?.rules)?.id ?? null) : null,
   );
+  return () => {
+    current = undefined;
+  };
 }
 
 const reads = new Set([sqlite.SQLITE_SELECT, sqlite.SQLITE_READ, sqlite.SQLITE_FUNCTION, sqlite.SQLITE_RECURSIVE]);
@@ -31,7 +42,7 @@ const schemaPragmas = new Set([
 // objects and setting a pragma, so a query can write no file and leaves nothing behind for the next query on it.
 export function openReader(path: string) {
   const db = new DatabaseSync(path, { readOnly: true });
-  registerReadFunctions(db);
+  const beginQuery = registerReadFunctions(db);
   db.setAuthorizer((action, name, value, database) =>
     (writes.has(action) && database === "main") ||
     (action === sqlite.SQLITE_PRAGMA && (value === null || schemaPragmas.has(String(name).toLowerCase())))
@@ -40,6 +51,7 @@ export function openReader(path: string) {
   );
   function query(query: string, params: SQLInputValue[] = []) {
     try {
+      beginQuery();
       const statement = db.prepare(query);
       statement.setReturnArrays(true);
       statement.setReadBigInts(true);

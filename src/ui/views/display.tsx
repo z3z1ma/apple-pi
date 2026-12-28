@@ -12,6 +12,7 @@ import {
   StatusMark,
   tone,
   useCarried,
+  useIsRef,
   useSelection,
 } from "./common.tsx";
 import { treeAction } from "./tree-keys.ts";
@@ -356,6 +357,7 @@ export const display: Renderers<typeof schemas> = {
   Board: (view) => {
     const { items } = view.props;
     const { draft, actsOf, withdraw } = useView();
+    const isRef = useIsRef();
     const agentOf = useAgents();
     const selection = useSelection(view, items);
     const carry = useCarried(view, "move");
@@ -493,7 +495,7 @@ export const display: Renderers<typeof schemas> = {
             if (!carry)
               return draft(
                 moves.map((m) => `Move “${m.title}” to ${m.to}`).join("\n"),
-                moves.flatMap((m) => (m.ref ? [m.ref] : [])),
+                moves.flatMap((m) => (isRef(m.ref) ? [m.ref] : [])),
               );
             for (const m of moves)
               await carry({ item: items.find((c) => cardKey(c) === m.card), column: m.to, from: m.from });

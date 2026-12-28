@@ -1,3 +1,21 @@
+:is(.work-ref, .work-dialog .ref-heading) {
+  &:has([data-kind="pull"], [data-kind="issue"]) {
+    --ref-tone: light-dark(#6a46aa, #bd9bf6);
+  }
+  &:has([data-kind="jira"], [data-kind="confluence"]) {
+    --ref-tone: light-dark(#1862b8, #78b7ff);
+  }
+  &:has([data-kind="custom"], [data-kind="slack"]) {
+    --ref-tone: light-dark(#057268, #62d7bf);
+  }
+  &:has([data-kind="commit"]) bdi {
+    font-family: var(--f-mono);
+  }
+  & .work-context {
+    font-weight: 450;
+    color: var(--fg-2);
+  }
+}
 .ref.work-ref {
   padding: 0;
   gap: 0;
@@ -11,25 +29,31 @@
     text-align: start;
     white-space: normal;
     min-width: 0;
-    padding: 3px var(--s2);
-    border-radius: 7px 0 0 7px;
+    padding: 3px var(--s1) 3px var(--s2);
+    border-radius: var(--control-radius);
   }
   & > .work-more {
     flex: none;
-    border-inline-start: 1px solid color-mix(in srgb, var(--ref-tone) 20%, transparent);
-    color: var(--fg-2);
-    border-radius: 0 7px 7px 0;
-    letter-spacing: 1px;
+    color: var(--fg-3);
     justify-content: center;
     padding-inline: var(--s1);
     min-width: var(--s5);
   }
   & > :is(button, a):is(:hover, :focus-visible) {
+    color: var(--fg);
     background: var(--select);
   }
 }
-.work-dialog {
+dialog.work-dialog {
+  /* Keep Copy and Attach still when the task lookup returns. */
+  --work-height: min(100dvh, var(--app-height, 100dvh));
+  --work-top: max(var(--s4), calc(var(--work-height) * 0.16 - 40px));
+  margin-block-start: var(--work-top);
+  max-height: calc(var(--work-height) - var(--work-top) - var(--s4));
+  width: min(600px, calc(100vw - var(--s5)));
   padding: 0;
+  overflow-wrap: anywhere;
+  font: 420 var(--sans)/1.5 var(--f-sans);
   & header,
   & .work-address > div {
     display: flex;
@@ -37,8 +61,7 @@
     gap: var(--s3);
   }
   & header {
-    padding: var(--s3) var(--dialog-pad);
-    border-bottom: 1px solid var(--line);
+    padding: var(--s4) var(--dialog-pad);
   }
   & h2,
   & .work-address span {
@@ -46,28 +69,60 @@
     min-width: 0;
   }
   & h2 {
-    font-size: var(--sans-l);
+    font-size: 18px;
+    letter-spacing: -0.025em;
+    gap: var(--s2);
+  }
+  & .ref-mark {
+    width: 22px;
+    height: 22px;
   }
   & button {
     white-space: normal;
     text-align: start;
   }
   & .work-body {
-    max-height: 65dvh;
+    max-height: 68dvh;
     overflow: auto;
     overscroll-behavior: contain;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s4);
-    padding: var(--s4) var(--dialog-pad);
+    padding: 0 var(--dialog-pad) var(--dialog-pad);
+  }
+  & .work-addresses {
+    background: var(--bg-2);
+    margin-inline: calc(-1 * var(--dialog-pad));
+    padding: var(--s3) var(--dialog-pad) var(--s4);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+    border-block: 1px solid var(--line);
   }
   & .work-address > div {
-    color: var(--fg-2);
     font-size: var(--sans-s);
-    margin-bottom: var(--s1);
+    font-weight: 550;
   }
-  & .work-address > :is(button, a) {
+  & .work-address :is(.copy, .link) {
+    color: var(--fg-2);
+    min-height: var(--control-height);
+    padding: 0;
+    border: 0;
+    background: none;
+    font: 460 var(--sans-s)/1.4 var(--f-sans);
+    text-decoration: underline var(--line-2);
+    text-underline-offset: 3px;
+    text-transform: capitalize;
+    text-align: end;
+    &:hover {
+      color: var(--fg);
+      text-decoration-color: currentColor;
+    }
+  }
+  & .work-address > :is(button, a),
+  & .work-by a {
     display: block;
+    color: var(--fg-2);
     background: none;
     border: none;
     padding: 0;
@@ -78,34 +133,62 @@
       text-decoration-color: currentColor;
     }
   }
-  & h3 {
+  & strong {
+    color: var(--fg);
     font-weight: 600;
   }
+  & h3 {
+    font-weight: 570;
+    font-size: var(--sans-l);
+    letter-spacing: -0.02em;
+  }
+  & h3 span,
+  & article > button span,
+  & .work-source code {
+    color: var(--fg-3);
+    font: 420 var(--mono-s)/1.5 var(--f-mono);
+    margin-inline-start: var(--s1);
+  }
   & article {
-    margin-top: var(--s2);
+    margin-top: var(--s3);
+  }
+  & article + article {
     padding-top: var(--s3);
     border-top: 1px solid var(--line);
   }
   & article > button:first-child {
     font-weight: 550;
   }
-  & article > button span {
-    color: var(--fg-3);
-    font-weight: 400;
-  }
   & .work-source {
-    margin-block: var(--s2);
+    margin-top: var(--s2);
+    padding-inline-start: var(--s3);
+    border-inline-start: 2px solid var(--line);
     color: var(--fg-2);
     font-size: var(--sans-s);
   }
+  & .work-source bdi {
+    color: var(--fg);
+    font-weight: 550;
+  }
   & .work-source p {
+    font-size: var(--sans);
     color: var(--fg);
     margin-block: var(--s1);
     white-space: pre-wrap;
   }
-  & .work-source code {
+  & .work-by {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1);
+    color: var(--fg-3);
+    margin-top: var(--s1);
+  }
+  & .work-by a {
+    display: flex;
+    align-items: center;
     font-size: var(--mono-s);
-    margin-inline-start: var(--s2);
+    margin-left: var(--s1);
   }
   & [role="alert"] {
     color: var(--fail);
@@ -113,17 +196,11 @@
 }
 @media (pointer: coarse) {
   .ref.work-ref > .work-more {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: 40px;
+    min-height: 40px;
   }
-  .work-dialog :is(button, a) {
-    min-height: 36px;
+  dialog.work-dialog :is(button, a, summary),
+  dialog.work-dialog .work-address :is(.copy, .link) {
+    min-height: 40px;
   }
-}
-.work-dialog .work-source > a {
-  display: block;
-  text-decoration: underline var(--line-2);
-  text-underline-offset: 3px;
-  font-family: var(--f-mono);
-  font-size: var(--mono-s);
 }

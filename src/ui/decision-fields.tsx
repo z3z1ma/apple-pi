@@ -329,10 +329,11 @@ function OpinionList({ label, values }: { label: string; values?: string[] | und
 }
 
 function EvidenceItems({ values }: { values: string[] }) {
+  const rules = useContext(Workspace).state?.referenceRules?.rules;
   return (
     <div className="df-evidence-items">
       {values.map((value, index) =>
-        referencesIn(value).includes(value.trim()) ? (
+        referencesIn(value, rules).includes(value.trim()) ? (
           <RefChip key={index} value={value.trim()} />
         ) : (
           <p key={index} className="df-words">

@@ -1,3 +1,4 @@
+import type { ReferenceRule } from "../core/reference-rules.ts";
 import { workObject } from "../core/work-object.ts";
 import { canPropose } from "../instruments/catalog.ts";
 import { operationPath } from "../core/operation-names.ts";
@@ -25,6 +26,7 @@ import { personalKey, namedViewer, personAddress, recipientLabel, session } from
 // It always shows whom it addresses and when the message will arrive.
 import {
   Fragment,
+  useContext,
   useEffect,
   useLayoutEffect,
   useCallback,
@@ -38,7 +40,7 @@ import {
   type RefObject,
 } from "react";
 import { bareName, isAgentId, isNameWord, isHumanName } from "../core/trajectory-name.ts";
-import { withReferences } from "../references.ts";
+import { expandReference, expandReferences, withReferences } from "../references.ts";
 import * as api from "./api.ts";
 import { operation, type HostState } from "./api.ts";
 import { searchAgents } from "./agent-search.ts";
@@ -70,7 +72,7 @@ import {
   ComposerAttachments,
   useComposerAttachments,
 } from "./composer-attachments.tsx";
-import { RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
+import { Workspace, RefChip, short, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./instruments.tsx";
 import { revealCodebaseComposer, useCodebaseAudience } from "./codebase-compose-events.ts";
 import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, authorOf, Mark, viewTitle } from "./marks.tsx";
@@ -140,8 +142,10 @@ const lines = (draft: Draft) => {
 };
 const mention = (name: string) =>
   new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_.-]) ?`, "u");
-const isRef = (value: string) =>
-  value.startsWith("state:") ? !!parseStateRef(value) : !!workObject(value) || value.match(refPattern)?.[0] === value;
+const isRef = (value: string, rules?: readonly ReferenceRule[]) =>
+  value.startsWith("state:")
+    ? !!parseStateRef(value)
+    : !!workObject(value, rules) || value.match(refPattern)?.[0] === value;
 
 // The `@` word that ends at the caret, if any.
 function mentionAt(text: string, caret: number) {
@@ -233,9 +237,13 @@ function sameWorkspace(url: URL) {
 }
 
 // Pasting into an existing sentence or Markdown link should still insert the URL there.
-function pastedReferences(text: string, { value, selectionStart, selectionEnd }: HTMLTextAreaElement) {
-  const refs = referenceColumn(text);
-  if (!refs?.some(workObject)) return refs;
+function pastedReferences(
+  text: string,
+  { value, selectionStart, selectionEnd }: HTMLTextAreaElement,
+  rules?: readonly ReferenceRule[],
+) {
+  const refs = referenceColumn(text, rules);
+  if (!refs?.some((value) => workObject(value, rules))) return refs;
   const before = value.slice(value.lastIndexOf("\n", selectionStart - 1) + 1, selectionStart);
   const after = value.slice(selectionEnd).split("\n", 1)[0];
   return before.trim() || after?.trim() ? null : refs;
@@ -244,14 +252,14 @@ function pastedReferences(text: string, { value, selectionStart, selectionEnd }:
 // A copied column of exact references is a single attachment action. A
 // Markdown list, mixed prose, or a large paste stays text, verbatim. Never
 // let URL parsing silently join two separate lines into a single address.
-function referenceColumn(text: string) {
+function referenceColumn(text: string, rules?: readonly ReferenceRule[]) {
   if (!text || text.length >= 12_000) return null;
   const lines = text.split(/\r\n?|\n/);
   if (lines.length > 64) return null;
   const refs: string[] = [];
   for (const line of lines) {
     if (!line || /\s/.test(line)) return null;
-    const ref = isRef(line) ? line : (linkedEdition(line) ?? linkedRef(line));
+    const ref = isRef(line, rules) ? line : (linkedEdition(line) ?? linkedRef(line));
     if (!ref) return null;
     refs.push(ref);
   }
@@ -300,8 +308,9 @@ const isReference = (value: string) =>
 
 // A parameter's value as printed: a reference by what it points to, words quoted unless plain, anything else as written.
 function Value({ value, plain }: { value: unknown; plain?: boolean }): ReactNode {
+  const rules = useContext(Workspace).state?.referenceRules?.rules;
   if (typeof value === "string")
-    return isReference(value) || workObject(value) ? (
+    return isReference(value) || workObject(value, rules) ? (
       <RefChip value={value} />
     ) : plain ? (
       <span>{value}</span>
@@ -990,8 +999,9 @@ export function Composer({
     addRefs([`file:${path}${at.revision ? `@${at.revision}` : ""}`], { text });
   }
 
+  const expand = (value: string) => expandReference(value, state?.referenceRules?.rules);
   function addRefs(refs: string[], change: Partial<Message> = {}) {
-    setMessage((m) => includeRefs({ ...m, ...change }, refs));
+    setMessage((m) => includeRefs({ ...m, ...change }, refs.map(expand)));
   }
 
   function expandPrompt(id: string, start: number, end: number) {
@@ -1173,7 +1183,7 @@ export function Composer({
       quote: (words, ref) => {
         if (sending) return;
         setMessage((m) => ({
-          ...includeRefs(m, [ref]),
+          ...includeRefs(m, [expand(ref)]),
           text: `${words.trim().replace(/^/gm, "> ")}\n\n${m.text}`,
         }));
         focusDraft(input.current);
@@ -1181,7 +1191,7 @@ export function Composer({
       annotate: (text, ref) => {
         if (!live || sending || input.current?.form?.hasAttribute("aria-busy")) return false;
         setMessage((m) => ({
-          ...includeRefs(m, [ref].flat()),
+          ...includeRefs(m, [ref].flat().map(expand)),
           text: m.text ? `${m.text}\n\n${text}` : text,
         }));
         focusDraft(input.current);
@@ -1778,7 +1788,7 @@ export function Composer({
       return;
     }
     const pasted = event.clipboardData.getData("text").trim();
-    const refs = pastedReferences(pasted, event.currentTarget);
+    const refs = pastedReferences(pasted, event.currentTarget, state?.referenceRules?.rules);
     if (refs) {
       event.preventDefault();
       addRefs(refs);
@@ -3248,6 +3258,7 @@ function canNameFresh(options: RowInputs, hasNewAgent: boolean, named: string, s
 
 // Snapshot when the view makes its offer, not when the human later clicks Use.
 function pinViewDraft(draft: Draft, state: HostState | undefined): Placed {
+  if (draft.refs) draft = { ...draft, refs: expandReferences(draft.refs, state?.referenceRules?.rules) };
   if (!draft.to) return draft;
   const to = draft.to.map(bareName);
   const recipientIds = Object.fromEntries(

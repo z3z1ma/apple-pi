@@ -1,3 +1,4 @@
+import { referenceRuleStore } from "./reference-rule-store.ts";
 import { workObjectReader } from "./work-object-read.ts";
 import { upgradeState } from "./state-upgrade.ts";
 import { installCitations } from "./work-citations.ts";
@@ -210,6 +211,12 @@ function quiescenceResetTrigger(name: string, event: string, seed: string): stri
 const schema = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS reference_rules (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  revision INTEGER NOT NULL,
+  rules TEXT NOT NULL
+);
+INSERT OR IGNORE INTO reference_rules VALUES (1, 0, '[]');
 CREATE TABLE IF NOT EXISTS hosts (
   id TEXT PRIMARY KEY,
   hostname TEXT NOT NULL,
@@ -1837,6 +1844,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
 
   const taskCompletion = taskCompletionStore(db);
   const bases = baseDirectories(db);
+  const rules = referenceRuleStore(db);
   return {
     path,
     ...supervisor,
@@ -1861,7 +1869,8 @@ export function openStore(path: string, writer?: DatabaseSync) {
     runCompletions: diagnostics.runCompletions,
     ...selectStore(db),
     ...networkMail,
-    canonicalReference: (value: string) => canonicalReference(value, canonicalAddress),
+    ...rules,
+    canonicalReference: (value: string) => canonicalReference(value, canonicalAddress, rules.referenceRules().rules),
     setLocalPeer(id: string, resolve: (value: string) => string) {
       canonicalAddress = resolve;
       localPrefix = `${id}/`;
@@ -2477,7 +2486,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     setTaskTitle: (taskId: number, title: string) =>
       db.prepare("UPDATE tasks SET title = ? WHERE id = ?").run(title, taskId),
 
-    workObjects: workObjectReader(db),
+    workObjects: workObjectReader(db, rules.referenceRules),
 
     // The newest links with the task at either end, read by their parsed ends, and how many there are in all.
     taskLinks(taskId: number, count: number) {

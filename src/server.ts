@@ -1,5 +1,6 @@
+import { validateReferenceRules } from "./core/work-object.ts";
 import { supervisorSettings } from "./supervisor-settings.ts";
-import type { ReportArgs } from "./reports.ts";
+import type { ReportArgs, ReportName } from "./reports.ts";
 import type { inspectionReports } from "./inspection-reports.ts";
 import { retireBatch } from "./batch-retirement.ts";
 import { browserWriter } from "./browser-stream.ts";
@@ -202,11 +203,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   const compact = eventEncoder(true);
   let metrics: ReturnType<typeof hostPerformance>;
   // Abort queued work or kill an active reader if a tab goes away during an expensive scan.
-  async function report<K extends keyof typeof inspectionReports | "usage">(
-    response: ServerResponse,
-    name: K,
-    ...args: ReportArgs<K>
-  ) {
+  async function report<K extends ReportName>(response: ServerResponse, name: K, ...args: ReportArgs<K>) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (response.destroyed) abort();
@@ -276,6 +273,20 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
           supervisorSettings.parse(body.expected),
           supervisorSettings.parse(body.settings),
         );
+      },
+    ],
+    [
+      "POST",
+      /^\/api\/reference-rules(\/preview)?$/,
+      ({ caller, body, params: [preview], response }) => {
+        if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
+        if (!Number.isSafeInteger(body?.revision) || body.revision < 0) return refuse(400, "Invalid rules revision.");
+        const conflict = () => refuse(409, "Reference rules changed elsewhere. Reload the latest rules and try again.");
+        const current = host.store.referenceRules();
+        if (body.revision !== current.revision) return conflict();
+        const next = { revision: current.revision, rules: validateReferenceRules(body.rules) };
+        if (preview) return report(response, "previewReferenceRules", current, next);
+        return host.saveReferenceRules(next) ?? conflict();
       },
     ],
     ["POST", /^\/api\/presence$/, ({ body }) => presence(currentSession(), body)],
@@ -1287,6 +1298,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   }
   const bodyLimits = new Map([
     ["/api/presence", 2048],
+    ["/api/reference-rules", 512 * 1024],
+    ["/api/reference-rules/preview", 512 * 1024],
     ["/api/returns/read", 2048],
     ["/api/desktop-preferences", maxPreferenceBytes],
     ["/api/instruments/trust", 32768],

@@ -1,3 +1,4 @@
+import { expandReferences } from "./references.ts";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { ideaRef, ideaSlug, parseIdeaRef, type IdeaPublication } from "./core/ideas.ts";
@@ -40,7 +41,9 @@ function base(store: Store, { slug, expected, parent }: IdeaPublication) {
 }
 function sources(store: Store, input: IdeaPublication) {
   const { parent, refs: inherited } = base(store, input);
-  const refs = new Set((input.refs ?? inherited).map((ref) => ref.trim()));
+  const refs = new Set(
+    (input.refs ? expandReferences(input.refs, store.referenceRules().rules) : inherited).map((ref) => ref.trim()),
+  );
   if (parent) refs.add(parent);
   if (!Value.Check(ideaRefs, [...refs])) throw Error("Use at most 128 references, including the parent.");
   return { parent, refs: [...refs] };

@@ -376,7 +376,10 @@ export interface SupervisorSettings {
 
 export const taskViewBatchSize = 128;
 
+export type ReferenceRules = { revision: number; rules: import("./core/reference-rules.ts").ReferenceRule[] };
+
 export interface HostState {
+  referenceRules?: ReferenceRules;
   supervisorSettings?: SupervisorSettings;
   workspaceReport?: string | null;
   supervisorRevision?: string;

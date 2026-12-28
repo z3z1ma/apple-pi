@@ -28,13 +28,17 @@ function heading(link: Link) {
   const label = verbs.get(link.relation)?.[link.outbound ? 0 : 1];
   return label ?? `${link.outbound ? "→" : "←"} ${link.relation}`;
 }
+function linkedObject(value: string, state: HostState | undefined) {
+  return workObject(value, state?.referenceRules?.rules);
+}
 function Endpoint({ value, state }: { value: string; state: HostState | undefined }) {
   const task = /^task:[1-9]\d*$/.test(value) && state?.tasks.find((t) => `task:${t.id}` === value);
   if (task)
     return (
       <button className="link linked-task" data-waypoint={value} onClick={() => go(paths.task(task.id))}>
-        <span>#{task.id}</span>
-        <bdi>{task.title}</bdi>
+        <bdi>
+          {task.title} <span>#{task.id}</span>
+        </bdi>
         <span>{task.outcome ?? task.status}</span>
       </button>
     );
@@ -44,7 +48,8 @@ function Endpoint({ value, state }: { value: string; state: HostState | undefine
         {value.slice(11)}
       </button>
     );
-  if (isRef(value) || /^(?:https?:\/\/|task:)/i.test(value) || workObject(value)) return <RefChip value={value} />;
+  if (isRef(value) || /^(?:https?:\/\/|task:)/i.test(value) || linkedObject(value, state))
+    return <RefChip value={value} />;
   return (
     <span className="link-verbatim">
       {value}
@@ -65,10 +70,12 @@ function Relation({ rows, state }: { rows: Link[]; state: HostState | undefined 
         {rows.slice(0, all ? rows.length : 3).map((link) => (
           <div key={link.id} data-link={link.id} className="task-edge">
             <Endpoint value={link.other} state={state} />
-            <span className="edge-by" title={`link:${link.id} · ${direction} · ${link.relation}`}>
-              {link.author ?? link.person_name ?? "Human"} · <When at={link.created_at} />
-            </span>
-            {link.note && <p>{link.note}</p>}
+            <p className={link.note ? undefined : "byline-only"}>
+              {link.note && <>{link.note} </>}
+              <span className="edge-by" title={`link:${link.id} · ${direction} · ${link.relation}`}>
+                {link.author ?? link.person_name ?? "Human"} · <When at={link.created_at} />
+              </span>
+            </p>
             {link.task_ref?.includes("@") && <RefChip value={link.task_ref} />}
           </div>
         ))}
@@ -147,12 +154,14 @@ function Mentions({
 }
 function preview(ref: string, state: HostState | undefined) {
   if (!ref) return { valid: false, label: "…" };
+  const object = linkedObject(ref, state);
+  if (object) return { valid: true, label: object.id, target: object.kind === "custom" ? object.id : ref };
   try {
     parseReference(ref);
   } catch {
     return { valid: false, label: "Use a URL or a reference such as task:42." };
   }
-  return { valid: true, label: workObject(ref)?.id ?? state?.tasks.find((t) => `task:${t.id}` === ref)?.title ?? ref };
+  return { valid: true, label: state?.tasks.find((t) => `task:${t.id}` === ref)?.title ?? ref };
 }
 function LinkDialog({
   task,
@@ -178,7 +187,7 @@ function LinkDialog({
     return () => d.close();
   }, []);
   const to = target.trim();
-  const { valid, label } = preview(to, state);
+  const { valid, label, target: resolved } = preview(to, state);
   const ready = live && !busy && valid && relation.trim();
   async function submit(note: string) {
     if (!ready) return;
@@ -188,7 +197,7 @@ function LinkDialog({
       const done = await operation("record", {
         from: `task:${task.id}`,
         relation: relation.trim(),
-        to,
+        to: resolved ?? to,
         note: note.trim() || undefined,
       });
       if (!dialog.current) return;

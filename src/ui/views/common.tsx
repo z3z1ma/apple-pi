@@ -1,4 +1,5 @@
-import { WorkspaceChip } from "../ref-chip.tsx";
+import { workObject } from "../../core/work-object.ts";
+import { RefChip, WorkspaceChip } from "../ref-chip.tsx";
 // What the data and display components share: formats, the status mark, references, selection, measuring and ticks.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { getByPath } from "@json-render/core";
@@ -89,7 +90,11 @@ export const StatusMark = ({ status, label }: { status: string; label?: string |
   );
 };
 
-export const isRef = (value: unknown): value is string => reference.safeParse(value).success;
+export function useIsRef() {
+  const rules = useView().live.state?.referenceRules?.rules;
+  return (value: unknown): value is string =>
+    typeof value === "string" && (reference.safeParse(value).success || !!workObject(value, rules));
+}
 
 function refLabel(ref: string) {
   const [kind, target] = [ref.slice(0, ref.indexOf(":")), ref.slice(ref.indexOf(":") + 1)];
@@ -103,7 +108,9 @@ function refLabel(ref: string) {
 }
 
 export function RefButton({ value }: { value: string }) {
-  const { open, dir } = useView();
+  const { open, dir, live } = useView();
+  if (workObject(value, live.state?.referenceRules?.rules)) return <RefChip value={value} />;
+  if (!reference.safeParse(value).success) return <span>{value}</span>;
   return (
     <WorkspaceChip value={absolute(value, dir)} activate={() => open(value)}>
       {refLabel(value)}

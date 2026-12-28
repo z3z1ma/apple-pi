@@ -1,9 +1,11 @@
 import { shareOrigin } from "./route.ts";
 import { showBackgroundAlerts, showSavedHosts } from "./mobile-shell.ts";
+import { ReferenceSettings } from "./reference-settings.tsx";
+import type { ReferenceRules } from "../browser-contract.ts";
 import { McpSettings } from "./mcp-settings.tsx";
 import { DeviceSettings } from "./device-settings.tsx";
 import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
-import { personalKey, session } from "./identity.ts";
+import { localOwner, personalKey, session } from "./identity.ts";
 import { networkPeer } from "./network-scope.ts";
 import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
 import { frameOpacity, paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
@@ -126,9 +128,10 @@ export function settingsSections() {
     },
     ...(quickKey ? [{ id: "settings-shortcut", label: "Global shortcut", jump: "Keys" }] : []),
     ...(canManageDevices() ? [{ id: "device-settings", label: "Paired devices and QR pairing", jump: "Devices" }] : []),
-    ...(!networkPeer && session()?.person.role === "owner"
+    ...(localOwner()
       ? [
           { id: "provider-settings", label: "Model providers", jump: "Providers" },
+          { id: "reference-settings", label: "Workspace references and link patterns", jump: "References" },
           { id: "mcp-settings", label: "MCP server connections", jump: "Connections" },
         ]
       : []),
@@ -463,8 +466,8 @@ function AlertPreferences() {
   );
 }
 
-// Host snapshots and streamed previews do not affect these controls.
-export const Settings = memo(function Settings() {
+// Only a new rule revision affects the controls, not unrelated host snapshots.
+function SettingsDialog({ references }: { references: ReferenceRules | undefined }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const guard: SignInGuard = useRef(null);
@@ -608,11 +611,18 @@ export const Settings = memo(function Settings() {
             <>
               {canManageDevices() && <DeviceSettings />}
               <ProviderSettings guard={guard} />
-              {!networkPeer && session()?.person.role === "owner" && <McpSettings />}
+              {localOwner() && (
+                <>
+                  <ReferenceSettings references={references} />
+                  <McpSettings />
+                </>
+              )}
             </>
           )}
         </div>
       </div>
     </dialog>
   );
-});
+}
+
+export const Settings = memo(SettingsDialog, (a, b) => a.references?.revision === b.references?.revision);

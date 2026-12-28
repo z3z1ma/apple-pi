@@ -1,3 +1,4 @@
+import { expandReferences } from "./references.ts";
 import { omitDecisionSource } from "./decision-room.ts";
 import { Type, type Static } from "typebox";
 import { currentPerson } from "./people.ts";
@@ -44,7 +45,12 @@ const request = Type.Object(
   strict,
 );
 
-function question(cwd: string, { path, options, fields, ...rest }: Static<typeof inline>) {
+function question(store: Store, cwd: string, input: Static<typeof inline>) {
+  const spec = readQuestion(cwd, input);
+  return spec.refs ? { ...spec, refs: expandReferences(spec.refs, store.referenceRules().rules) } : spec;
+}
+
+function readQuestion(cwd: string, { path, options, fields, ...rest }: Static<typeof inline>) {
   if (path !== undefined) {
     if (options !== undefined || fields !== undefined || Object.keys(rest).length)
       throw new Error("Use path instead of inline question properties.");
@@ -70,7 +76,13 @@ function reviseQuestion(
   if (task !== undefined || to !== undefined)
     throw new Error("A revision cannot reassign a decision. Omit task and to.");
   if (store.elicitations.owner(revise) !== owner.id) throw new Error("Only the requester may revise a decision.");
-  store.rooms.revise(revise, revision, { kind: "agent", id: owner.id, name: owner.name }, question(cwd, input), reason);
+  store.rooms.revise(
+    revise,
+    revision,
+    { kind: "agent", id: owner.id, name: owner.name },
+    question(store, cwd, input),
+    reason,
+  );
   return store.elicitations.get(revise);
 }
 
@@ -111,7 +123,7 @@ export function elicitationOperation(
         : store.elicitations.create(
             owner.id,
             questionTask(store, owner, task),
-            question(caller.cwd, spec),
+            question(store, caller.cwd, spec),
             caller.position(),
             decisionTarget(store.people, to),
           );

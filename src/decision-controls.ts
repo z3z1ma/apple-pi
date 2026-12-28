@@ -4,7 +4,7 @@ import type { DecisionAuthor } from "./core/decision-room.ts";
 import { currentPerson } from "./people.ts";
 import { decisionTarget } from "./decision-people.ts";
 import { defineOperation, type Caller } from "./operations.ts";
-import { parseReference } from "./references.ts";
+import { expandReferences, parseReference } from "./references.ts";
 import type { Store } from "./store.ts";
 
 function author(caller: Caller): DecisionAuthor {
@@ -62,7 +62,7 @@ export function decisionControls(store: Store, changed: () => void, notify: (fro
         if (answer !== undefined) validateElicitationAnswer(store.elicitations.get(id).spec, answer, true);
         const contribution = store.rooms.contribute(id, revision, person, {
           body,
-          ...(refs && { refs }),
+          ...(refs && { refs: expandReferences(refs, store.referenceRules().rules) }),
           ...(answer !== undefined && { answer }),
           ...(replyTo && { replyTo }),
         });

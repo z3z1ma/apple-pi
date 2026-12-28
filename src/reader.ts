@@ -15,7 +15,16 @@ type Result = ReturnType<ReturnType<typeof openReader>["query"]>;
 function lane(name: ReportName, args: unknown[]) {
   if (["inferences", "scriptCalls", "commandTail", "entries"].includes(name))
     return Number(args[1]) > 0 ? "interactive" : "history";
-  return ["commands", "timeline", "score", "mentions", "usage", "stackEdits", "compare"].includes(name)
+  return [
+    "previewReferenceRules",
+    "commands",
+    "timeline",
+    "score",
+    "mentions",
+    "usage",
+    "stackEdits",
+    "compare",
+  ].includes(name)
     ? "history"
     : "interactive";
 }

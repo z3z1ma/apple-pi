@@ -1,3 +1,4 @@
+import { shorthandToken } from "../core/reference-rules.ts";
 import { workObject } from "../core/work-object.ts";
 import { WorkChip, workLabel } from "./related-work.tsx";
 import { parseIdeaRef } from "../core/ideas.ts";
@@ -233,8 +234,6 @@ function stateLabel(value: string) {
   return null;
 }
 function simpleLabel(value: string) {
-  const work = workObject(value);
-  if (work) return workLabel(work);
   if (decisionRef.test(value))
     return `${value.startsWith("consultation:") ? "Consultation" : "Decision"} #${value.split(":")[1]}`;
   if (completionRef.test(value)) return `Task #${value.slice(5).replace("@", " · completion #")}`;
@@ -400,9 +399,11 @@ function PreviewBody({ parsed, task }: { parsed: Parsed; task: api.TaskInfo | un
 // A reference by what it points to, as plain text where a chip cannot go.
 export function RefName({ value }: { value: string }) {
   const parsed = parse(value);
+  const work = workObject(value, useContext(Workspace).state?.referenceRules?.rules);
+  const owner = useOwner(parsed);
   return (
     <span className="ref-name" title={value}>
-      {label(parsed, useOwner(parsed), value)}
+      {work ? workLabel(work) : label(parsed, owner, value)}
     </span>
   );
 }
@@ -428,12 +429,13 @@ export function WebLink({ href, children }: { href: string; children?: ReactNode
 }
 
 export function EvidenceRefs({ refs }: { refs: string[] }) {
+  const rules = useContext(Workspace).state?.referenceRules?.rules;
   if (!refs.length) return null;
   return (
     <div className="refs">
       <span className="label">References</span>
       {refs.map((value, i) =>
-        isRef(value) || /^(?:https?:\/\/|task:[1-9]\d*$)/.test(value) ? (
+        isRef(value) || /^(?:https?:\/\/|task:[1-9]\d*$)/i.test(value) || workObject(value, rules) ? (
           <RefChip key={i} value={value} />
         ) : (
           <span key={i}>{value}</span>
@@ -444,8 +446,9 @@ export function EvidenceRefs({ refs }: { refs: string[] }) {
 }
 
 export function RefChip({ value }: { value: string }) {
-  const object = workObject(value);
-  if (object) return <WorkChip key={value} value={value} object={object} />;
+  const object = workObject(value, useContext(Workspace).state?.referenceRules?.rules);
+  if (object) return <WorkChip key={object.url ?? object.id} value={value} object={object} />;
+  if (shorthandToken.test(value)) return <span>{value}</span>;
   if (portable(value) && !completionRef.test(value) && !referencePath(value))
     return <Citation key={value} value={value} />;
   return /^https?:\/\//i.test(value) ? <WebLink href={value} /> : <WorkspaceChip value={value} />;

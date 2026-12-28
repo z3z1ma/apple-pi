@@ -1,3 +1,4 @@
+import { expandReferences } from "./references.ts";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { expectedPins, maxReferenceLength, stateScopeSchema } from "./core/revision.ts";
@@ -93,7 +94,9 @@ export function stateOperation(store: Store, changed: () => void) {
   function write(caller: Caller, scope: string, input: Input) {
     const result = store.transactState(
       scope,
-      entries(input),
+      entries(input).map((entry) =>
+        entry.refs ? { ...entry, refs: expandReferences(entry.refs, store.referenceRules().rules) } : entry,
+      ),
       {
         actor: caller.trajectory?.id ?? null,
         ...caller.position(),

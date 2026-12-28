@@ -16,9 +16,9 @@
 .task-relation {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--s1);
+  gap: 0;
   & h3 {
-    font: 530 var(--sans)/1.6 var(--f-sans);
+    font: 500 var(--sans)/1.5 var(--f-sans);
     color: var(--fg-2);
   }
 }
@@ -26,30 +26,58 @@
   .task-relation {
     grid-template-columns: minmax(0, 18%) minmax(0, 1fr);
     gap: var(--s3);
+    & h3 {
+      padding-top: var(--s1);
+    }
   }
 }
 .task-edge {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s1) var(--s3);
+  gap: 0 var(--s2);
   min-width: 0;
   & + .task-edge {
     margin-top: var(--s3);
   }
   & > .ref {
-    max-width: 100%;
-    min-width: 0;
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: var(--sans);
+    min-height: var(--control-height);
+    &:not(.work-ref):hover {
+      text-decoration: underline;
+    }
+    & > :is(a, button):first-child {
+      padding-inline-start: 0;
+    }
+    & .ref-mark {
+      width: 17px;
+      height: 17px;
+    }
   }
   & > p {
-    flex: 1 0 100%;
+    max-width: 100%;
+    &:not(.byline-only) {
+      flex: 1 0 100%;
+    }
     white-space: pre-wrap;
     color: var(--fg-2);
   }
   & .edge-by {
     font: 425 var(--sans-s)/1.5 var(--f-sans);
     color: var(--fg-3);
-    margin-inline-start: auto;
+    display: inline-block;
+    max-width: 100%;
+    &::before {
+      content: "— ";
+    }
+  }
+  & > button.link {
+    white-space: normal;
+    text-align: start;
+    max-width: 100%;
   }
   & .link-verbatim {
     display: inline-flex;
@@ -59,11 +87,11 @@
   }
   & .linked-task {
     display: inline-flex;
-    align-items: baseline;
-    gap: var(--s2);
-    white-space: normal;
-    text-align: start;
+    align-items: center;
     color: var(--fg);
+    font-weight: 550;
+    flex-wrap: wrap;
+    gap: 0 var(--s2);
     text-decoration: none;
   }
   & .linked-task:hover bdi {
@@ -114,5 +142,13 @@
     border: 1px solid var(--line-2);
     border-radius: var(--control-radius);
     resize: vertical;
+  }
+}
+
+@media (pointer: coarse) {
+  .task-links .task-edge :is(.copy, .link, .ref),
+  .task-links .task-section-head button.link,
+  .task-links .link {
+    min-height: 40px;
   }
 }

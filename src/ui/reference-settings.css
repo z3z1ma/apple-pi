@@ -1,0 +1,103 @@
+#reference-settings {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+#reference-settings p {
+  font: var(--sans)/1.45 var(--f-sans);
+  text-wrap: pretty;
+}
+#reference-settings code {
+  font: var(--mono)/1.45 var(--f-mono);
+}
+.reference-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s3);
+  align-items: center;
+}
+.reference-head:not(:first-child) {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+#reference-settings .reference-head p {
+  font: var(--mono-s)/1.5 var(--f-mono);
+}
+.reference-editor {
+  width: min(826px, calc(100vw - var(--s5)));
+}
+.reference-editor fieldset,
+.reference-fields,
+.reference-pair,
+.reference-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+.reference-editor fieldset {
+  gap: var(--s5);
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+}
+.reference-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.reference-preview {
+  border-left: 1px solid var(--line);
+  padding-left: var(--s5);
+}
+.reference-match {
+  display: grid;
+  gap: var(--s1);
+  user-select: text;
+}
+.reference-check {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s3);
+}
+.reference-check p,
+.reference-check [role="status"] div {
+  margin-top: var(--s2);
+}
+.reference-check [role="status"] div p {
+  margin-top: 0;
+}
+#reference-heading {
+  justify-self: start;
+}
+.reference-preview .btn {
+  white-space: normal;
+  height: auto;
+  min-height: var(--s6);
+}
+.reference-fields .link {
+  min-height: var(--s5);
+}
+#reference-settings :is([role="alert"], .reference-error) {
+  color: var(--fail);
+}
+.reference-editor .row button:first-child:nth-last-child(3) {
+  margin-right: auto;
+}
+@media (max-width: 680px) {
+  .reference-editor fieldset {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+  }
+  .reference-preview {
+    padding: var(--s3) 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (pointer: coarse) {
+  #reference-settings :is(input[type="text"], .link) {
+    min-height: 44px;
+  }
+  #reference-settings input[type="text"] {
+    font-size: 16px;
+  }
+}

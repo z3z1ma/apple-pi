@@ -335,7 +335,7 @@ export function createTasks({
       return { status, blocker: undefined } as const;
     }
     if (!reason?.trim()) throw new Error("A blocked task needs a nonblank reason.");
-    return { status, blocker: { reason: reason.trim(), refs: refs ?? [] } } as const;
+    return { status, blocker: { reason: reason.trim(), refs: refs?.map(store.canonicalReference) ?? [] } } as const;
   }
 
   function setTaskStatus(
@@ -430,7 +430,10 @@ export function createTasks({
     // Explicit references are validated as written, never guessed or silently discarded. Automatic citations are
     // still best-effort and deduplicated against the explicit ones by their parsed identity.
     refs = refs.map(store.canonicalReference);
-    const citations = [...refs.map(parse), ...referencesIn(message).flatMap((ref) => known(ref) ?? [])];
+    const citations = [
+      ...refs.map(parse),
+      ...referencesIn(message, store.referenceRules().rules).flatMap((ref) => known(ref) ?? []),
+    ];
     const unique = [...new Map(citations.map((ref) => [ref.ref, ref])).values()];
     const result = await accept(
       {
@@ -502,7 +505,7 @@ export function createTasks({
     const { status, blocker } = checkedStatus(next, reason, next === "closed" ? undefined : refs);
     const evidence = {
       expected,
-      refs: next === "closed" ? refs?.map((r) => parse(store.canonicalReference(r)).ref) : undefined,
+      refs: next === "closed" ? refs?.map((r) => parse(r).ref) : undefined,
     };
     const cancelledDecisions = status === "closed" ? store.openDecisions(task) : [];
     const { notice } = setTaskStatus(caller.trajectory, task, status, completion, result, blocker, evidence);
