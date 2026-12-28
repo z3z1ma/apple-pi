@@ -2,7 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { workObject, type WorkObject } from "./core/work-object.ts";
 
 type WorkSource = {
-  kind: "link" | "completion" | "message" | "observation";
+  kind: "link" | "completion" | "message" | "message-link" | "observation";
+  linkRef?: string;
   source: string;
   ref: string;
   taskRef: string;
@@ -17,38 +18,55 @@ type WorkSource = {
 type TaskWork = { task: number; title: string; object: WorkObject; sources: WorkSource[] };
 type Posting = { task: number; object: WorkObject; source: WorkSource; agent: string | null; pin: number | null };
 
-// Only structured attachments count. An arbitrary link attributed to a message,
-// observation or closure isn't a citation by that record. In particular, never
-// use the links auto-recorded for observations to reconstruct their contents.
+// A link about a message is the link author's assertion, NOT a citation by
+// the message. Historical sends can have these links but no attachment record.
+// Prefer the real attachment for an exact outgoing cites match, retaining all
+// other relationships, directions and cited locations as separate evidence.
+const linkDetails = `l.author_id AS agent,p.person_name AS author,l.created_at AS at,
+  iif(length(l.note)>512,substr(l.note,1,511)||'…',l.note) AS note`;
+
 // Force rowid tails: kind and source indexes would revisit every
 // historical task link or attachment on each append.
 const feeds = [
   `SELECT 'link' AS kind,'link:'||l.id AS source,
     iif(from_kind='task',from_ref,to_ref) AS taskRef, iif(from_kind='task',to_ref,from_ref) AS ref,
-    relation, from_kind!='task' AS inbound, 0 AS focused, author_id AS agent, p.person_name AS author,
-    created_at AS at, iif(length(note)>512,substr(note,1,511)||'…',note) AS note
+    relation, from_kind!='task' AS inbound, 0 AS focused, ${linkDetails},NULL AS linkRef
     FROM links l NOT INDEXED LEFT JOIN link_people p ON p.link_id=l.id
     WHERE l.id>:links AND (from_kind='task' OR to_kind='task')`,
-  `SELECT 'completion',c.source,c.source,c.input,'cites',0,0,s.changed_by,NULL,s.created_at,NULL
+  `SELECT 'message-link','message:'||m.id,'task:'||m.task_id,iif(from_kind='message',to_ref,from_ref),
+    relation,from_kind!='message',0,${linkDetails},'link:'||l.id
+    FROM links l NOT INDEXED JOIN messages m ON m.id=iif(from_kind='message',from_key,to_key)
+    LEFT JOIN link_people p ON p.link_id=l.id
+    WHERE l.id>:links AND (from_kind='message' OR to_kind='message')
+      AND iif(from_kind='message',from_ref,to_ref)='message:'||m.id
+      AND m.task_id IS NOT NULL AND m.created_at<=l.created_at
+      AND NOT (from_kind='message' AND relation='cites' AND EXISTS
+        (SELECT 1 FROM work_citations c WHERE c.source=l.from_ref AND c.input=l.to_ref))`,
+  `SELECT 'completion',c.source,c.source,c.input,'cites',0,0,s.changed_by,NULL,s.created_at,NULL,NULL
     FROM work_citations c NOT INDEXED JOIN task_status s ON s.id=substr(c.source,instr(c.source,'@')+1)
     WHERE c.rowid>:citations AND c.source GLOB 'task:*' AND s.status='closed' AND c.source='task:'||s.task_id||'@'||s.id`,
   `SELECT 'message',c.source,'task:'||m.task_id,c.input,'cites',0,0,m.sender_id,
-    coalesce(n.sender,p.person_name),m.created_at,NULL
+    coalesce(n.sender,p.person_name),m.created_at,NULL,NULL
     FROM work_citations c NOT INDEXED JOIN messages m ON m.id=substr(c.source,9)
     LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN network_attribution n ON n.message_id=m.id
     WHERE c.rowid>:citations AND c.source GLOB 'message:*' AND m.task_id IS NOT NULL AND c.source='message:'||m.id`,
   // Explicit subject wins over incidental focus, including when the subject
   // names a task on a different host. Focus alone is labelled separately.
   `SELECT 'observation',c.source,iif(o.subject LIKE 'task:%',o.subject,'task:'||o.focused_task_id),
-    c.input,'cites',0,o.subject IS NULL OR o.subject NOT LIKE 'task:%',o.author_id,NULL,o.created_at,NULL
+    c.input,'cites',0,o.subject IS NULL OR o.subject NOT LIKE 'task:%',o.author_id,NULL,o.created_at,NULL,NULL
     FROM work_citations c NOT INDEXED JOIN observations o ON o.id=substr(c.source,13)
     WHERE c.rowid>:citations AND c.source GLOB 'observation:*' AND c.source='observation:'||o.id`,
-  `SELECT 'observation','observation:'||id,'task:'||focused_task_id,subject,'about',0,1,author_id,NULL,created_at,NULL
+  `SELECT 'observation','observation:'||id,'task:'||focused_task_id,subject,'about',0,1,author_id,NULL,created_at,NULL,NULL
     FROM observations WHERE id>:observations AND focused_task_id IS NOT NULL AND subject IS NOT NULL`,
 ];
 
-type Row = Omit<WorkSource, "inbound" | "focused"> & { inbound: number; focused: number; agent: string | null };
-function posting({ agent, inbound, focused, ...source }: Row): Posting | undefined {
+type Row = Omit<WorkSource, "inbound" | "focused" | "linkRef"> & {
+  linkRef: string | null;
+  inbound: number;
+  focused: number;
+  agent: string | null;
+};
+function posting({ agent, inbound, focused, linkRef, ...source }: Row): Posting | undefined {
   const parts = /^task:([1-9]\d*)(?:@([1-9]\d*))?(?:#.*)?$/i.exec(source.taskRef);
   if (!parts) return;
   const task = Number(parts[1]);
@@ -56,7 +74,13 @@ function posting({ agent, inbound, focused, ...source }: Row): Posting | undefin
   if (!Number.isSafeInteger(task) || (pin !== null && !Number.isSafeInteger(pin))) return;
   const object = workObject(source.ref);
   if (!object) return;
-  return { task, pin, object, agent, source: { ...source, inbound: !!inbound, focused: !!focused } };
+  return {
+    task,
+    pin,
+    object,
+    agent,
+    source: { ...source, ...(linkRef ? { linkRef } : {}), inbound: !!inbound, focused: !!focused },
+  };
 }
 
 function rank({ source }: Posting) {
