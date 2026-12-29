@@ -147,7 +147,7 @@ function settingsPages() {
       : []),
     ...(localOwner()
       ? [
-          { title: "Model providers", sections: [section("provider-settings", "Model providers")] },
+          { title: "Models & providers", sections: [section("provider-settings", "Models & providers")] },
           { title: "References", sections: [section("reference-settings", "Workspace references and link patterns")] },
           { title: "Connections", sections: [section("mcp-settings", "MCP server connections")] },
         ]
@@ -481,11 +481,41 @@ function AlertPreferences() {
   );
 }
 
-// Only a new rule revision affects the controls, not unrelated host snapshots.
-function SettingsDialog({ references }: { references: ReferenceRules | undefined }) {
+export function ModelSetup() {
+  return (
+    <div className="model-setup">
+      {localOwner() ? (
+        <>
+          <span>Choose a default model to start agents.</span>
+          <button
+            type="button"
+            className="btn primary"
+            aria-haspopup="dialog"
+            onClick={() => openSettings("provider-settings")}
+          >
+            Set up model
+          </button>
+        </>
+      ) : (
+        "Ask the host owner to set a default model before starting agents."
+      )}
+    </div>
+  );
+}
+
+type SettingsProps = { references: ReferenceRules | undefined; model: string; modelRevision: number };
+function SettingsDialog({ references, model, modelRevision }: SettingsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const guard: SignInGuard = useRef(null);
+  // Only on first entry. A dismissed setup stays dismissed for this session.
+  useEffect(() => {
+    if (model || !localOwner()) return;
+    const frame = requestAnimationFrame(() => {
+      if (!document.querySelector("dialog[open]")) openSettings("provider-settings");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const pages = settingsPages();
   const [active, select] = useState("settings-appearance");
   useImperativeHandle(opener, () => (id) => {
@@ -615,7 +645,7 @@ function SettingsDialog({ references }: { references: ReferenceRules | undefined
     "settings-desktop": <AlertPreferences />,
     "saved-hosts": <SavedHosts />,
     "device-settings": open && <DeviceSettings />,
-    "provider-settings": open && <ProviderSettings guard={guard} />,
+    "provider-settings": open && <ProviderSettings guard={guard} modelRevision={modelRevision} />,
     "reference-settings": open && <ReferenceSettings references={references} />,
     "mcp-settings": open && <McpSettings />,
   };
@@ -665,4 +695,8 @@ function SettingsDialog({ references }: { references: ReferenceRules | undefined
   );
 }
 
-export const Settings = memo(SettingsDialog, (a, b) => a.references?.revision === b.references?.revision);
+export const Settings = memo(
+  SettingsDialog,
+  (a, b) =>
+    a.references?.revision === b.references?.revision && a.model === b.model && a.modelRevision === b.modelRevision,
+);

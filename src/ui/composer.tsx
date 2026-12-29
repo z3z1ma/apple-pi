@@ -5,7 +5,8 @@ import { operationPath } from "../core/operation-names.ts";
 import { messageEnterHint, tapToSend } from "./mobile-writing.ts";
 import { actRefusal, checking, commitViewAct, grants } from "./view-commit.ts";
 import { PromptStash, draftTarget } from "./prompt-stash.tsx";
-import { NewSpawn, spawnIssues, useLaunchCatalog } from "./new-spawn.tsx";
+import { useLaunchCatalog } from "./model-catalog.ts";
+import { NewSpawn, spawnIssues } from "./new-spawn.tsx";
 import { ContextFinder } from "./context-finder.tsx";
 import { ReplyChip, includeRefs, replyTo, useReplyDestination } from "./entry-reply.tsx";
 import { AnchorReview } from "./anchor-review.tsx";
@@ -814,6 +815,10 @@ function usePromptStash(message: Message) {
   const [stashError, setStashError] = useState("");
   return { stash, setStash, setParked, stashOpen, setStashOpen, justSaved, stashError, setStashError };
 }
+function useFreshCatalog(fresh: Fresh | null, state: HostState | undefined) {
+  return useLaunchCatalog(Boolean(fresh), state?.modelRevision);
+}
+
 export function Composer({
   anchor,
   away,
@@ -866,7 +871,6 @@ export function Composer({
   const [skillStart, setSkillStart] = useState(-1);
   const [closedAt, setClosedAt] = useState(-1);
   const [active, setActive] = useState(0);
-  const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
   const list = useRef<HTMLDivElement>(null);
   const caretNext = useRef<number | null>(null);
   const tiers = useTiers(state);
@@ -1368,7 +1372,7 @@ export function Composer({
     const target = unread.nextName();
     return target ? () => (onAdvance ?? writeTo)(target) : undefined;
   }
-  const catalog = useLaunchCatalog(spawnPage);
+  const catalog = useFreshCatalog(message.fresh, state);
   const idleLaunch = isIdleLaunch();
   function isIdleLaunch() {
     return Boolean(
@@ -1382,6 +1386,7 @@ export function Composer({
   }
   const invalidLaunch = launchInvalid();
   function launchInvalid() {
+    if (message.fresh && !state?.model) return true;
     return Boolean(
       spawnPage &&
       state &&
@@ -2001,9 +2006,8 @@ export function Composer({
               id="new-agent"
               className="new-agent"
               onToggle={(e) => {
-                if (e.newState !== "open") return;
-                e.currentTarget.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
-                void api.models().then(setModels, () => setModels([]));
+                if (e.newState === "open")
+                  e.currentTarget.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
               }}
               onKeyDown={(e) => {
                 // Editing launch settings must not implicitly submit the draft.
@@ -2032,13 +2036,13 @@ export function Composer({
                     name="model"
                     list="new-agent-models"
                     value={message.fresh.model}
-                    placeholder={`${state?.model} (host default)`}
+                    placeholder={state?.model ? `${state.model} (host default)` : "No default model"}
                     autoComplete="off"
                     onChange={(e) => update({ fresh: { ...message.fresh!, model: e.target.value } })}
                   />
                 </label>
                 <datalist id="new-agent-models">
-                  {models.map((m) => (
+                  {catalog.map((m) => (
                     <option key={m.model} value={m.model} />
                   ))}
                 </datalist>
@@ -2050,7 +2054,7 @@ export function Composer({
                     value={message.fresh.effort}
                     onChange={(e) => update({ fresh: { ...message.fresh!, effort: e.target.value } })}
                   >
-                    <option value="">default</option>
+                    <option value="">Default · {state?.defaultEffort}</option>
                     {EFFORTS.map((e) => (
                       <option key={e}>{e}</option>
                     ))}
@@ -3318,7 +3322,7 @@ function withoutPlacedRecipients(placed: Placement | null) {
   return copy;
 }
 function freshDescription(fresh: Fresh, defaultModel?: string) {
-  const model = (fresh.model || defaultModel)?.split("/").pop() ?? "";
+  const model = (fresh.model || defaultModel)?.split("/").pop() || "No default model";
   const extra = fresh.additionalModels?.length ? ` + ${fresh.additionalModels.length} more` : "";
   return `${model}${extra}${fresh.effort ? ` · ${fresh.effort}` : ""}`;
 }

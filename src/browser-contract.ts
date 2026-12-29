@@ -380,6 +380,14 @@ export const taskViewBatchSize = 128;
 
 export type ReferenceRules = { revision: number; rules: import("./core/reference-rules.ts").ReferenceRule[] };
 
+export interface ModelSettings {
+  model: string;
+  effort: string;
+  allowed: string[];
+  models: string[];
+  revision: number;
+}
+
 export interface HostState extends PageState {
   /** Without this, broadcasting as a human could wake every participant. */
   passiveChannel?: true;
@@ -397,6 +405,8 @@ export interface HostState extends PageState {
   home?: string;
   cwd: string;
   model: string;
+  modelRevision: number;
+  defaultEffort: string;
   trajectories: TrajectoryInfo[];
   humanMail?: HumanMail[];
   /** Open forms and live consultations; settled records are retrieved from decision history. */

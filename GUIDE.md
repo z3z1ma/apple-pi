@@ -49,7 +49,7 @@ npm install -g --allow-scripts="$pkg" --allow-scripts=esbuild \
 bun add -g --trust https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
 ```
 
-**Nix** · `nix run github:z3z1ma/apple-pi` builds and starts Apple Pi on Apple silicon or Linux (ARM64 or x86-64). Set up [model access](#start-a-host) first.
+**Nix** · `nix run github:z3z1ma/apple-pi` builds and starts Apple Pi on Apple silicon or Linux (ARM64 or x86-64).
 
 **This checkout** · With Node.js 26+, npm, Bash and a browser, run `npm ci` at the repository root. Use `npm start` there instead of `apple-pi` to build the UI and launch the host. For CLI subcommands from source use `node src/cli.ts`, for example `node src/cli.ts network --help`.
 
@@ -57,28 +57,11 @@ bun add -g --trust https://codeload.github.com/z3z1ma/apple-pi/tar.gz/main
 
 Use a project you trust and can share with your model provider. **Agents run with your OS permissions.** They can read files, use the network and run commands. [Supervisor](#supervisor) can review work and start billable activity in the background, even with the browser closed. Keep sign-in links private.
 
-You need a model and credentials before starting a new host, but not the Pi CLI.
+Open the desktop app or run `apple-pi` in your project. You don’t need the Pi CLI or credentials to open the workspace. If there’s no usable default, Apple Pi opens **Settings → Models & providers**. Sign in or save a key if necessary, choose a default model and effort, then **Save defaults**. No restart is needed.
 
-- **Already using Pi?** If `~/.pi/agent/settings.json` selects a default provider and model with valid credentials, run `apple-pi`. Apple Pi uses Pi’s model catalog, `~/.pi/agent/auth.json` and provider environment variables.
-- **Using an API key?** Set `APPLE_PI_MODEL=provider/id` and the matching provider variable. For example, run this in Bash with an OpenAI key that has access to `gpt-5.4-mini`. The prompt hides your input.
+**Models shown** limits the model pickers, `models.tsv` and new model choices. Leave all boxes unchecked for every available model. Existing conversations keep their model and effort when you change defaults. This is a selection preference, not a security boundary.
 
-```bash
-(
-  read -rs -p 'OpenAI API key: ' OPENAI_API_KEY; echo
-  export OPENAI_API_KEY
-  APPLE_PI_MODEL=openai/gpt-5.4-mini apple-pi
-)
-```
-
-The example lasts one run. For another provider, change **both** the environment variable and model ID. Once running, use **Settings → Model providers** to add providers or save a key. Apple Pi shares saved credentials with Pi. Saving a key doesn’t select a startup model.
-
-**Keep a default:** In `~/.pi/agent/settings.json`, set `defaultProvider` and `defaultModel` separately. For the example above, merge these fields into any existing settings:
-
-```json
-{ "defaultProvider": "openai", "defaultModel": "gpt-5.4-mini" }
-```
-
-Keep credentials out of this file. Save them through the provider settings or supply the provider variable at each startup. An explicit `APPLE_PI_MODEL` overrides the file.
+Apple Pi shares `~/.pi/agent/settings.json` with Pi (`defaultProvider`, `defaultModel`, `defaultThinkingLevel` and `enabledModels`) and creates it when needed. Saved credentials live separately in `~/.pi/agent/auth.json`. You can also supply credentials through provider environment variables. An explicit `APPLE_PI_MODEL=provider/id` overrides the startup selection, not the allowed list. There’s no built-in fallback. `--headless` requires a usable model at startup.
 
 The host opens a private, single-use sign-in link. If the browser doesn’t open, use the link in the terminal. Choose **Start an agent** in an empty Nucleus (or **New agent** in the rail), check the project and model, and write a first message. For example:
 

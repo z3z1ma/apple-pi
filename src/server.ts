@@ -693,6 +693,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         ),
     ],
     ["GET", /^\/api\/providers$/, () => host.login.list()],
+    ["GET", /^\/api\/model-settings$/, () => host.modelSettings()],
+    ["POST", /^\/api\/model-settings$/, ({ body }) => host.configureModels(body)],
     ["POST", /^\/api\/provider-login$/, ({ body }) => host.login.request(currentSession()!.sessionId, body)],
     [
       "POST",
@@ -1163,7 +1165,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     }
     const path = url.pathname;
     if (app && ["/api/apps/self", "/api/views/errors", "/api/views/read"].includes(path)) return;
-    if (["/api/session", "/api/presence", "/api/providers", "/api/mcp-settings"].includes(path))
+    if (["/api/session", "/api/presence", "/api/providers", "/api/model-settings", "/api/mcp-settings"].includes(path))
       refuse(403, "A browser session is required.");
     if (method !== "GET" && !/^\/api\/(?:(?:tools|controls|mcp)\/|browser-agent$)/.test(path))
       refuse(403, "Only the human can do this.");
@@ -1191,6 +1193,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   }
   const bodyLimits = new Map([
     ["/api/presence", 2048],
+    ["/api/model-settings", 1024 * 1024],
     ["/api/views/errors", 65536],
     ["/api/reference-rules", 512 * 1024],
     ["/api/reference-rules/preview", 512 * 1024],

@@ -24,7 +24,8 @@ import { KEYS, KeyHint } from "./keys.tsx";
 import { agentStyle, Mark } from "./marks.tsx";
 import { When } from "./shell.tsx";
 import { ForkSharing } from "./network-sharing.tsx";
-import { ModelFields, useModels } from "./trajectory.tsx";
+import { useLaunchCatalog } from "./model-catalog.ts";
+import { ModelFields } from "./trajectory.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { actionTitle } from "./action-title.ts";
 import { assistantOf, callsOf, entryLine } from "./record-facts.ts";
@@ -3017,7 +3018,6 @@ function EntrySubject({
 function useForkEntry(source: string, entryId: string, current: boolean) {
   const [pending, setPending] = useState(false);
   const form = useRef<HTMLDivElement>(null);
-  const [models, loadModels] = useModels();
   const live = useContext(Live);
   async function fork(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -3047,7 +3047,7 @@ function useForkEntry(source: string, entryId: string, current: boolean) {
     }
   }
 
-  return { form, models, loadModels, live, pending, fork };
+  return { form, live, pending, fork };
 }
 
 function forkOptions(field: (key: string) => string) {
@@ -3070,11 +3070,13 @@ function EntryForkForm({
   info: HostState["trajectories"][number] | undefined;
   state: HostState;
 }) {
-  const { form, models, loadModels, live, pending, fork } = forkState;
+  const { form, live, pending, fork } = forkState;
+  const [open, setOpen] = useState(false);
+  const models = useLaunchCatalog(open, state.modelRevision);
   const { entry, saw, edited, context } = history;
   const disabled = pending || !live || !info;
   return (
-    <div popover="auto" id="timeline-fork" ref={form} onToggle={(e) => e.newState === "open" && loadModels()}>
+    <div popover="auto" id="timeline-fork" ref={form} onToggle={(e) => setOpen(e.newState === "open")}>
       <form className="form fork" onSubmit={fork}>
         <span className="label">Fork from this exact entry</span>
         <ForkShares entry={entry} chosen={chosen} edited={edited} saw={saw} context={context} />
@@ -3084,7 +3086,7 @@ function EntryForkForm({
         <ForkSharing id={info?.id} />
         <input name="name" placeholder="Name of the fork" required />
         <input name="message" className="words" placeholder="First message (optional)" />
-        <ModelFields {...(info ? { info } : {})} fallback={state.model} models={models} />
+        <ModelFields fork info={info} state={state} models={models} />
         <div className="row">
           <button className="btn primary" disabled={disabled}>
             Create the fork

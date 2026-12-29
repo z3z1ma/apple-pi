@@ -29,6 +29,7 @@ import type {
   HostEvent,
   HostState,
   HostStreamEvent,
+  ModelSettings,
   ReferenceRules,
   Inference,
   PromptTemplate,
@@ -781,6 +782,17 @@ export const directories = (path: string, signal: AbortSignal, project = false) 
   get<{ path: string; parent: string | null; directories: string[] }>(
     `/api/directories?path=${enc(path)}${project ? "&project=1" : ""}`,
     { signal },
+  );
+export const modelSettings = (change?: Omit<ModelSettings, "models">) =>
+  get<ModelSettings>(
+    "/api/model-settings",
+    change
+      ? {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(change),
+        }
+      : { cache: "no-store" },
   );
 export const providers = () => get<ProviderOption[]>("/api/providers");
 export function mcpSettings(change?: McpChange) {

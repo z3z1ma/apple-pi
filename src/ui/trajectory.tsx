@@ -2,6 +2,7 @@ import { recordedCommandNames } from "../core/operation-names.ts";
 import { useFollowSend } from "./reading-composer.ts";
 import { actionKey, actionTitle } from "./action-title.ts";
 import type { CommandIndex } from "./record-tail.ts";
+import { useLaunchCatalog } from "./model-catalog.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { LedgerMemory, type LedgerFilter } from "./tool-ledger.tsx";
 import { Contents } from "./record-contents.tsx";
@@ -1464,17 +1465,30 @@ function TurnReadings({
 
 const price = (n: number | null) => (n === null ? "?" : `$${n}`);
 
+type ModelChoice = Pick<TrajectoryInfo, "model" | "effort">;
+
+function fieldDefaults(state: HostState | undefined, inherited?: ModelChoice) {
+  const model = state?.model ? `${state.model} (host default)` : "No default model";
+  return {
+    model: inherited?.model ? `${inherited.model} (inherited)` : model,
+    effort: inherited?.effort ? `Inherited · ${inherited.effort}` : `Host default · ${state?.defaultEffort ?? "—"}`,
+  };
+}
+
 // The model and effort fields of a form that sets or creates an agent, prefilled with an agent's choice.
 export function ModelFields({
   info,
-  fallback,
+  state,
   models,
+  fork = false,
 }: {
-  info?: Pick<TrajectoryInfo, "model" | "effort"> | undefined;
-  fallback?: string | undefined;
+  info?: ModelChoice | undefined;
+  state: HostState | undefined;
+  fork?: boolean;
   models: Awaited<ReturnType<typeof api.models>>;
 }) {
   const list = useId();
+  const defaults = fieldDefaults(state, fork ? info : undefined);
   return (
     <>
       <label>
@@ -1483,7 +1497,7 @@ export function ModelFields({
           name="model"
           list={list}
           defaultValue={info?.model ?? ""}
-          placeholder={`${fallback} (host default)`}
+          placeholder={defaults.model}
           autoComplete="off"
         />
       </label>
@@ -1499,7 +1513,7 @@ export function ModelFields({
       <label>
         Effort
         <select name="effort" defaultValue={info?.effort ?? ""}>
-          <option value="">default</option>
+          <option value="">{defaults.effort}</option>
           {EFFORTS.map((e) => (
             <option key={e}>{e}</option>
           ))}
@@ -1509,29 +1523,25 @@ export function ModelFields({
   );
 }
 
-export function useModels() {
-  const [models, setModels] = useState<Awaited<ReturnType<typeof api.models>>>([]);
-  return [models, () => api.models().then(setModels, () => setModels([]))] as const;
-}
-
 function ModelForm({
   name,
   info,
-  fallback,
+  state,
   children,
 }: {
   name: string;
-  info?: TrajectoryInfo | undefined;
-  fallback?: string | undefined;
+  info: TrajectoryInfo;
+  state: HostState;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const live = useContext(Live);
-  const [models, loadModels] = useModels();
-  const formKey = `${info?.id}:${info?.model}:${info?.effort}`;
+  const [open, setOpen] = useState(false);
+  const models = useLaunchCatalog(open, state.modelRevision);
+  const formKey = `${info.id}:${info.model}:${info.effort}`;
   const [draft, setDraft] = useState<{ key: string; model: string }>();
-  const choice = draft?.key === formKey ? draft.model : info?.model;
-  const selected = models.find((m) => m.model === (choice || fallback));
+  const choice = draft?.key === formKey ? draft.model : info.model;
+  const selected = models.find((m) => m.model === (choice || state.model));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -1563,8 +1573,8 @@ function ModelForm({
         role="dialog"
         aria-label={`Model & effort for ${name}`}
         onToggle={(event) => {
+          setOpen(event.newState === "open");
           if (event.newState !== "open") return;
-          void loadModels();
           event.currentTarget.querySelector<HTMLInputElement>("input")?.focus();
         }}
       >
@@ -1578,7 +1588,7 @@ function ModelForm({
           }}
         >
           <h2>Model & effort · {name}</h2>
-          <ModelFields info={info} fallback={fallback} models={models} />
+          <ModelFields info={info} state={state} models={models} />
           <div className="model-preview" role="status">
             {!live ? (
               "Disconnected · settings unavailable"
@@ -1636,15 +1646,16 @@ function ForkForm({
   from,
   at,
   info,
-  fallback,
+  state,
 }: {
   from: string;
   at: ForkPoint | null;
   info?: TrajectoryInfo | undefined;
-  fallback?: string | undefined;
+  state: HostState | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [models, loadModels] = useModels();
+  const [open, setOpen] = useState(false);
+  const models = useLaunchCatalog(open, state?.modelRevision);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!at) return;
@@ -1680,9 +1691,10 @@ function ForkForm({
       id="fork-form"
       className="entry-form"
       ref={ref}
-      onToggle={(e) =>
-        e.newState === "open" && (loadModels(), ref.current?.querySelector<HTMLInputElement>("input")?.focus())
-      }
+      onToggle={(e) => {
+        setOpen(e.newState === "open");
+        if (e.newState === "open") ref.current?.querySelector<HTMLInputElement>("input")?.focus();
+      }}
     >
       <form className="form fork" onSubmit={submit} key={formKey}>
         <span className="label">{forkTitle(from, at)}</span>
@@ -1696,7 +1708,7 @@ function ForkForm({
           placeholder="First message"
           aria-label="First message"
         />
-        <ModelFields info={info} fallback={fallback} models={models} />
+        <ModelFields fork info={info} state={state} models={models} />
         <div className="row">
           <button className="btn primary">Fork</button>
           <button className="btn" value="beside">
@@ -1792,17 +1804,17 @@ function RecordForkForms({
   from,
   at,
   info,
-  fallback,
+  state,
 }: {
   from: string;
   at: ForkPoint | null;
   info?: TrajectoryInfo | undefined;
-  fallback?: string | undefined;
+  state: HostState | undefined;
 }) {
   const passage = at?.passage ? at : null;
   return (
     <>
-      <ForkForm from={from} at={passage ? null : at} info={info} fallback={fallback} />
+      <ForkForm from={from} at={passage ? null : at} info={info} state={state} />
       <SideThreadForm from={from} at={passage} sourceId={info?.id} />
     </>
   );
@@ -2917,11 +2929,11 @@ function ActiveFacts({
     <>
       {info.pending > 0 && <span>{info.pending} queued</span>}
       <span>
-        <ModelForm name={name} info={info} fallback={state.model}>
+        <ModelForm name={name} info={info} state={state}>
           <span title={info.model ?? `${state.model} (host default)`}>
-            {(info.model ?? state.model).split("/").pop()}
+            {(info.model ?? state.model).split("/").pop() || "No default model"}
           </span>{" "}
-          · effort {info.effort ?? "default"}
+          · effort {info.effort ?? state.defaultEffort}
         </ModelForm>
       </span>
       <Path value={info.cwd} />
@@ -5064,7 +5076,7 @@ export function TrajectoryView({
           jumpToHit={jumpToHit}
           panel={panel}
         />
-        {!retired && <RecordForkForms from={name} at={forkAt} info={info} fallback={state?.model} />}
+        {!retired && <RecordForkForms from={name} at={forkAt} info={info} state={state} />}
         <SendForm from={name} reference={sendRef} state={state} />
       </>
     );

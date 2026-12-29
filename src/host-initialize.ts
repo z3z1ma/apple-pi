@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { recoverCrashedHosts } from "./host-recovery.ts";
 import { canvasReference } from "./canvas-reference.ts";
 import { decisionReference } from "./decision-reference.ts";
@@ -225,26 +224,6 @@ export async function initializeStore(stateDir: string) {
   store.interruptMcp();
   store.idleTrajectories();
   return { store, identity };
-}
-
-export async function initializeModels(stateDir: string, modelRuntime: ModelRuntime) {
-  // The models this host can use: those in Pi's catalog whose provider has a credential, with prices in USD per million tokens.
-  const modelsFile = join(stateDir, "models.tsv");
-  // The aggregate snapshot can be stale immediately after native provider registration.
-  const usable = (
-    await Promise.all(modelRuntime.getProviders().map((provider) => modelRuntime.getAvailable(provider.id)))
-  ).flat();
-  const models = usable.map((m) => ({
-    model: `${m.provider}/${m.id}`,
-    context_window: m.contextWindow,
-    input_price: m.cost?.input ?? null,
-    output_price: m.cost?.output ?? null,
-  }));
-  const modelRows = models.map((m) =>
-    [m.model, m.context_window, m.input_price ?? "", m.output_price ?? ""].join("\t"),
-  );
-  writeFileSync(modelsFile, ["model\tcontext_window\tinput_price\toutput_price", ...modelRows, ""].join("\n"));
-  return { modelsFile, usable, models };
 }
 
 export function writeReferences(stateDir: string, peer?: string) {

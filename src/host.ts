@@ -5,6 +5,7 @@ import { ideaOperation } from "./idea-operation.ts";
 import { stateOperation } from "./state-operation.ts";
 import { claimOperation } from "./claim-operation.ts";
 import { contextRepair, contextRefusal, type RepairSession } from "./context-repair.ts";
+import { allowedModels, availableModels, modelCatalog, modelId, saveModelSettings } from "./model-settings.ts";
 import { providerLogin } from "./provider-login.ts";
 import { installationId } from "./installation.ts";
 import { contextReading, maintenanceReminders, type ContextEstimate } from "./core/maintenance.ts";
@@ -71,7 +72,7 @@ import { installRetry, retryInference } from "./session-retry.ts";
 import { sessionSeeds } from "./session-restore.ts";
 import { stackError } from "./stack.ts";
 import { lineageOf, notifyRetired, setTaskDeadline, setAgentDeadline } from "./host-lineage.ts";
-import { initializeStore, initializeModels, writeReferences } from "./host-initialize.ts";
+import { initializeStore, writeReferences } from "./host-initialize.ts";
 import {
   armSelect,
   selectParameters,
@@ -85,7 +86,14 @@ import {
 import type { CompletionInput } from "./diagnostics.ts";
 import { taskExecutionOperation } from "./task-execution-operation.ts";
 import { attentivenessOperation, createIdleAttention } from "./idle-attention.ts";
-import type { AttentionEvent, HostEvent, HostState, ReferenceRules, SupervisorSettings } from "./browser-contract.ts";
+import type {
+  AttentionEvent,
+  HostEvent,
+  HostState,
+  ModelSettings,
+  ReferenceRules,
+  SupervisorSettings,
+} from "./browser-contract.ts";
 
 // Bind exactly once. Missing, duplicate or unclassified definitions are a startup
 // error, never a second vocabulary silently reachable through only one transport.
@@ -106,7 +114,9 @@ interface HostOptions {
   effort?: Effort;
   stateDir: string;
   cwd: string;
-  model: Model<Api>;
+  model: Model<Api> | undefined;
+  allowed: string[];
+  patterns: string[];
   modelRuntime: ModelRuntime;
   providerExtension?: ExtensionFactory;
   // Unrecognized extensions may inspect the full Pi branch during their lifecycle.
@@ -198,6 +208,8 @@ export async function createHost({
   stateDir,
   cwd,
   model,
+  allowed,
+  patterns,
   modelRuntime,
   providerExtension,
   providerNeedsHistory,
@@ -209,13 +221,23 @@ export async function createHost({
   process.env.PI_CODING_AGENT_DIR = agentDir;
 
   const { store, identity } = await initializeStore(stateDir);
-  let catalog = await initializeModels(stateDir, modelRuntime);
+  const defaultModel = () => (model ? modelId(model) : "");
+  let modelRevision = 0;
+  let catalog = modelCatalog(stateDir, await availableModels(modelRuntime), allowed);
+  catalog.publish();
   const { modelsFile } = catalog;
   const login = providerLogin(
     modelRuntime,
     () => installationId(stateDir),
     async () => {
-      catalog = await initializeModels(stateDir, modelRuntime);
+      const available = await availableModels(modelRuntime);
+      const before = patterns;
+      const resolved = await allowedModels(modelRuntime, before);
+      const refreshed = modelCatalog(stateDir, available, before === patterns ? resolved : catalog.allowed);
+      refreshed.publish();
+      catalog = refreshed;
+      modelRevision++;
+      emitState();
     },
   );
   const fullBranch = needsFullBranch(modelRuntime.getModels(), providerExtension, providerNeedsHistory);
@@ -258,8 +280,8 @@ export async function createHost({
   const contexts = createContexts({
     store,
     root: agentsRoot,
-    defaultModel: `${model.provider}/${model.id}`,
-    defaultEffort,
+    defaultModel,
+    defaultEffort: () => defaultEffort,
   });
   const repairs = contextRepair(store, contexts);
   mkdirSync(agentsRoot, { recursive: true });
@@ -319,6 +341,7 @@ export async function createHost({
   // An explicit owner request resumes supervision. Queue it even during a
   // delegation wait: a second scope must never enter the current investigation.
   function review(agent?: string) {
+    requireDefault();
     if (agent && !store.trajectoryById(agent)) throw new Error("Unknown trajectory.");
     const peer = supervisor();
     store.transaction(() => {
@@ -343,8 +366,9 @@ export async function createHost({
   }
   // Unlike a settlement, a missed patrol only matters while work is still active.
   let patrol: ReturnType<typeof patrolClock> | undefined;
+  const canSupervise = () => !closed && !paused && !!model;
   function checkSupervisor() {
-    if (closed || paused) return;
+    if (!canSupervise()) return;
     const automatic = automaticEnabled();
     const patrolDue = patrol?.due();
     if (!patrolDue && !store.reviewDue(automatic)) return;
@@ -368,7 +392,7 @@ export async function createHost({
     patrol = undefined;
   }
   function trackWork() {
-    if (!closed && !paused && automaticEnabled() && schedule.intervalMinutes && store.workerRunning()) {
+    if (canSupervise() && automaticEnabled() && schedule.intervalMinutes && store.workerRunning()) {
       patrol ??= patrolClock(schedule.intervalMinutes, store.workerRunning, checkSupervisor);
     } else resetPatrol();
   }
@@ -533,7 +557,9 @@ export async function createHost({
       ...(networkConfig && { network: true }),
       home,
       cwd,
-      model: `${model.provider}/${model.id}`,
+      model: defaultModel(),
+      modelRevision,
+      defaultEffort,
       trajectories,
       humanMail: store.humanMail(),
       elicitations: store.elicitations.pending(),
@@ -961,7 +987,7 @@ export async function createHost({
   // Adopts or rejects an edit of the trajectory's context.json, judged against its model's context window.
   function reconcile(trajectory: Trajectory, cause: string) {
     const chosen = store.trajectoryById(trajectory.id)!.model;
-    contexts.reconcile(trajectory, cause, (chosen ? resolveModel(chosen) : model).contextWindow);
+    contexts.reconcile(trajectory, cause, resolveModel(chosen).contextWindow);
   }
 
   function tools(live: Live) {
@@ -1217,7 +1243,7 @@ export async function createHost({
         const version = contexts.checkpoint(
           trajectory,
           { memory, commitments, reset },
-          (chosen ? resolveModel(chosen) : model).contextWindow,
+          resolveModel(chosen).contextWindow,
         );
         return {
           text: `Checkpoint saved as stack version ${version}${reset ? "; older context reset" : " without reset"}. Transcript and later events are preserved. Commitments: ${JSON.stringify(commitments)}`,
@@ -1369,7 +1395,8 @@ export async function createHost({
   let nextSession = Promise.resolve();
   async function createLive(trajectory: Trajectory): Promise<Live> {
     contexts.writeUnwritten(trajectory);
-    const selected = trajectory.model ? resolveModel(trajectory.model) : model;
+    const selected = resolveModel(trajectory.model);
+    const effort = (trajectory.effort as Effort | null) ?? defaultEffort;
     const live = {
       trajectory,
       ...seeds.resume(trajectory),
@@ -1401,7 +1428,7 @@ export async function createHost({
       cwd: trajectory.cwd,
       agentDir,
       model: selected,
-      thinkingLevel: (trajectory.effort as Effort | null) ?? defaultEffort,
+      thinkingLevel: effort,
       modelRuntime,
       resourceLoader,
       settingsManager,
@@ -1635,6 +1662,10 @@ export async function createHost({
   }
 
   function eligibleRun(t: Trajectory) {
+    if (!model) {
+      if (store.hasPendingWake(t.id)) store.taskExecution.defer(t.id);
+      return false;
+    }
     return !rewinds.has(t.id) && !t.retired_at && !t.held && t.state === "idle" && !taskExecutionBlocked(t.id);
   }
 
@@ -1737,8 +1768,16 @@ export async function createHost({
       waitTimer = setTimeout(checkSelects, Math.max(0, Math.min(2_147_483_647, deadline - Date.now())));
   }
 
-  function resolveModel(name: string) {
-    const found = findModel(catalog.usable, name);
+  function requireDefault() {
+    if (!model) throw new Error("Choose a default model in Settings → Models & providers first.");
+    return model;
+  }
+
+  // Existing sessions retain their model. Restrict new choices, including
+  // suffixes, forks and model.json edits, to the same list as the pickers.
+  function resolveModel(name: string | null, choices = catalog.available) {
+    if (!name) return requireDefault();
+    const found = findModel(choices, name);
     if (!found)
       throw new Error(
         `Unknown model ${name}; ${nearestOf(
@@ -1751,7 +1790,8 @@ export async function createHost({
 
   // Validates a model choice and returns it as stored, the model as provider/id: null fields mean the host's defaults.
   function modelChoice({ model, effort }: ModelChoice) {
-    const found = model ? resolveModel(model) : undefined;
+    requireDefault();
+    const found = model ? resolveModel(model, catalog.usable) : undefined;
     const level = effort?.trim().toLowerCase() as Effort | undefined;
     if (level && !EFFORTS.includes(level)) throw new Error(`Unknown effort ${effort}; one of ${EFFORTS.join(", ")}.`);
     return { model: found ? `${found.provider}/${found.id}` : null, effort: level || null };
@@ -1761,7 +1801,7 @@ export async function createHost({
     const live = await liveOf(trajectory.id);
     if (live) {
       const { session } = live;
-      await session.setModel(chosen.model ? resolveModel(chosen.model) : model);
+      await session.setModel(resolveModel(chosen.model));
       session.setThinkingLevel(chosen.effort ?? defaultEffort);
     }
   }
@@ -1779,7 +1819,7 @@ export async function createHost({
   async function prepareSupervisorModel(settings: SupervisorSettings) {
     const choice = modelChoice({ model: settings.model, effort: settings.effort as Effort });
     const peer = supervisor();
-    const window = (choice.model ? resolveModel(choice.model) : model).contextWindow;
+    const window = resolveModel(choice.model).contextWindow;
     const tokens = estimateStackTokens(contexts.current(peer).stack);
     if (tokens >= window)
       throw new Error(
@@ -1881,7 +1921,7 @@ export async function createHost({
 
   function inheritedChoice(source: Trajectory, choice: ModelChoice) {
     return modelChoice({
-      model: choice.model || source.model || `${model.provider}/${model.id}`,
+      model: choice.model || source.model || defaultModel(),
       effort: choice.effort || (source.effort as Effort | null) || defaultEffort,
     });
   }
@@ -2089,7 +2129,7 @@ export async function createHost({
     if (!rewindableMessage(cut))
       throw new Error("Rewind requires a complete conversation message, not a tool call or result.");
     const stack = contexts.stackAt(id, cut.seq);
-    const error = stackError(stack, (trajectory.model ? resolveModel(trajectory.model) : model).contextWindow);
+    const error = stackError(stack, resolveModel(trajectory.model).contextWindow);
     if (error) throw new Error(`Cannot rewind: ${error}`);
     return { trajectory, cut, stack };
   }
@@ -2489,13 +2529,66 @@ export async function createHost({
     return stopping;
   }
 
-  try {
-    let initial = store.trajectories();
-    if (!initial.some((t) => !store.isSupervisor(t.id))) {
-      await startTrajectory(undefined, undefined, null);
-      initial = store.trajectories();
+  function ensureStarter() {
+    if (model && !store.trajectories().some((t) => !store.isSupervisor(t.id))) added(insertFresh(undefined, cwd).name);
+  }
+
+  function modelSettings(): ModelSettings {
+    return {
+      model: defaultModel(),
+      effort: defaultEffort,
+      allowed: catalog.allowed,
+      models: catalog.available.map(modelId),
+      revision: modelRevision,
+    };
+  }
+
+  function hasConversation(t: Trajectory) {
+    return t.purpose || lives.has(t.id) || t.parent_id || store.isSupervisor(t.id);
+  }
+
+  // Preserve the model and effort of conversations already underway, including
+  // suspended sessions. An unused starter still follows the new defaults.
+  function pinDefaults(saved: ReturnType<typeof saveModelSettings>) {
+    const previous = model && modelId(model) !== modelId(saved.selected) ? modelId(model) : null;
+    const effort = defaultEffort !== saved.effort ? defaultEffort : null;
+    if (!previous && !effort) return;
+    for (const t of store.trajectories()) {
+      if (!hasConversation(t)) continue;
+      store.setTrajectoryModel(t.id, t.model ?? previous, t.effort ?? effort);
     }
-    for (const trajectory of initial) {
+  }
+
+  function configureModels(body: unknown) {
+    const next = store.transaction(() => {
+      const saved = saveModelSettings(stateDir, modelSettings(), catalog, body);
+      pinDefaults(saved);
+      return saved;
+    });
+    if (!isDeepStrictEqual(catalog.allowed, next.catalog.allowed)) patterns = next.catalog.allowed;
+    const changed = model !== next.selected || defaultEffort !== next.effort;
+    model = next.selected;
+    defaultEffort = next.effort;
+    catalog = next.catalog;
+    modelRevision++;
+    emitState();
+    if (changed) {
+      for (const t of store.trajectories()) {
+        try {
+          contexts.refreshModel(t);
+        } catch (error) {
+          console.warn(`Could not refresh ${t.name} model.json: ${String(error)}`);
+        }
+      }
+    }
+    ensureStarter();
+    resumeSupervisor();
+    return modelSettings();
+  }
+
+  try {
+    ensureStarter();
+    for (const trajectory of store.trajectories()) {
       contexts.writeMissing(trajectory);
       const error = store.bases.error(trajectory);
       if (error) directoryErrors.set(trajectory.id, error);
@@ -2631,7 +2724,7 @@ export async function createHost({
       const changed = store.requireTrajectory(name);
       store.addFact(
         changed.id,
-        `The human set model ${changed.model ?? `${model.provider}/${model.id}`}, effort ${changed.effort ?? defaultEffort} from the next inference.`,
+        `The human set model ${changed.model ?? defaultModel()}, effort ${changed.effort ?? defaultEffort} from the next inference.`,
       );
     },
     setBashBudget: admission.setTotal,
@@ -2649,6 +2742,8 @@ export async function createHost({
       return catalog.models;
     },
     login,
+    modelSettings,
+    configureModels,
     stop,
     partials: streams.partials,
     onStreamFailure: streams.onFailure,

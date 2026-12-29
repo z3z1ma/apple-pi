@@ -1,8 +1,8 @@
 import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import { type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { LoginAction, LoginState, ProviderOption } from "../core/provider-login.ts";
-import { session } from "./identity.ts";
-import { networkPeer } from "./network-scope.ts";
+import { localOwner } from "./identity.ts";
+import { ModelDefaults } from "./model-defaults.tsx";
 import { providerLogin, providers } from "./api.ts";
 import "./provider-settings.css";
 
@@ -318,12 +318,12 @@ function ProviderGroup({ label, options }: { label: string; options: ProviderOpt
   );
 }
 
-export function ProviderSettings({ guard }: GuardProps) {
-  if (networkPeer || session()?.person.role !== "owner") return null;
-  return <ProviderPicker guard={guard} />;
+type ProviderProps = GuardProps & { modelRevision: number };
+export function ProviderSettings(props: ProviderProps) {
+  return localOwner() ? <ProviderPicker {...props} /> : null;
 }
 
-function ProviderPicker({ guard }: GuardProps) {
+function ProviderPicker({ guard, modelRevision }: ProviderProps) {
   const [options, setOptions] = useState<ProviderOption[] | null>();
   const [id, setId] = useState("");
   function select(next: string) {
@@ -341,13 +341,14 @@ function ProviderPicker({ guard }: GuardProps) {
   return (
     <section id="provider-settings" className="provider-settings" aria-labelledby="providers-heading">
       <div className="provider-heading">
-        <h3 id="providers-heading">Model providers</h3>
+        <h3 id="providers-heading">Models & providers</h3>
         {!!options?.length && (
           <span>
             {configured.length} of {options.length} configured
           </span>
         )}
       </div>
+      <ModelDefaults revision={modelRevision} />
       {options === null ? (
         <p role="alert">
           Could not load providers.{" "}

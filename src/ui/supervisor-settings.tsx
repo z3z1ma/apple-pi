@@ -1,6 +1,7 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { HostState, SupervisorSettings } from "../browser-contract.ts";
-import { models, saveSupervisorSettings } from "./api.ts";
+import { useModelCatalog } from "./model-catalog.ts";
+import { saveSupervisorSettings } from "./api.ts";
 import { Live } from "./facts.ts";
 import { EFFORTS } from "./model-efforts.ts";
 
@@ -11,21 +12,21 @@ function choices(current: string, values: string[]) {
 }
 
 function ReviewModel({ settings, state }: Props) {
-  const [catalog, setCatalog] = useState<string[]>();
-  useEffect(() => {
-    void models().then(
-      (rows) => setCatalog(rows.map((row) => row.model)),
-      () => setCatalog([]),
-    );
-  }, []);
+  const [model, setModel] = useState(settings.model);
+  const catalog = useModelCatalog(true, state.modelRevision);
   return (
     <>
       <div className="sv-model">
         <label>
           Model
-          <select name="model" defaultValue={settings.model}>
-            <option value="">Host default · {state.model}</option>
-            {choices(settings.model, catalog ?? []).map((id) => (
+          <select name="model" value={model} onChange={(e) => setModel(e.target.value)}>
+            <option value="">Host default · {state.model || "Not set"}</option>
+            {model && !catalog?.some((row) => row.model === model) && (
+              <option hidden value={model}>
+                {model}
+              </option>
+            )}
+            {catalog?.map(({ model: id }) => (
               <option key={id}>{id}</option>
             ))}
           </select>
@@ -33,7 +34,7 @@ function ReviewModel({ settings, state }: Props) {
         <label>
           Effort
           <select name="effort" defaultValue={settings.effort}>
-            <option value="">Host default</option>
+            <option value="">Default · {state.defaultEffort}</option>
             {choices(settings.effort, EFFORTS).map((level) => (
               <option key={level} value={level}>
                 {level[0]!.toUpperCase() + level.slice(1)}

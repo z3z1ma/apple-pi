@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bareName, isAgentId, isHumanName, isNameWord, isSideThreadName } from "../core/trajectory-name.ts";
 import { Folder } from "./directory-picker.tsx";
 import { models, type HostState } from "./api.ts";
@@ -387,6 +387,7 @@ function matching(catalog: Catalog, model: string) {
   return exact ? [exact] : catalog.filter((m) => m.model.toLowerCase().endsWith(`/${wanted}`));
 }
 function modelInfo(catalog: Catalog, model: string, fallback: string) {
+  if (!fallback && !model) return "Set a default model before starting agents.";
   const matches = matching(catalog, model || fallback);
   if (matches.length > 1) return <span role="alert">Multiple matches · Include the provider in the model ID.</span>;
   const match = matches[0];
@@ -407,25 +408,6 @@ function modelInfo(catalog: Catalog, model: string, fallback: string) {
   );
 }
 
-export function useLaunchCatalog(active: boolean) {
-  const [catalog, setCatalog] = useState<Catalog>([]);
-  useEffect(() => {
-    if (!active) return;
-    let current = true;
-    void models().then(
-      (rows) => {
-        if (current) setCatalog(rows);
-      },
-      () => {
-        if (current) setCatalog([]);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [active]);
-  return catalog;
-}
 function useSpawnModels(fresh: Fresh | null) {
   const extras = fresh?.additionalModels ?? [];
   const modelRows = useRef<HTMLDivElement>(null);
@@ -490,8 +472,8 @@ function SpawnModels({
               autoCorrect="off"
               spellCheck={false}
               value={model}
-              title={model || `Host default: ${state.model}`}
-              placeholder={modelTitle(state.model)}
+              title={model || (state.model ? `Host default: ${state.model}` : "No default model")}
+              placeholder={modelTitle(state.model) || "No default model"}
               onChange={(e) => choose(e.target.value)}
             />
             <div className="spawn-model-info" id={`${id}-model-${i}`}>
@@ -522,7 +504,7 @@ function SpawnModels({
           value={fresh.effort}
           onChange={(e) => change({ ...fresh, effort: e.target.value })}
         >
-          <option value="">Default</option>
+          <option value="">Default · {state.defaultEffort}</option>
           {issues.effort && (
             <option value={fresh.effort} disabled>
               {fresh.effort} · Unavailable
@@ -639,7 +621,7 @@ function ModelBrowser({
           </select>
         </div>
         <div className="spawn-results" key={query + order}>
-          {!query.trim() && (
+          {fallback && !query.trim() && (
             <button type="button" aria-current={!value} onClick={() => pick("")}>
               Host default <small>{fallback}</small>
             </button>

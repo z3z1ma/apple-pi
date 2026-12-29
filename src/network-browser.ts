@@ -60,7 +60,8 @@ function localPath(origin: string, path: string, method: string) {
     throw new Error("Nested network routing is disabled.");
   const target = apiTarget(url.pathname);
   if (/^\/api\/(devices|supervisor|mcp)/.test(target)) throw new Error("This API is local only.");
-  if (["/api/providers", "/api/provider-login"].includes(target)) throw new Error("Provider login is local only.");
+  if (["/api/providers", "/api/provider-login", "/api/model-settings"].includes(target))
+    throw new Error("Provider login is local only.");
   if (method !== "GET" && url.pathname === "/api/session") throw new Error("Session exchange is local only.");
   return url;
 }

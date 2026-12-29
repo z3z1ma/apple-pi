@@ -1,13 +1,10 @@
 import { readNetworkConfig } from "./network-transport.ts";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { issueLinks, openProfile, showLinks } from "./profile.ts";
 import { readPeople } from "./people.ts";
 import { join } from "node:path";
-import { findEnvKeys } from "@earendil-works/pi-ai/compat";
+import { allowedModels, modelId, piAgentDir, readModelSettings } from "./model-settings.ts";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { registerClaudeBridge } from "./claude-bridge.ts";
-import { EFFORTS } from "./parameters.ts";
 import { createHost, findModel } from "./host.ts";
 import { serve } from "./server.ts";
 import { Refusal } from "./store.ts";
@@ -27,15 +24,6 @@ const { headless, bind, privateOrigin } = (() => {
 const cwd = process.cwd();
 const view = headless ? undefined : { cwd, desktop };
 const stateDir = readStateDir();
-const piAgentDir = join(homedir(), ".pi", "agent");
-const piSettings = existsSync(join(piAgentDir, "settings.json"))
-  ? JSON.parse(readFileSync(join(piAgentDir, "settings.json"), "utf8"))
-  : {};
-const piDefaultModel =
-  piSettings.defaultProvider && piSettings.defaultModel
-    ? `${piSettings.defaultProvider}/${piSettings.defaultModel}`
-    : undefined;
-const modelName = process.env.APPLE_PI_MODEL ?? piDefaultModel ?? "fireworks/accounts/fireworks/models/kimi-k3p1-pro";
 if (process.env.APPLE_PI_TEAM_FILE || process.env.APPLE_PI_DESKS_FILE)
   throw new Error(
     "The Team and Desks protocols have been retired. Unset their variables for standalone use. Configure APPLE_PI_NETWORK_FILE to join the network.",
@@ -55,49 +43,70 @@ const refuse = (error: unknown): never => {
   process.exit(1);
 };
 
-// A second shell needs no provider secrets. Check an already configured profile after startup-option
-// validation, but never initialize a new profile until the owner has a usable model.
-const existing =
-  existsSync(join(stateDir, "profile-owner.db")) && existsSync(join(stateDir, "installation.json"))
-    ? await openProfile(stateDir, view, bind).catch(refuse)
-    : undefined;
+// A second shell needs no provider secrets or model configuration.
+const listen = await openProfile(stateDir, view, bind).catch(refuse);
+const {
+  model: piDefault,
+  effort,
+  patterns,
+} = (() => {
+  try {
+    return readModelSettings();
+  } catch (error) {
+    if (headless) throw error;
+    console.warn(String(error));
+    return { model: undefined, effort: undefined, patterns: [] };
+  }
+})();
+const modelName = process.env.APPLE_PI_MODEL ?? piDefault;
 const modelRuntime = await ModelRuntime.create({
   authPath: join(piAgentDir, "auth.json"),
   modelsPath: join(piAgentDir, "models.json"),
   refreshOnCreate: false,
 });
-const bridge = await registerClaudeBridge(modelRuntime, modelName.startsWith("claude-bridge/")).catch(
+const bridge = await registerClaudeBridge(modelRuntime, !!modelName?.startsWith("claude-bridge/")).catch(
   (error: unknown) => {
-    if (modelName.startsWith("claude-bridge/")) throw error;
+    if (headless && modelName?.startsWith("claude-bridge/")) throw error;
     console.warn(`Claude Bridge unavailable: ${String(error)}`);
     return undefined;
   },
 );
-const unusable = (reason: string): never => {
-  console.error(`Model ${modelName} is not usable: ${reason}. Set APPLE_PI_MODEL to another provider/id.`);
-  process.exit(1);
-};
-let found;
-try {
-  found = findModel(modelRuntime.getModels(), modelName);
-} catch (error) {
-  unusable((error as Error).message.replace(/\.$/, ""));
+const allowed = await allowedModels(modelRuntime, patterns);
+// Interactive hosts can complete setup in Settings. Never substitute a different
+// provider for a missing or ambiguous default, even if it has credentials.
+async function startupModel() {
+  try {
+    const models = modelRuntime.getModels();
+    const found =
+      process.env.APPLE_PI_MODEL !== undefined
+        ? findModel(models, process.env.APPLE_PI_MODEL)
+        : models.find((m) => modelId(m) === piDefault);
+    if (
+      found &&
+      (!allowed.length || allowed.includes(modelId(found))) &&
+      (await modelRuntime.checkAuth(found.provider))
+    )
+      return found;
+  } catch (error) {
+    console.warn(`Could not resolve the startup model: ${String(error)}`);
+  }
+  if (headless) {
+    console.error(
+      `No usable default model. Configure a model in Apple Pi or set APPLE_PI_MODEL and provider credentials before starting --headless.`,
+    );
+    process.exit(1);
+  }
+  return undefined;
 }
-const model = found ?? unusable("it is not in Pi's model catalog");
-const { provider } = model;
-// findEnvKeys lists only the variables that are set; an environment where every name is set yields all of them.
-const keyNames = () =>
-  findEnvKeys(provider, new Proxy({}, { get: () => "set" }))?.join(" or ") ?? `an API key for ${provider}`;
-if (!(await modelRuntime.checkAuth(provider))) unusable(`${keyNames()} is not set`);
+const model = await startupModel();
 
-const listen = existing ?? (await openProfile(stateDir, view, bind).catch(refuse));
-
-const effort = EFFORTS.find((effort) => effort === piSettings.defaultThinkingLevel);
 const host = await createHost({
   ...(network && { network }),
   stateDir,
   cwd,
   model,
+  allowed,
+  patterns,
   modelRuntime,
   // The bridge uses only the session identity, not past SDK entries.
   ...(bridge ? { providerExtension: bridge, providerNeedsHistory: false } : {}),
@@ -137,7 +146,9 @@ process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
 const { hostname, pid } = host.identity;
-console.log(`Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${modelName}\nUI: ${server.url}`);
+console.log(
+  `Apple Pi host ${hostname} pid ${pid}\nState: ${stateDir}\nModel: ${model ? modelName : "Choose in Settings → Models & providers"}\nUI: ${server.url}`,
+);
 if (privateOrigin) console.log(`Private HTTPS: ${privateOrigin} (run apple-pi pair to connect a phone)`);
 if (view) {
   // Each view opens with a fresh single-use launch code, so a code seen later in ps or browser history is spent.

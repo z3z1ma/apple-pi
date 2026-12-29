@@ -38,17 +38,7 @@ This page follows `main`. Homebrew follows [releases](https://github.com/z3z1ma/
 
 **Before you start:** agents run with your OS permissions, including file and network access. Choose a project you trust and can share with your model provider. The default workspace (`~/.apple-pi`) spans projects. [Supervisor](GUIDE.md#supervisor) can start billable work in the background; owners can turn off automatic reviews in **Supervisor → Settings**.
 
-If Pi already has a default provider, model and credentials, run `apple-pi` in your project. Otherwise you don’t need Pi’s CLI. For example, in Bash, with an OpenAI API key that can use `gpt-5.4-mini`:
-
-```bash
-(
-  read -rs -p 'OpenAI API key: ' OPENAI_API_KEY; echo
-  export OPENAI_API_KEY
-  APPLE_PI_MODEL=openai/gpt-5.4-mini apple-pi
-)
-```
-
-That sets the key and model for one run. [Configure another provider or a persistent default →](GUIDE.md#start-a-host)
+Open the desktop app or run `apple-pi` in your project. If you don’t already have a working default, **Settings → Models & providers** opens automatically. Sign in or save an API key, choose a model and effort, then **Save defaults**. You can start work immediately. [How Apple Pi chooses a model →](GUIDE.md#start-a-host)
 
 Keep the sign-in link private. In the browser, choose **Start an agent** or **New agent**, check the directory and model, and [try a fork](#try-it-in-your-project). Closing the tab leaves the host running. **Ctrl-C in the terminal that started it** stops the host and its work.
 

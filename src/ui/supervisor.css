@@ -151,7 +151,7 @@
 .sv-model {
   padding-top: var(--s4);
   border-top: 1px solid var(--line);
-  grid-template-columns: minmax(0, 1fr) 140px;
+  grid-template-columns: minmax(0, 1fr) 160px;
 }
 @media (max-width: 410px) {
   .sv-model,

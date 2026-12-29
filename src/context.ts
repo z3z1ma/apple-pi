@@ -140,8 +140,8 @@ export function createContexts({
 }: {
   store: Store;
   root: string;
-  defaultModel: string;
-  defaultEffort: Effort;
+  defaultModel: () => string;
+  defaultEffort: () => Effort;
   written?: ReturnType<typeof publicationCache>;
 }) {
   const writtenModels = new Map<string, string>();
@@ -598,9 +598,16 @@ export function createContexts({
   // model.json holds the model and effort of the trajectory's next inferences.
   function writeModel(trajectory: Trajectory) {
     const stored = store.trajectoryById(trajectory.id)!;
-    const text = JSON.stringify({ model: stored.model ?? defaultModel, effort: stored.effort });
+    const text = JSON.stringify({ model: stored.model ?? defaultModel(), effort: stored.effort });
     replaceFile(paths(trajectory).model, text);
     writtenModels.set(trajectory.id, text);
+  }
+
+  // A settings change can affect an idle starter that already has a model
+  // file. Never overwrite an edit waiting for the next inference boundary.
+  function refreshModel(trajectory: Trajectory) {
+    const written = writtenModels.get(trajectory.id);
+    if (written && readRegular(paths(trajectory).model).toString("utf8") === written) writeModel(trajectory);
   }
 
   async function reconcileModel(
@@ -617,7 +624,7 @@ export function createContexts({
       const chosen = store.trajectoryById(trajectory.id)!;
       store.addFact(
         trajectory.id,
-        `Adopted the model.json edit: model ${chosen.model ?? defaultModel}, effort ${chosen.effort ?? defaultEffort} from the next inference.`,
+        `Adopted the model.json edit: model ${chosen.model ?? defaultModel()}, effort ${chosen.effort ?? defaultEffort()} from the next inference.`,
       );
     } catch (error) {
       writeModel(trajectory);
@@ -643,6 +650,7 @@ export function createContexts({
     checkpoint,
     rewind,
     writeModel,
+    refreshModel,
     reconcileModel,
   };
 }

@@ -1,0 +1,51 @@
+.model-allowlist summary {
+  font-weight: 500;
+  padding-block: var(--s1);
+}
+.model-allowlist summary span {
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.model-choices {
+  max-height: min(162px, 32dvh);
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+.model-choices p {
+  padding-block: var(--s2);
+}
+.model-allowlist .model-choices label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
+  min-height: var(--s6);
+  cursor: pointer;
+  font-weight: 400;
+}
+.model-choices bdi {
+  color: var(--fg);
+  font: var(--mono)/1.45 var(--f-mono);
+}
+#settings .model-choices input[type="checkbox"] {
+  margin: 0;
+  width: auto;
+  min-height: 0;
+  outline-offset: 2px;
+}
+.model-choices label:hover {
+  background: var(--bg-2);
+}
+.model-choices label:has(input:checked) {
+  background: var(--select);
+  box-shadow: var(--chosen);
+}
+@media (pointer: coarse) {
+  .model-choices {
+    max-height: min(220px, 32dvh);
+  }
+  .model-allowlist summary,
+  .model-allowlist .model-choices label {
+    min-height: 44px;
+  }
+}

@@ -5,6 +5,7 @@ import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
 import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
+import { ModelSetup } from "./settings.tsx";
 import { localOwner, session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../apps/validate.ts";
@@ -831,6 +832,7 @@ function renderHeader({
         waiting={waiting}
         onPalette={() => setPalette(true)}
       />
+      {state && !state.model && <ModelSetup />}
       {renderStatus(stopped, state, current, entry, place)}
     </>
   );

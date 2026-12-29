@@ -613,7 +613,7 @@ function HostActions({ state, lost, bell }: { state: HostState; lost: boolean; b
         </svg>
       </button>
       {owner && <StopAll state={state} lost={lost} />}
-      <Settings references={state.referenceRules} />
+      <Settings references={state.referenceRules} model={state.model} modelRevision={state.modelRevision} />
     </span>
   );
 }
