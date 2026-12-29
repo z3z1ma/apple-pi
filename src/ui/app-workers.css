@@ -92,68 +92,95 @@
   max-height: 20%;
   padding: var(--s2) var(--s4);
 }
+.worker-source {
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--bg-2);
+}
+.worker-source summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  padding-block: var(--s2);
+}
+.worker-source .count {
+  margin-inline-end: var(--s1);
+  white-space: nowrap;
+}
+.worker-source pre {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  background: var(--bg);
+}
 .worker-history {
   container: worker-history / inline-size;
 }
 .worker-history :is(details, p) {
   margin: 0;
 }
-.worker-history .worker-retention {
-  margin-bottom: var(--s3);
+.worker-history details + details {
+  border-top: 1px solid var(--line);
 }
 .worker-retention summary {
-  padding-block: var(--s1);
+  color: var(--fg-2);
+  font-size: var(--sans-s);
 }
 .worker-receipt {
   display: grid;
-  grid-template-columns: 10px 11ch 10ch 1fr auto;
-  gap: var(--s1) var(--s2);
-  border-top: 1px solid var(--line);
   padding-block: var(--s2);
+}
+/* The shared summary owns the disclosure gutter. Lay out only the data. */
+.worker-run {
+  display: grid;
+  grid-template-columns: 7rem 6rem 1fr auto;
+  gap: var(--s1) var(--s2);
   align-items: baseline;
+  overflow-wrap: normal;
 }
-.worker-receipt::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid;
-  border-bottom: 1.5px solid;
-  transform: translateY(-1px) rotate(-45deg);
-  justify-self: center;
-}
-details[open] > .worker-receipt::before {
-  transform: translateY(-2px) rotate(45deg);
-}
-.worker-receipt:hover {
-  background: var(--select);
-}
-.worker-receipt > span::first-letter {
+.worker-run > span::first-letter {
   text-transform: uppercase;
 }
-.worker-receipt :not(:first-child),
+.worker-run > :not(:first-child),
 .worker-times {
   color: var(--fg-2);
   font-weight: 400;
 }
-.worker-receipt span:nth-child(3),
-.worker-receipt time,
+.worker-run > span:nth-child(3),
+.worker-run time,
 .worker-times {
   font: 400 var(--mono)/1.5 var(--f-mono);
+}
+.worker-run > span:nth-child(3) {
+  overflow-wrap: anywhere;
 }
 .worker-times {
   display: grid;
   gap: var(--s1);
-  padding: 0 0 var(--s3) 18px;
+  padding: 0 0 var(--s3) calc(var(--s4) + var(--s3));
 }
 .worker-times pre {
   margin: 0;
 }
-@container worker-history (width < 30rem) {
-  .worker-receipt {
-    grid-template-columns: 10px 1fr 1fr auto;
+@container worker-history (width < 32rem) {
+  .worker-run {
+    grid-template-columns: 6rem 1fr auto;
   }
-  .worker-receipt time {
-    grid-column: 2/-1;
+  .worker-run time {
+    grid-column: 1/-1;
+  }
+}
+@container worker-history (width < 20rem) {
+  .worker-run {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .worker-run > span:nth-child(3) {
+    margin-inline-start: auto;
+  }
+  .worker-run time {
+    flex-basis: 100%;
   }
 }
 @container app-library (width < 45rem) {

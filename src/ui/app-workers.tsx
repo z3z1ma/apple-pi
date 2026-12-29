@@ -100,20 +100,16 @@ function History({ runs }: { runs: WorkerRun[] }) {
       <h4>
         Run history <span className="count">{runs.length}</span>
       </h4>
-      <p>Shows up to 50 finished runs per app, separate from queued and running work.</p>
-      <details className="worker-retention">
-        <summary>How long are runs kept?</summary>
-        Older runs are pruned as work finishes or is cancelled. Runs started in the past 15 minutes stay on the host for
-        rate limiting until a later cleanup.
-      </details>
       {!runs.length && <p>No finished runs yet.</p>}
       {runs.map((run) => (
         <details key={run.id}>
           <summary className="worker-receipt">
-            <span className={run.status === "failed" ? "fail-fact" : ""}>{run.status}</span>
-            <span>{run.type}</span>
-            <span>#{run.id}</span>
-            <time title="Finished">{timestamp(run.finished!)}</time>
+            <span className="worker-run">
+              <span className={run.status === "failed" ? "fail-fact" : ""}>{run.status}</span>
+              <span>{run.type === "schedule" ? "Scheduled" : run.type}</span>
+              <span>#{run.id}</span>
+              <time title="Finished">{timestamp(run.finished!)}</time>
+            </span>
           </summary>
           <div className="worker-times">
             <span>Revision {short(run.revision)}</span>
@@ -123,6 +119,11 @@ function History({ runs }: { runs: WorkerRun[] }) {
           </div>
         </details>
       ))}
+      <details className="worker-retention">
+        <summary>History keeps up to 50 finished runs</summary>
+        Queued and running jobs don’t count toward this limit. Older runs are pruned as work finishes or is cancelled.
+        Starts in the past 15 minutes stay on the host for rate limiting until a later cleanup.
+      </details>
     </div>
   );
 }
@@ -198,28 +199,22 @@ function Actions({ worker, disabled, change, dirty }: Controls & { dirty: boolea
     </footer>
   );
 }
-function Source({ row, code }: { row: Entry; code: string }) {
+function Source({ code }: { code: string }) {
   const display = visibleDirection(code);
-  const source = (
-    <>
+  const lines = code.trim().split("\n").length;
+  return (
+    <details className="worker-source">
+      <summary>
+        <span>Worker source</span>
+        <span className="count">
+          {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
+        </span>
+      </summary>
       {display !== code && <p role="alert">Text direction controls in the source are shown as ⟨U+…⟩.</p>}
       <pre tabIndex={0} dir="ltr" aria-label="Worker source">
         {display}
       </pre>
-    </>
-  );
-  if (row.active)
-    return (
-      <details>
-        <summary>Worker source</summary>
-        {source}
-      </details>
-    );
-  return (
-    <>
-      <h4>Review worker source</h4>
-      {source}
-    </>
+    </details>
   );
 }
 function Grant({ row, read, blocked }: { row: Worker; read: ReturnType<typeof useWorker>; blocked: boolean }) {
@@ -255,7 +250,7 @@ function Inspection({ row, read }: { row: Worker; read: ReturnType<typeof useWor
     );
   return (
     <>
-      {inspect.code && <Source row={row} code={inspect.code} />}
+      {inspect.code && <Source code={inspect.code} />}
       {inspect.runs && <History runs={inspect.runs.filter((r) => r.finished !== undefined)} />}
     </>
   );
