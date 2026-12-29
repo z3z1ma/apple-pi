@@ -1,3 +1,5 @@
+import { previewMaxWidth } from "../../core/app-preview.ts";
+import { appPixels } from "./app-pixels.ts";
 import { endpoints, workspaceClient } from "../../core/api.ts";
 import type { FrameIdentity } from "../../core/page-api.d.ts";
 import type { HostState } from "../api.ts";
@@ -88,7 +90,12 @@ addEventListener("unhandledrejection",(e)=>failed("unhandled rejection: "+(e.rea
 
 const dark=matchMedia("(prefers-color-scheme: dark)");
 dark.addEventListener("change",()=>{if(meta.content==="light dark")changed.forEach((fn)=>fn())});
-channel.onmessage=({data})=>{if(!data)return;
+channel.onmessage=({data,ports})=>{if(!data)return;
+if(data.type==="apple-pi:preview"&&ports[0]){
+  const send=(pixels)=>ports[0].postMessage(pixels);
+  void (${appPixels.toString()})(document.documentElement,${previewMaxWidth}).then(send,()=>send()).catch(()=>{});
+  return;
+}
 if(data.fonts)installFonts(data.fonts);
 if(data.type==="apple-pi:scheme"&&applyTheme(data))changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:app-state")appChanged.forEach((fn)=>fn());

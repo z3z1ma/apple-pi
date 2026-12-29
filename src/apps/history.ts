@@ -33,6 +33,15 @@ export function openHistory(path: string) {
         person TEXT NOT NULL, path TEXT NOT NULL, owner TEXT NOT NULL, id TEXT PRIMARY KEY,
         agent TEXT NOT NULL, request TEXT NOT NULL, base TEXT NOT NULL, UNIQUE(person,path,owner)
       );
+      CREATE TABLE IF NOT EXISTS previews (
+        person TEXT NOT NULL, path TEXT NOT NULL, trajectory TEXT NOT NULL, revision TEXT NOT NULL,
+        at INTEGER NOT NULL, image BLOB NOT NULL, UNIQUE(person,path)
+      );
+      CREATE TRIGGER IF NOT EXISTS retain_previews AFTER INSERT ON previews BEGIN
+        DELETE FROM previews WHERE rowid IN (
+          SELECT rowid FROM previews WHERE person=NEW.person ORDER BY rowid DESC LIMIT -1 OFFSET 32
+        );
+      END;
       CREATE TABLE IF NOT EXISTS versions (
         id INTEGER PRIMARY KEY, path TEXT NOT NULL, owner TEXT NOT NULL,
         revision TEXT NOT NULL, captured TEXT NOT NULL, source BLOB NOT NULL,

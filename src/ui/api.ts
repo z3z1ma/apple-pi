@@ -9,6 +9,7 @@ import { bindViewer, session } from "./identity.ts";
 import { connectPreferences } from "./preferences.ts";
 import type { McpChange, McpConnection, McpSettings } from "../core/mcp.ts";
 import type { LoginAction, LoginState, ProviderOption } from "../core/provider-login.ts";
+import type { AppPreview } from "../core/app-preview.ts";
 import type { DesktopPreferences } from "../core/desktop-preferences.ts";
 import type { UsageGroup, UsagePeriod } from "../core/usage-history.ts";
 import type { Message } from "@earendil-works/pi-ai";
@@ -251,6 +252,19 @@ async function get<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok)
     throw new Error((await response.json().catch(() => ({}))).error ?? `The host answered ${response.status}.`);
   return response.json();
+}
+
+export async function desktopPreviews(input?: Omit<AppPreview, "at">, path?: string): Promise<AppPreview[]> {
+  if (networkPeer) return [];
+  const query = path === undefined ? "" : `?path=${encodeURIComponent(path)}`;
+  return get(
+    `/api/desktop-previews${query}`,
+    input && {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 // A refused write is shown through the refusal handler and resolves to null.

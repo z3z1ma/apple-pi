@@ -115,6 +115,7 @@ const browserTypes = new Set(["micromark-extension-math", "micromark-util-types"
 const sdkTypeLayers = new Set(["browser", "pure"]);
 
 const filePackages = new Map([
+  ["src/ui/app-previews.ts", ["@graysonlang/slim-webp-enc"]],
   ["src/private-tls.ts", ["reflect-metadata", "@peculiar/x509"]],
   ["src/sql-regex.ts", ["re2js"]],
   ["src/apps/worker-runtime.ts", ["quickjs-wasi"]],

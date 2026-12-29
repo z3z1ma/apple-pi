@@ -377,6 +377,8 @@ For equations, write LaTeX math directly in Markdown. Use `\(x^2\)` or `$x^2$` i
 
 ## Apps
 
+**Apps** shows a gallery without running any apps. When you open a shared or agent app as a local owner, Apple Pi can save a WebP of its opening view. The preview may show real app data. It stays in your browser profile or the desktop’s private app history, separate from the workspace record. Up to 32 previews are kept per person. A new revision gets its own preview; otherwise the next open after seven days tries to refresh it. If capture fails, the gallery keeps the previous preview for that revision, a bundled example or an icon.
+
 Open **Apps → App library** to browse [bundled apps](apps/). A host owner can add a copy to the shared home. Opening or refreshing the library updates unmodified copies to match this host’s bundle. Local edits and active setups stay in place. Updated apps keep their data and preferences, not permission to run: review the files and enable their workers again. Use the library’s removal instructions for a bundled app; deleting its page alone won’t necessarily stop automation.
 
 **Add to navigation** in an app’s header or menu puts it on the far-left bar. You can also drag it there from Apps. Drag to reorder, or use **More** to move, edit or remove shortcuts, hide and reopen built-in destinations, or restore defaults. **Places** expands the labels. Pinning an app keeps it near the top of Apps instead. These navigation choices are personal to this workspace and browser or desktop profile; they don't grant permission or start work.

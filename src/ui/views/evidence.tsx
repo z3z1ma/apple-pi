@@ -1,3 +1,4 @@
+import { schedulePreview } from "../app-previews.ts";
 import { frameFonts } from "../fonts.ts";
 import { workObject } from "../../core/work-object.ts";
 import { AppSidebarHost, connectSidebar } from "../app-sidebar.tsx";
@@ -275,6 +276,8 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       channel.current = ports[0];
       channel.current.onmessage = receive;
       channel.current.addEventListener("close", close);
+      if (view && !view.task)
+        schedulePreview(workspace.state, view.path, view.revision, frame.current!, lifetime.signal, channel.current);
       sendFonts(channel.current);
       sendTheme();
     }

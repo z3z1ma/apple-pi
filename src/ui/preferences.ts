@@ -25,6 +25,7 @@ export const nullableNumberMap = z.record(z.string(), z.number().nullable());
 export const readingPlace = z.object({ seq: z.number(), offset: z.number(), follow: z.boolean() });
 
 const DESKTOP = "apple-pi-desktop";
+export const desktopStorage = () => Boolean(sessionStorage.getItem(personalKey(DESKTOP)));
 let mirror: ((patch: DesktopPreferences) => Promise<void>) | undefined;
 let pending: DesktopPreferences | undefined;
 let writing = Promise.resolve();
@@ -42,7 +43,7 @@ export function connectPreferences(initial: DesktopPreferences | undefined, send
     sessionStorage.setItem(personalKey(DESKTOP), "1");
     for (const [key, value] of Object.entries(desktopPreferences.parse(initial))) store(key, value);
   }
-  if (sessionStorage.getItem(personalKey(DESKTOP))) mirror = send;
+  if (desktopStorage()) mirror = send;
 }
 
 export function savePreference<K extends keyof DesktopPreferences>(

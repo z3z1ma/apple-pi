@@ -44,6 +44,7 @@ import {
   watchPaths,
 } from "./apps/files.ts";
 import { appLibrary, changeApp } from "./apps/library.ts";
+import { appPreviews, maxPreviewBody } from "./apps/preview-cache.ts";
 import { editApp } from "./apps/improve.ts";
 import { changeTrust } from "./apps/trust.ts";
 import { deleteApp, deletedApps, restoreApp } from "./apps/trash.ts";
@@ -209,6 +210,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     if (!session || !access.desktop(session) || session.person.role !== "owner")
       return refuse(403, "A desktop owner session is required.");
     return session.sessionId;
+  }
+  function previews({ caller, app, url, body }: Call) {
+    if (caller !== null || app) return refuse(403, "A desktop owner session is required.");
+    desktopSession();
+    return appPreviews(host, currentPerson()!.id, url.searchParams.get("path"), body);
   }
   const local = host.browsers.local;
   const encoder = eventEncoder();
@@ -633,6 +639,8 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         return metrics.snapshot();
       },
     ],
+    ["GET", /^\/api\/desktop-previews$/, previews],
+    ["POST", /^\/api\/desktop-previews$/, previews],
     ["GET", /^\/api\/session$/, () => sessionDetails(currentSession()!)],
     [
       "POST",
@@ -1188,6 +1196,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/reference-rules/preview", 512 * 1024],
     ["/api/returns/read", 2048],
     ["/api/desktop-preferences", maxPreferenceBytes],
+    ["/api/desktop-previews", maxPreviewBody],
     ["/api/apps/trust", 32768],
     ["/api/apps/worker", 32768],
     ["/api/apps/settings", 128 * 1024],

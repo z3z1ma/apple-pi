@@ -1,3 +1,4 @@
+import { schedulePreview } from "./app-previews.ts";
 import { appTitle, NavigationToggle } from "./navigation.tsx";
 import { AppSidebarHost } from "./app-sidebar.tsx";
 import { useSourceReview } from "./view-permission.tsx";
@@ -1332,6 +1333,13 @@ function JsonApp({
   setChose: (chosen: boolean) => void;
   writeTo: (task: number) => void;
 }) {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!page.current || home.task || !file.ok) return;
+    const lifetime = new AbortController();
+    schedulePreview(state, path, file.revision, page.current, lifetime.signal);
+    return () => lifetime.abort();
+  }, [path, file.revision]);
   const { sent, earlier, seal } = viewRecords(positions, file);
   // The attachment menu depends on the authored source, not the host stream.
   const options = useMemo(() => {
@@ -1358,7 +1366,7 @@ function JsonApp({
     </ViewInfo>
   );
   return (
-    <div className="view-page app-page">
+    <div ref={page} className="view-page app-page">
       <Framed
         path={path}
         file={file}

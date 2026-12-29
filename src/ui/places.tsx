@@ -1,3 +1,4 @@
+import { useSavedPreviews } from "./app-previews.ts";
 import { AppSettingsButton } from "./app-workers.tsx";
 // Pins and a short preview stay in the rail; search reaches the entire directory.
 import { AppLibraryButton } from "./app-library.tsx";
@@ -153,8 +154,9 @@ function useAppPreviews(views: ReturnType<typeof usePlaceRows>["all"]) {
 }
 
 export function AppGallery() {
-  const { pinned, recent, all, anchor } = usePlaceDirectory(openPlace);
+  const { state, pinned, recent, all, anchor } = usePlaceDirectory(openPlace);
   const preview = useAppPreviews(all);
+  const saved = useSavedPreviews(state);
   return (
     <section className="app-gallery" aria-label="Apps">
       <header>
@@ -164,17 +166,19 @@ export function AppGallery() {
       {!all.length && <p className="fact-line">No apps in this workspace yet.</p>}
       <div className="app-grid">
         {[...pinned.rows, ...recent.rows].map((v) => {
-          const image = preview(v);
+          const capture = saved(v);
+          const image = capture ? capture.image : preview(v);
           return (
             <a key={v.path} {...anchor(v)} title={v.path} aria-keyshortcuts="Shift+Enter">
               <span className="app-sample">
                 <AppGlyph icon={v.icon} />
                 {image && (
                   <img
+                    key={capture ? capture.at : "example"}
                     src={image}
                     alt=""
                     loading="lazy"
-                    title="Example preview"
+                    title={capture ? `Preview from ${new Date(capture.at).toLocaleString()}` : "Example preview"}
                     onError={(e) => {
                       e.currentTarget.hidden = true;
                     }}
