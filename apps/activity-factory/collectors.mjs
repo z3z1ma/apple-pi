@@ -84,8 +84,13 @@ function discover() {
 }
 
 export function list(db) {
-  const rows = new Map(configured(db).map((row) => [row.id, row]));
-  for (const name of discover()) {
+  // Keep archived checkpoints, but only missing enabled scripts still need a control.
+  const names = new Set(discover());
+  const rows = new Map();
+  for (const row of configured(db)) {
+    if (row.enabled || names.has(`${row.id}.mjs`)) rows.set(row.id, row);
+  }
+  for (const name of names) {
     const id = name.slice(0, -4);
     if (name.endsWith(".mjs") && valid(id) && !rows.has(id))
       rows.set(id, { minutes: 15, success: null, attempt: null, retry: 0 });
