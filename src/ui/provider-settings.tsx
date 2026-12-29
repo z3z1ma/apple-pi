@@ -1,7 +1,8 @@
 import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import { type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { LoginAction, LoginState, ProviderOption } from "../core/provider-login.ts";
-import { localOwner } from "./identity.ts";
+import { networkPeer, remoteSignInNotice } from "./network-scope.ts";
+import { connectionOwner } from "./identity.ts";
 import { ModelDefaults } from "./model-defaults.tsx";
 import { providerLogin, providers } from "./api.ts";
 import "./provider-settings.css";
@@ -145,7 +146,7 @@ function LoginForm({ state, busy, send, cancel }: ReturnType<typeof useLogin>) {
         void send({ action: "answer", id: state.id, step: state.step, value });
       }}
     >
-      <p className="provider-note">Keep Settings open until sign-in finishes.</p>
+      <p className="provider-note">{remoteSignInNotice} Keep Settings open until sign-in finishes.</p>
       <div className="provider-flow provider-events" role="status" aria-atomic="false">
         {state?.events.map((event, index) => (
           <LoginEvent key={index} event={event} />
@@ -275,7 +276,8 @@ function ProviderLogin({ provider, saved, guard }: GuardProps & { provider: Prov
             </p>
           )}
           <p className="provider-note">
-            Credentials are shared with Pi. Signing in replaces any saved credential for {provider.name}.
+            {remoteSignInNotice} Credentials are shared with Pi. Signing in replaces any saved credential for{" "}
+            {provider.name}.
           </p>
           <div className="provider-actions provider-methods" role="group" aria-label={`Sign in to ${provider.name}`}>
             {provider.methods.map((method) => (
@@ -320,7 +322,7 @@ function ProviderGroup({ label, options }: { label: string; options: ProviderOpt
 
 type ProviderProps = GuardProps & { modelRevision: number };
 export function ProviderSettings(props: ProviderProps) {
-  return localOwner() ? <ProviderPicker {...props} /> : null;
+  return connectionOwner() ? <ProviderPicker {...props} /> : null;
 }
 
 function ProviderPicker({ guard, modelRevision }: ProviderProps) {
@@ -351,7 +353,7 @@ function ProviderPicker({ guard, modelRevision }: ProviderProps) {
       <ModelDefaults revision={modelRevision} />
       {options === null ? (
         <p role="alert">
-          Could not load providers.{" "}
+          Could not load providers.{networkPeer && ` Check the connection and make sure ${networkPeer} is up to date.`}{" "}
           <button type="button" className="link" onClick={load}>
             Retry
           </button>

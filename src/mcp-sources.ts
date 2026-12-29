@@ -93,20 +93,26 @@ function oauthSettings(oauth: McpOAuthConfig, authorization: boolean) {
   return { ...(clientId && { clientId }), ...loopback(oauth) };
 }
 
-function loopback({ callbackUrl = "http://127.0.0.1/callback", callbackPort }: McpOAuthConfig) {
+function explicitPort(callbackUrl: string) {
   // Fixed redirect URIs must match the registration byte-for-byte. URL.port
   // alone loses an explicit :80 and URL.href can add a trailing slash.
   const match = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::(\d+))?(?:\/[^?#\s]*)?$/i.exec(callbackUrl);
-  if (!match || Number(match[1]) === 0)
+  if (typeof callbackUrl !== "string" || !match || Number(match[1]) === 0 || Number(match[1]) > 65535)
     throw new UnsupportedOAuth("Expected an HTTP loopback callback URL without credentials, query or fragment.");
-  if (match[1]) {
-    const port = Number(match[1]);
+  return match[1] ? Number(match[1]) : undefined;
+}
+
+export function loopback({ callbackUrl = "http://127.0.0.1/callback", callbackPort = 0 }: McpOAuthConfig) {
+  if (!Number.isInteger(callbackPort) || callbackPort < 0 || callbackPort > 65535)
+    throw new UnsupportedOAuth("Invalid OAuth callback port.");
+  const port = explicitPort(callbackUrl);
+  if (port) {
     if (callbackPort && callbackPort !== port) throw new UnsupportedOAuth("Conflicting OAuth callback ports.");
     return { callbackUrl, port };
   }
   const redirect = new URL(callbackUrl);
   if (callbackPort) redirect.port = String(callbackPort);
-  return { callbackUrl: redirect.href, port: callbackPort ?? 0 };
+  return { callbackUrl: redirect.href, port: callbackPort };
 }
 
 function imported(name: string, raw: Fields, path: string, project: string | null, cwd: string): McpEntry {

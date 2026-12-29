@@ -7,6 +7,9 @@ function scope() {
   return target;
 }
 export const networkPeer = scope();
+export const remoteSignInNotice =
+  networkPeer &&
+  `This computer and the network relay can see sign-in details. Credentials are saved on ${networkPeer}.`;
 export function networkPath(path: string) {
   return networkPeer ? scopedPath(networkPeer, path) : path;
 }

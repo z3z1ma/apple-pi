@@ -5,7 +5,7 @@ import { directoryIdentity } from "./base-directory.ts";
 import type { McpChange, McpConfig, McpConnection, McpRequest, McpServer, McpSettings } from "./core/mcp.ts";
 import { mcpChange, mcpRequest } from "./mcp-config.ts";
 import { mcpMetadata, mcpSources, type McpEntry } from "./mcp-sources.ts";
-import { createMcpOAuth } from "./mcp-oauth.ts";
+import { createMcpOAuth, type OAuthListen } from "./mcp-oauth.ts";
 import { createMcpSession, publicMcpError } from "./mcp-session.ts";
 import { HOST_MARKER } from "./shell.ts";
 import { refuse } from "./server-http.ts";
@@ -191,12 +191,12 @@ function slot(entry: McpEntry, stateDir: string, hostId: string, metadata: Retur
       await session?.close();
     }
   }
-  async function authorize() {
+  async function authorize(listen?: OAuthListen) {
     requireEnabled();
     const account = auth() ?? refuse(400, "This server doesn't use OAuth.");
     if (flight) refuse(409, "Disconnect before signing in again.");
     error = undefined;
-    const url = await account.authorize();
+    const url = await account.authorize(listen);
     if (disposed) return unavailable();
     return url;
   }
@@ -399,8 +399,9 @@ export function createMcp({ stateDir, hostId, store, position }: Dependencies) {
   async function manage(
     connection: Slot,
     action: Exclude<McpChange["action"], "save" | "remove" | "approve" | "revoke">,
+    listen?: OAuthListen,
   ) {
-    if (action === "authorize") return connection.authorize();
+    if (action === "authorize") return connection.authorize(listen);
     if (action === "sign-out" && connection.describe().signedIn === undefined)
       refuse(400, "This connection has no saved sign-in.");
     if (action === "connect") {
@@ -421,7 +422,7 @@ export function createMcp({ stateDir, hostId, store, position }: Dependencies) {
     if ((entry?.revision ?? null) !== input.revision) return unavailable();
     return { name, previous: entry && lookup(entry) };
   }
-  async function change(body: unknown, cwd = process.cwd()): Promise<McpSettings> {
+  async function change(body: unknown, cwd = process.cwd(), listen?: OAuthListen): Promise<McpSettings> {
     available();
     const input = mcpChange(body);
     const { name, previous } = checkedChange(input, cwd);
@@ -433,7 +434,7 @@ export function createMcp({ stateDir, hostId, store, position }: Dependencies) {
       await trust(previous!, input.action === "approve");
       return settings(cwd);
     }
-    const authorizationUrl = await manage(previous!, input.action);
+    const authorizationUrl = await manage(previous!, input.action, listen);
     return { ...settings(cwd), ...(authorizationUrl && { authorizationUrl }) };
   }
   function select(

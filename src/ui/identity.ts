@@ -11,6 +11,14 @@ export function bindViewer({ person, people, sessionId, cwd }: BrowserSession) {
 }
 // The workspace reading may include local changes. Even an owned peer has its own private reading.
 export const localOwner = () => !networkPeer && session()?.person.role === "owner";
+// Paired devices also see the solo identity. Android even uses a loopback
+// relay. The initiating host enforces its own launch-session check.
+export const ownerWindow = () =>
+  session()?.person.role === "owner" &&
+  location.protocol === "http:" &&
+  location.hostname === "127.0.0.1" &&
+  !("ApplePiMobile" in (window.top ?? window));
+export const connectionOwner = () => (networkPeer ? ownerWindow() : localOwner());
 export const forMe = (id: string | null | undefined) => !id || id === viewer?.person.id;
 export const personAddress = (id: string) => `person:${id}`;
 export const namedViewer = () => Boolean(viewer && viewer.person.id !== "solo");

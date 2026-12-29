@@ -5,7 +5,7 @@ import type { ReferenceRules } from "../browser-contract.ts";
 import { McpSettings } from "./mcp-settings.tsx";
 import { DeviceSettings } from "./device-settings.tsx";
 import { ProviderSettings, type SignInGuard } from "./provider-settings.tsx";
-import { localOwner, personalKey, session } from "./identity.ts";
+import { connectionOwner, localOwner, ownerWindow, personalKey } from "./identity.ts";
 import { networkPeer } from "./network-scope.ts";
 import { spellbook, type SpellLanguage } from "../core/spellbook.ts";
 import { frameOpacity, paletteId, spellLanguageId } from "../core/desktop-preferences.ts";
@@ -110,19 +110,16 @@ function SavedHosts() {
   );
 }
 
-function canManageDevices() {
-  return (
-    !networkPeer &&
-    !showSavedHosts &&
-    session()?.person.role === "owner" &&
-    location.protocol === "http:" &&
-    location.hostname === "127.0.0.1"
-  );
-}
-
 function settingsPages() {
   const section = <Id extends string>(id: Id, label: string) => ({ id, label });
-  return [
+  const connections = [
+    { title: "Models & providers", sections: [section("provider-settings", "Models & providers")] },
+    ...(localOwner()
+      ? [{ title: "References", sections: [section("reference-settings", "Workspace references and link patterns")] }]
+      : []),
+    { title: "Connections", sections: [section("mcp-settings", "MCP server connections")] },
+  ];
+  const personal = [
     {
       title: "Appearance",
       sections: [section("settings-appearance", "Theme, color palette and conversation background")],
@@ -142,17 +139,12 @@ function settingsPages() {
       ],
     },
     ...(showSavedHosts ? [{ title: "Hosts", sections: [section("saved-hosts", "Saved hosts")] }] : []),
-    ...(canManageDevices()
+    ...(!networkPeer && ownerWindow()
       ? [{ title: "Devices", sections: [section("device-settings", "Paired devices and QR pairing")] }]
       : []),
-    ...(localOwner()
-      ? [
-          { title: "Models & providers", sections: [section("provider-settings", "Models & providers")] },
-          { title: "References", sections: [section("reference-settings", "Workspace references and link patterns")] },
-          { title: "Connections", sections: [section("mcp-settings", "MCP server connections")] },
-        ]
-      : []),
-  ].map((page) => ({ ...page, id: page.sections[0]!.id }));
+  ];
+  const pages = !connectionOwner() ? personal : networkPeer ? connections : [...personal, ...connections];
+  return pages.map((page) => ({ ...page, id: page.sections[0]!.id }));
 }
 
 type Page = ReturnType<typeof settingsPages>[number];
@@ -484,7 +476,7 @@ function AlertPreferences() {
 export function ModelSetup() {
   return (
     <div className="model-setup">
-      {localOwner() ? (
+      {connectionOwner() ? (
         <>
           <span>Choose a default model to start agents.</span>
           <button
@@ -517,7 +509,7 @@ function SettingsDialog({ references, model, modelRevision }: SettingsProps) {
     return () => cancelAnimationFrame(frame);
   }, []);
   const pages = settingsPages();
-  const [active, select] = useState("settings-appearance");
+  const [active, select] = useState<string>(pages[0]!.id);
   useImperativeHandle(opener, () => (id) => {
     const destination = pages.find((page) => page.sections.some((section) => section.id === id));
     const page = destination ?? pages[0]!;
@@ -665,11 +657,13 @@ function SettingsDialog({ references, model, modelRevision }: SettingsProps) {
       onClick={(event) => event.target === dialog.current && close()}
     >
       <header className="settings-head">
-        <h2 id="settings-title">Settings</h2>
+        <h2 id="settings-title">Settings{networkPeer && ` · ${networkPeer}`}</h2>
         <div className="settings-actions">
-          <button type="button" className="btn" onClick={openKeySheet} aria-haspopup="dialog">
-            Shortcuts
-          </button>
+          {!networkPeer && (
+            <button type="button" className="btn" onClick={openKeySheet} aria-haspopup="dialog">
+              Shortcuts
+            </button>
+          )}
           <button type="button" className="btn primary" onClick={close}>
             Done
           </button>

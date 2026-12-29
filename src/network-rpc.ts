@@ -28,6 +28,8 @@ export interface RelayStatus {
 export interface Network {
   self: Peer;
   peers(): Peer[];
+  // Unlike an individual RPC, interactive sign-in spans multiple requests.
+  lifetime(peer: Peer): AbortSignal;
   peer?(id: string): Peer | undefined;
   online(): boolean;
   diagnostics?(): {
@@ -92,6 +94,10 @@ export function peerNetwork(
     }),
     close: () => link.close(),
     peer: (id) => sessions.get(id)?.peer,
+    lifetime(peer) {
+      const channel = sessions.get(peer.id);
+      return channel?.peer === peer ? channel.signal : AbortSignal.abort();
+    },
     peers: () => Array.from(sessions.values(), (r) => r.peer),
     async *requestBytes(to, body, signal) {
       const remote = sessions.get(to);
@@ -188,6 +194,7 @@ function channel(stream: PeerStream, receive: Receive, scheduler: Scheduler) {
   const { peer, maxFrameBytes } = stream;
   const outgoing = new Map<string, Consumer>();
   const incoming = new Map<string, Producer>();
+  const lifetime = new AbortController();
   let connected = true;
   let incomingBytes = 0;
   let queuedBytes = 0;
@@ -326,6 +333,7 @@ function channel(stream: PeerStream, receive: Receive, scheduler: Scheduler) {
   }
   function disconnect() {
     connected = false;
+    lifetime.abort();
     mux.disconnect();
     for (const producer of incoming.values()) producer.cancel();
     for (const [call, consumer] of outgoing) {
@@ -345,6 +353,7 @@ function channel(stream: PeerStream, receive: Receive, scheduler: Scheduler) {
   }
   return {
     peer,
+    signal: lifetime.signal,
     request,
     requestBytes,
     accept,

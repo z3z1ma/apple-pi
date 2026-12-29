@@ -33,7 +33,7 @@ import { UsageInspector } from "./usage-inspector.tsx";
 
 export { applyTheme, isDark, toggleTheme } from "./settings.tsx";
 import { startAgent } from "./composer.tsx";
-import { Settings, openSettings, toggleTheme } from "./settings.tsx";
+import { openSettings, toggleTheme } from "./settings.tsx";
 
 function stopHost(state: HostState) {
   const { hostname, pid } = state.host;
@@ -613,7 +613,6 @@ function HostActions({ state, lost, bell }: { state: HostState; lost: boolean; b
         </svg>
       </button>
       {owner && <StopAll state={state} lost={lost} />}
-      <Settings references={state.referenceRules} model={state.model} modelRevision={state.modelRevision} />
     </span>
   );
 }

@@ -168,6 +168,15 @@ Repeat on `lab` with its own file. `check` describes **next startup**, not live 
 
 For a private `wss://` endpoint, full rosters, rotation or revocation, see `apple-pi network --help`. To preview systemd services without installing them, follow the [multi-user Linux example](examples/network/).
 
+### Configure a headless peer
+
+In a local owner window, open a machine you own. Choose **Settings** in the bar above its workspace, not the outer window’s Settings. Check the peer ID in the title. Both hosts need a version that supports remote settings. The remote host must already be running; `--headless` still requires a working model at startup.
+
+- **Models & providers:** Sign in for that machine and choose its defaults. For Anthropic, open the sign-in link here and paste the returned code into the remote workspace. Other providers may show a device code or ask for the final redirect address. A provider requiring a browser on the host without a manual option needs local setup.
+- **Connections:** Add or authorize an MCP server. Open the sign-in link on the computer running the outer window. Its Apple Pi receives the loopback callback and forwards the result to the remote host, which exchanges the code and saves the tokens. Choose **Check sign-in**. No extra SSH forward or public port is needed. If the callback port is busy, finish any other sign-in first.
+
+Use only trusted peers and relays: sign-in details, including any API key you enter, pass through the initiating computer and the network relay. Signing in doesn’t copy existing credentials between machines. If the network disconnects, reconnect and check the saved state before starting again. Paired phones can’t initiate remote settings changes.
+
 ### Find a peer
 
 From an [agent shell](#cli):
@@ -767,7 +776,7 @@ Already using Pi? Apple Pi reads `~/.pi/agent/mcp.json` and the current project�
 
 ### Transport and authentication
 
-- **Streamable HTTP:** HTTPS or loopback HTTP. Use headers, a named bearer-token variable, or OAuth. Apple Pi registers dynamically by default. For a pre-registered public client, set `oauth.clientId` in the Pi file. Use `oauth.callbackUrl` for a registered HTTP loopback address (for example, `http://localhost:3118/callback`) or `oauth.callbackPort` to pin just the port. For a plain URL, a 401 challenge offers sign-in. Open the link on the host computer, consent, then check sign-in. Sign out deletes the saved credentials locally; revoke the grant at the service to invalidate it there.
+- **Streamable HTTP:** HTTPS or loopback HTTP. Use headers, a named bearer-token variable, or OAuth. Apple Pi registers dynamically by default. For a pre-registered public client, set `oauth.clientId` in the Pi file. Use `oauth.callbackUrl` for a registered HTTP loopback address (for example, `http://localhost:3118/callback`) or `oauth.callbackPort` to pin just the port. For a plain URL, a 401 challenge offers sign-in. Open the link on the host computer (or the initiating computer for a [remote workspace](#configure-a-headless-peer)), consent, then check sign-in. Sign out deletes the saved credentials locally; revoke the grant at the service to invalidate it there.
 - **Local command (stdio):** use an executable and an argument array, not a shell command. In Pi files, relative `cwd` values resolve against the agent’s working directory. Commands receive a minimal environment plus configured variables. Both `env` and `headers` support `${VAR}` references. Shell substitutions (`!command`), provider-token auth, other OAuth fields (including `clientSecret`), legacy SSE and forced stateless protocol revisions aren’t supported.
 
 ### Discover and call tools

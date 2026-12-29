@@ -26,6 +26,7 @@ import {
 import { checkResourceAllowed } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
 import type { McpConfig } from "./core/mcp.ts";
 import { ensurePrivateDir, savePrivate } from "./network-files.ts";
+import { refuse } from "./server-http.ts";
 
 export type McpOAuthSettings = { clientId?: string; callbackUrl: string; port: number };
 type Target = McpConfig & { transport: "http" };
@@ -179,6 +180,10 @@ async function begin(
   };
 }
 
+function matchesState(params: URLSearchParams, state: string) {
+  return params.getAll("state").length === 1 && params.get("state") === state;
+}
+
 function callback(request: IncomingMessage, redirect: URL, state: string) {
   if (
     request.method !== "GET" ||
@@ -187,18 +192,19 @@ function callback(request: IncomingMessage, redirect: URL, state: string) {
   )
     return;
   const params = new URLSearchParams(request.url.slice(redirect.pathname.length + 1));
-  if (params.getAll("state").length !== 1 || params.get("state") !== state) return;
+  if (!matchesState(params, state)) return;
   return params;
 }
 
 // One short-lived listener per explicit owner action. Only a state-matched
 // response consumes it. Never put the code or verifier on disk or in the page.
-async function listen(
+export async function listen(
   signal: AbortSignal,
   state: string,
   settings: McpOAuthSettings | undefined,
   complete: (params: URLSearchParams) => Promise<boolean>,
 ) {
+  signal.throwIfAborted();
   const listener = createServer();
   const redirect = new URL(settings?.callbackUrl ?? "http://127.0.0.1/callback");
   // Never resolve a configured name or listen on a wildcard interface.
@@ -222,12 +228,33 @@ async function listen(
     }
     consumed = true;
     listener.close();
-    const ok = await complete(params);
+    const ok = await complete(params).catch(() => false);
     response
       .writeHead(ok ? 200 : 400)
       .end(ok ? "Signed in. Return to Apple Pi." : "Sign-in failed. Try again in Apple Pi.");
   });
   return settings?.port ? settings.callbackUrl : redirect.href;
+}
+
+export type OAuthListen = (...args: [...Parameters<typeof listen>, cancel: () => void]) => Promise<string>;
+
+// The listener may choose an ephemeral port, never a different callback target.
+function checkRedirect(redirect: string, settings?: McpOAuthSettings) {
+  const expected = new URL(settings?.callbackUrl ?? "http://127.0.0.1/callback");
+  if (settings?.port) {
+    if (redirect !== settings.callbackUrl) throw new Error();
+  } else {
+    const { port } = new URL(redirect);
+    expected.port = port;
+    if (!port || port === "0" || redirect !== expected.href) throw new Error();
+  }
+}
+
+function startFailure(error: unknown, settings?: McpOAuthSettings): never {
+  if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
+    return refuse(409, "The OAuth callback port is in use. Finish any other sign-in and retry.");
+  if (settings?.clientId) return refuse(502, "Could not start sign-in. Check OAuth discovery and callback settings.");
+  return refuse(502, "Could not start sign-in. Check OAuth discovery and dynamic client registration.");
 }
 
 function signIn(
@@ -238,25 +265,42 @@ function signIn(
 ) {
   let current: AbortController | undefined;
   function stop() {
-    current?.abort();
+    const previous = current;
     current = undefined;
+    previous?.abort();
   }
-  async function authorize(challenge?: Challenge) {
+  async function authorize(challenge?: Challenge, startListener: OAuthListen = listen) {
     stop();
     const controller = (current = new AbortController());
     const { signal } = controller;
-    const timer = setTimeout(() => {
+    function cancel(problem: string) {
+      if (controller !== current) return;
       stop();
-      changed("Sign-in timed out.");
-    }, 300_000).unref();
-    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+      changed(problem);
+    }
+    const timer = setTimeout(() => cancel("Sign-in timed out."), 300_000).unref();
+    const stopped = Promise.withResolvers<void>();
+    const state = randomBytes(32).toString("base64url");
     let flow: Awaited<ReturnType<typeof begin>> | undefined;
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        flow = undefined;
+        stopped.resolve();
+      },
+      { once: true },
+    );
     async function complete(params: URLSearchParams) {
+      if (!flow || !matchesState(params, state)) return false;
+      const active = flow;
+      flow = undefined;
       let ok = false;
       try {
         const code = params.get("code");
-        if (!code || params.has("error") || !flow) throw new Error();
-        const session = await flow.exchange(code, params.get("iss"));
+        if (!code || params.has("error") || params.getAll("code").length !== 1 || params.getAll("iss").length > 1)
+          throw new Error();
+        const session = await active.exchange(code, params.get("iss"));
         signal.throwIfAborted();
         save(session);
         ok = true;
@@ -271,17 +315,18 @@ function signIn(
       return ok;
     }
     try {
-      const state = randomBytes(32).toString("base64url");
-      const redirect = await listen(signal, state, settings, complete);
-      flow = await begin(server, signal, redirect, state, settings?.clientId, challenge);
+      const listening = startListener(signal, state, settings, complete, () => cancel("Sign-in cancelled."));
+      const redirect = await Promise.race([listening, stopped.promise]);
+      if (!redirect || signal.aborted) throw new Error();
+      checkRedirect(redirect, settings);
+      const started = await begin(server, signal, redirect, state, settings?.clientId, challenge);
       signal.throwIfAborted();
+      flow = started;
       return flow.url;
     } catch (error) {
-      if (controller === current) stop();
-      if (error instanceof Error && "code" in error && error.code === "EADDRINUSE")
-        throw new Error("The OAuth callback port is in use. Finish any other sign-in and retry.");
-      if (settings?.clientId) throw new Error("Could not start sign-in. Check OAuth discovery and callback settings.");
-      throw new Error("Could not start sign-in. Check OAuth discovery and dynamic client registration.");
+      if (signal.aborted) return refuse(409, "Sign-in interrupted. Try again.");
+      stop();
+      return startFailure(error, settings);
     }
   }
   return { stop, authorize, pending: () => !!current };
@@ -354,9 +399,9 @@ export function createMcpOAuth(
     signal.throwIfAborted();
   }
   return {
-    authorize() {
+    authorize(listener?: OAuthListen) {
       signal.throwIfAborted();
-      return interactive.authorize(challenge);
+      return interactive.authorize(challenge, listener);
     },
     challenge(response: Response) {
       challenge = extractWWWAuthenticateParams(response);

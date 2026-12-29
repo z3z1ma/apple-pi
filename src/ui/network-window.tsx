@@ -4,6 +4,8 @@ import { activatePane, paneGeneration, type PaneVisit } from "./pane.ts";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Peer } from "../core/network.ts";
 import { leaveNetworkArea } from "./area-focus.ts";
+import { connectionOwner } from "./identity.ts";
+import { openSettings } from "./settings.tsx";
 import { startAgentIn } from "./composer.tsx";
 import { useOwnerIssues } from "./owner-snapshots.tsx";
 import { networkPeer } from "./network-scope.ts";
@@ -21,13 +23,14 @@ type Frame = PaneFrame & {
   target?: string | null;
   changed?: () => void;
   visit?: (from: string, path: string, replace: boolean) => boolean;
-  ready?: (target: string) => void;
+  ready?: (target: string, settings?: () => void) => void;
   reconnect?: () => void;
   leaveArea?: (backwards: boolean) => void;
 };
 function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null; split: boolean }) {
   const frame = useRef<Frame>(null);
   const [shown, show] = useState<string | null>(null);
+  const [settings, setSettings] = useState<() => void>();
   const [attempt, retry] = useState(0);
   const { id } = peer;
   useLayoutEffect(() => bindRoomFrame(frame.current!, id), [id, attempt]);
@@ -39,7 +42,10 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
     if (split) element.splitVisit = visit;
     element.target = target;
     if (split) element.remoteBuffers = (root, right) => buffers(root, right, id);
-    element.ready = show;
+    element.ready = (path, open) => {
+      show(path);
+      setSettings(() => open);
+    };
     element.leaveArea = split
       ? () => document.querySelector<HTMLButtonElement>(".side-tabs [aria-selected=true]")?.focus()
       : leaveNetworkArea;
@@ -77,6 +83,11 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
           {id}
           {target !== shown && " · Connecting…"}
         </span>
+        {settings && target === shown && (
+          <button className="link" aria-haspopup="dialog" aria-label={`Settings on ${id}`} onClick={() => settings()}>
+            Settings
+          </button>
+        )}
         {target !== paths.home && (
           <button className="link" onClick={() => navigate(paths.remote(id), false)}>
             Workspace
@@ -209,7 +220,7 @@ function useSelection(host: HostSnapshot, target: string) {
       pending.current = handled === false ? { from: target, generation: paneGeneration(), path, replace } : null;
     };
     const cleanup = bindNetworkRoutes(state, visit);
-    frame().ready?.(target);
+    frame().ready?.(target, connectionOwner() ? openSettings : undefined);
     const retry = pending.current;
     if (retry?.from === target && retry.generation === paneGeneration()) visit(retry.path, retry.replace);
     else pending.current = null;

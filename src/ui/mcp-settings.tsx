@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import type { McpConnection, McpChange, McpSettings as Settings } from "../core/mcp.ts";
 import { inspectMcp, mcpSettings } from "./api.ts";
+import { networkPeer, remoteSignInNotice } from "./network-scope.ts";
 import { ask } from "./controls.tsx";
 import { McpEditor } from "./mcp-editor.tsx";
 import "./mcp-settings.css";
@@ -118,7 +119,7 @@ function Authorization({ url }: { url: string }) {
     return <p role="alert">Sign-in link unavailable.</p>;
   return (
     <p role="status">
-      On the host computer,{" "}
+      {networkPeer ? "On this computer," : "On the host computer,"}{" "}
       <a className="link" href={link.href} target="_blank" rel="noopener noreferrer">
         open {link.host}
       </a>{" "}
@@ -131,7 +132,7 @@ function Source({ server }: { server: McpConnection }) {
   if (!server.source) return <bdi>{server.transport === "http" ? server.url : server.command}</bdi>;
   return (
     <>
-      {server.transport === "http" ? "HTTP" : "Local command"} · Pi file <bdi className="mcp-path">{server.source}</bdi>
+      {server.transport === "http" ? "HTTP" : "Host command"} · Pi file <bdi className="mcp-path">{server.source}</bdi>
     </>
   );
 }
@@ -283,8 +284,18 @@ function Connection({
   );
 }
 
+function SignInNotice() {
+  return remoteSignInNotice && <p>{remoteSignInNotice}</p>;
+}
+
 function Overview({ list, result }: { list: McpConnection[] | undefined; result: Outcome }) {
-  if (!result.name && result.error) return <p role="alert">{result.error} Refresh before trying again.</p>;
+  if (!result.name && result.error)
+    return (
+      <p role="alert">
+        {result.error} {networkPeer && `Check the connection and make sure ${networkPeer} is up to date. `}Refresh
+        before trying again.
+      </p>
+    );
   if (!list) return <p role="status">Loading connections…</p>;
   if (!list.length) return <p>Add an MCP server to give agents access to its tools, resources and prompts.</p>;
   return (
@@ -350,6 +361,7 @@ export function McpSettings() {
           </button>
         </div>
       </div>
+      <SignInNotice />
       <Overview list={list} result={result} />
       {settings?.problems?.map((problem, index) => (
         <p key={index} role="alert">

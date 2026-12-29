@@ -23,6 +23,7 @@
   border-bottom: 1px solid var(--line);
 }
 .settings-head h2 {
+  overflow-wrap: anywhere;
   font: 580 17px/1.4 var(--f-sans);
   letter-spacing: -0.03em;
 }

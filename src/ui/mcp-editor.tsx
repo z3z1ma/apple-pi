@@ -9,6 +9,7 @@ import {
   type McpTarget,
 } from "../core/mcp.ts";
 import { launchRoot } from "./view-root.ts";
+import { networkPeer } from "./network-scope.ts";
 import { ask } from "./controls.tsx";
 import { mcpSettings } from "./api.ts";
 
@@ -201,7 +202,7 @@ function ServerFields({ server }: { server: McpConnection | null }) {
             onChange={(e) => setLocal(e.target.value === "stdio")}
           >
             <option value="http">Streamable HTTP</option>
-            <option value="stdio">Local command (stdio)</option>
+            <option value="stdio">Host command (stdio)</option>
           </select>
         </label>
       </div>
@@ -288,7 +289,10 @@ export function McpEditor({
           void submit(new FormData(e.currentTarget));
         }}
       >
-        <h2 id="mcp-editor-title">{server ? "Edit MCP server" : "Add MCP server"}</h2>
+        <h2 id="mcp-editor-title">
+          {server ? "Edit MCP server" : "Add MCP server"}
+          {networkPeer && ` on ${networkPeer}`}
+        </h2>
         <fieldset disabled={busy}>
           <ServerFields server={server} />
         </fieldset>

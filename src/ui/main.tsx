@@ -5,7 +5,7 @@ import { useNetworkDrop } from "./network-drop.ts";
 import { OwnerSnapshots, useOwners } from "./owner-snapshots.tsx";
 import { useNetworkKeys, mainWorkspace, useArrival } from "./network-keys.ts";
 import { useAllNeeds, useNeedRouting } from "./network-needs.ts";
-import { ModelSetup } from "./settings.tsx";
+import { ModelSetup, Settings } from "./settings.tsx";
 import { localOwner, session } from "./identity.ts";
 import { ViewRoot, rootFor } from "./view-root.ts";
 import { namesView } from "../apps/validate.ts";
@@ -849,6 +849,11 @@ const codeOnly = (place: Place) => (place.view === "codebase" && codebaseOnly())
 function connectionBanner(state: HostState | undefined, lastEvent: string, lost: boolean) {
   return !pane && state && <LostBanner state={state} lastEvent={lastEvent} lost={lost} />;
 }
+// Compact owned records omit HostBar but still have Settings in the machine bar.
+function workspaceSettings(state: HostState | undefined) {
+  if (pane || !state) return null;
+  return <Settings references={state.referenceRules} model={state.model} modelRevision={state.modelRevision} />;
+}
 function renderApp(props: AppRenderProps) {
   const target = composerTarget(props);
   const {
@@ -894,6 +899,7 @@ function renderApp(props: AppRenderProps) {
                   Skip to the main view
                 </a>
                 {renderHeader(props)}
+                {workspaceSettings(state)}
                 {connectionBanner(state, lastEvent, lost)}
                 {refusal}
                 <div

@@ -8,6 +8,7 @@ import type { ReportArgs, ReportName } from "./reports.ts";
 import type { inspectionReports } from "./inspection-reports.ts";
 import { retireBatch } from "./batch-retirement.ts";
 import { browserWriter } from "./browser-stream.ts";
+import { remoteSettings, settingsLimit } from "./network-settings.ts";
 import { networkBrowser, ownerApi } from "./network-browser.ts";
 import { presenceRoom } from "./presence.ts";
 import { checkProject, viewRoot } from "./view-root.ts";
@@ -667,7 +668,11 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
         return host.mcp.settings(root);
       },
     ],
-    ["POST", /^\/api\/mcp-settings$/, ({ body }) => host.mcp.change(body, currentSession()!.cwd)],
+    [
+      "POST",
+      /^\/api\/mcp-settings$/,
+      ({ request, body }) => host.mcp.change(body, currentSession()!.cwd, remoteSettings(request)?.listen),
+    ],
     [
       "GET",
       /^\/api\/mcp$/,
@@ -695,7 +700,14 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["GET", /^\/api\/providers$/, () => host.login.list()],
     ["GET", /^\/api\/model-settings$/, () => host.modelSettings()],
     ["POST", /^\/api\/model-settings$/, ({ body }) => host.configureModels(body)],
-    ["POST", /^\/api\/provider-login$/, ({ body }) => host.login.request(currentSession()!.sessionId, body)],
+    [
+      "POST",
+      /^\/api\/provider-login$/,
+      ({ request, body }) => {
+        const remote = remoteSettings(request);
+        return host.login.request(remote?.owner ?? currentSession()!.sessionId, body, remote?.signal);
+      },
+    ],
     [
       "POST",
       /^\/api\/workspace\/git\/mutate$/,
@@ -1152,10 +1164,14 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     response.setHeader("cache-control", "no-store");
     const lookup = () => {
       const { session } = identify(request, response, source);
-      return session && managers.has(session) ? session : undefined;
+      return session && localManager(session);
     };
     const value = await deviceApi(devices, request, response, url, source, lookup, publicOrigin);
     if (value !== undefined) sendJson(response, 200, value);
+  }
+
+  function localManager(session: BrowserSession) {
+    return managers.has(session) ? session : undefined;
   }
 
   function checkRouteAccess(session: BrowserSession | undefined, method: string, url: URL, app: boolean) {
@@ -1176,13 +1192,13 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     if (request.method !== "POST") return undefined;
     // JSON parser diagnostics may quote submitted credentials.
     if (path === "/api/mcp-settings" || path.startsWith("/api/mcp/"))
-      return readJson(request, 4 * 1024 * 1024).catch((error: unknown) => {
+      return readJson(request, settingsLimit(path)).catch((error: unknown) => {
         if (error instanceof SyntaxError) return refuse(400, "Invalid MCP JSON.");
         throw error;
       });
     if (path === "/api/provider-login")
-      return readJson(request, 32 * 1024).catch(() => refuse(400, "Invalid login request."));
-    return readJson(request, bodyLimit(path));
+      return readJson(request, settingsLimit(path)).catch(() => refuse(400, "Invalid login request."));
+    return readJson(request, settingsLimit(path) ?? bodyLimit(path));
   }
 
   function bodyLimit(path: string) {
@@ -1193,7 +1209,6 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   }
   const bodyLimits = new Map([
     ["/api/presence", 2048],
-    ["/api/model-settings", 1024 * 1024],
     ["/api/views/errors", 65536],
     ["/api/reference-rules", 512 * 1024],
     ["/api/reference-rules/preview", 512 * 1024],
@@ -1260,7 +1275,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     response.setHeader("cache-control", "private, no-store");
     if (/^\/api\/network(?:\/|$)/.test(url.pathname)) {
       if (session?.person.id !== "solo") return refuse(403, "A local owner browser session is required.");
-      return networkBrowser(host.network, url, request, response);
+      return networkBrowser(host.network, url, request, response, localManager(session));
     }
     const { method, params, handle } = matchRoute(request, url);
     checkRouteAccess(session, method, url, !!encoded);
@@ -1313,7 +1328,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   try {
     if (host.network) {
       const { token } = access.exchange(access.issue(host.cwd, "solo", false, origin), origin);
-      host.network.start(ownerApi(origin, token));
+      host.network.start(ownerApi(origin, token, host.network));
     }
     host.serving(origin, workers.request);
   } catch (error) {

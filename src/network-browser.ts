@@ -14,6 +14,9 @@ import { offlineHint } from "./network-health.ts";
 import type { HostNetwork } from "./host-network.ts";
 import { hostPattern } from "./peer-address.ts";
 import { browserFrames, workspaceChunks } from "./network-browser-frames.ts";
+import type { BrowserSession } from "./browser-contract.ts";
+import { bindSettings, settingsLimit, settingsPath, settingsRequest, settingsScope } from "./network-settings.ts";
+import { oauthRequest, handleOAuth } from "./network-oauth.ts";
 import { ownerPage } from "./network-owner-pages.ts";
 import { streamOwners } from "./network-owner-stream.ts";
 import { acceptsJson, readBody, readJson, refuse, send } from "./server-http.ts";
@@ -37,15 +40,25 @@ const workspace = z.strictObject({
   path: z.string().max(32768),
   json: z.boolean(),
   body: z.string(),
+  settings: settingsScope.optional(),
 });
 const responseFields = ["content-type", "content-disposition", "x-revision", "x-request-sha256", "x-wire-sha256"];
 const head = z.strictObject({ status: z.int().min(200).max(599), headers: z.record(z.string(), z.string()) });
 const maxBody = 20 * 1024 * 1024;
 
-function localPath(origin: string, path: string, method: string) {
+function localPath(origin: string, { path, method, settings }: z.infer<typeof workspace>) {
   const url = new URL(path, origin);
   if (url.origin !== origin || !url.pathname.startsWith("/api/") || url.pathname + url.search !== path)
     throw new Error("Invalid workspace path.");
+  if (settings) {
+    if (!settingsPath(method, path)) throw new Error("Invalid settings path.");
+    return url;
+  }
+  checkWorkspacePath(url, method);
+  return url;
+}
+
+function checkWorkspacePath(url: URL, method: string) {
   // No further tunnels. Code-room participation is bound to the authenticated caller below.
   if (
     url.pathname.startsWith("/api/network") &&
@@ -63,7 +76,6 @@ function localPath(origin: string, path: string, method: string) {
   if (["/api/providers", "/api/provider-login", "/api/model-settings"].includes(target))
     throw new Error("Provider login is local only.");
   if (method !== "GET" && url.pathname === "/api/session") throw new Error("Session exchange is local only.");
-  return url;
 }
 
 function browserStream(method: string, path: string) {
@@ -77,6 +89,7 @@ function loopback(
   signal: AbortSignal,
   packed: boolean,
   from: Peer,
+  handle?: string,
 ) {
   return new Promise<IncomingMessage>((resolve, reject) => {
     const request = httpRequest(
@@ -87,6 +100,7 @@ function loopback(
         signal,
         headers: {
           authorization: `Bearer ${token}`,
+          ...(handle && { "x-apple-pi-settings": handle }),
           "x-apple-pi-room-source": from.id,
           accept: packed ? browserMediaType : input.json ? "application/json" : "*/*",
           "content-type": "application/json",
@@ -99,14 +113,20 @@ function loopback(
   });
 }
 
-export function ownerApi(origin: string, token: string) {
+export function ownerApi(origin: string, token: string, connection: HostNetwork) {
   return async function* serve(input: unknown, signal: AbortSignal, binary = false, from: Peer) {
+    const network = connection.network();
+    const oauth = oauthRequest.safeParse(input);
+    if (oauth.success) return yield* handleOAuth(network, from, oauth.data, signal);
     const parsed = workspace.safeParse(input);
     if (!parsed.success) throw new Error("Invalid workspace request.");
-    const url = localPath(origin, parsed.data.path, parsed.data.method);
+    const url = localPath(origin, parsed.data);
     if (url.pathname === "/api/network") url.searchParams.set("local", "1");
     const media = browserStream(parsed.data.method, url.pathname);
-    const response = await loopback(url, parsed.data, token, signal, media && binary, from);
+    const handle = parsed.data.settings && bindSettings(network, from, parsed.data.settings);
+    const response = await loopback(url, parsed.data, token, signal, media && binary, from, handle?.id).finally(() =>
+      handle?.close(),
+    );
     try {
       const headers = Object.fromEntries(
         responseFields.flatMap((key) =>
@@ -140,27 +160,33 @@ function readPreview(page: ReturnType<typeof ownerPage>, response: ServerRespons
   return page.preview(response);
 }
 
+function workspaceBody(request: IncomingMessage, path: string) {
+  return request.method === "POST" ? readBody(request, settingsLimit(path) ?? maxBody) : "";
+}
+
 async function tunnel(
   connection: HostNetwork,
   peer: string,
   path: string,
   request: IncomingMessage,
   response: ServerResponse,
+  session: BrowserSession | undefined,
 ) {
   const method = request.method;
   if (method !== "GET" && method !== "POST") return refuse(405, "Expected GET or POST.");
   const controller = new AbortController();
   response.once("close", () => controller.abort());
-  const body = method === "POST" ? await readBody(request, maxBody) : "";
+  const body = await workspaceBody(request, path);
   const network = connection.network();
   const remote = network.peers().find((p) => p.id === peer);
   if (!remote) return refuse(503, "The remote workspace is offline.");
   if (remote.owner !== network.self.owner) return refuse(403, "Only the owner can open this workspace.");
   const page = ownerPage(network, remote, method, path);
   if (request.headers["x-apple-pi-preview"] === "1") return readPreview(page, response);
+  const settings = settingsRequest(method, path, body, session, remote);
   const call = {
     kind: "owner",
-    body: { method, path, json: acceptsJson(request), body },
+    body: { method, path, json: acceptsJson(request), body, settings: settings?.scope },
   };
   // The legacy request shape is strict: convey packed-media opt-in through the
   // negotiated RPC mode, not a new field that would break mixed versions.
@@ -169,7 +195,7 @@ async function tunnel(
     binary && network.requestBytes
       ? network.requestBytes(peer, call, controller.signal)
       : network.request(peer, call, controller.signal);
-  return pipeWorkspace(stream, response, controller.signal, page);
+  return pipeWorkspace(stream, response, controller.signal, page).finally(() => settings?.close());
 }
 function writeChunk(response: ServerResponse, chunk: string | Buffer, page: ReturnType<typeof ownerPage>) {
   const bytes = typeof chunk === "string" ? Buffer.from(chunk, "base64") : chunk;
@@ -271,6 +297,7 @@ export async function networkBrowser(
   url: URL,
   request: IncomingMessage,
   response: ServerResponse,
+  session: BrowserSession | undefined,
 ) {
   if (connection && url.pathname === "/api/network/owners" && request.method === "GET") {
     const network = connection.network();
@@ -298,6 +325,7 @@ export async function networkBrowser(
       route[2]! + url.search,
       request,
       response,
+      session,
     );
   const value = await resource(connection, url, request);
   send(response, 200, "application/json", JSON.stringify(value));
