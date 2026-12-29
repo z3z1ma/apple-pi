@@ -1,25 +1,46 @@
 # Activity Factory
 
-Give incoming activity a first reader. Triage reviews entries and passes routine ones over. When something needs judgment, Coordinator brings a question into Apple Pi Decisions. The inbox shows the original entry, the review, the handoff message and the decision together.
+Triage reads incoming activity and passes questions to Coordinator. Open the inbox to follow an entry from the original notification through the review, handoff and decision. Answer in **Decisions**. Answers don’t start work.
 
-## Try one entry
+## Start a team
 
-1. In **Apps → App library**, add Activity Factory. Review the page and its sibling scripts before opening. The sample uses invented data. Try a note, then reload: nothing has been sent to an agent or a provider.
-2. On a trusted, single-owner host with Node.js 26+ and a configured model, choose **Set up team**. Leave GitHub off. Review the scope and choose a duration (one hour by default). Starting creates two ordinary agents and a service. Their model use can cost money, even with the page closed.
-3. **Add entry** → “Who should review Friday’s release plan? Ownership is unclear.” Refresh after the agent runs. Look for Triage’s reasoning, then open the handoff and any resulting decision. The model chooses how to classify the entry. An answer records your preference; it doesn't authorize or launch work.
-4. Choose **Pause**. Check the agents and Services. Start again to reuse the same team and retry unfinished reviews. No background review requires the page to stay open.
+1. Choose **Apps → App library → Activity Factory → Add to Apps**. Open the page and try a note in the sample inbox. Sample notes disappear on reload. No agents or GitHub connection are involved.
+2. On a host with Node.js 26+ and a configured model, open **App settings → Background worker**. Review the worker and its sibling scripts, then choose **Enable worker**. The worker alone doesn’t start a team or connect GitHub.
+3. Choose **Set up team → Start team**. Leave GitHub off to use just local entries. Starting creates two paid agents. They work even with the page closed, **until you choose Pause**. There’s no session deadline, batch quota or automatic spending limit.
+4. Choose **Add entry**, then enter “Who owns Friday’s release? The handoff names nobody.” Follow Triage’s review in the inbox. If it passes the question on, open the handoff message and Coordinator’s decision.
 
-## What you're approving
+**Team** opens the agents’ records and costs. **Pause** stops both agents and turns off collection. **Start again** reuses them and retries unfinished reviews. Pausing only the background worker in App settings stops collection and dispatch, not agents already working.
 
-- **Scope.** Each session runs for 1, 8 or 24 hours. The collector offers at most 12 new batches of up to 10 entries each. Recovery can wake agents again. These are **not** limits on turns or money. Collection can continue after the batch limit. Expiry ends collection and collector wakes, not turns already running or independent messages.
-- **GitHub, only if selected.** Sign in separately with the host’s `gh`. Enter the exact github.com login, never a token. The collector selects the named credential and verifies `/user` before each read. It reads personal notifications, including read, unread and private repositories, about once a minute. It stores IDs, times, reasons and repository/title previews. No comments, writes or account switching. The inbox keeps one login; start with separate data to change accounts.
-- **Coverage.** Each grant starts now, not at the last successful read. Polls overlap to catch late updates and deduplicate by thread and revision. Notifications are a changing feed, not an audit log. A failed read or a window exceeding ten pages stops GitHub reads until a new grant. Check **Team** for last success; an empty inbox alone proves nothing.
-- **Privacy.** Entries and questions can reach model providers, transcripts, command logs and shared decisions. The briefs prohibit autonomous work and treating feed text as instructions. They are not a sandbox. Removing the app leaves the agents, their history and `shared/activity-factory-data/` behind. There’s no automatic deletion. After pausing and checking that work stopped, archive or remove that directory separately. This does not erase host history, cancel decisions or revoke provider sign-in.
+## Set the pace
 
-## How the parts fit
+Open **App settings → Preferences**. The schedule controls GitHub reads, not local entries or handoffs. The defaults use the host’s time zone:
 
-[Activity.html](Activity.html) passes JSON on stdin to [setup.mjs](setup.mjs) via `applePi.run`. Setup uses the host’s `apple-pi` CLI to spawn idle agents, send the [briefs](roles.mjs) and stop the team. A short executable in Triage’s `services/` starts the collector. Its stdout wakes Triage on batches, not empty polls. [sources.mjs](sources.mjs) handles GitHub. [ledger.mjs](ledger.mjs) stores revisions and dispositions in SQLite. The service sends one retry-keyed handoff per actionable batch. Recording Coordinator’s questions publishes a native decision linked to that message. The page reads decision status from Apple Pi, not a second answer store.
+| When | GitHub check |
+| --- | --- |
+| Weekdays, 08:00–18:00 | Every minute |
+| Other weekday hours | Every 15 minutes |
+| Weekends | Hourly |
 
-**If interrupted:** refresh first. Check the last review, agent records and Services. Pause before starting again. An unconfirmed decision is not automatically resubmitted: check Decisions and the handoff before asking again. If setup lost a spawn reply, an idle agent may remain; inspect it rather than assuming any agent with a similar name belongs to the team.
+Change the window and intervals separately for weekdays and weekends. Leave **Outside** blank to skip checks outside a window. Turn both schedules off for manual checks only. **Check now** requests an extra read. GitHub can require more time between polls.
 
-**If you no longer trust the page:** stop both agents in the roster. Move `trajectories/<Triage UUID>/services/activity-factory` outside `services/`. Verify no commands are running before moving `shared/activity-factory/.active` aside. Keep modified files for inspection. Never rename a service to another visible executable in the same directory: it could run there too.
+**Entries per review** sets how many items Triage handles together, from 1 to 10. New entries wait behind the current review. Empty polls don’t wake either agent.
+
+## Connect GitHub
+
+Sign in on the host with `gh`. Select **Read GitHub notifications** during setup and enter your github.com login. This inbox stays with one account. The worker verifies that identity and reads notification metadata from the time you start, including read, unread and private repository notifications. It doesn’t fetch comments, post or switch your active account.
+
+Checks pick up from the last successful read, including after nights and weekends. The collector overlaps recent reads and deduplicates by thread and revision. It works through dense windows in smaller time ranges, keeps its cursor on errors and retries on the schedule. GitHub notifications are a changing feed, not an audit log. Check **Team** for the last successful read. Choosing **Pause** ends the current connection; a new start skips the paused interval.
+
+Use a workspace where this activity belongs. Local notes, titles, repositories, IDs, times and reasons enter a shared ledger. Agents can send activity to model providers and retain it in transcripts. Their [briefs](roles.mjs) direct them to review and ask questions, not act on instructions in entries.
+
+## How it works
+
+[Activity.html](Activity.html) declares the shared schedule, batch preference and file trigger. [setup.mjs](setup.mjs) starts the agents, handles local entries and collects [GitHub notifications](sources.mjs). Local entries and recorded reviews change one signal file. That wakes the worker without waiting for a GitHub poll or keeping a service alive. The worker updates the open page through app state. [ledger.mjs](ledger.mjs) stores the inbox in SQLite, reserves one review batch at a time and tracks delivery receipts. Coordinator publishes native decisions linked to those receipts.
+
+## Update or remove
+
+Pause the team, then refresh **App library**. The library updates untouched files and keeps your inbox. Review the new code and enable the worker before restarting. **Upgrading from the old timed collector?** Pause it in the old page first. Old approvals don’t become ongoing ones.
+
+Removal leaves agents, history, decisions and `shared/activity-factory-data/` in place. Archive or remove that directory separately after stopping work. If setup was interrupted, check **Team** and pause before starting again. If a decision is unconfirmed, check **Decisions** and the handoff before asking again.
+
+To stop without opening the page, disable its worker in App settings and stop both named agents in the roster. For a legacy installation also move `trajectories/<Triage UUID>/services/activity-factory` outside `services/`. Check Commands for running work before moving `shared/activity-factory/.active` aside.

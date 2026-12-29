@@ -1,6 +1,6 @@
 import { type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { catalog } from "../core/app-library.ts";
-import { appLibrary, changeApp, type AppChange, type LibraryApp } from "./api.ts";
+import { changeApp, type AppChange, type LibraryApp } from "./api.ts";
 import { localOwner } from "./identity.ts";
 import { Live } from "./time.tsx";
 import "./app-library.css";
@@ -9,6 +9,8 @@ type Open = (agent: string, path: string) => void;
 type Id = LibraryApp["id"];
 function status(app: LibraryApp) {
   if (app.issue) return "Needs attention";
+  if (app.updated) return app.workerDisabled ? "Updated · Worker off" : "Updated";
+  if (app.update && app.active) return "Update paused";
   if (app.service) return `Service: ${app.service}`;
   if (app.active) return "Setup active";
   if (app.update) return "Update available";
@@ -55,33 +57,48 @@ function SharedFiles({ app, file }: { app: LibraryApp; file: string }) {
     </details>
   );
 }
+function Installation({ app }: { app: LibraryApp }) {
+  const pending = app.update && !app.issue;
+  return (
+    <>
+      {app.updated && (
+        <p role="status">
+          <strong>Updated automatically.</strong> Review the source before trusting this copy.
+        </p>
+      )}
+      {app.issue && (
+        <p role="alert" className="fail-fact">
+          {app.issue}
+        </p>
+      )}
+      {app.workerDisabled && <p>The worker is off. Review it in App settings before enabling it again.</p>}
+      {pending && !app.active && <p>Refresh the library to update this copy.</p>}
+      {app.active && (
+        <p>
+          <strong>{app.service ? `Service: ${app.service}.` : "Setup active or interrupted."}</strong>{" "}
+          {pending
+            ? "Pause or stop work in the app, then refresh the library to update."
+            : "Stop in the app before removal."}
+        </p>
+      )}
+    </>
+  );
+}
 function About({ app }: { app: LibraryApp }) {
   const entry = catalog[app.id];
   return (
     <div className="app-reading">
       <h3 tabIndex={-1}>{entry.name}</h3>
       <p>{entry.purpose}</p>
-      {app.issue && (
-        <p role="alert" className="fail-fact">
-          {app.issue}
-        </p>
-      )}
-
-      {app.preview && <img className="app-preview" src={app.preview} alt={`Example: ${entry.example}`} />}
-      <p>{entry.details}</p>
-      {app.update && <p>A newer copy is available. Remove this one and add again to update.</p>}
-      {app.active && (
-        <p>
-          <strong>{app.service ? `Service: ${app.service}.` : "Setup active or interrupted."}</strong> Stop in the app
-          before removal.
-        </p>
-      )}
+      <Installation app={app} />
       {"stop" in entry && (app.active || app.issue) && (
         <details>
           <summary>Stop without opening the app</summary>
           {entry.stop}
         </details>
       )}
+      {app.preview && <img className="app-preview" src={app.preview} alt={`Example: ${entry.example}`} />}
+      <p>{entry.details}</p>
       <SharedFiles app={app} file={entry.file} />
     </div>
   );
@@ -130,7 +147,9 @@ function Actions({ app, disabled, open, change }: Controls) {
   if (app.actions.includes("add"))
     return (
       <footer>
-        <p>Add an editable copy to shared Apps. Nothing runs or gains trust.</p>
+        <p>
+          Add a shared copy. Opening or refreshing the library updates unmodified apps. Nothing runs or gains trust.
+        </p>
         <button className="btn primary" data-action="add" disabled={disabled} onClick={() => run("add")}>
           Add to Apps
         </button>
@@ -165,9 +184,11 @@ function useApps() {
     setBusy(true);
     setError("");
     try {
-      setApps(await (input ? changeApp(input) : appLibrary()));
+      setApps(await changeApp(input ?? { action: "sync" }));
     } catch (e) {
-      setError(`${input ? "Change not confirmed." : "Couldn’t load the library."} ${(e as Error).message}`);
+      setError(
+        `${input ? "Change not confirmed." : "Couldn’t confirm updates. Refresh to retry."} ${(e as Error).message}`,
+      );
     } finally {
       setBusy(false);
     }
@@ -222,7 +243,14 @@ export function AppShelfDialog({
       data-detail={showing}
       ref={dialog}
       aria-labelledby={title}
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        // Repeated native Escape requests can close the dialog even if we only went back to the shelf.
+        if (e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          if (!e.repeat) back();
+        }
+      }}
       onCancel={(e) => {
         e.preventDefault();
         back();
@@ -262,7 +290,7 @@ function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
       showing={showing}
       hide={() => show(false)}
       toolbar={
-        <button className="btn small" disabled={disabled} onClick={() => void load()}>
+        <button className="btn small" aria-disabled={disabled} onClick={() => !disabled && void load()}>
           Refresh
         </button>
       }
@@ -293,12 +321,15 @@ function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
 }
 export function AppLibraryButton({ open }: { open: Open }) {
   const [shown, setShown] = useState(false);
+  const live = useContext(Live);
   if (!localOwner()) return null;
   return (
     <>
       <button
         className="btn small apps-button"
         aria-haspopup="dialog"
+        disabled={!live}
+        title="Open the library and update unmodified apps"
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           setShown(true);

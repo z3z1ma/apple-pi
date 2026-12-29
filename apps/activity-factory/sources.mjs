@@ -4,6 +4,7 @@ import { delimiter, isAbsolute } from "node:path";
 // Only fixed diagnostics may leave the collector. In particular, child errors
 // can contain stdout (the token), and HTTP errors can include private data.
 class FeedError extends Error {}
+const overflow = () => new FeedError("GitHub page limit reached. Cursor unchanged.");
 const gap = () => new FeedError("Incomplete GitHub response. Cursor unchanged.");
 
 export function validAccount(login) {
@@ -16,7 +17,7 @@ function instant(value) {
   return Number.isFinite(time) && new Date(time).toISOString() === value.replace(/(:\d\d)Z$/, "$1.000Z") ? time : NaN;
 }
 
-function credential(account, remaining) {
+function credential(account) {
   // No global account switch, ambient auth override, update check, prompt or shell.
   const { HOME, PATH, XDG_CONFIG_HOME, GH_CONFIG_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env;
   const path = PATH?.split(delimiter).filter(isAbsolute).join(delimiter);
@@ -35,7 +36,7 @@ function credential(account, remaining) {
       stdio: ["ignore", "pipe", "ignore"],
       encoding: "utf8",
       maxBuffer: 8192,
-      timeout: Math.min(10000, remaining),
+      timeout: 10000,
       killSignal: "SIGKILL",
     }).trim();
     if (/^[A-Za-z0-9_.-]+$/.test(token)) return token;
@@ -45,7 +46,20 @@ function credential(account, remaining) {
   throw new FeedError("Check GitHub CLI and sign-in for the selected account.");
 }
 
-async function read(url, token, signal) {
+function seconds(value) {
+  const ms = Number(value) * 1000;
+  return /^\d+$/.test(value) && Number.isSafeInteger(ms) ? ms : 0;
+}
+
+function backoff({ headers, status }) {
+  const retry = headers.get("retry-after");
+  const delay = /^\d+$/.test(retry) ? seconds(retry) : Date.parse(retry) - Date.now();
+  const exhausted = headers.get("x-ratelimit-remaining") === "0";
+  const reset = exhausted ? seconds(headers.get("x-ratelimit-reset")) - Date.now() : 0;
+  return Math.max(0, delay || 0, reset) || (exhausted || status === 429 ? 60000 : 0);
+}
+
+async function read(url, token, signal, limits) {
   const response = await fetch(url, {
     signal,
     redirect: "error",
@@ -53,6 +67,8 @@ async function read(url, token, signal) {
     cache: "no-store",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
   });
+  limits.poll = Math.max(limits.poll, seconds(response.headers.get("x-poll-interval")));
+  limits.retry = backoff(response);
   if (response.status !== 200 || response.redirected || response.headers.has("x-github-sso")) {
     void response.body?.cancel().catch(() => {});
     if (response.headers.has("x-github-sso"))
@@ -95,19 +111,29 @@ function preview(row) {
 }
 
 // Recognize continuation but never follow a provider-supplied URL.
-function more(link, count, page) {
-  if (!link) return count === 100;
+function linkedPage(href) {
+  const url = new URL(href);
+  if (url.origin !== "https://api.github.com" || url.pathname !== "/notifications") throw gap();
+  const value = url.searchParams.get("page");
+  if (!/^[1-9]\d*$/.test(value)) throw gap();
+  return Number(value);
+}
+
+function pagination(link, count, page) {
+  if (!link) return { next: count === 100 };
+  let last;
   let next = false;
   for (const part of link.split(",")) {
     const match = /^\s*<([^<>]+)>;\s*rel="(next|prev|first|last)"\s*$/.exec(part);
     if (!match) throw gap();
-    if (match[2] !== "next") continue;
-    const url = new URL(match[1]);
-    if (url.origin !== "https://api.github.com" || url.pathname !== "/notifications") throw gap();
-    if (!count || next || url.searchParams.get("page") !== String(page + 1)) throw gap();
-    next = true;
+    if (match[2] === "last") last = linkedPage(match[1]);
+    if (match[2] === "next") {
+      if (next || linkedPage(match[1]) !== page + 1) throw gap();
+      next = true;
+    }
   }
-  return next;
+  if (next ? !count : last > page) throw gap();
+  return { next, last };
 }
 
 async function notifications(get, since, before) {
@@ -130,35 +156,58 @@ async function notifications(get, since, before) {
       const entry = item(row, seen, since, before);
       if (entry) items.push(entry);
     }
-    if (!more(link, data.length, page)) return items;
+    const { next, last } = pagination(link, data.length, page);
+    if (!next) return { items, through: new Date(before).toISOString() };
+    if (last > 10) return { overflow: true };
   }
-  throw new FeedError("GitHub page limit reached. Cursor unchanged.");
+  // Without a last-page hint we already spent half the request budget.
+  // Limit the final retry to one hour even after several days away.
+  return { overflow: true, maxSeconds: 3600 };
 }
 
-export async function github({ account, since, until }) {
+// Discard overflowing pages (newest first). Only commit complete prefixes,
+// never a page boundary, even when several threads share the same second.
+async function collect(get, start, now) {
+  const end = Math.floor(now / 1000) * 1000;
+  let before = end;
+  if (before <= start) return { items: [], through: new Date(start).toISOString() };
+  for (;;) {
+    const result = await notifications(get, start, before);
+    if (!result.overflow) return before < end ? { ...result, partial: true } : result;
+    const first = Math.ceil(start / 1000) * 1000;
+    if (before <= first + 1000) throw overflow();
+    // Retry the oldest quarter, rounded up to a whole second.
+    const quarter = Math.ceil((before - first) / 4000);
+    before = first + Math.min(quarter, result.maxSeconds ?? Infinity) * 1000;
+  }
+}
+
+export async function github({ account, since }) {
   const start = instant(since);
-  const expiry = instant(until);
   const now = Date.now();
-  if (!validAccount(account) || !(start <= now && now < expiry))
-    throw new FeedError("Check GitHub account and approval window.");
-  const signal = AbortSignal.timeout(Math.min(45000, expiry - now));
+  if (!validAccount(account) || !(start <= now)) throw new FeedError("Check GitHub account and start time.");
+  const signal = AbortSignal.timeout(45000);
+  const limits = { poll: 0, retry: 0 };
   try {
-    const token = credential(account, expiry - now);
-    const guard = () => {
-      signal.throwIfAborted();
-      if (Date.now() >= expiry) throw new FeedError("GitHub approval expired.");
-    };
+    const token = credential(account);
+    let requests = 0;
     const get = (path) => {
-      guard();
-      return read(`https://api.github.com${path}`, token, signal);
+      signal.throwIfAborted();
+      if (limits.retry) throw new FeedError("GitHub rate limit reached. Cursor unchanged.");
+      if (++requests > 21) throw overflow(); // Identity plus at most two full ten-page scans.
+      return read(`https://api.github.com${path}`, token, signal, limits);
     };
     const { data } = await get("/user");
     if (data.login?.toLowerCase() !== account.toLowerCase()) throw new FeedError("GitHub identity mismatch.");
-    const items = await notifications(get, start, Math.floor(now / 1000) * 1000);
-    guard();
-    return items;
+    const result = await collect(get, start, now);
+    signal.throwIfAborted();
+    const delay = Math.max(limits.poll, limits.retry);
+    if (delay) result.pollAfter = delay;
+    return result;
   } catch (error) {
-    if (error instanceof FeedError) throw error;
-    throw new FeedError("GitHub read failed. Cursor unchanged.");
+    const failure = error instanceof FeedError ? error : new FeedError("GitHub read failed. Cursor unchanged.");
+    const delay = Math.max(limits.poll, limits.retry);
+    if (delay) failure.retryAfter = delay;
+    throw failure;
   }
 }

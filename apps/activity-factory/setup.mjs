@@ -1,9 +1,8 @@
-// Run by Activity.html, the two agents, and Triage's service. No npm install.
+// Run by Activity.html, the two agents and the scheduled app worker. No npm install.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { linkSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { github, validAccount } from "./sources.mjs";
 import { brief } from "./roles.mjs";
 import {
@@ -20,6 +19,7 @@ import {
   load,
   marker,
   needsRecovery,
+  signal,
   offer,
   open,
   Refusal,
@@ -46,7 +46,7 @@ function pi(tool, input) {
     });
     return JSON.parse(out);
   } catch {
-    throw new Refusal(`Apple Pi ${tool} not confirmed. Refresh, inspect the team and pause before retrying.`);
+    throw new Refusal(`Apple Pi could not confirm ${tool}. Check the team before retrying.`);
   }
 }
 function name(c, role) {
@@ -67,64 +67,27 @@ function verified(c, role, resume = false) {
     check(!retired && (!held || owner === "workspace"), "Agent retired or held by another owner. Check the roster.");
   return !retired;
 }
-function services(id, create) {
+function services(id) {
   check(uuid(id));
   let dir = join(home, "..", "trajectories");
   directory(dir);
   for (const part of [id, "services"]) {
     dir = join(dir, part);
-    if (!create && !stat(dir)) return null;
-    directory(dir, create && part === "services");
+    if (!stat(dir)) return null;
+    directory(dir);
   }
   return dir;
 }
-function wrapper(c) {
-  return `#!/bin/sh\nexec node ../../shared/activity-factory/setup.mjs collect ${c.grant} ${c.coordinator}\n`;
-}
-function publish(c) {
-  const dir = services(c.triage, true);
-  const temporary = join(dir, `.activity-${c.grant}`);
-  write(temporary, wrapper(c), 0o700);
-  try {
-    linkSync(temporary, join(dir, "activity-factory"));
-  } finally {
-    unlinkSync(temporary);
-  }
-}
-// An interruption between link and unlink can leave two names for one file.
-function clearInterruptedLink(tmp, path, c) {
-  const a = stat(path),
-    b = stat(tmp);
-  if (a && b && a.ino === b.ino && a.dev === b.dev && b.isFile() && b.nlink === 2) {
-    check(b.size === wrapper(c).length && readFileSync(tmp, "utf8") === wrapper(c));
-    unlinkSync(tmp);
-  }
-}
-function unregister(c) {
-  const dir = services(c.triage, false);
-  if (!dir) return;
-  const path = join(dir, "activity-factory");
-  const tmp = join(dir, `.activity-${c.grant}`);
-  clearInterruptedLink(tmp, path, c);
-  for (const file of [tmp, path]) {
-    if (!stat(file)) continue;
-    check(
-      bytes(file) === wrapper(c),
-      "Service modified. Team stopped; move the changed service aside and pause again.",
-    );
-    unlinkSync(file);
-  }
-  // Removing our empty directory also makes recursive watchers rescan the
-  // agent if the filesystem coalesced deletion of the executable itself.
-  if (c.createdServices && !readdirSync(dir).length) rmdirSync(dir);
-}
-function pause(db, c) {
-  c.state = "interrupted";
-  c.version = randomUUID();
-  save(db, c);
+function pause(db) {
+  const c = atomic(db, () => {
+    const current = load(db);
+    current.state = "interrupted";
+    current.version = randomUUID();
+    save(db, current);
+    return current;
+  });
   const names = roles.filter((role) => c[role] && verified(c, role)).map((role) => c[role]);
   if (names.length) pi("agent_control", { action: "stop", names });
-  if (c.triage) unregister(c);
   const lock = bytes(marker);
   check(lock === null || lock === approval(c), "Unexpected .active file. Verify the team and installation.");
   if (lock !== null) unlinkSync(marker);
@@ -146,7 +109,7 @@ function team(db, c) {
     }
     verified(c, role, true);
     // A passive message releases our hold, which can also restart services.
-    const dir = services(c[role], false);
+    const dir = services(c[role]);
     if (dir)
       check(
         !readdirSync(dir).some((file) => !file.startsWith(".")),
@@ -154,22 +117,17 @@ function team(db, c) {
       );
   }
   for (const role of roles) {
-    const result = pi("send", { to: [c[role]], message: brief(role, c.until), wake: false });
+    const result = pi("send", { to: [c[role]], message: brief(role), wake: false });
     check(result.status === "accepted");
   }
 }
-function start(db, old, { account, hours = 1 }) {
-  check([1, 8, 24].includes(hours), "Choose a supported session length.");
-  check(!old || old.state === "paused", "Pause the existing session first.");
+function start(db, old, { account }) {
+  check(!old || old.state === "paused", "Pause the team first.");
   check(
     account === null || (validAccount(account) && (!old?.login || old.login === account)),
     "Check the GitHub login. An inbox cannot change accounts.",
   );
-  const c = newSession(
-    old ?? { team: randomUUID(), names: {}, coordinator: null, triage: null, login: null },
-    account,
-    hours,
-  );
+  const c = configuration(old ?? { team: randomUUID(), names: {}, coordinator: null, triage: null }, account);
   check(!stat(marker), "Active setup or removal. Refresh and check the installation.");
   save(db, c);
   write(marker, approval(c));
@@ -179,15 +137,14 @@ function start(db, old, { account, hours = 1 }) {
   );
   team(db, c);
   db.exec("UPDATE items SET batch=NULL WHERE review IS NULL");
-  c.createdServices = !services(c.triage, false);
+  const recovery = needsRecovery(db, c, pi);
   c.state = "active";
   save(db, c);
-  if (needsRecovery(db, c, pi))
+  if (recovery)
     pi("send", { to: [c.coordinator], wake: true, message: "Activity recovery: check unfinished handoffs." });
-  publish(c);
 }
-function newSession({ team, names, coordinator, triage, login }, account, hours) {
-  const now = Date.now();
+function configuration({ team, names, coordinator, triage, login }, account) {
+  const start = iso();
   return {
     team,
     names,
@@ -198,28 +155,15 @@ function newSession({ team, names, coordinator, triage, login }, account, hours)
     grant: randomUUID(),
     account,
     login: login ?? account,
-    start: iso(now),
-    until: iso(now + hours * 3600000),
-    cursor: iso(now),
+    start,
+    cursor: start,
+    retry: 0,
     success: null,
     issue: null,
-    heartbeat: null,
     wakes: 0,
   };
 }
 
-function health(c) {
-  let { state, issue } = c;
-  if (state === "active") {
-    if (iso() >= c.until) state = "expired";
-    else if (!active(c) || Date.now() - Date.parse(c.heartbeat || c.start) > 90000) {
-      state = "interrupted";
-      issue = "Collector unconfirmed. Check Services, then pause to recover.";
-    } else if (!c.heartbeat) issue = "Waiting for collector startup.";
-    else if (!issue && c.wakes >= 12) issue = "Batch limit reached. Pause and start again to review more.";
-  }
-  return { state, issue };
-}
 function report(db, before = Number.MAX_SAFE_INTEGER, questions = false) {
   const c = load(db);
   if (!c) {
@@ -231,7 +175,6 @@ function report(db, before = Number.MAX_SAFE_INTEGER, questions = false) {
       coordinator: null,
       account: null,
       login: null,
-      until: null,
       success: null,
       issue: null,
       wakes: 0,
@@ -240,25 +183,25 @@ function report(db, before = Number.MAX_SAFE_INTEGER, questions = false) {
       unanswered: 0,
     };
   }
-  const { state, issue } = health(c);
+  const mismatch = c.state === "active" && !active(c);
   check(Number.isSafeInteger(before) && before > 0);
   return {
-    state,
-    issue,
+    state: mismatch ? "interrupted" : c.state,
+    issue: mismatch ? "Pause the team to reset the collector." : c.issue,
     version: c.version,
     triage: c.triage && name(c, "triage"),
     coordinator: c.coordinator && name(c, "coordinator"),
     account: c.account,
     login: c.login,
-    until: c.until,
     success: c.success,
+    retry: c.retry,
     wakes: c.wakes,
     ...inbox(db, c, pi, before, questions),
   };
 }
 function edit(db, input) {
   const c = load(db);
-  check(input.action === "add" && active(c), "Start an active session first.");
+  check(input.action === "add" && active(c), "Start the team first.");
   const at = iso();
   insert(db, "local", { id: randomUUID(), revision: at, title: text(input.title, 300), kind: "note", at });
   c.version = randomUUID();
@@ -266,79 +209,104 @@ function edit(db, input) {
 }
 function page(input) {
   const { action } = input;
-  if (action === "start") check(input.consent === true, "Explicit consent required.");
+  if (action === "start")
+    check(input.consent === true && !("hours" in input), "Confirm ongoing collection in Activity Factory.");
   const db = open(action === "start", action !== "status");
   if (action === "status") return report(db, input.before, input.questions);
   const version = load(db)?.version ?? `new:${stat(import.meta.filename).ino}`;
   check(version === input.version, "Activity changed. Refresh before trying again.");
   if (action === "start") start(db, load(db), input);
-  else if (action === "pause") pause(db, load(db));
+  else if (action === "pause") pause(db);
   else atomic(db, () => edit(db, input));
+  signal();
   return report(db);
 }
 
-// Provider I/O never holds a write transaction. Check consent again on
-// commit. A denied read or gap stops further reads until a fresh session.
+// Never hold the ledger lock over provider I/O. A pause, restart or newer
+// cursor wins over an in-flight read. Failures never advance the cursor.
+function storePage(db, current, page) {
+  for (const item of page.items) insert(db, "github", item);
+  const end = Date.parse(page.through);
+  const before = Date.parse(current.cursor);
+  // Re-read two minutes for late updates, except when a dense partial
+  // window would otherwise be repeated forever.
+  const overlap = page.partial && end - before <= 120000 ? 0 : 120000;
+  current.cursor = iso(Math.max(before, end - overlap));
+  current.success = iso();
+  current.retry = Date.now() + (page.pollAfter ?? 0);
+  current.issue = page.partial ? `Catching up through ${page.through}.` : null;
+}
 async function poll(db, c) {
-  const before = Date.now();
-  let items, issue;
+  let page, failure;
   try {
     check(c.cursor >= c.start && validAccount(c.account));
-    items = await github({ account: c.account, since: c.cursor, until: c.until });
+    page = await github({ account: c.account, since: c.cursor });
   } catch (error) {
-    issue = error.message;
+    failure = error;
   }
-  atomic(db, () => {
+  return atomic(db, () => {
     const current = load(db);
-    if (!active(current) || current.grant !== c.grant) return;
-    if (issue)
-      current.issue =
-        issue + " GitHub reads stopped. Pause and start again after checking access; missed history won’t be imported.";
-    else {
-      for (const item of items) insert(db, "github", item);
-      current.cursor = iso(Math.max(Date.parse(c.start), before - 120000));
-      current.success = iso();
-    }
+    if (!active(current) || current.grant !== c.grant || current.cursor !== c.cursor) return;
+    if (failure) {
+      current.issue = failure.message;
+      current.retry = Date.now() + (failure.retryAfter ?? 0);
+    } else storePage(db, current, page);
     save(db, current);
+    return { failed: !!failure };
   });
 }
-function tick(db, grant) {
+
+// Reserve before sending, then retry with the same delivery key if the host
+// drops a reply. Only one outstanding review batch, even after a long gap.
+function dispatch(db, grant, size) {
+  const batch = atomic(db, () => {
+    const c = load(db);
+    if (active(c) && c.grant === grant) return offer(db, c, size);
+  });
   return atomic(db, () => {
     const c = load(db);
-    if (!active(c) || c.grant !== grant || c.triage !== caller || c.coordinator !== process.argv[4]) return null;
-    route(db, c, pi);
-    const batch = offer(db, c);
-    c.heartbeat = iso();
-    save(db, c);
-    return { batch, c };
+    if (!active(c) || c.grant !== grant) return {};
+    if (batch) {
+      const result = pi("send", {
+        to: [c.triage],
+        wake: true,
+        id: `triage:${batch}`,
+        message: `Activity batch ${batch} ready. Review the local queue.`,
+      });
+      check(result.status === "accepted", "Triage delivery unconfirmed.");
+      c.notified = batch;
+      c.wakes++;
+      save(db, c);
+    }
+    const routed = route(db, c, pi);
+    return { changed: !!batch || routed, issue: c.issue, success: c.success };
   });
 }
-async function collect(grant) {
+async function collect(input) {
+  check(caller === "workspace");
   const db = open(false, false);
-  for (;;) {
-    const pulse = tick(db, grant);
-    if (!pulse) return;
-    const { batch, c } = pulse;
-    if (!active(c)) return;
-    if (batch) console.log(`Activity batch ${batch} ready. Use the local queue.`);
-    const due = c.success ? Date.parse(c.success) + 60000 : Date.parse(c.start) + 1000;
-    if (c.account && !c.issue && Date.now() >= due) await poll(db, c);
-    await sleep(5000);
+  const c = load(db);
+  if (!active(c)) return {};
+  const read = input.poll && c.account && !(c.retry > Date.now()) ? await poll(db, c) : null;
+  const result = dispatch(db, c.grant, input.batchSize);
+  return { ...result, changed: !!read || result.changed, failed: !!read?.failed };
+}
+
+function agent(input) {
+  const db = open(false, false);
+  try {
+    return review(db, input, caller, pi);
+  } finally {
+    if (input.action === "record") signal();
   }
 }
 
 try {
-  if (process.argv[2] === "collect") await collect(process.argv[3]);
-  else {
-    const input = JSON.parse(readFileSync(0, "utf8"));
-    const result = caller === "workspace" ? page(input) : review(open(false, false), input, caller, pi);
-    console.log(JSON.stringify(result));
-  }
+  const input = JSON.parse(readFileSync(0, "utf8"));
+  const result =
+    process.argv[2] === "collect" ? await collect(input) : caller === "workspace" ? page(input) : agent(input);
+  console.log(JSON.stringify(result));
 } catch (error) {
-  console.error(
-    error instanceof Refusal
-      ? error.message
-      : "Activity operation interrupted. Refresh, check files and pause before retrying.",
-  );
+  console.error(error instanceof Refusal ? error.message : "Activity interrupted. Check the team and refresh.");
   process.exitCode = 1;
 }

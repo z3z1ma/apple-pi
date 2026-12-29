@@ -27,7 +27,7 @@ Sign in with `gh` on the host. The host process needs `gh` and `node` on its PAT
 
 ## Set your schedule
 
-Open **App settings → Preferences** from the app’s gear or **Manage → App settings**. The default is **hourly on weekdays, off on weekends**, in the host’s time zone. To check twice on weekends, choose **Weekends → Twice daily**, adjust the times and save. Intervals start at local midnight. Host startup alone doesn’t request a refresh.
+Open **App settings → Preferences** from the app’s gear or **Manage → App settings**. The default is **hourly on weekdays, off on weekends**, in the host’s time zone. To check twice on weekends, choose **Weekends → Twice daily**, adjust the times and save. Intervals start at local midnight. Choose **Work hours** to set a different pace inside a time window. Intervals restart at each boundary; leave **Outside** blank to skip checks outside the window. Host startup alone doesn’t request a refresh.
 
 The schedule controls when the app can run. It only reads GitHub automatically if you’ve confirmed **Keep in sync**. Setting both days to **Off** stops scheduled runs, not manual refreshes. Reinstating a schedule resumes automatic reads if you’re still in sync mode.
 
@@ -96,8 +96,8 @@ Partial loss of access can look like missing PRs. The collector verifies the vie
 
 - **Manage → Stop polling** turns future GitHub checks off and keeps the worker available for local actions. **Pause** under **App settings → Background worker** suspends the whole worker, including local actions. Check queued work before resuming. Review agents run independently.
 - To change accounts, stop polling and choose **Manage → Clear desk**. This clears the current snapshot and marks, not state history, command logs, agents or credentials. Older revisions can contain private metadata.
-- **Remove** in the library removes the app and unregisters its worker. Add it again to update. The same app identity retains the saved desk; **enabling the worker again resumes GitHub reads if the desk was in sync mode**.
-- Upgrading from the old service-based package? Stop polling **before** removing that copy. If it won’t open, use **Stop service** in its library entry for an unchanged registration. Otherwise move `shared/services/github-reviews` out of `services/` and check Commands for setup and polling to end before moving `shared/github-reviews/.active` aside. The new app doesn’t import the old `shared/github-reviews/desk.json` or restart that service. Preserve or remove that private file separately.
+- Opening or refreshing **App library** updates an unmodified copy in place. **Remove** deletes the page and unregisters its worker. Either way the saved desk remains; **enabling the worker again resumes GitHub reads if the desk was in sync mode**.
+- Upgrading from the old service-based package? Stop polling **before** updating that copy. If it won’t open, use **Stop service** in its library entry for an unchanged registration. Otherwise move `shared/services/github-reviews` out of `services/` and check Commands for setup and polling to end before moving `shared/github-reviews/.active` aside. The new app doesn’t import the old `shared/github-reviews/desk.json` or restart that service. Preserve or remove that private file separately.
 
 ## How it works
 

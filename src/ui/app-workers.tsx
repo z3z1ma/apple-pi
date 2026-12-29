@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { useContext, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { AppPreferences, interval, scheduleLabel } from "./app-settings.tsx";
+import { interval, scheduleLabel } from "../core/app-schedule.ts";
+import { AppPreferences } from "./app-settings.tsx";
 import type {
   AppSettings,
   AppSettingsSpec,

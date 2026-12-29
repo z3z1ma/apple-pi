@@ -20,13 +20,24 @@ _Activity Factory sample preview in the App library. No agents are running for t
 
 Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges. Closing a page doesn't stop workers, agents or services.
 
-**Add to navigation** gives the app its own destination. Pinning only changes its place in Apps. Open **More → App settings → Background worker** to review the background code and enable an exact revision. GitHub Reviews can then maintain a queue and a badge without keeping a page open. In **Preferences**, set a weekday and weekend schedule, opening queue and default review mode.
+**Add to navigation** gives the app its own destination. Pinning only changes its place in Apps. Open **More → App settings → Background worker** to review the background code and enable an exact revision.
+
+- **Activity Factory:** Enable the worker before setting up a team. File changes trigger handoffs. If you opt in, the worker also reads GitHub on a schedule.
+- **GitHub Reviews:** The worker maintains a queue and a badge without keeping a page open. In **Preferences**, set a weekday and weekend schedule, opening queue and default review mode.
+
+## Update a shared copy
+
+Open **App library** or choose **Refresh**. The library automatically updates an unmodified copy when its page or scripts differ from the host bundle. **Updated** means the files changed, not that the app ran. Review the source again before granting trust. If you used a background worker, review and enable it again in **App settings**. Saved data and settings stay in place.
+
+The library compares SHA-256 hashes, not release dates. Switching to an older host bundle can install that version too. A local edit to any recorded file protects the whole copy. The library doesn’t adopt manual installations. For an active Activity Factory team, choose **Pause** in the app, then **Refresh** the library. For an older service-based copy, stop polling first.
 
 ## Stop, change or remove a copy
 
-For a worker, use **More → App settings → Background worker → Disable…** to cancel pending work and withdraw permission. For a service, pause the team or stop polling in the app first. If you can't trust the page anymore, open its entry in **App library** instead. **Stop service** can unregister an unchanged shared service without running the app. For Activity Factory, stop both named agents and move the collector out of Triage's `services/` directory. Follow **Stop without opening the app** for recovery. Never just rename an executable inside `services/`: it may run under the new name.
+For Activity Factory, **Pause** the team before removal. For a worker, use **More → App settings → Background worker → Disable…** to cancel pending work and withdraw permission. For an older service-based copy, stop polling in the app first.
 
-**Remove** deletes the recorded page and scripts, not your data, decisions, history or independent agents. Move edited files aside to keep them. After an interruption, refresh and remove any incomplete copy before adding again. Host upgrades don't overwrite installed copies. To pick up a new version, remove and add again. The library doesn't adopt a manual installation.
+If you can't trust the page anymore, open its entry in **App library** instead. **Stop service** can unregister an unchanged shared service without running the app. For Activity Factory, disable its worker, stop both named agents and move any legacy collector out of Triage's `services/` directory. Follow **Stop without opening the app** for recovery. Never just rename an executable inside `services/`: it may run under the new name.
+
+**Remove** deletes the recorded page and scripts, not your data, decisions, history or independent agents. Move edited files aside to keep them. If an update is interrupted, **Refresh** to resume. If an installation is missing files, remove the incomplete copy before adding it again.
 
 ## Make another one
 
@@ -38,8 +49,8 @@ For work outside that API, a shared page can call an ordinary script like this:
 const inbox = await applePi.run("node activity-factory/setup.mjs", [], { action: "status" });
 ```
 
-The command starts in the home containing `apps/`. The object arrives as JSON on stdin. Write the result to stdout. The full `apple-pi` CLI is on PATH with the app owner's identity. [Activity Factory's setup](activity-factory/setup.mjs) uses it to start two agents and give one a service. `setup.mjs` is a naming convention, not an automatic installer.
+The command starts in the home containing `apps/`. The object arrives as JSON on stdin. Write the result to stdout. The full `apple-pi` CLI is on PATH with the app owner's identity. [Activity Factory's setup](activity-factory/setup.mjs) uses it to start two agents. `setup.mjs` is a naming convention, not an automatic installer.
 
 For a bundled entry, add the files to `apps/<id>/` here, the [catalog](../src/core/app-library.ts) and `files` in [package.json](../package.json). Use a stable page filename, simple lowercase script names and a `preview.webp` captured with sample data. Keep credentials and live data out of the bundle.
 
-For scheduled or event-driven work, use [an inline worker](../GUIDE.md#work-while-the-page-is-closed). For a continuously running service, show the scope and cost before starting. Claim `<id>/.active` exclusively before starting work, recheck that setup is still installed and release the file only after stopping. Library removal claims the same file. A shared service can use its exact executable bytes as the marker for emergency stop. Provide a recovery path that doesn't require trusting a broken page.
+For scheduled or event-driven work, use [an inline worker](../GUIDE.md#work-while-the-page-is-closed). For a continuously running service, show the scope and cost before starting. Claim `<id>/.active` exclusively before starting work, recheck that setup is still installed and release the file only after stopping. Library updates and removal claim the same file. A shared service can use its exact executable bytes as the marker for emergency stop. Provide a recovery path that doesn't require trusting a broken page.

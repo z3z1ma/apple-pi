@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { editApp, type HostState, type AppEdit, type TaskFile } from "./api.ts";
+import { AgentPicker } from "./agent-picker.tsx";
 import { Sources } from "./comparison-sources.tsx";
 import { fileName, short } from "./views/file-facts.ts";
 
@@ -8,7 +9,6 @@ type Props = { view: View; file: TaskFile };
 type Result = Awaited<ReturnType<typeof editApp>>;
 type Draft = NonNullable<Extract<Result, { draft: unknown }>["draft"]>;
 type Versions = Extract<Result, { versions: unknown }>;
-type Agents = HostState["trajectories"];
 type Action = AppEdit["action"];
 
 function useChange(view: View) {
@@ -253,19 +253,24 @@ function Proposal({
 // Scope unsent edits to the same open app, across permission and revision remounts.
 export const ImprovementText = createContext<{ text: string; agent?: string } | null>(null);
 function Request({
-  agents,
+  state,
   maker,
   send,
   busy,
 }: {
-  agents: Agents;
+  state: HostState | undefined;
   maker: string;
   send: (action: Action) => void;
   busy: boolean;
 }) {
   const scratch = useContext(ImprovementText)!;
   const [request, setRequest] = useState(scratch.text);
+  const agents = state?.trajectories ?? [];
   const [agent, setAgent] = useState(() => scratch.agent ?? agents.find((a) => a.id === maker)?.id ?? "");
+  function choose(id: string) {
+    scratch.agent = id;
+    setAgent(id);
+  }
   return (
     <>
       <label className="draft-compose">
@@ -283,22 +288,16 @@ function Request({
         />
       </label>
       <div className="comparison-actions">
-        <select
-          value={agent}
-          aria-label="Agent to ask"
+        <AgentPicker
+          state={state}
+          roster
+          label="Agent to ask"
+          selected={agent}
+          placeholder={agent ? "Agent unavailable" : "New agent"}
           disabled={busy}
-          onChange={(e) => {
-            scratch.agent = e.target.value;
-            setAgent(e.target.value);
-          }}
-        >
-          <option value="">New agent</option>
-          {agents.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
+          onSelect={choose}
+          onNew={() => choose("")}
+        />
         <button
           type="button"
           className="btn small primary"
@@ -351,7 +350,7 @@ function useDraftLabel(view: View, open: boolean, draft: Draft | null | undefine
   }, [open, view.path, view.owner, draft]);
   return open ? draftLabel(draft) : label;
 }
-export function Improve({ view, file, agents, maker }: Props & { agents: Agents; maker: string }) {
+export function Improve({ view, file, state, maker }: Props & { state: HostState | undefined; maker: string }) {
   const id = useId();
   const close = useRef<HTMLButtonElement>(null);
   const scratch = useContext(ImprovementText)!;
@@ -401,7 +400,7 @@ export function Improve({ view, file, agents, maker }: Props & { agents: Agents;
           </button>
         </div>
         {draft === undefined && busy && <span role="status">Checking for a draft…</span>}
-        {draft === null && <Request {...{ agents, maker, send, busy }} />}
+        {draft === null && <Request {...{ state, maker, send, busy }} />}
         {done && <span role="status">Applied. Waiting for the current file…</span>}
         {open && draft && !done && (
           <Proposal key={`${draft.id}:${draft.revision}`} {...{ draft, view, file, busy, send }} />

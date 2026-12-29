@@ -2,15 +2,14 @@
 export const catalog = {
   "activity-factory": {
     name: "Activity Factory",
-    kind: "Inbox · Agents · Service",
-    purpose:
-      "Give incoming activity a first reader. Triage reviews each change and hands the ones worth discussing to a coordinator.",
+    kind: "Inbox · Agents · Worker",
+    purpose: "Triage reviews new activity. Coordinator brings you the questions that need a decision.",
     details:
-      "Start with sample activity. Connect a source and authorize background work separately. Agents can share private activity with a model provider and incur costs while the page is closed.",
+      "Try the sample, then enable the worker in App settings and start your team. Local entries go straight to Triage. Connect GitHub for scheduled checks. The team uses paid models until you pause it.",
     file: "Activity.html",
     support: ["setup.mjs", "ledger.mjs", "roles.mjs", "sources.mjs"],
     example: "Activity inbox and a handoff to the coordinator",
-    stop: "Stop both Triage and Coordinator in the agent list. Move activity-factory out of the Triage agent’s services folder. Check Commands for running work before moving shared/activity-factory/.active aside.",
+    stop: "Disable the worker in App settings and stop Triage and Coordinator in the agent list. For an old service install, move activity-factory out of Triage’s services folder. Check Commands for running work before moving shared/activity-factory/.active aside.",
   },
   "second-opinion": {
     name: "Second opinion",
@@ -29,7 +28,7 @@ export const catalog = {
     purpose:
       "Find pull requests that need another look. Read diffs and discussion together, then ask an agent for a second pass.",
     details:
-      "In App settings, enable the worker to try sample PRs or connect gh. Read once or sync on your schedule (hourly on weekdays by default). Details can share private code and discussion. Agents you ask to review post findings by default. You can choose comments yourself or ask for a read-only review.",
+      "In App settings, enable the worker to try sample PRs or connect GitHub with gh and Node.js. Read once or sync on your schedule (hourly on weekdays by default). Details can share private code and discussion. Agents you ask to review post findings by default. You can choose comments yourself or ask for a read-only review.",
     file: "Reviews.html",
     support: [],
     example: "Review queue with a changed pull request selected",

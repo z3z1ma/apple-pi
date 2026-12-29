@@ -693,8 +693,7 @@ export const taskFiles = (task: number, path: string, count: number) => reads.ta
 export const terminalRecord = (id: string) => reads.terminalRecord({ id });
 export type LibraryApp = import("../apps/library.ts").LibraryApp;
 export type AppChange = import("../apps/library.ts").AppChange;
-export const appLibrary = () => get<LibraryApp[]>("/api/apps/library", { cache: "no-store" });
-export const changeApp = (input: AppChange) =>
+export const changeApp = (input: AppChange | import("../apps/library.ts").AppSync) =>
   get<LibraryApp[]>("/api/apps/library", {
     method: "POST",
     headers: { "content-type": "application/json" },

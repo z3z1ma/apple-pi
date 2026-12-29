@@ -1,6 +1,6 @@
 // A private, local inbox. Host mail is the transport; SQLite owns review state.
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -66,6 +66,9 @@ export function open(create, exclusive) {
       batch TEXT, review TEXT, note TEXT, receipt INTEGER, question TEXT,
       UNIQUE(source,event,revision)
     ) STRICT;
+    CREATE INDEX IF NOT EXISTS unreviewed ON items(seq) WHERE review IS NULL;
+    CREATE INDEX IF NOT EXISTS handoffs ON items(seq) WHERE review IN ('ask','consider') AND receipt IS NULL;
+    CREATE INDEX IF NOT EXISTS by_batch ON items(batch) WHERE batch IS NOT NULL;
     COMMIT;`);
   return db;
 }
@@ -95,29 +98,31 @@ export function load(db) {
 export function save(db, c) {
   db.prepare("INSERT OR REPLACE INTO installation VALUES(1,?)").run(JSON.stringify(c));
 }
-export const approval = ({ team, grant, account, start, until }) =>
-  JSON.stringify({ team, grant, account, start, until });
+// Only human and agent writes signal the worker. Watching the database
+// itself would retrigger the collector on its own cursor and receipt writes.
+export function signal() {
+  const tmp = join(data, randomUUID());
+  writeFileSync(tmp, "", { flag: "wx" });
+  renameSync(tmp, join(data, "change"));
+}
+export const approval = ({ team, grant, account, start }) => JSON.stringify({ team, grant, account, start });
 export function active(c) {
-  return c?.state === "active" && iso() >= c.start && iso() < c.until && bytes(marker) === approval(c);
+  return c?.state === "active" && !("until" in c) && bytes(marker) === approval(c);
 }
 export function insert(db, source, { id, revision, title, kind, at }) {
   db.prepare(`INSERT INTO items(source,event,revision,title,kind,at) VALUES(?,?,?,?,?,?)
     ON CONFLICT(source,event,revision) DO NOTHING`).run(source, id, revision, title, kind, at);
 }
 
-// A batch is offered only once per grant. Pause/start re-offers unfinished
-// reviews. A completed batch has at most one handoff, even across retries.
-export function offer(db, c) {
-  if (c.wakes >= 12) return;
+export function offer(db, c, size) {
+  check(Number.isInteger(size) && size >= 1 && size <= 10);
+  const waiting = db.prepare("SELECT batch FROM items WHERE review IS NULL ORDER BY seq LIMIT 1").get();
+  if (!waiting || waiting.batch === c.notified) return;
+  if (waiting.batch) return waiting.batch;
   const batch = randomUUID();
-  const { changes } = db
-    .prepare(`UPDATE items SET batch=? WHERE seq IN
-    (SELECT seq FROM items WHERE batch IS NULL ORDER BY seq LIMIT 10)`)
-    .run(batch);
-  if (changes) {
-    c.wakes++;
-    return batch;
-  }
+  db.prepare(`UPDATE items SET batch=? WHERE seq IN
+    (SELECT seq FROM items WHERE batch IS NULL AND review IS NULL ORDER BY seq LIMIT ?)`).run(batch, size);
+  return batch;
 }
 const follow = "review IN ('ask','consider')";
 export function needsRecovery(db, c, pi) {
@@ -127,7 +132,7 @@ export function needsRecovery(db, c, pi) {
   for (const { batch } of missing) {
     check(uuid(batch));
     const { rows } = pi("introspect", {
-      query: `SELECT m.id FROM messages m JOIN deliveries d ON d.message_id=m.id WHERE m.sender_id=? AND m.send_id=? AND d.trajectory_id=?`,
+      query: `SELECT m.id FROM messages m JOIN deliveries d ON d.message_id=m.id WHERE m.sender_id IN (?,'workspace') AND m.send_id=? AND d.trajectory_id=?`,
       params: [c.triage, `activity:${batch}`, c.coordinator],
     });
     if (rows.length) delivered(db, batch, rows[0][0]);
@@ -147,6 +152,7 @@ export function route(db, c, pi) {
   });
   check(result.status === "accepted" && Number.isSafeInteger(result.id), "Coordinator delivery unconfirmed.");
   delivered(db, batch, result.id);
+  return true;
 }
 function delivered(db, batch, receipt) {
   db.prepare(`UPDATE items SET receipt=? WHERE batch=? AND ${follow} AND receipt IS NULL`).run(receipt, batch);
@@ -192,8 +198,7 @@ export function review(db, input, caller, pi) {
   check(active(c) && c.grant === result.grant);
   const { ref } = pi("elicit", {
     title: "Activity · What should happen next?",
-    description:
-      "Coordinator’s assessment of unverified activity. Your answers record preferences only. No work, messages or changes will be started.",
+    description: "Answer Coordinator’s questions here. Your replies record decisions without starting work.",
     refs: [`message:${result.receipt}`],
     fields: input.rows.map(({ seq, question }) => ({
       id: `item_${seq}`,

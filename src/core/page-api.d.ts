@@ -7,7 +7,11 @@ export interface AppBadge {
   progress?: number;
   status?: "active" | "error";
 }
-export type DayPlan = null | { every: number } | { times: string[] };
+export type DayPlan =
+  | null
+  | { every: number }
+  | { every: number; from: string; to: string; outside?: number | null }
+  | { times: string[] };
 export type AppSchedule = { weekdays: DayPlan; weekends: DayPlan };
 export type AppField = { key: string; label: string; description?: string | undefined } & (
   | { type: "boolean"; default: boolean }
@@ -27,6 +31,7 @@ export interface AppSettings {
   schedule?: AppSchedule;
   revision: number;
   timeZone: string;
+  scheduleLabel?: string;
   next?: number;
 }
 export interface AppMetadata {

@@ -1,33 +1,11 @@
 import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import type { AppField, AppSchedule, AppSettings, DayPlan, WorkerInfo, WorkerTarget } from "../core/page-api.d.ts";
+import { interval, intervalLabel } from "../core/app-schedule.ts";
 import { appSettings } from "./api.ts";
 import { Live } from "./time.tsx";
 import "./app-settings.css";
 
-export function interval(ms: number) {
-  for (const [size, unit] of [
-    [86400000, "day"],
-    [3600000, "hour"],
-    [60000, "minute"],
-    [1000, "second"],
-  ] as const) {
-    if (ms % size === 0) return ms === size ? `Every ${unit}` : `Every ${ms / size} ${unit}s`;
-  }
-  return `Every ${ms} ms`;
-}
-
 const intervals = [15, 30, 60, 120, 240, 360];
-function intervalLabel(minutes: number) {
-  if (minutes === 60) return "Hourly";
-  return interval(minutes * 60000);
-}
-function planLabel(plan: DayPlan) {
-  if (!plan) return "Off";
-  return "times" in plan ? plan.times.join(", ") : intervalLabel(plan.every);
-}
-export function scheduleLabel(schedule: AppSchedule) {
-  return `Weekdays: ${planLabel(schedule.weekdays)} · Weekends: ${planLabel(schedule.weekends)}`;
-}
 
 function Times({ label, times, change }: { label: string; times: string[]; change: (times: string[]) => void }) {
   return (
@@ -73,6 +51,7 @@ function Times({ label, times, change }: { label: string; times: string[]; chang
 }
 function planMode(plan: DayPlan) {
   if (!plan) return "off";
+  if ("from" in plan) return "hours";
   if ("every" in plan) return intervals.includes(plan.every) ? String(plan.every) : "interval";
   return plan.times.length === 1 ? "daily" : plan.times.length === 2 ? "twice" : "times";
 }
@@ -80,6 +59,8 @@ function newPlan(mode: string): DayPlan {
   switch (mode) {
     case "off":
       return null;
+    case "hours":
+      return { every: 15, from: "09:00", to: "17:00", outside: null };
     case "daily":
       return { times: ["09:00"] };
     case "twice":
@@ -91,6 +72,53 @@ function newPlan(mode: string): DayPlan {
     default:
       return { every: Number(mode) };
   }
+}
+type Hours = Extract<DayPlan, { from: string }>;
+function WorkHours({ label, plan, change }: { label: string; plan: Hours; change: (plan: Hours) => void }) {
+  return (
+    <div className="app-plan-hours" role="group" aria-label={`${label} work hours`}>
+      <label>
+        From
+        <input type="time" required value={plan.from} onChange={(e) => change({ ...plan, from: e.target.value })} />
+      </label>
+      <label>
+        Until
+        <input
+          type="time"
+          required
+          value={plan.to}
+          ref={(input) => {
+            input?.setCustomValidity(
+              plan.from && plan.to && plan.from >= plan.to ? "Choose a later time on the same day." : "",
+            );
+          }}
+          onChange={(e) => change({ ...plan, to: e.target.value })}
+        />
+      </label>
+      <label>
+        Every (minutes)
+        <input
+          type="number"
+          required
+          min={1}
+          max={1440}
+          value={plan.every || ""}
+          onChange={(e) => change({ ...plan, every: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        Outside (minutes)
+        <input
+          type="number"
+          placeholder="Off"
+          min={1}
+          max={1440}
+          value={plan.outside ?? ""}
+          onChange={(e) => change({ ...plan, outside: e.target.value === "" ? null : Number(e.target.value) })}
+        />
+      </label>
+    </div>
+  );
 }
 function Day({ label, plan, change }: { label: string; plan: DayPlan; change: (plan: DayPlan) => void }) {
   // Keep the custom input mounted even while typing a number that matches a preset.
@@ -109,6 +137,7 @@ function Day({ label, plan, change }: { label: string; plan: DayPlan; change: (p
           }}
         >
           <option value="off">Off</option>
+          <option value="hours">Work hours</option>
           <option value="daily">Once daily</option>
           <option value="twice">Twice daily</option>
           {intervals.map((n) => (
@@ -120,6 +149,7 @@ function Day({ label, plan, change }: { label: string; plan: DayPlan; change: (p
           <option value="interval">Custom interval</option>
         </select>
       </label>
+      {plan && "from" in plan && <WorkHours label={label} plan={plan} change={change} />}
       {plan && "times" in plan && <Times label={label} times={plan.times} change={(times) => change({ times })} />}
       {plan && "every" in plan && mode === "interval" && (
         <label className="app-plan-interval">
@@ -149,8 +179,10 @@ type Props = {
 };
 function scheduleNote(schedule: AppSchedule | undefined, active: WorkerInfo | undefined) {
   if (schedule && !schedule.weekdays && !schedule.weekends) return "No scheduled runs. Other triggers still apply.";
-  const start =
-    schedule && [schedule.weekdays, schedule.weekends].some((p) => p && "every" in p)
+  const plans = schedule ? [schedule.weekdays, schedule.weekends] : [];
+  const start = plans.some((p) => p && "from" in p)
+    ? "Intervals restart at midnight and when work hours start or end. Leave Outside blank to skip scheduled runs outside work hours. "
+    : plans.some((p) => p && "every" in p)
       ? "Intervals start at midnight. "
       : "";
   if (!active) return `${start}Enable the background worker to run on schedule.`;

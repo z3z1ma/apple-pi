@@ -26,8 +26,9 @@ export function directory(path: string, create = false) {
 
 // The last link may have survived a crash between publishing a complete file
 // and dropping its private name. Do not accept other multiply-linked files.
-const pending = (path: string, key: string) => join(dirname(path), `.adding-${key}`);
-function interrupted(path: string, key: string) {
+export const pending = (path: string, key: string) => join(dirname(path), `.adding-${key}`);
+export function interrupted(path: string, key: string) {
+  if (path === pending(path, key)) return false;
   const info = stat(path);
   const tmp = stat(pending(path, key));
   return info && tmp && info.dev === tmp.dev && info.ino === tmp.ino;
@@ -59,7 +60,7 @@ export function publish(path: string, key: string, bytes: Buffer, mode = 0o600) 
 export function verified(path: string, key: string, expected: string | null) {
   const bytes = read(path, key);
   if (bytes && revisionOf(bytes) !== expected)
-    refuse(409, `Modified file: ${path}. Move it aside to keep your changes before removing the app.`);
+    refuse(409, `Modified file: ${path}. Local changes kept. Move it aside before removing the app.`);
   return !!bytes;
 }
 

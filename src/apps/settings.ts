@@ -1,14 +1,20 @@
 import { z } from "zod";
 import type { AppField, AppSchedule, AppSettings, AppSettingsSpec, DayPlan } from "../core/page-api.d.ts";
+import { scheduleLabel } from "../core/app-schedule.ts";
 import { refuse } from "../server-http.ts";
 
 const unique = (items: string[]) => new Set(items).size === items.length;
+const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const interval = z.int().min(1).max(1440);
 const day = z.union([
   z.null(),
-  z.strictObject({ every: z.int().min(1).max(1440) }),
+  z.strictObject({ every: interval }),
+  z
+    .strictObject({ every: interval, from: time, to: time, outside: interval.nullable().optional() })
+    .refine(({ from, to }) => from < to, "Work hours must end later the same day."),
   z.strictObject({
     times: z
-      .array(z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/))
+      .array(time)
       .min(1)
       .max(24)
       .refine(unique, "Use distinct times.")
@@ -100,13 +106,31 @@ export function effective(spec: AppSettingsSpec, saved?: Preferences): AppSettin
   );
   const schedule = (spec.schedule || spec.every) && (saved?.schedule ?? spec.schedule);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return { spec, revision: saved?.revision ?? 0, values, timeZone, ...(schedule && { schedule }) };
+  return {
+    spec,
+    revision: saved?.revision ?? 0,
+    values,
+    timeZone,
+    ...(schedule && { schedule, scheduleLabel: scheduleLabel(schedule) }),
+  };
 }
 
+function minuteOfDay(time: string) {
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+}
 function* minutes(plan: NonNullable<DayPlan>, start: number) {
-  if ("every" in plan) {
-    for (let m = Math.ceil(start / plan.every) * plan.every; m < 1440; m += plan.every) yield m;
-  } else for (const t of plan.times) yield Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  function* segment(from: number, to: number, every: number) {
+    const skip = Math.max(0, Math.ceil((start - from) / every));
+    for (let m = from + skip * every; m < to; m += every) yield m;
+  }
+  if ("times" in plan) yield* plan.times.map(minuteOfDay);
+  else if ("from" in plan) {
+    const from = minuteOfDay(plan.from);
+    const to = minuteOfDay(plan.to);
+    if (plan.outside) yield* segment(0, from, plan.outside);
+    yield* segment(from, to, plan.every);
+    if (plan.outside) yield* segment(to, 1440, plan.outside);
+  } else yield* segment(0, 1440, plan.every);
 }
 // Construct local clock times, not multiples of 24 hours. Date chooses the
 // earlier occurrence of repeated times; discard nonexistent spring hours.

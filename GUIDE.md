@@ -377,7 +377,7 @@ For equations, write LaTeX math directly in Markdown. Use `\(x^2\)` or `$x^2$` i
 
 ## Apps
 
-Open **Apps → App library** to browse [bundled apps](apps/). A host owner can add a copy to the shared home. Review the files, setup steps and any accounts or services involved. Use the library’s removal instructions for a bundled app; deleting its page alone won’t necessarily stop automation.
+Open **Apps → App library** to browse [bundled apps](apps/). A host owner can add a copy to the shared home. Opening or refreshing the library updates unmodified copies to match this host’s bundle. Local edits and active setups stay in place. Updated apps keep their data and preferences, not permission to run: review the files and enable their workers again. Use the library’s removal instructions for a bundled app; deleting its page alone won’t necessarily stop automation.
 
 **Add to navigation** in an app’s header or menu puts it on the far-left bar. You can also drag it there from Apps. Drag to reorder, or use **More** to move, edit or remove shortcuts, hide and reopen built-in destinations, or restore defaults. **Places** expands the labels. Pinning an app keeps it near the top of Apps instead. These navigation choices are personal to this workspace and browser or desktop profile; they don't grant permission or start work.
 
@@ -435,7 +435,7 @@ A page is interactive. A worker wakes for a job and exits. A [service](#services
 
 As a host owner, open **More → App settings** or the gear on the app. Choose **Background worker**. Review the triggers, source and owner. **Enable worker** applies to this revision across the workspace, separately from opening the page. It can run ordinary commands as its owner and start billable work. Dependencies outside the app can change. Try **Run now**, then **Add to navigation**, close the page and check the badge. The host needs to be running, but no browser or model session does.
 
-The example checks hourly on weekdays only. Change **Preferences → Weekends** to **Twice daily** and pick two times, or turn both schedules off to run only on demand. Times use the host’s time zone. Intervals start at midnight. Missed minutes and skipped clock times don’t run later; a repeated local time runs once. Changing the schedule drops pending ticks, not work in progress.
+The example checks hourly on weekdays only. Change **Preferences → Weekends** to **Twice daily** and pick two times, or turn both schedules off to run only on demand. Choose **Work hours** for a different pace during part of the day. For example, `{"every":10,"from":"09:00","to":"17:00","outside":120}` checks every ten minutes from 09:00 through 16:50, then every two hours starting at 17:00 and restarting at midnight. Leave **Outside** blank to skip checks outside work hours. Times use the host’s time zone. Missed minutes and skipped clock times don’t run later; a repeated local time runs once. Changing the schedule drops pending ticks, not work in progress.
 
 Use one inline worker script. Combine a schedule with these triggers, except `every`, which sets a periodic interval instead:
 
@@ -486,7 +486,7 @@ const clear = applePi.app.sidebar({
 }, id => showQueue(id), visible => { tabs.hidden = visible })
 ```
 
-See [GitHub Reviews](apps/github-reviews/) for a working example with a sample queue. To update an old service-based copy, [stop its service before removing it](apps/github-reviews/#pause-update-or-remove); installing the new page doesn't migrate the old queue or grant background access.
+Use the schedule for external reads and a file or event trigger for local changes. [Activity Factory](apps/activity-factory/) checks GitHub more often during work hours, but routes local entries and handoffs as soon as they arrive. Its team runs until paused. [GitHub Reviews](apps/github-reviews/) uses the same preferences and clock for an incremental queue. When upgrading either app from a service, stop the old service before refreshing the library.
 
 ### Go from a commit to a conversation
 

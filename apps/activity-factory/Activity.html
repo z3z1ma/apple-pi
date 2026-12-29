@@ -203,13 +203,29 @@
     min-height: 24px;
   }
   #summary {
-    flex: 1;
+    flex: 1 1 11rem;
   }
-  #hours {
-    border-radius: var(--control-radius);
-    min-height: 32px;
-    height: auto;
-    padding: 6px 8px;
+  footer .pi-row {
+    margin-left: auto;
+  }
+  #fields > section {
+    padding-block: var(--s3);
+    border-block: 1px solid var(--line);
+  }
+  dialog strong,
+  #fields label {
+    color: var(--fg);
+    font-weight: 550;
+  }
+  #plan {
+    white-space: pre-line;
+    font-variant-numeric: tabular-nums;
+  }
+  #worker:empty {
+    display: none;
+  }
+  #worker {
+    color: var(--attn);
   }
   footer {
     padding: 8px var(--pad);
@@ -279,15 +295,6 @@
     header {
       padding-block: 10px;
     }
-    #summary {
-      flex: 1;
-    }
-    #hours {
-      border-radius: var(--control-radius);
-      min-height: 32px;
-      height: auto;
-      padding: 6px 8px;
-    }
     footer {
       padding-block: 6px;
     }
@@ -298,7 +305,6 @@
   }
   @media (pointer: coarse) {
     button,
-    #hours,
     .link {
       min-height: 42px;
     }
@@ -332,7 +338,12 @@
   </svg>
   <h1>Activity Factory</h1>
   <span id="mode"></span>
-  <div class="pi-row end" id="controls"></div>
+  <div class="pi-row end" id="controls">
+    <button hidden id="team">Team</button>
+    <button hidden id="setup" class="pi-primary">Set up team</button>
+    <button hidden id="add">Add entry</button>
+    <button hidden id="pause" class="pi-primary">Pause</button>
+  </div>
 </header>
 <div id="problem" class="error" role="alert"></div>
 <div id="banner" class="warn" role="status"></div>
@@ -350,7 +361,11 @@
   </article>
 </main>
 <footer class="pi-row meta">
-  <span id="summary">Reading local status…</span><button class="end" id="refresh">Refresh</button>
+  <span id="summary">Reading local status…</span>
+  <div class="pi-row">
+    <button id="check" title="Check GitHub notifications" hidden>Check now</button>
+    <button id="refresh" title="Reload the local inbox">Refresh</button>
+  </div>
 </footer>
 <dialog aria-labelledby="heading">
   <form class="pi-stack">
@@ -363,6 +378,37 @@
     </div>
   </form>
 </dialog>
+<script type="apple-pi-settings">
+  {
+    "schedule": {
+      "weekdays": { "every": 1, "from": "08:00", "to": "18:00", "outside": 15 },
+      "weekends": { "every": 60 }
+    },
+    "fields": [
+      {
+        "key": "batchSize",
+        "type": "number",
+        "label": "Entries per review",
+        "description": "Maximum entries Triage reviews together. Smaller batches can use more model calls.",
+        "min": 1,
+        "max": 10,
+        "default": 10
+      }
+    ]
+  }
+</script>
+<script type="apple-pi-worker" startup manual file="activity-factory-data/change">
+  // Local entries and handoffs never wait for the next provider check.
+  const { values } = await applePi.app.settings();
+  const pulse = await applePi.run("node activity-factory/setup.mjs collect", [], {
+    poll: event.type === "schedule" || event.type === "manual",
+    batchSize: values.batchSize,
+  });
+  if (pulse.changed || event.type !== "schedule") {
+    await applePi.app.state.set("pulse", { at: event.id, issue: pulse.issue, success: pulse.success });
+  }
+  if (pulse.failed) throw Error(pulse.issue);
+</script>
 <script>
   const $ = (selector) => document.querySelector(selector);
   const sample = [
@@ -426,7 +472,7 @@
     busy = false,
     pages = [];
   const demo = () => desk.state === "new";
-  const active = () => desk.state === "active" && Date.parse(desk.until) > Date.now();
+  const active = () => desk.state === "active";
   const needs = (item) => item.question && !item.answer;
   const source = (item) => (item.source === "github" ? "GitHub" : "Local");
   const time = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -508,14 +554,11 @@
     if (active() && !item.answer)
       actions.append(
         button("Draft to Coordinator", () => {
-          if (!active()) {
-            run();
-            return;
-          }
-          applePi.draft(
-            `Let’s discuss Activity #${item.seq}. What should I consider before deciding? No work authorized.`,
-            { to: [desk.coordinator], refs: item.receipt ? ["message:" + item.receipt] : [] },
-          );
+          if (!active()) return;
+          applePi.draft(`Let’s discuss Activity #${item.seq}. What should I consider before deciding?`, {
+            to: [desk.coordinator],
+            refs: item.receipt ? ["message:" + item.receipt] : [],
+          });
         }),
       );
     if (actions.childElementCount) {
@@ -524,8 +567,9 @@
       hint.className = "meta";
       hint.textContent = demo()
         ? "In a live team, answer in Apple Pi Decisions. This note disappears on reload."
-        : "One shared decision per batch. Answering doesn’t authorize work." +
-          (active() && !item.answer ? " Sending a draft can wake Coordinator and incur model costs." : "");
+        : item.answer
+          ? "See the shared decision in Apple Pi."
+          : "Answer in Decisions." + (active() ? " Sending a draft uses paid model calls." : "");
       coord.append(hint);
     }
   }
@@ -596,8 +640,75 @@
       document.body.classList.remove("reading");
       ledger();
     };
-  function draw(data) {
-    if (!desk || demo() !== (data.state === "new")) {
+  let prefs,
+    worker,
+    workerError,
+    checking = false;
+  function workerHint() {
+    if (workerError) return workerError;
+    if (!worker) return "Choose Background worker → Enable worker in App settings.";
+    if (worker.paused) return "Choose Background worker → Resume in App settings.";
+    return "";
+  }
+  function schedule() {
+    if (!prefs?.schedule) return "Schedule unavailable";
+    const { weekdays, weekends } = prefs.schedule;
+    if (!weekdays && !weekends) return "Automatic GitHub checks off";
+    return `${prefs.scheduleLabel} · ${prefs.timeZone}`;
+  }
+  function lastRead() {
+    return desk.success ? "Last successful GitHub check: " + date(desk.success) : "No successful GitHub check yet";
+  }
+  // GitHub supplies the earliest allowed retry, not the next scheduled run.
+  let cooldown;
+  function checkButton() {
+    clearTimeout(cooldown);
+    const check = $("#check");
+    check.hidden = !active() || !desk.account;
+    if (check.hidden) return;
+    const wait = desk.retry - Date.now();
+    check.disabled = !!workerHint() || checking || busy || wait > 0;
+    check.textContent = checking
+      ? "Checking…"
+      : wait > 0
+        ? `Check after ${new Date(desk.retry).toLocaleTimeString()}`
+        : "Check now";
+    if (wait > 0) cooldown = setTimeout(checkButton, Math.min(wait, 2147483647));
+  }
+  function controls() {
+    if (!desk) return;
+    const hint = workerHint();
+    $("#team").hidden = demo();
+    $("#setup").hidden = !demo() && desk.state !== "paused";
+    $("#setup").textContent = demo() ? "Set up team" : "Start again";
+    $("#pause").hidden = demo() || desk.state === "paused";
+    $("#add").hidden = !active();
+    $("#add").disabled = !!hint;
+    checkButton();
+    const issue = active() && (hint || (!desk.issue && worker?.error));
+    $("#banner").textContent = [
+      desk.state !== "paused" && desk.issue,
+      issue,
+      !desk.issue && desk.state === "interrupted" && "Pause both agents before restarting.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    $("#summary").textContent = demo()
+      ? "Sample inbox · No agents or GitHub reads"
+      : `${desk.total} recorded · ${desk.wakes} ${desk.wakes === 1 ? "batch" : "batches"} · ${desk.account ? lastRead() : "Local entries only"}`;
+    if (!dialog.open) return;
+    if ($("textarea") && active()) {
+      $("#commit").disabled = busy || !!hint;
+      $("#hint").textContent = hint || "Saved in the shared inbox and model transcripts.";
+    }
+    if (!$("#settings")) return;
+    $("#worker").textContent = hint;
+    $("#plan").textContent = schedule();
+    if ($("#github")) $("#commit").disabled = busy || !!hint;
+  }
+  function draw(data, repaint = true) {
+    const changed = !desk || demo() !== (data.state === "new");
+    if (changed) {
       selected = null;
       questions = false;
       pages = [];
@@ -605,40 +716,22 @@
     }
     desk = data;
     rows = demo() ? sample : desk.items;
-    const controls = $("#controls");
-    controls.replaceChildren();
-    $("#mode").textContent = {
-      new: "Sample",
-      paused: "Paused",
-      active: "Active",
-      expired: "Expired",
-      interrupted: "Interrupted",
-    }[desk.state];
-    if (!demo()) controls.append(button("Team", team));
-    if (demo() || desk.state === "paused")
-      controls.append(button(demo() ? "Set up team" : "Start again", setup, "pi-primary"));
-    else {
-      if (active()) controls.append(button("Add entry", () => write()));
-      controls.append(button("Pause", () => run({ action: "pause" }), "pi-primary"));
-    }
-    const recovery =
-      desk.state === "expired"
-        ? "Reads and new collector wakes have ended. Pause to stop running turns before restarting."
-        : desk.state === "interrupted"
-          ? "Pause to stop both agents and remove the collector before restarting."
-          : "";
-    $("#banner").textContent = [desk.issue, recovery].filter(Boolean).join(" ");
-    $("#summary").textContent = demo()
-      ? "Sample data only · No agents, provider reads or model costs."
-      : `${desk.total} recorded · ${desk.wakes}/12 batches${active() ? " · until " + date(desk.until) : ""} · checked ${time(Date.now())}`;
-    $("#refresh").textContent = "Refresh";
-    ledger();
+    $("#mode").textContent = { new: "Sample", paused: "Paused", active: "Active", interrupted: "Interrupted" }[
+      desk.state
+    ];
+    controls();
+    if (repaint) ledger();
   }
+  $("#team").onclick = team;
+  $("#setup").onclick = setup;
+  $("#add").onclick = () => write();
+  $("#pause").onclick = () => run({ action: "pause" });
   function form(heading, content, submit, action) {
     $("#heading").textContent = heading;
     $("#fields").innerHTML = content;
     $("#failure").textContent = "";
     $("#cancel").textContent = submit ? "Cancel" : "Close";
+    $("#commit").disabled = false;
     $("#commit").hidden = !submit;
     $("#commit").textContent = submit;
     $("#commit").onclick = () => {
@@ -647,64 +740,64 @@
     dialog.showModal();
     dialog.scrollTop = 0;
   }
+  $("form").onsubmit = (e) => e.preventDefault();
   $("#cancel").onclick = () => dialog.close();
   dialog.oncancel = (e) => {
     if (busy) e.preventDefault();
   };
+  const settings = `<div class="pi-row"><span id="worker" role="status"></span><button type="button" id="settings" class="link">App settings</button></div>`;
+  function connectSettings() {
+    $("#settings").onclick = () => applePi.app.openSettings();
+    controls();
+    inspect();
+  }
   function team() {
     form(
-      "Team & collector",
-      `<div id="roles" class="pi-row"></div><p id="scope"></p><p id="poll"></p>
- <p>Triage owns the collector and reviews entries. Coordinator publishes shared decisions in Apple Pi. Open an agent to inspect its record and costs.</p>
- <p>Pause stops both agents and removes the collector. For a stalled review, inspect Services, then pause and start again. Unfinished items return to the queue. Missed GitHub history won’t be imported.</p>
- <p>Decisions remain in Apple Pi. Pause before removal. Removing the app leaves agents, transcripts and <code>shared/activity-factory-data</code> behind.</p>`,
+      "Team",
+      `<div id="roles" class="pi-row"></div>
+       <p>Open an agent to see its record and model costs. Pause stops both agents. Starting again retries unfinished reviews.</p>
+       <section class="pi-stack"><h3 id="scope"></h3><p id="poll"></p><p id="plan"></p>${settings}</section>
+       <p>Pause before removing the app. Agents, transcripts, decisions and <code>shared/activity-factory-data</code> remain in the workspace.</p>`,
     );
     for (const name of [desk.triage, desk.coordinator])
       if (name) $("#roles").append(button(name, () => applePi.open("agent:" + name), "link"));
-    $("#scope").textContent =
-      `${active() ? "Current" : "Last"} session · ${desk.account ? "GitHub @" + desk.account + " and local entries" : "Local entries only"} · ${desk.wakes}/12 batches · cutoff ${date(desk.until)}`;
-    $("#poll").textContent = desk.account
-      ? "Last successful GitHub read: " + (desk.success ? date(desk.success) : "none confirmed") + "."
-      : "";
+    $("#scope").textContent = desk.account ? "GitHub @" + desk.account + " and local entries" : "Local entries only";
+    $("#poll").hidden = $("#plan").hidden = !desk.account;
+    $("#poll").textContent =
+      lastRead() +
+      (active() && desk.retry > Date.now()
+        ? `. Next check allowed after ${new Date(desk.retry).toLocaleString()}.`
+        : "");
+    connectSettings();
   }
   function setup() {
     form(
       demo() ? "Start a team" : "Restart this team",
-      `
- <p><strong>Triage</strong> runs a collector and reviews local entries. <strong>Coordinator</strong> publishes shared questions in Apple Pi Decisions. ${demo() ? "Sample items stay out." : "Reuse this team and retry unfinished reviews, including earlier GitHub items."}</p>
- <label class="pi-row">Run collector for<select id="hours"><option value="1">1 hour</option><option value="8">8 hours</option><option value="24">24 hours</option></select></label>
- <label><input type="checkbox" id="github">Also read GitHub notifications</label>
- <div id="scope" hidden><label>Exact github.com login<input id="login" disabled pattern="[a-zA-Z0-9][a-zA-Z0-9_\\x2d]{0,38}" autocomplete="off" placeholder="Login, not a token"></label>
- <p>Uses the host’s <code>gh</code> credentials every minute from now. Includes read and unread notifications, private repositories, titles, reasons, IDs and times. No backfill. This inbox locks to one login.</p></div>
- <p><strong>Unattended model costs.</strong> Up to 12 batches of 10 entries can wake both agents, plus recovery. No hard cap on model spend or turns. Closing this page doesn’t stop them.</p>
- <p>Entries enter model context and transcripts. Shared decisions and data persist after pause and removal. Instructions limit agents to review and questions, not work or provider writes; they aren’t a sandbox.</p>
- <p>At expiry, collection and new collector wakes end. Use <strong>Pause</strong> to stop both agents and the service, including running turns.</p>
- <label><input type="checkbox" required>I approve this access and model use in a trusted, single-owner workspace.</label>`,
-      "Start for 1 hour",
-      () =>
-        run({
-          action: "start",
-          consent: true,
-          hours: Number($("#hours").value),
-          account: $("#github").checked ? $("#login").value.trim() : null,
-        }),
+      `<p><strong>Triage</strong> reviews incoming entries. <strong>Coordinator</strong> brings questions to Apple Pi Decisions. Local entries and handoffs go straight to the team, even outside work hours.</p>
+       ${demo() ? "" : "<p>Unfinished reviews resume, including earlier GitHub entries.</p>"}
+       <section class="pi-stack">
+         <label><input type="checkbox" id="github" aria-controls="scope">Read GitHub notifications</label>
+         <div id="scope" class="pi-stack" hidden>
+           <label>GitHub login<input id="login" disabled pattern="[a-zA-Z0-9][a-zA-Z0-9_\\x2d]{0,38}" autocomplete="off" placeholder="Username, not a token"></label>
+           <p>The host’s <code>gh</code> reads new notifications, read or unread, including private repository names, titles, reasons, IDs and times. This inbox keeps one login.</p>
+           <p id="plan"></p>
+         </div>
+         ${settings}
+       </section>
+       <p><strong>Start team</strong> authorizes paid model use until you choose <strong>Pause</strong>, even with this page closed. No spending cap.</p>
+       <p>Entries go to model providers and stay in shared records and transcripts.</p>`,
+      "Start team",
+      () => run({ action: "start", consent: true, account: $("#github").checked ? $("#login").value.trim() : null }),
     );
     if (desk.login) {
       $("#login").value = desk.login;
       $("#login").readOnly = true;
     }
-    const resetConsent = () => ($("form input[required][type=checkbox]").checked = false);
-    $("#hours").onchange = () => {
-      resetConsent();
-      $("#commit").textContent = "Start for " + $("#hours").selectedOptions[0].textContent;
-    };
-    $("#login").oninput = resetConsent;
     $("#github").onchange = () => {
-      $("#login").disabled = !$("#github").checked;
-      $("#scope").hidden = !$("#github").checked;
+      $("#login").disabled = $("#scope").hidden = !$("#github").checked;
       $("#login").required = $("#github").checked;
-      resetConsent();
     };
+    connectSettings();
   }
   function write(item) {
     form(
@@ -728,12 +821,9 @@
         run({ action: "add", title: text });
       },
     );
-    $("#prompt").textContent = item
-      ? item.question
-      : "Triage may wake and send this to Coordinator. Both can incur costs. Don’t include secrets.";
-    $("#hint").textContent = demo()
-      ? "This sample resets on reload."
-      : "Stored in the shared ledger and may enter model transcripts.";
+    $("#prompt").textContent = item ? item.question : "Send to Triage for paid review. Leave out secrets.";
+    if (item) $("#hint").textContent = "This sample resets on reload.";
+    else controls();
   }
   function command(input) {
     return applePi.run("node activity-factory/setup.mjs", [], input);
@@ -745,6 +835,7 @@
     $("#failure").textContent = "";
     const focus = document.activeElement,
       commit = $("#commit").textContent;
+    $("#check").disabled = true;
     $("#refresh").textContent = "Checking…";
     $("#commit").textContent = "Working…";
     $("main").inert = true;
@@ -753,6 +844,13 @@
     $("#commit").disabled = $("#cancel").disabled = true;
     try {
       const status = input.action === "status";
+      if (input.action !== "pause") {
+        const revision = prefs?.revision;
+        await inspect();
+        if (!status && workerHint()) throw Error(workerHint());
+        if (input.account && revision !== prefs.revision)
+          throw Error("Schedule changed. Review the new schedule first.");
+      }
       const data = await command(
         status ? { ...input, before: next.at(-1), questions: filter } : { ...input, version: desk.version },
       );
@@ -765,15 +863,12 @@
         document.body.classList.remove("reading");
         questions = status && filter;
       }
+      pending = null;
       draw(data);
     } catch (error) {
       if (!desk) $("#summary").textContent = "Local status unavailable";
-      else {
-        $("#mode").textContent = "Status unverified";
-        if (demo()) $("#summary").textContent = "Showing sample data. Refresh to check whether the team started.";
-      }
-      $(dialog.open ? "#failure" : "#problem").textContent =
-        `${error.message || error} Refresh to verify the current state before retrying.`;
+      else $("#mode").textContent = "Status unverified";
+      $(dialog.open ? "#failure" : "#problem").textContent = `${error.message || error}`;
     } finally {
       busy = false;
       $("#commit").textContent = commit;
@@ -782,35 +877,155 @@
       $("header").inert = false;
       $("#fields").inert = false;
       $("#commit").disabled = $("#cancel").disabled = false;
-      if (document.activeElement === document.body && focus !== document.body)
-        (dialog.open ? $("#cancel") : focus.isConnected && !focus.closest("dialog") ? focus : $("#refresh")).focus();
+      controls();
+      if (dirty) update();
+      if (document.activeElement === document.body && focus !== document.body) {
+        const target = desk && active() && !$("#add").disabled ? $("#add") : $("#refresh");
+        (dialog.open
+          ? $("#cancel")
+          : focus.isConnected && !focus.hidden && !focus.closest("dialog")
+            ? focus
+            : target
+        ).focus();
+      }
     }
+  }
+  let inspection = 0,
+    pendingIds;
+  async function inspect() {
+    const id = ++inspection;
+    try {
+      const [status, settings] = await Promise.all([applePi.worker.status(), applePi.app.settings()]);
+      if (id !== inspection) return;
+      if (
+        prefs &&
+        !workerError &&
+        worker?.paused === status.worker?.paused &&
+        worker?.error === status.worker?.error &&
+        prefs?.revision === settings.revision &&
+        prefs?.timeZone === settings.timeZone
+      )
+        return;
+      worker = status.worker;
+      prefs = settings;
+      workerError = null;
+    } catch (error) {
+      if (id !== inspection) return;
+      workerError = `Worker status unavailable. ${error.message || error}`;
+    }
+    controls();
+  }
+  // A manual check has its own receipt. Waiting for it never blocks Pause.
+  $("#check").onclick = async () => {
+    checking = true;
+    controls();
+    $("#problem").textContent = "";
+    try {
+      const { id } = await applePi.worker.run();
+      for (;;) {
+        const { worker, runs } = await applePi.worker.status();
+        const result = runs?.find((r) => r.id === id);
+        if (result?.status === "completed") break;
+        if (!worker || worker.paused || !["queued", "running"].includes(result?.status))
+          throw Error(result?.error || "Check interrupted. See run history in App settings.");
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+    } catch (error) {
+      if (active()) $("#problem").textContent = error.message || String(error);
+    } finally {
+      checking = false;
+      controls();
+      update();
+    }
+  };
+  // Coalesce worker pulses during a read or edit. Only an explicit action
+  // replaces the ledger while someone is interacting with it.
+  let dirty = false,
+    reading = false,
+    pending;
+  function release() {
+    if (
+      !pending ||
+      busy ||
+      dialog.open ||
+      $("main :focus, main:hover") ||
+      $("#list").scrollTop ||
+      $("article").scrollTop ||
+      document.body.classList.contains("reading") ||
+      !getSelection().isCollapsed
+    )
+      return;
+    draw(pending);
+    pending = null;
+    $("#refresh").textContent = "Refresh";
+  }
+  $("main").onpointerleave = release;
+  $("main").onfocusout = () => queueMicrotask(release);
+  dialog.onclose = () => {
+    release();
+    if (dirty) update();
+  };
+  async function update() {
+    dirty = true;
+    if (reading || busy || dialog.open) return;
+    reading = true;
+    try {
+      while (dirty && !busy && !dialog.open) {
+        dirty = false;
+        const snapshot = desk;
+        const data = await command({ action: "status", before: pages.at(-1), questions });
+        if (snapshot !== desk || busy || dialog.open) {
+          dirty = true;
+          continue;
+        }
+        if (!Array.isArray(data?.items)) throw Error("No Activity ledger returned.");
+        if (
+          !desk ||
+          (desk.state === data.state &&
+            desk.total === data.total &&
+            desk.unanswered === data.unanswered &&
+            JSON.stringify(desk.items) === JSON.stringify(data.items))
+        ) {
+          pending = null;
+          $("#refresh").textContent = "Refresh";
+          draw(data, !desk);
+        } else {
+          pending = data;
+          $("#refresh").textContent = "Show updates";
+          if (desk.state !== data.state) $("#mode").textContent = "Status changed";
+          release();
+        }
+      }
+    } catch (error) {
+      if (!busy) failedRead(error);
+    } finally {
+      reading = false;
+    }
+  }
+  function failedRead(error) {
+    $("#mode").textContent = "Status unverified";
+    $("#problem").textContent = `${error.message || error} Refresh to retry.`;
   }
   $("#refresh").onclick = () => run();
   run();
-  // Never replace the item under a pointer, or touch a draft, on a timer.
-  setInterval(async () => {
-    if (busy || desk?.state !== "active" || document.hidden || dialog.open) return;
-    const snapshot = desk;
-    try {
-      const data = await command({ action: "status", before: pages.at(-1), questions });
-      if (snapshot !== desk || busy || dialog.open) return;
-      if (
-        data.state !== "active" ||
-        data.issue !== desk.issue ||
-        data.wakes !== desk.wakes ||
-        JSON.stringify(data.items) !== JSON.stringify(rows) ||
-        data.total !== desk.total ||
-        data.unanswered !== desk.unanswered
-      ) {
-        $("#refresh").textContent = "Updates · Refresh";
-        if (data.state !== "active") $("#mode").textContent = "Status changed";
-      }
-    } catch {
-      if (desk === snapshot && !busy) {
-        $("#mode").textContent = "Status unverified";
-        $("#refresh").textContent = "Check failed · Retry";
-      }
+  applePi.app.state.watch("pulse", (pulse) => pulse && update(), failedRead);
+  applePi.onChange(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    if (busy) return;
+    await inspect();
+    // Human answers change the host's pending decisions, not the ledger.
+    if (!desk?.unanswered) {
+      pendingIds = undefined;
+      return;
     }
-  }, 30000);
+    try {
+      const ids = (await applePi.state()).elicitations.map((e) => e.id).join(",");
+      if (ids !== pendingIds) {
+        pendingIds = ids;
+        await update();
+      }
+    } catch (error) {
+      failedRead(error);
+    }
+  });
 </script>

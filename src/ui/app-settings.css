@@ -72,6 +72,29 @@
   display: inline-flex;
   align-items: center;
 }
+.app-plan-hours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s2);
+}
+.app-plan-hours label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  color: var(--fg-2);
+}
+.app-plan-hours input {
+  width: 100%;
+  min-width: 0;
+  color: var(--fg);
+}
+@container app-preferences (width < 19rem) {
+  .app-plan-hours {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.app-plan-hours input[type="time"],
 .app-plan-times input {
   border-radius: var(--control-radius);
   background: var(--bg);

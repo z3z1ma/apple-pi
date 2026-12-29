@@ -102,14 +102,7 @@ export function ViewComparison({
     owner && editable(home.task) ? { path, revision: file.revision, owner, task: home.task?.id } : null;
   return (
     <>
-      {view && (
-        <Improve
-          view={view}
-          file={file}
-          agents={state?.trajectories ?? []}
-          maker={home.task?.created_by ?? view.owner}
-        />
-      )}
+      {view && <Improve view={view} file={file} state={state} maker={home.task?.created_by ?? view.owner} />}
       <ComparisonPanel view={view} path={path} file={file} />
     </>
   );

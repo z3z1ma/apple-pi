@@ -1608,11 +1608,8 @@
 
   const scheduleOff = () => !snapshot.prefs.schedule.weekdays && !snapshot.prefs.schedule.weekends;
   function plan() {
-    const { schedule, timeZone } = snapshot.prefs;
-    if (scheduleOff()) return "Automatic checks off";
-    const when = (day) =>
-      !day ? "off" : day.times ? day.times.join(", ") : day.every === 60 ? "hourly" : `every ${day.every} min`;
-    return `Weekdays ${when(schedule.weekdays)} · Weekends ${when(schedule.weekends)} · ${timeZone}`;
+    const { scheduleLabel, timeZone } = snapshot.prefs;
+    return scheduleOff() ? "Automatic checks off" : `${scheduleLabel} · ${timeZone}`;
   }
   for (const button of document.querySelectorAll(".settings-link")) button.onclick = () => applePi.app.openSettings();
   function settings() {
