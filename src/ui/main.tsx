@@ -118,6 +118,7 @@ import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 import { provideGit } from "./views/git.tsx";
 import { GitNative } from "./views/git-native.tsx";
+import AttachmentPanel from "./views/attachment-panel.tsx";
 import PatchPanel from "./views/patch-panel.tsx";
 import GitPanel from "./views/git-panel.tsx";
 import TerminalPanel from "./views/terminal-panel.tsx";
@@ -149,7 +150,7 @@ fitViewport();
 applyTheme();
 addEventListener("storage", applyTheme);
 provideGit(GitNative);
-providePanels({ patch: PatchPanel, git: GitPanel, terminal: TerminalPanel });
+providePanels({ attachment: AttachmentPanel, patch: PatchPanel, git: GitPanel, terminal: TerminalPanel });
 provideLibraries({
   mermaid: () => import("./drawing/mermaid.ts"),
   plot: () => import("./drawing/plot.ts"),
@@ -1103,6 +1104,19 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
       revealReadingComposer(composer.current);
       revealCodebaseComposer();
       return true;
+    },
+    // A panel may outlive a change of anchor or split. Never redirect a pending attachment.
+    captureAttachment() {
+      const key = handle.current?.attachment.key;
+      if (!key) return undefined;
+      return async (file: File) => {
+        const target = handle.current?.attachment;
+        if (target?.key !== key) throw new Error("The composer changed. Reopen the attachment from the app.");
+        await target.add(file);
+        if (handle.current?.attachment.key !== key) return;
+        revealReadingComposer(composer.current);
+        revealCodebaseComposer();
+      };
     },
     focusComposer: () => focusWriting(composer),
     draft: (draft: Draft) => {

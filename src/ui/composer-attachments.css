@@ -110,7 +110,22 @@
   text-decoration: underline;
 }
 
-/* The same browser-owned image URL as the thumbnail; other files show metadata only. */
+.attachment-text {
+  margin: 0;
+  text-align: start;
+  min-height: 4em;
+  max-height: 55dvh;
+  overflow: auto;
+  padding: var(--s3);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-2);
+  font: 400 var(--mono)/1.6 var(--f-mono);
+  overscroll-behavior: contain;
+}
+
+/* Text is fetched only when inspected. Images reuse their thumbnail URL. */
 .attachment-review[open] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -132,6 +147,9 @@
   margin-top: var(--s1);
   font: 400 var(--mono)/1.45 var(--f-mono);
   color: var(--fg-2);
+}
+.attachment-review:has(.attachment-text) {
+  width: min(46rem, calc(100vw - var(--s5)));
 }
 .attachment-review:has(img) {
   width: min(var(--measure), 100vw - var(--s5));

@@ -159,10 +159,10 @@ export function HtmlFrame(props: FrameProps) {
 
 function ActiveFrame({ html, title, view, name }: FrameProps & { name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const panel = useFramePanel(view?.path);
   const sidebarTitle = useContext(AppSidebarHost);
   const settings = useContext(AppSettingsHost);
   const workspace = useContext(Workspace);
+  const panel = useFramePanel(view?.path, workspace.captureAttachment);
   const latest = useRef({ workspace, view });
   latest.current = { workspace, view };
   const channel = useRef<MessagePort | null>(null);

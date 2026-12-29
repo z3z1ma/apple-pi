@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   isImageMimeType,
   MAX_ATTACHMENT_BYTES,
@@ -6,7 +6,7 @@ import {
   MAX_TOTAL_ATTACHMENT_BYTES,
   type Attachment,
 } from "../core/attachments.ts";
-import { uploadAttachment } from "./api.ts";
+import { attachmentBlob, uploadAttachment } from "./api.ts";
 import { useAttachmentUrl } from "./attachment-url.ts";
 import { draftStore, type Message } from "./drafts.ts";
 import "./composer-attachments.css";
@@ -102,6 +102,23 @@ function fileSize(size: number) {
 const fileLimit = `${fileSize(MAX_ATTACHMENT_BYTES)} per file`;
 const attachHelp = `Choose files, paste into the draft or drop here. Up to ${MAX_ATTACHMENTS} files, ${fileLimit}, ${fileSize(MAX_TOTAL_ATTACHMENT_BYTES)} total.`;
 
+function TextPreview({ id }: { id: string }) {
+  const [text, setText] = useState<string>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    void attachmentBlob(id)
+      .then((blob) => blob.text())
+      .then(setText, () => setError(true));
+  }, [id]);
+  if (error) return <p role="alert">Could not load this attachment.</p>;
+  if (text === undefined) return <p role="status">Loading text…</p>;
+  return (
+    <pre className="attachment-text" tabIndex={0} dir="auto">
+      {text}
+    </pre>
+  );
+}
+
 function AttachmentReview({ file, url, close }: { file: Attachment; url: string | undefined; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -138,6 +155,7 @@ function AttachmentReview({ file, url, close }: { file: Attachment; url: string 
           Close
         </button>
       </header>
+      {file.mimeType === "text/plain" && <TextPreview id={file.id} />}
       {url && <img src={url} alt={file.name} draggable={false} />}
     </dialog>
   );
@@ -181,7 +199,7 @@ function AttachmentChip({ file, remove }: { file: Attachment; remove: () => void
             {suffix}
           </bdi>
           <span className="attachment-info">
-            {fileSize(file.size)} · {url ? "Preview" : "Details"}
+            {fileSize(file.size)} · {url || file.mimeType === "text/plain" ? "Preview" : "Details"}
           </span>
         </span>
       </button>
@@ -225,6 +243,15 @@ export function ComposerAttachments({
   error: string;
   dismiss: () => void;
 }) {
+  const tray = useRef<HTMLUListElement>(null);
+  const previous = useRef(files);
+  useLayoutEffect(() => {
+    const list = tray.current;
+    const before = previous.current;
+    previous.current = files;
+    if (list && files.length > before.length && before.every((file, i) => file.id === files[i]?.id))
+      list.scrollTop = list.scrollHeight;
+  }, [files]);
   if (!files.length && !uploading && !error) return null;
   return (
     <div className="composer-attachments">
@@ -239,7 +266,7 @@ export function ComposerAttachments({
             </span>
             <span>{fileLimit}</span>
           </div>
-          <ul aria-label="Attachments">
+          <ul ref={tray} aria-label="Attachments">
             {files.map((file) => (
               <AttachmentChip key={file.id} file={file} remove={() => remove(file.id)} />
             ))}

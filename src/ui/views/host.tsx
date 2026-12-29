@@ -51,6 +51,7 @@ export const Workspace = createContext<{
   pick: (ref: string) => boolean | void;
   annotate?: (text: string, refs: string[]) => boolean;
   focusComposer?: () => void;
+  captureAttachment?: () => ((file: File) => Promise<void>) | undefined;
   draft: (draft: Draft) => void;
   propose: (act: Proposal) => string | undefined;
   withdraw: (id: string) => void;

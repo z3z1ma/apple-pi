@@ -20,6 +20,7 @@ import {
   isMenuKey,
   menuPoint,
   pointerPoint,
+  type EvidenceAction,
   type EvidencePoint,
   selectionContainsPoint,
   selectedLines,
@@ -763,16 +764,45 @@ function selection(model: Model, picked: Pick | null) {
   return { pickedFile, from, to, atFrom, atTo, place, chosen };
 }
 
+export type PatchExcerpt = PatchSelection & { text: string; highlighted: boolean };
+type SuppliedCapture = {
+  supplied: ReturnType<typeof useViewed>;
+  evidence?: never;
+  onAskAuthor?: never;
+  select?: ((value: PatchSelection) => void) | undefined;
+  copy: (text: string) => void;
+  attach?: ((selection: PatchExcerpt) => void) | undefined;
+};
 type Captured = { compact: boolean } & (
   | { supplied?: undefined; evidence: ReactNode; onAskAuthor?: AskAuthor | undefined }
-  | {
-      supplied: ReturnType<typeof useViewed>;
-      evidence?: never;
-      onAskAuthor?: never;
-      select?: ((value: PatchSelection) => void) | undefined;
-      copy: (text: string) => void;
-    }
+  | SuppliedCapture
 );
+
+function suppliedActions(
+  { copy, select, attach }: SuppliedCapture,
+  range: PatchSelection,
+  text: string,
+  words?: string,
+) {
+  const { file, side, start, end } = range;
+  const actions: EvidenceAction[] = [
+    { label: "Copy code", run: () => copy(text) },
+    { label: "Copy path", run: () => copy(file) },
+    {
+      label: start === end ? "Copy path with line" : "Copy path with lines",
+      run: () => copy(`${file}:${lineLabel(start, end)} (${side})`),
+    },
+  ];
+  if (words) actions.unshift({ label: "Copy selected text", run: () => copy(words) });
+  if (attach)
+    actions.push({
+      label: words ? "Attach selected text to composer…" : "Attach to composer…",
+      run: () => attach({ ...range, text: words || text, highlighted: Boolean(words) }),
+    });
+  if (select) actions.push({ label: "Review selection", run: () => select(range) });
+  return actions;
+}
+
 const diffWide = (captured: Captured | undefined, width: number) => (captured ? width >= 560 : isWide(width));
 
 function CaptureCoverage({ files, supplied }: { files: FilePatch[]; supplied: boolean }) {
@@ -1023,8 +1053,8 @@ export function Surface({
   const single = captured && onlyFile(files);
   const contiguous = Boolean(captured) || Boolean(picker);
   const sideBySide = split && wide;
-  const reviewable = Boolean(captured?.supplied && captured.select);
-  useLayoutEffect(() => menu.close(), [model.revision, file, reviewable, targetLine, targetSide]);
+  const { select: reviewable, attach: attachable } = captured?.supplied ? captured : {};
+  useLayoutEffect(() => menu.close(), [model.revision, file, !!reviewable, !!attachable, targetLine, targetSide]);
   useEffect(() => {
     setPicked(null);
     setWriting(null);
@@ -1138,19 +1168,9 @@ export function Surface({
     const { side } = next;
     const text = chosen.map((r) => r.text).join("\n");
     if (captured?.supplied) {
-      const { copy, select } = captured;
       const range = { file: next.file, side, start: from, end: to };
       const label = `${side} ${lineLabel(from, to)} · ${next.file}`;
-      const actions = [
-        { label: "Copy code", run: () => copy(text) },
-        { label: "Copy path", run: () => copy(next.file) },
-        {
-          label: from === to ? "Copy path with line" : "Copy path with lines",
-          run: () => copy(`${next.file}:${lineLabel(from, to)} (${side})`),
-        },
-      ];
-      if (words) actions.unshift({ label: "Copy selected text", run: () => copy(words) });
-      if (select) actions.push({ label: "Review selection", run: () => select(range) });
+      const actions = suppliedActions(captured, range, text, words);
       setPicked(next);
       focusMenuSource(source, words);
       menu.open(source, point, label, actions, Boolean(words));

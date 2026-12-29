@@ -175,7 +175,9 @@ type RenderSpec<C> =
     };
 
 export type PatchSelection = { file: string; side: "old" | "new"; start: number; end: number };
+export type TextAttachment = { name: string; text: string };
 export interface PatchOptions {
+  attachment?: TextAttachment;
   title?: string;
   review?: boolean;
   files: {
@@ -254,7 +256,10 @@ export interface PageKit<Proposals = Record<string, Record<string, unknown>>, Co
   ): Promise<string | null>;
   withdraw: (id: string) => void;
   open: (ref: string) => void;
-  attach: (ref: string) => void;
+  attach: {
+    (ref: string): void;
+    (file: TextAttachment): Promise<boolean>;
+  };
   render(node: Element, spec: RenderSpec<ComponentName> | null): void;
   patch(options: PatchOptions): Promise<PatchSelection | undefined>;
   menu(event: MouseEvent | KeyboardEvent, options: MenuOptions): void;

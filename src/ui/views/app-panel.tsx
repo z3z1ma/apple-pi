@@ -5,8 +5,13 @@ import { pane } from "../pane.ts";
 import { Contained } from "./host.tsx";
 import type { PanelKind } from "./panel.ts";
 
-type PanelResult = string | PatchSelection;
-export type PanelProps = { request: unknown; scope?: string | undefined; close: (result?: PanelResult) => void };
+type PanelResult = string | PatchSelection | boolean;
+export type PanelProps = {
+  stage?: ((file: File) => Promise<void>) | undefined;
+  request: unknown;
+  scope?: string | undefined;
+  close: (result?: PanelResult) => void;
+};
 type Panels = Partial<Record<PanelKind, ComponentType<PanelProps>>>;
 let panels: Panels | undefined;
 // Register only in the shell. Apps request a panel, never its authenticated connection.
@@ -41,13 +46,13 @@ export function restoreAppFrame(frame: Element | null) {
 
 // While a native surface is up, keep the original request fixed. App messages
 // can neither replace the selection nor close or submit the host's dialog.
-export function useFramePanel(scope?: string) {
+export function useFramePanel(scope?: string, capture?: () => PanelProps["stage"]) {
   const current = useRef<PanelProps | null>(null);
   const [panel, setPanel] = useState<(PanelProps & { kind: PanelKind }) | null>(null);
   function show(using: boolean, kind: unknown, request: unknown, reply: PanelProps["close"]) {
     if (
       !using ||
-      (kind !== "git" && kind !== "terminal" && kind !== "patch") ||
+      (kind !== "git" && kind !== "terminal" && kind !== "patch" && kind !== "attachment") ||
       current.current ||
       !navigator.userActivation.isActive
     )
@@ -57,11 +62,11 @@ export function useFramePanel(scope?: string) {
       if (current.current?.close !== close) return;
       current.current = null;
       setPanel(null);
-      if (kind === "patch") restoreAppFrame(trigger);
+      if (kind === "patch" || kind === "attachment") restoreAppFrame(trigger);
       reply(result);
     }
     current.current = { request, close };
-    setPanel({ kind, scope, request, close });
+    setPanel({ kind, scope, request, close, stage: capture?.() });
   }
   const expanded = panel?.kind === "patch" ? pane : undefined;
   useLayoutEffect(() => {

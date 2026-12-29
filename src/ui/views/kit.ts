@@ -131,7 +131,7 @@ patch:(request)=>present({type:"apple-pi:panel",kind:"patch",request}),view:${vi
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},
 draft:(text,{refs,to}={})=>post({type:"apple-pi:draft",text,refs,to}),propose:(operation,params,more={})=>ask({type:"apple-pi:propose",operation,params,...more}),
-withdraw:(act)=>post({type:"apple-pi:withdraw",act}),open:(ref)=>post({type:"apple-pi:open",ref}),attach:(ref)=>post({type:"apple-pi:attach",ref}),render}})()`;
+withdraw:(act)=>post({type:"apple-pi:withdraw",act}),open:(ref)=>post({type:"apple-pi:open",ref}),attach:(ref)=>typeof ref==="string"?post({type:"apple-pi:attach",ref}):present({type:"apple-pi:panel",kind:"attachment",request:ref}).then(value=>value===true),render}})()`;
 
 export function frameTheme() {
   const root = getComputedStyle(document.documentElement);

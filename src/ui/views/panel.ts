@@ -5,7 +5,7 @@ const page = window as unknown as {
   applePiKit?: { ask: (message: object) => Promise<string | undefined> };
 };
 export const framed = !!page.applePi;
-export type PanelKind = "git" | "terminal" | "patch";
-export function requestPanel(kind: Exclude<PanelKind, "patch">, request: unknown) {
+export type PanelKind = "git" | "terminal" | "patch" | "attachment";
+export function requestPanel(kind: "git" | "terminal", request: unknown) {
   return page.applePiKit!.ask({ type: "apple-pi:panel", kind, request });
 }

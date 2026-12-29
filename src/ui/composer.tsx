@@ -101,6 +101,7 @@ export type Addressee = { kind: "trajectory"; name: string } | { kind: "task"; i
 // A draft a view places, with the exact references it cites.
 export type Placed = Draft & { recipientIds?: Record<string, string> };
 export type ComposerHandle = {
+  attachment: { key: string; add: (file: File) => Promise<void> };
   draft: (draft: Placed) => void;
   propose: (act: Proposal) => string | undefined;
   withdraw: (id: string) => void;
@@ -1143,6 +1144,14 @@ export function Composer({
   pending.current = message.acts;
   useEffect(() => {
     handle.current = {
+      attachment: {
+        key: JSON.stringify([generation, shownFor, pageId]),
+        async add(file) {
+          if (!live || !stillShowing() || pageStale) throw new Error("Reconnect or reopen this draft to attach.");
+          if (!(await attachments.add([file])))
+            throw new Error(draft.snapshot().error || "The draft is busy. Try again in a moment.");
+        },
+      },
       draft: (next) => {
         if (!mine(next)) return;
         const draft = pinViewDraft(next, state);

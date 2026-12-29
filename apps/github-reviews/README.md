@@ -62,6 +62,14 @@ Use **…** beside a file to copy its path or patch, or jump to an open thread. 
 
 In the diff, right-click a file to copy its path or patch, or mark it viewed. Right-click a line or selected range to copy code or the path with line numbers. The **…** buttons beside the filename and selected range offer the same actions on touchscreens.
 
+### Attach to the composer
+
+Choose **Attach PR…** for a summary with the description if loaded. In the queue, use **… → Attach to composer…** for just the summary. Preview the text, then confirm to add a `.txt` file to your draft. This doesn’t send the message, run an agent or read GitHub. Check for private information before sharing.
+
+- A file’s **…** menu attaches its patch for the displayed range, or the path and stats alone if the patch isn’t loaded or available.
+- In **Discussion**, attach one comment, review or reply. For a conversation with replies, **Attach thread to composer…** includes all loaded comments in that thread.
+- In **View diff**, attach a file or select lines and use the selection menu. Each snapshot identifies the PR and exact head, and the comparison commit when applicable.
+
 ### Review with an agent
 
 **Review & comment** starts a paid agent immediately, without a composer step. The agent is asked to post actionable findings directly on this PR as the signed-in GitHub account, preferably inline, and report links here. It checks the account and head before posting and is not asked to approve, request changes or resolve threads. These are instructions, not a permissions sandbox. Use only with repositories you're authorized to share with the model provider.

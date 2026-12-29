@@ -7,12 +7,21 @@ import { GitDiffTitle, GitFiles, useFileNavigation, usePatchPosition } from "../
 import { SplitPanes } from "../split-panes.tsx";
 import "./git-patch.css";
 import { taskFile } from "../api.ts";
+import { fileName } from "./file-facts.ts";
 import { useCarried } from "./common.tsx";
 import { useLive, useView, within } from "./host.tsx";
 import type { Renderers, ViewProps } from "./registry.tsx";
 import { isMenuKey, menuPoint, pointerPoint, useEvidenceMenu, type EvidenceAction } from "../evidence-menu.tsx";
 import type { TreeMenu } from "../tree-list.tsx";
-import { parsePatch, patchModel, Surface, useViewed, type FilePatch, type Model } from "./review-diff.tsx";
+import {
+  parsePatch,
+  patchModel,
+  Surface,
+  useViewed,
+  type FilePatch,
+  type Model,
+  type PatchExcerpt,
+} from "./review-diff.tsx";
 
 type Props = z.infer<typeof schemas.GitPatch.props>;
 type Files = NonNullable<Props["files"]>;
@@ -123,7 +132,28 @@ type Supplied = {
   props: Props & { files: Files };
   scope?: string | undefined;
   select?: ((range: PatchSelection) => void) | undefined;
+  attach?: ((part: { name: string; text: string }) => void) | undefined;
 };
+
+// These are snapshots of app-supplied evidence, never references into the host checkout.
+function patchPart(item: Files[number], selection?: PatchExcerpt) {
+  const { path, previousPath, status, additions, deletions, patch } = item;
+  const header = [`Path: ${JSON.stringify(path)}`];
+  if (previousPath) header.push(`Previous path: ${JSON.stringify(previousPath)}`);
+  const base = fileName(path);
+  if (!selection) {
+    header.push(`Change: ${status} (+${additions} −${deletions})`);
+    const content = patch ? `Supplied patch:\n${patch}` : "No patch supplied.";
+    return { name: base, text: `${header.join("\n")}\n\n${content}` };
+  }
+  const { side, start, end, text, highlighted } = selection;
+  const lines = start === end ? String(start) : `${start}-${end}`;
+  header.push(`Side: ${side}`, `${start === end ? "Line" : "Lines"}: ${lines}`);
+  return {
+    name: `${base}-${side}-${lines}${highlighted ? "-selection" : ""}`,
+    text: `${header.join("\n")}\n\n${highlighted ? "Selected text" : "Code"}:\n${text}`,
+  };
+}
 
 // A host panel scopes marks to both the calling app and the exact hunks and paths.
 // Inline copies keep their own marks in memory, including in opaque-origin sandboxes.
@@ -150,9 +180,9 @@ function useViewKey(scope: string | undefined, revision: string) {
 
 const markers = { added: "A", deleted: "D", modified: "M", renamed: "R", compared: "M" };
 
-export function SuppliedPatch({ props, scope, select }: Supplied) {
-  const [file, setFile] = useState(props.file ?? null);
-  return <PatchBrowser props={props} scope={scope} select={select} file={file} setFile={setFile} />;
+export function SuppliedPatch(supplied: Supplied) {
+  const [file, setFile] = useState(supplied.props.file ?? null);
+  return <PatchBrowser {...supplied} file={file} setFile={setFile} />;
 }
 
 function ignoreShortcut(event: KeyboardEvent<HTMLElement>) {
@@ -211,10 +241,15 @@ function usePatchCopy() {
   return { copy, fallback };
 }
 
+function attachExcerpt(item: Files[number] | undefined, attach: Supplied["attach"]) {
+  return item && attach ? (selection: PatchExcerpt) => attach(patchPart(item, selection)) : undefined;
+}
+
 function PatchBrowser({
   props,
   scope,
   select,
+  attach,
   file,
   setFile,
 }: Supplied & { file: string | null; setFile: (path: string) => void }) {
@@ -244,7 +279,7 @@ function PatchBrowser({
   };
   const menu = useEvidenceMenu();
   const { copy, fallback } = usePatchCopy();
-  useLayoutEffect(() => menu.close(), [revision, path, marks[0]]);
+  useLayoutEffect(() => menu.close(), [revision, path, marks[0], !!attach]);
   const onMenu: TreeMenu = (id, source, point) => {
     const target = props.files.find((f) => f.path === id);
     const actions: EvidenceAction[] = [{ label: "Copy path", run: () => void copy(id) }];
@@ -252,6 +287,7 @@ function PatchBrowser({
       const { previousPath, patch } = target;
       if (previousPath) actions.push({ label: "Copy previous path", run: () => void copy(previousPath) });
       if (patch) actions.push({ label: "Copy patch", run: () => void copy(patch) });
+      if (attach) actions.push({ label: "Attach to composer…", run: () => attach(patchPart(target)) });
       if (patch || marks[0].has(id))
         actions.push({ label: marks[0].has(id) ? "Mark as unviewed" : "Mark as viewed", run: () => marks[1](id) });
       if (id !== path) actions.unshift({ label: "Show diff", run: () => open(id) });
@@ -353,7 +389,13 @@ function PatchBrowser({
                 .filter((note) => !note.path || note.path === path)
                 .map((note) => ({ ...note, external: true }))}
               layout={props.layout ?? "unified"}
-              captured={{ compact: true, supplied: marks, select, copy }}
+              captured={{
+                compact: true,
+                supplied: marks,
+                select,
+                copy,
+                attach: attachExcerpt(item, attach),
+              }}
               line={path === props.file ? props.line : null}
               side={props.side}
             />

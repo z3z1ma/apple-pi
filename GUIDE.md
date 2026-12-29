@@ -521,6 +521,16 @@ applePi.render(node, { type: "Terminal", props: { id } })
 
 Read a snapshot with `await applePi.terminal({ id })`. A write doesn’t wait for a result. Only the same app revision can drive this session through that API, and not while you have control. Closing the page leaves it running. Use `await applePi.terminal({ id, close: true })` or end it in **Terminals**.
 
+To attach evidence from an HTML app, use `applePi.attach(ref)` for an existing reference. When the recipient may not have the data, offer a text snapshot from a click:
+
+```js
+const attachment = { name: "review-42.txt", text: `Review #42 · head ${sha}` }
+summary.onclick = () => applePi.attach({ ...attachment, text: `${attachment.text}\n\n${description}` })
+diff.onclick = () => applePi.patch({ files, attachment })
+```
+
+The human previews the text before uploading it to the host. Confirmation adds a removable file to the existing composer, without sending or addressing the message. `await applePi.attach({name, text})` returns whether it was added. Give a `.txt` filename of at most 120 characters and nonempty text up to 10 MiB. For a diff, the optional `attachment` is a header: the file and line menus append the chosen patch or excerpt to it.
+
 For remote changes, use `await applePi.patch({title, files, review:true})` from a click. Each file supplies `path`, `status`, `additions`, `deletions` and `patch` (raw `@@` hunks or `null`). The native file tree, hunk navigation and split view fill the window. The app gets a range only when you choose **Review selection**. No checkout is required. Use `applePi.render(node, {type:"Markdown", props:{text, external:true}})` for discussion with chat formatting and no active embeds, image requests or workspace references.
 
 Use `applePi.menu` to share actions between right-click and a visible **…** button. Name the object under the pointer, not an unrelated selection. Keep the browser menu for editable fields, links and highlighted text. For example, with two sibling buttons:

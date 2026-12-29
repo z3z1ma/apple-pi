@@ -1,0 +1,38 @@
+.app-attachment[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  width: min(46rem, calc(100vw - var(--s5)));
+}
+.app-attachment header,
+.app-attachment footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.app-attachment h2 {
+  font: 580 var(--sans-l)/1.4 var(--f-sans);
+  margin-inline-end: auto;
+}
+.app-attachment span {
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+}
+.app-attachment footer span {
+  margin-inline-end: auto;
+}
+.app-attachment footer {
+  justify-content: flex-end;
+}
+.app-attachment > bdi {
+  font: 500 var(--mono)/1.45 var(--f-mono);
+}
+.app-attachment [role="alert"] {
+  color: var(--fail);
+}
+@media (pointer: coarse) {
+  .app-attachment .btn {
+    min-height: 44px;
+  }
+}

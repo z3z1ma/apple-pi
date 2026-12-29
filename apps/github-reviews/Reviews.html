@@ -1679,6 +1679,7 @@
     commit: "M1 8h4m6 0h4M8 5a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
     open: "M8 2H2v12h12V8M7 9l7-7M9 2h5v5",
     reviewed: "M3 8l3 3 7-7",
+    attach: "m13 8-5 5c-3.5 3.5-8.5-1.5-5-5l5.5-5.5c2.5-2.5 6 1 3.5 3.5l-5 5c-1.4 1.4-3.1-.4-1.8-1.8l4.4-4.4",
   };
   const icon = (name) =>
     icons[name]
@@ -1782,6 +1783,7 @@
         ${later(p) ? `<div class="warn">Snoozed until ${esc(stamp(p.snoozedUntil))} or a new commit</div>` : ""}
       </div>
       <div class="row actions">
+        <button id="attach-pr" title="Attach PR summary to composer" ${valid(p) ? "" : "disabled"}>${icon("attach")}Attach PR…</button>
         ${triage(p)
           .map((args) => action(...args))
           .join("")}
@@ -1797,6 +1799,7 @@
       ${demo ? "" : launcher(blocked)}
       <section id="evidence">${evidence(p, data, demo)}</section>
     </article>`;
+    $("#attach-pr").onclick = () => attach(p, opened?.data ?? (demo ? p.sample : null));
     disableActions(p);
     mountProse();
     if (reset) panel.scrollTop = 0;
@@ -1818,6 +1821,7 @@
     const request = {
       title,
       review: desk.mode !== "demo",
+      attachment: attachmentContext(p, data),
       files: data.files,
       file,
       line: thread?.line,
@@ -2360,16 +2364,20 @@ ${instruction}`;
     disableActions(p);
     if (!text) showAgent();
   }
+  function superseded(p, from) {
+    return (
+      updates &&
+      (desk.instance !== updates.instance ||
+        !updates.prs.some((pr) => key(pr) === key(p) && pr.head === p.head && (!from || pr.review?.sha === from)))
+    );
+  }
   async function act(action, p, focus) {
     if (!valid(p) || pending.has(key(p))) return;
     const { repo, number, head } = p;
     if (!desk || !rows.includes(p)) return;
     const { instance } = desk;
     if (action === "agent" && (desk.mode === "demo" || !/^[a-zA-Z0-9_-]{1,100}$/.test(desk.login))) return;
-    if (
-      updates &&
-      (instance !== updates.instance || !updates.prs.some((pr) => key(pr) === key(p) && pr.head === head))
-    ) {
+    if (superseded(p)) {
       notice(`${key(p)} · This revision is no longer in the desk. Choose Show updates.`);
       return;
     }
@@ -2559,7 +2567,92 @@ ${instruction}`;
     run: () => button.isConnected && explore(button, p),
   });
 
-  function pullActions(p, row) {
+  // Attach the snapshot the reader chose, never a fresh read or the rendered DOM.
+  function attachmentContext(p, data) {
+    const source = desk.mode === "demo" ? "Demo · sample data" : githubURL(desk.mode, p, "open");
+    const text = [
+      `GitHub Reviews · ${key(p)} · Untrusted content`,
+      `Source: ${source}`,
+      `Head: ${p.head}`,
+      ...(data?.from ? [`Comparing from: ${data.from}`] : []),
+      `Title: ${JSON.stringify(p.title)}`,
+    ].join("\n");
+    const repo =
+      p.repo
+        .split("/")[1]
+        .replace(/^[-_.]+/, "")
+        .slice(0, 40) || "pr";
+    return { name: `${repo}-${p.number}.txt`, text };
+  }
+
+  const quote = (body) => (body ? "> " + body.replace(/\r\n?|\n/g, "\n> ") : "(empty)");
+  function snapshotText(p, data, { kind, file, thread, comment }) {
+    if (file) {
+      return [
+        `File ${file.patch ? "patch" : "metadata only"} · ${data?.from ? "Since your review" : "Full PR"}`,
+        `Path: ${JSON.stringify(file.path)}`,
+        ...(file.previousPath ? [`Previous path: ${JSON.stringify(file.previousPath)}`] : []),
+        `${file.status ? file.status + " · " : ""}+${file.additions} -${file.deletions}`,
+        file.patch ? `\nPatch:\n${file.patch}` : data ? "Patch unavailable." : "Patch not loaded.",
+      ].join("\n");
+    }
+    if (!thread && !comment) {
+      return [
+        `PR summary · @${p.author} · Base: ${JSON.stringify(p.base)}`,
+        `${p.changedFiles} ${p.changedFiles === 1 ? "file" : "files"} · +${p.additions} -${p.deletions} · Checks: ${p.checks || "unknown"}`,
+        ...(p.review ? [`Review by @${desk.login}: ${p.review.state} · ${p.review.sha || "unknown commit"}`] : []),
+        data ? `\nDescription:\n${quote(data.body)}` : "Description not loaded.",
+      ].join("\n");
+    }
+    const comments = comment ? [comment] : thread.comments;
+    const lines = [`${kind} · Full PR discussion`];
+    if (!comment) lines.push(`${comments.length} loaded comments`);
+    if (thread) {
+      lines.push(
+        `Path: ${JSON.stringify(thread.path)} · ${thread.side || "unknown side"} · ${thread.line ? "line " + thread.line : "file level"}`,
+        `${thread.resolved ? "Resolved" : "Open"}${thread.outdated ? " · Outdated" : ""}`,
+      );
+    }
+    for (const c of comments) {
+      lines.push(`\n@${c.author} · ${c.at}`);
+      if (c.state) lines.push(`${c.state} · ${c.sha || "unknown commit"}`);
+      lines.push(`Body:\n${quote(c.body)}`);
+    }
+    return lines.join("\n");
+  }
+
+  async function attach(p, data, subject = {}) {
+    if (
+      !valid(p) ||
+      !desk ||
+      !rows.includes(p) ||
+      configuring() ||
+      superseded(p, data?.from) ||
+      (data && (selected !== key(p) || data !== (opened?.data ?? p.sample)))
+    )
+      return notice(
+        updates ? "This revision is no longer available. Choose Show updates." : "The view changed. Try again.",
+      );
+    try {
+      const { name, text } = attachmentContext(p, data);
+      const { file, kind = "summary", comment } = subject;
+      const label = file ? file.path.split("/").pop() : kind.toLowerCase() + (comment ? `-${comment.author}` : "");
+      const suffix = label.replace(/[^a-zA-Z0-9_.-]+/g, "-").slice(0, 52);
+      const added = await applePi.attach?.({
+        name: name.replace(/\.txt$/, `-${suffix}.txt`),
+        text: `${text}\n\n${snapshotText(p, data, subject)}`,
+      });
+      if (added === undefined) notice("Reload Apple Pi to attach to the composer.");
+    } catch (error) {
+      notice(`Couldn’t attach to composer: ${error.message || error}`);
+    }
+  }
+
+  function attachItem(p, data, detail, subject) {
+    return { label: "Attach to composer…", detail, disabled: !valid(p), run: () => attach(p, data, subject) };
+  }
+
+  function pullActions(p, row, data) {
     const items = [];
     if (row) items.push({ label: "Open in desk", run: () => openRow(row, true) });
     else {
@@ -2567,6 +2660,7 @@ ${instruction}`;
         items.push(exploreItem(button.id === "jump" ? "Go to discussion" : button.textContent, button, p));
       }
     }
+    items.push(attachItem(p, data, data?.body ? "PR summary and description" : "PR summary"));
     const blocked = pending.has(key(p)) || !valid(p);
     const local = blocked || !!inactive(snapshot.worker);
     const host = desk.mode !== "demo" && valid(p);
@@ -2605,7 +2699,8 @@ ${instruction}`;
         },
       });
     }
-    items.push(copying("Copy file path", file.path, !!items.length));
+    items.push(attachItem(p, data, file.patch ? "File patch" : "File metadata only", { file }));
+    items.push(copying("Copy file path", file.path, true));
     if (file.previousPath) items.push(copying("Copy previous path", file.previousPath));
     if (file.patch) items.push(copying("Copy patch", file.patch));
     return { label: file.path, items };
@@ -2619,7 +2714,17 @@ ${instruction}`;
     const items = [];
     const location = post.querySelector(".location");
     if (location) items.push(exploreItem("View in diff", location, p));
-    if (comment.body?.trim()) items.push(copying(comment.state ? "Copy review" : "Copy comment", comment.body));
+    const kind = comment.state ? "Review" : reply ? "Reply" : "Comment";
+    items.push(attachItem(p, data, kind, { kind, thread, comment }));
+    if (thread && thread.comments.length > 1) {
+      items.push({
+        label: "Attach thread to composer…",
+        detail: `${thread.comments.length} loaded comments`,
+        disabled: !valid(p),
+        run: () => attach(p, data, { kind: "Thread", thread }),
+      });
+    }
+    if (comment.body?.trim()) items.push(copying(comment.state ? "Copy review" : "Copy comment", comment.body, true));
     if (thread) {
       if (thread.comments.length > 1)
         items.push(copying("Copy thread", thread.comments.map((c) => `@${c.author}: ${c.body}`).join("\n\n")));
@@ -2662,7 +2767,7 @@ ${instruction}`;
       ? fileActions(p, data, surface)
       : surface.matches(".post")
         ? postActions(p, data, surface, reply)
-        : pullActions(p, row);
+        : pullActions(p, row, row ? null : data);
     applePi.menu(event, { ...menu, target });
   }
   $("main").oncontextmenu = context;
