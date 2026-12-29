@@ -1,3 +1,4 @@
+import { switchMachine } from "./machine-switch.tsx";
 import { ReferenceWorkspace } from "./reference-inspection.tsx";
 import { useMobileShell } from "./mobile-shell.ts";
 import { focusDraft, revealReadingComposer } from "./reading-composer.ts";
@@ -89,6 +90,7 @@ import { Panel } from "./panel.tsx";
 import { Rail, LiveCommands } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import {
+  bindNetworkRoutes,
   workspaceHref,
   isAgentId,
   canvasTarget,
@@ -1023,6 +1025,10 @@ function placeTask(place: Place, state: HostState | undefined) {
 }
 function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const { signedIn, state, connected, lastEvent, partials, setSignedIn } = host;
+  useLayoutEffect(() => {
+    if (!networkPeer || networkFrame || pane || !state) return;
+    return bindNetworkRoutes(state);
+  }, [state]);
   const [refusal, setRefusal] = useState<{ message: string; slot: Element | null; budget: string | undefined } | null>(
     null,
   );
@@ -1170,7 +1176,14 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
 
   if (signedIn === false) return <SignedOut />;
   if (missingAgent(state, address, retired))
-    return <p className="empty">This agent is not in the current roster on this machine.</p>;
+    return (
+      <p className="empty">
+        This agent is not in the current roster on {networkPeer}.{" "}
+        <button className="link" onClick={() => go(paths.home, true)}>
+          Open workspace
+        </button>
+      </p>
+    );
 
   const { owner, to } = addressee(place, state, current, task, retired, nucleus.id, reply);
   const view = renderPlace({
@@ -1240,6 +1253,15 @@ function startupHint(signedIn: boolean, issue: StartupIssue | undefined) {
   return issue.retry ? "Your session is saved in this tab." : "Press Enter in the host’s terminal for a new link.";
 }
 
+function ReturnToLocal() {
+  if (!networkPeer || networkFrame) return null;
+  return (
+    <button className="btn" onClick={() => switchMachine(null)}>
+      Switch to Local
+    </button>
+  );
+}
+
 function Startup({
   signedIn,
   issue,
@@ -1265,10 +1287,14 @@ function Startup({
     <main className="startup">
       <Glyph />
       <div role="status">
-        <h1>{title}</h1>
+        <h1>
+          {title}
+          {networkPeer && ` · ${networkPeer}`}
+        </h1>
         {issue && <p>{issue.detail}</p>}
         {hint && <p>{hint}</p>}
       </div>
+      <ReturnToLocal />
       {(issue?.retry || slow) && (
         <button className="btn primary" onClick={retry}>
           Retry

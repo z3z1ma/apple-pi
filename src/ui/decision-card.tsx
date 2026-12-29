@@ -753,7 +753,7 @@ function UpdateCount({ row }: { row: DecisionHistoryRow }) {
 
 // Older requests often put all the context in the title. Keep the exact text,
 // but give only a short opening question headline weight, never the whole paragraph.
-function DecisionTitle({ as: Heading, text, id }: { as: "h1" | "h2" | "h3"; text: string; id?: string }) {
+export function DecisionTitle({ as: Heading, text, id }: { as: "h1" | "h2" | "h3"; text: string; id?: string }) {
   const { prose, question } = titleParts(text);
   return (
     <Heading id={id} data-prose={prose || undefined}>

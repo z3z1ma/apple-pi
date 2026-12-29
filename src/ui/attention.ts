@@ -1,3 +1,4 @@
+import { networkPeer } from "./network-scope.ts";
 import { personalKey, forMe, namedViewer, session } from "./identity.ts";
 // How the page reaches the human: what waits for them, what each agent added since they last looked (kept in this
 // browser, or in workspace preferences on desktop), which agents are quiet, the tab title and icon, and a notification when the
@@ -509,7 +510,8 @@ function icon(waiting: boolean) {
 // The tab title counts what needs the human; the icon carries a saffron dot while anything does.
 export function useTabSignals(count: number) {
   useEffect(() => {
-    document.title = count > 0 ? `(${count}) Apple Pi` : "Apple Pi";
+    const title = networkPeer ? `${networkPeer} · Apple Pi` : "Apple Pi";
+    document.title = count > 0 ? `(${count}) ${title}` : title;
     let link = document.querySelector<HTMLLinkElement>("link[rel=icon]");
     if (!link) {
       link = document.createElement("link");

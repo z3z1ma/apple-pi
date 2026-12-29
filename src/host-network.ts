@@ -3,8 +3,8 @@
 import { canvasRooms } from "./canvas-rooms.ts";
 import { codeRooms } from "./code-rooms.ts";
 import { z } from "zod";
-import type { NetworkDecision, Peer } from "./core/network.ts";
-import type { ElicitationSpec } from "./core/elicitation.ts";
+import type { Peer } from "./core/network.ts";
+import { networkDecisions } from "./network-decisions.ts";
 import { standaloneSend } from "./peer-send.ts";
 import { networkHealth } from "./network-health.ts";
 import { networkScope } from "./network-mail-store.ts";
@@ -43,46 +43,6 @@ function parseEnvelope(request: unknown) {
   if (!input.success) throw new Error("Expected an Apple Pi network request.");
   return input.data;
 }
-const summaries = z.array(
-  z.object({
-    type: z.enum(["consultation", "elicitation"]),
-    id: z.int().positive(),
-    title: z.string(),
-    description: z.string().optional(),
-    questions: z.array(z.string()),
-  }),
-);
-function questions(spec?: ElicitationSpec) {
-  return (spec?.fields ?? []).map((field) =>
-    "options" in field ? `${field.label}: ${field.options.map((option) => option.label).join(" / ")}` : field.label,
-  );
-}
-function pending(store: Store, agent: string): NetworkDecision[] {
-  const forms = store.elicitations
-    .pending()
-    .filter((e) => e.requesterId === agent && !e.dismissed && e.status === "pending");
-  const paired = new Set(forms.map((e) => e.consultationId));
-  const consultations = store.consultations
-    .active()
-    .filter((c) => c.requesterId === agent && !c.dismissed && !c.resolvedAt && !paired.has(c.id));
-  return [
-    ...forms.map(({ id, spec }) => ({
-      type: "elicitation" as const,
-      id,
-      title: spec.title,
-      description: spec.description,
-      questions: questions(spec),
-    })),
-    ...consultations.map(({ id, title, description, elicitation }) => ({
-      type: "consultation" as const,
-      id,
-      title,
-      description,
-      questions: questions(elicitation),
-    })),
-  ];
-}
-
 export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
   const { store, localSend, spawn, deliver, added, changed, insert } = hooks;
   if (!config) {
@@ -117,10 +77,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     routes: mail.routes,
     spawned: mail.subscriber.spawned,
   });
-  function decisions(from: Peer, id: unknown) {
-    if (typeof id !== "string" || !mail.canRead(from, id)) throw new Error("This conversation is not available.");
-    return pending(store, id);
-  }
+  const decisions = networkDecisions(store, networkScope(config, installation), mail, network, changed);
   async function* receive(from: Peer, request: unknown, signal: AbortSignal, binary?: boolean) {
     const { kind, body } = parseEnvelope(request);
     if (kind === "directory-stream") {
@@ -142,7 +99,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
       "code-room": () => rooms.receive(from, body),
       mail: () => mail.receive(from, body),
       spawn: () => remote.receive(from, body),
-      decisions: () => decisions(from, body),
+      decisions: () => decisions.receive(from, body),
     };
     const result = await handlers[kind]();
     const text = JSON.stringify(result);
@@ -155,14 +112,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     mail,
     watches,
     network,
-    async decisions(peer: string, id: string) {
-      let result = "";
-      for await (const chunk of network().request(peer, { kind: "decisions", body: id }, AbortSignal.timeout(10000))) {
-        result += chunk;
-        if (result.length > 4 * 1024 * 1024) throw new Error("Decision summary too large.");
-      }
-      return summaries.parse(JSON.parse(result));
-    },
+    decisions,
     start(api: OwnerRequest) {
       if (link) throw new Error("Network already started.");
       ownerApi = api;

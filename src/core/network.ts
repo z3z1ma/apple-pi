@@ -59,6 +59,13 @@ export interface NetworkDecision {
   title: string;
   description?: string | undefined;
   questions: string[];
+  revision?: number;
+  seq?: number;
+  createdAt?: string;
+  status?: "pending" | "answered" | "cancelled";
+  spec?: import("./elicitation.ts").ElicitationSpec;
+  moreContributions?: true;
+  contributions?: import("./decision-room.ts").DecisionContribution[];
 }
 
 function counters() {

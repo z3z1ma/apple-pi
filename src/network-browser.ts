@@ -7,6 +7,7 @@ import { z } from "zod";
 import { apiTarget } from "./core/app-fetch.ts";
 import { maxCanvasBody } from "./canvas-store.ts";
 import { browserMediaType } from "./browser-contract.ts";
+import { sharedAdvice } from "./core/network-decisions.ts";
 import { liveRequest } from "./core/collaboration.ts";
 import { visibilityModes, type Peer } from "./core/network.ts";
 import { peerIdentity } from "./network-link.ts";
@@ -271,22 +272,35 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
     return connection.canvases.browser(await readJson(request, maxCanvasBody), source);
   if (route === "POST /api/network/code-room")
     return connection.rooms.browser(await readJson(request, 1024 * 1024), source);
+  if (request.method === "POST") return writeRemote(connection, request, route);
+  return readRemote(connection, url, route);
+}
+async function writeRemote(connection: HostNetwork, request: IncomingMessage, route: string) {
   if (route === "POST /api/network/share") {
     const { id, visibility: access, audience } = visibility.parse(await readJson(request, 8192));
     connection.mail.share(id, access, audience);
     return {};
   }
+  if (route === "POST /api/network/decisions") {
+    const { peer, ...advice } = sharedAdvice.extend({ peer: target }).parse(await readJson(request, 1024 * 1024));
+    try {
+      const contribution = await connection.decisions.contribute(connection.mail.routes.host(peer), advice);
+      return { contribution };
+    } catch {
+      return refuse(409, "Advice not confirmed. Refresh this decision or retry the same contribution.");
+    }
+  }
   if (route === "POST /api/network/send") {
     const input = message.parse(await readJson(request, 128 * 1024));
     return connection.mail.post({ ...input, peer: connection.mail.routes.host(input.peer) });
   }
-  return readRemote(connection, url, route);
+  return refuse(404, "Unknown network route.");
 }
 function readRemote(connection: HostNetwork, url: URL, route: string) {
   const peer = connection.mail.routes.host(target.parse(url.searchParams.get("peer")));
   const id = z.uuid().parse(url.searchParams.get("id"));
   if (route === "GET /api/network/orbit") return connection.mail.orbit(peer, id);
-  if (route === "GET /api/network/decisions") return connection.decisions(peer, id);
+  if (route === "GET /api/network/decisions") return connection.decisions.list(peer, id);
   if (route === "GET /api/network/transcript")
     return connection.mail.transcript(peer, id, cursor(url, "after"), cursor(url, "before"));
   return refuse(404, "Unknown network route.");

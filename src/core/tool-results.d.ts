@@ -246,7 +246,8 @@ type SelectReason =
   | { query_error: { path: number[]; message: string } }
   | { timeout: true }
   | { dismissed: true }
-  | { human_interrupt: number };
+  | { human_interrupt: number }
+  | { chat_interrupt: number };
 type StateMatch = { scope: string; key: string } & (
   | { revision: number; value: unknown }
   | { revision?: number; absent: true }

@@ -187,7 +187,7 @@ export async function signIn(restored: () => void) {
             signal,
           });
     if (response.status === 401) return false;
-    if (!response.ok) return { retry: !!token, detail: `The host answered HTTP ${response.status}.` };
+    if (!response.ok) return { retry: !!token, detail: sessionIssue(response.status) };
     await restoreSession(response, code !== null, restored);
     return true;
   } catch (error) {
@@ -199,6 +199,14 @@ export async function signIn(restored: () => void) {
         : "Could not read the session from the host.";
     return { retry: !!token, detail };
   }
+}
+
+function sessionIssue(status: number) {
+  if (networkPeer) {
+    if (status === 503) return "The selected machine is offline. Retry when it reconnects.";
+    if (status === 403) return "Only the owner can open this workspace.";
+  }
+  return `The host answered HTTP ${status}.`;
 }
 
 async function restoreSession(response: Response, launch: boolean, restored: () => void) {
@@ -215,10 +223,20 @@ async function restoreSession(response: Response, launch: boolean, restored: () 
   restored();
 }
 
-export async function request(path: string, init: RequestInit = {}) {
+export function request(path: string, init: RequestInit = {}) {
+  return authenticated(networkPath(path), init);
+}
+
+// Only the machine switcher looks out through the originating browser session.
+// This fixed read is not an alternate transport for workspace actions.
+export function launchDirectory(signal: AbortSignal) {
+  return authenticated("/api/network", { signal });
+}
+
+async function authenticated(path: string, init: RequestInit) {
   const headers = new Headers(init.headers);
   headers.set("authorization", `Bearer ${token}`);
-  const response = await fetch(networkPath(path), { ...init, headers });
+  const response = await fetch(path, { ...init, headers });
   if (response.status === 401) {
     token = null;
     sessionStorage.removeItem(TOKEN);

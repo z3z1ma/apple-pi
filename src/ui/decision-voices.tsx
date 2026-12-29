@@ -25,7 +25,15 @@ type Props = {
   draft?: ElicitationAnswer | undefined;
   onPropose?: ((answer: ElicitationAnswer, source: string) => void) | undefined;
 };
-type ThreadProps = Props & { archive?: boolean };
+type ThreadProps =
+  | (Props & { archive?: false })
+  | {
+      archive: true;
+      record: Pick<Elicitation, "spec" | "answer">;
+      draft?: ElicitationAnswer | undefined;
+      state?: HostState | undefined;
+      onPropose?: never;
+    };
 type EntryProps = ThreadProps & { entry: DecisionContribution };
 
 function Author({ author, state }: { author: DecisionAuthor; state: Props["state"] }) {
@@ -38,7 +46,13 @@ function Author({ author, state }: { author: DecisionAuthor; state: Props["state
       )}
       <bdi>{author.name}</bdi>
       <small>
-        {author.kind === "agent" ? "Agent" : author.id === "solo" ? "Human" : `Human · person:${author.id}`}
+        {author.kind === "agent"
+          ? "Agent"
+          : author.id.startsWith("network:")
+            ? "Chat participant"
+            : author.id === "solo"
+              ? "Human"
+              : `Human · person:${author.id}`}
       </small>
     </span>
   );
@@ -250,7 +264,7 @@ function Compare({
     </>
   );
 }
-function Perspectives(props: ThreadProps & { items: DecisionContribution[] }) {
+export function Perspectives(props: ThreadProps & { items: DecisionContribution[] }) {
   const { record, items } = props;
   const [chosen, setChosen] = useState("");
   const [showRefs, toggleRefs] = useState(false);

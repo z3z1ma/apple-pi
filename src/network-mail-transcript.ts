@@ -128,7 +128,7 @@ function publicDelivery(entry: Extract<SessionEntry, { type: "custom_message" }>
   // include even non-image attachments' local paths and retrieval metadata.
   const first = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : undefined;
   if (!first) return;
-  const sender = (entry.details as { sender?: unknown } | undefined)?.sender;
+  const { sender, networkOwner } = (entry.details as { sender?: unknown; networkOwner?: unknown } | undefined) ?? {};
   return {
     id: entry.id,
     timestamp: entry.timestamp,
@@ -137,7 +137,9 @@ function publicDelivery(entry: Extract<SessionEntry, { type: "custom_message" }>
     customType,
     content: first,
     display: true,
-    ...(typeof sender === "string" ? { details: { sender } } : {}),
+    ...(typeof sender === "string"
+      ? { details: { sender, ...(typeof networkOwner === "string" && { networkOwner }) } }
+      : {}),
   };
 }
 

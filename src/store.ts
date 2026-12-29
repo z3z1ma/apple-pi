@@ -197,6 +197,7 @@ export interface Delivery extends MailPeople {
   is_request: number;
   responder: string | null;
   network_sender?: string | null;
+  chat_owner?: string | null;
   network_answers?: string | null;
   reason: Audience["reason"];
   wake: number;
@@ -2288,9 +2289,9 @@ export function openStore(path: string, writer?: DatabaseSync) {
     pendingDeliveries: (trajectoryId: string) =>
       db
         .prepare(
-          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, i.sender AS network_sender, i.answers AS network_answers, s.name AS sender, m.is_request, coalesce(r.name, 'person:' || p.responder_person_id) AS responder, d.reason, d.wake, p.person_id, p.person_name, p.responder_person_id
+          `SELECT m.id, m.kind, m.body, m.refs, m.attachments, m.command_id, c.pgid AS pid, m.task_id, m.answers, i.sender AS network_sender, chat.owner AS chat_owner, i.answers AS network_answers, s.name AS sender, m.is_request, coalesce(r.name, 'person:' || p.responder_person_id) AS responder, d.reason, d.wake, p.person_id, p.person_name, p.responder_person_id
            FROM deliveries d JOIN messages m ON m.id = d.message_id LEFT JOIN message_people p ON p.message_id=m.id LEFT JOIN commands c ON c.id = m.command_id
-           LEFT JOIN network_attribution i ON i.message_id=m.id
+           LEFT JOIN network_attribution i ON i.message_id=m.id LEFT JOIN network_chat chat ON chat.message_id=m.id
            LEFT JOIN trajectories s ON s.id = m.sender_id LEFT JOIN trajectories r ON r.id = m.responder_id
            WHERE d.trajectory_id = ? AND d.entry_id IS NULL ORDER BY m.id`,
         )

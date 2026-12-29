@@ -107,7 +107,9 @@ export function checkMailAudience(actor: Trajectory | null, targets: string[], d
   for (const target of targets) {
     const address = bareName(target);
     if (isHumanName(address) || address.startsWith("person:"))
-      throw new Error('Use elicit({title:"…"}) for a human answer or elicit({notice:"…"}) for a one-way update.');
+      throw new Error(
+        "Nothing sent. Reply to people in this chat with ordinary assistant text. Only readers see it. Use elicit for a local human decision or notice, not a chat reply.",
+      );
   }
 }
 

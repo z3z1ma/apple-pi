@@ -1,3 +1,6 @@
+import { MachineSwitch } from "./machine-switch.tsx";
+import { networkPeer } from "./network-scope.ts";
+import { networkFrame } from "./pane.ts";
 import { session } from "./identity.ts";
 import { Presence } from "./presence.tsx";
 // Host chrome: the top bar, confirmations, the lost-connection banner and the signed-out screen. Nothing an agent
@@ -313,6 +316,36 @@ function CapacityDial({
 
 const hostControlDisabled = (live: boolean) => !live || session()?.person.role === "member";
 
+function MachineButton({
+  host,
+  live,
+  working,
+  selectable,
+}: {
+  host: HostState["host"];
+  live: boolean;
+  working: boolean;
+  selectable: boolean;
+}) {
+  const label = networkPeer ? `Remote · ${networkPeer}` : "Local";
+  return (
+    <button
+      className={`cell host-plate${live ? "" : " down"}`}
+      popoverTarget="host-facts"
+      title={`${label} · ${host.hostname}`}
+      aria-label={`${selectable ? "Switch machine · " : ""}${label} · Host ${host.hostname}, ${live ? "live" : "no answer"}`}
+    >
+      <i className={`live-dot${live && working ? " working" : ""}`} />
+      <b className="hn">{live ? label : `${label} · Offline`}</b>
+      {selectable && (
+        <svg className="switch-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
 function HostPlate({
   state,
   live,
@@ -328,18 +361,18 @@ function HostPlate({
 }) {
   const now = useNow();
   const { host } = state;
+  const selectable = !networkFrame && !!(state.network || networkPeer);
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        className={`cell host-plate${live ? "" : " down"}`}
-        popoverTarget="host-facts"
-        title={host.hostname}
-        aria-label={`Host ${host.hostname}, ${live ? "live" : "no answer"}`}
+      <MachineButton host={host} live={live} working={working} selectable={selectable} />
+      <div
+        popover="auto"
+        id="host-facts"
+        className="host-facts"
+        onBeforeToggle={(event) => setOpen(event.newState === "open")}
       >
-        <i className={`live-dot${live && working ? " working" : ""}`} />
-        <b className="hn">{live ? "Local" : "Offline"}</b>
-      </button>
-      <div popover="auto" id="host-facts" className="host-facts">
+        {selectable && open && <MachineSwitch live={live} hostname={host.hostname} />}
         <dl>
           <dt>name</dt>
           <dd>{host.hostname}</dd>
@@ -399,7 +432,7 @@ function HostPlate({
             Light or dark
           </button>
         </div>
-        <div className="row">
+        <div className="host-stop">
           <button
             className="btn stop open-stop-host"
             disabled={hostControlDisabled(live)}
@@ -419,12 +452,12 @@ function StopAll({ state, lost }: { state: HostState; lost: boolean }) {
       <button
         className="btn stop"
         disabled={lost}
-        aria-label={state.network ? `Stop all on ${state.host.hostname}` : "Stop all"}
+        aria-label={state.network ? `Stop all on ${networkPeer ?? state.host.hostname}` : "Stop all"}
         data-tip={`All directories on ${state.host.hostname} · ${stopsAll(state)}`}
         onClick={() => api.stopAll()}
       >
         <span>Stop all</span>
-        {state.network && <span className="stop-site">{state.host.hostname}</span>}
+        {state.network && <span className="stop-site">{networkPeer ?? state.host.hostname}</span>}
       </button>
     </span>
   );
@@ -570,7 +603,8 @@ function WorkspaceActions({ state, connected }: { state: HostState; connected: b
                 <rect x="1" y="2" width="14" height="10" rx="1.5" />
                 <path d="M5 14h6M8 12v2M3 7h2l2-3 2 6 2-3h2" />
               </svg>
-              Host &amp; usage <span>{connected ? state.host.hostname : "Offline"}</span>
+              {state.network && !networkFrame ? "Switch machine" : "Host & usage"}{" "}
+              <span>{networkPeer ?? (connected ? state.host.hostname : "Offline")}</span>
             </button>
             <button
               className="quick-settings"
@@ -781,7 +815,7 @@ export function LostBanner({ state, lastEvent, lost }: { state: HostState; lastE
             <path d="M2 2l12 12M5 5.5A4 4 0 0 0 8 13M11 10.5A4 4 0 0 0 8 3" />
           </svg>
           <span>
-            <b>Disconnected from {state.host.hostname}</b> · Retrying automatically
+            <b>Disconnected from {networkPeer ?? state.host.hostname}</b> · Retrying automatically
           </span>
           <span className="last-event">
             Last update <Last at={lastEvent} />

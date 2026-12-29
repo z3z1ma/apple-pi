@@ -8,33 +8,16 @@
 }
 .remote-thread .record-toolbar,
 .remote-thread > p,
-.remote-shared,
-.remote-decisions {
+.remote-shared {
   color: var(--fg-2);
   font: 400 var(--sans-s)/1.5 var(--f-sans);
 }
 .remote-thread .record-toolbar strong {
   color: var(--fg);
 }
-.remote-thread > p,
-.remote-decisions {
+.remote-thread > p {
   padding: var(--s2) var(--s5);
   border-block: 1px solid var(--line);
-}
-.remote-decisions {
-  max-height: 27%;
-  flex: none;
-  overflow: auto;
-}
-.remote-decisions section {
-  margin-block: var(--s3);
-  color: var(--fg);
-}
-.remote-decisions section > * {
-  margin-block-start: var(--s1);
-}
-.remote-decisions ul {
-  padding-inline-start: var(--s5);
 }
 .remote-thread > [role="alert"] {
   color: var(--fail);
@@ -80,8 +63,7 @@
 .remote-thread .composer > p[role="alert"] {
   color: var(--fail);
 }
-.remote-thread .remote-tool summary,
-.remote-thread .remote-decisions summary {
+.remote-thread .remote-tool summary {
   cursor: pointer;
   color: var(--fg);
 }
@@ -137,8 +119,7 @@
     grid-column: 1 / -1;
   }
   .remote-thread .record-toolbar,
-  .remote-thread > p,
-  .remote-decisions {
+  .remote-thread > p {
     padding-inline: var(--s3);
   }
 }
@@ -247,13 +228,20 @@
 .remote-find-scope .btn {
   flex: none;
 }
-.remote-decisions summary span {
-  color: var(--fg-2);
-  margin-inline-start: var(--s2);
+.remote-thread .record-toolbar select {
+  width: min(100%, 9rem);
+  font: inherit;
 }
-.remote-decisions section {
-  padding-inline-start: var(--s3);
-  border-inline-start: 2px solid var(--line-2);
+.remote-thread .collaborative-decision {
+  margin-block: var(--s2);
+  scroll-margin-block: var(--s2);
+}
+.remote-thread .decision-card-body {
+  border: 0;
+  padding-top: 0;
+}
+.remote-thread .elicit-form .act .elicit-help {
+  flex: 1 1 14rem;
 }
 .remote-thread .remote-text,
 .remote-thread .said .md > :is(p, ul, ol) {

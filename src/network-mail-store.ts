@@ -30,6 +30,11 @@ ${accessSchema}
 CREATE TABLE IF NOT EXISTS network_attribution (
   message_id INTEGER PRIMARY KEY REFERENCES messages(id), sender TEXT NOT NULL, answers TEXT
 );
+-- Only a human speaking in a readable, writable chat can interrupt a wait.
+-- A separate fact leaves older mail and message-only contacts unambiguous.
+CREATE TABLE IF NOT EXISTS network_chat (
+  message_id INTEGER PRIMARY KEY REFERENCES network_attribution(message_id), owner TEXT NOT NULL
+);
 -- Reserve an immutable destination and message ID BEFORE attempting a request.
 -- No message body, bearer credential or remote transcript is replicated here.
 CREATE TABLE IF NOT EXISTS network_outbox (
@@ -89,8 +94,9 @@ function directorySource(owned: boolean) {
 export function networkMailStore(db: DatabaseSync) {
   let activeScope: string | undefined;
   return {
-    networkAttribute(message: number, sender: string, answers?: string) {
+    networkAttribute(message: number, sender: string, answers?: string, chatOwner?: string) {
       db.prepare("INSERT INTO network_attribution VALUES (?,?,?)").run(message, sender, answers ?? null);
+      if (chatOwner) db.prepare("INSERT INTO network_chat VALUES (?,?)").run(message, chatOwner);
     },
     network: {
       delivery: deliveryStore(db),

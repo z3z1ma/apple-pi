@@ -1097,13 +1097,23 @@ function deliveryHeading(value: string, details: DeliveryDetails | undefined) {
 }
 
 // Never resolve another host's text as local views, files, URLs or workspace references.
-function NetworkDelivery({ sender, value }: { sender: string; value: string }) {
+function NetworkDelivery({
+  sender,
+  value,
+  details,
+}: {
+  sender: string;
+  value: string;
+  details: DeliveryDetails | undefined;
+}) {
   const { head, rest } = deliveryHeading(value, undefined);
   return (
     <>
       <p className="author delivery">
         <span className="by">
-          <b>{sender}</b>
+          <b title={sender}>
+            <bdi>{details?.networkOwner ?? sender}</bdi>
+          </b>
         </span>
         <span>Network · {sender.endsWith("/human") ? "Collaborator" : "Agent"}</span>
       </p>
@@ -1137,7 +1147,7 @@ function Delivery({
   if (sender)
     return (
       <>
-        <NetworkDelivery sender={sender} value={value} />
+        <NetworkDelivery sender={sender} details={details} value={value} />
         <NetworkEvidence details={details} />
       </>
     );

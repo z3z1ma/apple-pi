@@ -1,4 +1,5 @@
 import { maxReferenceLength } from "./core/revision.ts";
+import { consultationLink } from "./decision-history.ts";
 import { checkDecisionRefs } from "./revision-guards.ts";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { Value } from "typebox/value";
@@ -46,6 +47,11 @@ export function installDecisionRoom(db: DatabaseSync) {
       FOREIGN KEY(decision_id,revision) REFERENCES decision_revisions(decision_id,revision)
     );
     CREATE INDEX IF NOT EXISTS decision_contributions_by_room ON decision_contributions(decision_id,id);
+    -- A durable retry receipt also marks which advice was published to this network.
+    CREATE TABLE IF NOT EXISTS network_decision_advice (
+      scope TEXT NOT NULL, peer TEXT NOT NULL, retry_key TEXT NOT NULL, digest TEXT NOT NULL,
+      contribution INTEGER NOT NULL UNIQUE REFERENCES decision_contributions(id), PRIMARY KEY(scope,peer,retry_key)
+    );
     CREATE TABLE IF NOT EXISTS decision_invitations (
       id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, revision INTEGER NOT NULL,
       created_at TEXT NOT NULL, author TEXT NOT NULL CHECK(json_valid(author)), body TEXT NOT NULL,
@@ -119,11 +125,62 @@ export function decisionRoomStore(db: DatabaseSync, transaction: <T>(work: () =>
     if (!row) throw new Error(`No decision ${id}.`);
     if (row.status !== "pending") throw new Error(`Decision ${id} is already ${row.status}.`);
     checkDecisionRevision(row.revision, revision);
-    if (db.prepare("SELECT 1 FROM consultations WHERE json_extract(record,'$.elicitationId')=?").get(id))
+    if (
+      db
+        .prepare(`SELECT 1 FROM consultations c JOIN elicitations e ON ${consultationLink("e.id")} WHERE e.id=?`)
+        .get(id)
+    )
       throw new Error("Cannot change a legacy consultation form.");
     return row;
   }
   return {
+    // Never project local advice, invitations, owner feedback or a final answer into a shared chat.
+    // A settled question stays visible only if this revision already had public participation.
+    *shared(scope: string, agent: string) {
+      // Sort only narrow keys. The caller can stop at its wire budget before loading further specs.
+      const get = db.prepare("SELECT spec,status,revision,created_at,source_seq FROM elicitations WHERE id=?");
+      const rows = db
+        .prepare(`SELECT e.id FROM elicitations e WHERE requester_id=?
+          AND NOT EXISTS (SELECT 1 FROM consultations c WHERE ${consultationLink("e.id")})
+          AND (status='pending' OR EXISTS (SELECT 1 FROM decision_contributions c
+            JOIN network_decision_advice n ON n.contribution=c.id
+            WHERE c.decision_id=e.id AND c.revision=e.revision AND n.scope=?))
+        ORDER BY (status='pending') DESC,e.id DESC LIMIT 1024`)
+        .iterate(agent, scope);
+      for (const { id } of rows) {
+        const r = get.get(id!)!;
+        yield {
+          id: Number(id),
+          spec: JSON.parse(String(r.spec)) as ElicitationSpec,
+          status: r.status as "pending" | "answered" | "cancelled",
+          revision: Number(r.revision),
+          createdAt: String(r.created_at),
+          seq: r.source_seq as number | null,
+        };
+      }
+    },
+    *sharedContributions(scope: string, id: number, revision: number) {
+      const rows = db
+        .prepare(`SELECT c.* FROM decision_contributions c JOIN network_decision_advice n ON n.contribution=c.id
+        WHERE c.decision_id=? AND c.revision=? AND n.scope=? ORDER BY c.id DESC LIMIT 101`)
+        .iterate(id, revision, scope);
+      for (const row of rows) yield contribution(row);
+    },
+    publish(scope: string, peer: string, key: string, digest: string, write: () => DecisionContribution) {
+      return transaction(() => {
+        const prior = db
+          .prepare(`SELECT c.*,n.digest FROM network_decision_advice n JOIN decision_contributions c ON n.contribution=c.id
+          WHERE n.scope=? AND n.peer=? AND n.retry_key=?`)
+          .get(scope, peer, key);
+        if (prior) {
+          if (prior.digest !== digest) throw new Error("This key was used with different advice.");
+          return contribution(prior);
+        }
+        const entry = write();
+        db.prepare("INSERT INTO network_decision_advice VALUES(?,?,?,?,?)").run(scope, peer, key, digest, entry.id);
+        return entry;
+      });
+    },
     get(id: number): DecisionRoom {
       const revisions = db.prepare("SELECT * FROM decision_revisions WHERE decision_id=? ORDER BY revision").all(id);
       if (!revisions.length) throw new Error(`No decision ${id}.`);

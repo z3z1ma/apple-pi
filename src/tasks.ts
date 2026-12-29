@@ -75,6 +75,7 @@ export const deliveryDetails = (message: Delivery) => ({
   messageId: message.id,
   ...(message.network_sender && message.refs ? { networkRefs: JSON.parse(message.refs) as string[] } : {}),
   sender: message.network_sender ?? message.sender,
+  ...(message.chat_owner && { networkOwner: message.chat_owner }),
   ...(message.person_id ? { person_id: message.person_id, person_name: message.person_name } : {}),
   ...(message.responder_person_id ? { responder_person_id: message.responder_person_id } : {}),
   kind: message.kind,
@@ -570,7 +571,7 @@ export function createTasks({
   const sendOperation = defineOperation({
     name: "send",
     description:
-      "Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers and direct human messages wake by default. Agents may address only peers; use `elicit` for human questions or notices. `task` files it on a task; `broadcast` also delivers it passively to participants at their next inference unless explicitly waking them. " +
+      "Record a message in recipients’ mailboxes. Ordinary peer information is passive by default; use `wake:true` for an actionable handoff or urgent correction. `quiet:true` explicitly queues; `quiet:false` explicitly wakes. Requests, answers and direct human messages wake by default. Agents may address only other agents; reply to humans directly in chat. `task` files it on a task; `broadcast` also delivers it passively to participants at their next inference unless explicitly waking them. " +
       "`request` names the one agent whose response it needs. `answers` marks the request with that message ID answered; only its responder can answer, and with no `to` or `task` the answer goes to the request's sender. " +
       "`attachments` includes uploaded files or images by ID. `refs` attaches exact references alongside the text; they are recorded as citations and delivered to recipients. A repeated `id` records nothing new. The result names who gets it and who wakes." +
       decisionMailHelp,

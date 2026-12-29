@@ -46,7 +46,7 @@ const enc = encodeURIComponent;
 // frame retries that navigation when its roster catches up.
 let roster: HostState | undefined;
 let mirror: ((path: string, replace: boolean) => void) | undefined;
-export function bindNetworkRoutes(state: HostState, visit: NonNullable<typeof mirror>) {
+export function bindNetworkRoutes(state: HostState, visit?: NonNullable<typeof mirror>) {
   roster = state;
   mirror = visit;
   return () => {

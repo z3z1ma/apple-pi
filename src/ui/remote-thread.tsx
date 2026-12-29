@@ -1,4 +1,4 @@
-import { memo, useContext, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, memo, useContext, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { InertProse } from "./inert-prose.tsx";
 import type { NetworkAgent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
 import type { RemoteEntry } from "./network-api.ts";
@@ -12,7 +12,8 @@ import { Icon } from "./nucleus/controls.tsx";
 import { LiveChat } from "./live-chat.tsx";
 import { RemoteCompose } from "./remote-compose.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
-import { useSharedRecord } from "./remote-transcript.ts";
+import { RemoteDecision } from "./remote-decision.tsx";
+import { useDecisions, useSharedRecord } from "./remote-transcript.ts";
 import { Afterglow } from "./nucleus/afterglow.tsx";
 import { Live, When } from "./time.tsx";
 import "./remote-thread.css";
@@ -82,6 +83,17 @@ function Tool({ label, text }: { label: string; text: string }) {
   );
 }
 
+function Participant({ sender, owner }: { sender: string; owner: string | undefined }) {
+  return (
+    <>
+      <HumanMark size="xs" />
+      <b title={sender}>
+        <bdi>{owner ?? sender}</bdi> · Collaborator
+      </b>
+    </>
+  );
+}
+
 function Author({ stored, address, name }: { stored: RemoteEntry; address: string; name: string }) {
   if (stored.entry.type === "message")
     return (
@@ -91,13 +103,16 @@ function Author({ stored, address, name }: { stored: RemoteEntry; address: strin
       </>
     );
   if (stored.source === "note") return <b>Host</b>;
-  const details = stored.entry.type === "custom_message" ? stored.entry.details : undefined;
-  if (stored.source === "peer")
+  const details = stored.entry.details;
+  if (stored.source === "peer") {
+    if (details?.sender?.endsWith("/human"))
+      return <Participant sender={details.sender} owner={details.networkOwner} />;
     return (
       <b>
-        {details?.sender?.endsWith("/human") ? "Collaborator" : "Peer"} · <bdi>{details?.sender ?? "Message"}</bdi>
+        Peer · <bdi>{details?.sender ?? "Message"}</bdi>
       </b>
     );
+  }
   return (
     <>
       <HumanMark size="xs" />
@@ -149,7 +164,7 @@ function Content({ stored, address, name }: { stored: RemoteEntry; address: stri
   );
 }
 
-const Entry = memo(function Entry(props: { stored: RemoteEntry; address: string; name: string }) {
+const Entry = memo(function Entry(props: { stored: RemoteEntry; address: string; name: string; children?: ReactNode }) {
   const { seq, entry } = props.stored;
   return (
     <article
@@ -164,6 +179,7 @@ const Entry = memo(function Entry(props: { stored: RemoteEntry; address: string;
       </div>
       <div className="bd">
         <Content {...props} />
+        {props.children}
       </div>
     </article>
   );
@@ -231,26 +247,65 @@ function useReading(log: ReturnType<typeof useSharedRecord>) {
     return () => observer.disconnect();
   }, [following]);
   const count = away === undefined ? 0 : log.entries?.filter(({ seq }) => seq > away).length;
-  return { viewport, content, following, pause, resume, edge, count };
+  const arrivals = !following && (
+    <button
+      className="arrivals"
+      onClick={() => {
+        viewport.current?.focus({ preventScroll: true });
+        resume();
+      }}
+    >
+      {count ? `${count} new` : "Latest"} ↓
+    </button>
+  );
+  return { viewport, content, following, pause, resume, edge, arrivals };
 }
 
-function Log({
+function useInlineDecisions({
   log,
-  address,
-  name,
-  mood,
+  target,
+  self,
 }: {
-  mood: "running" | "idle";
   log: ReturnType<typeof useSharedRecord>;
-  address: string;
-  name: string;
+  target: Target;
+  self: string;
 }) {
-  const { viewport, content, following, pause, resume, edge, count } = useReading(log);
+  const { agent, host } = target;
+  const to = { peer: host.id, id: agent.id };
+  const { cards, failed } = useDecisions(to, log.revision);
+  const groups = new Map<number | undefined, ReactNode[]>();
+  if (!log.entries) return { groups, failed, cards: [] };
+  const rows = new Set(log.entries.map((row) => row.seq));
+  for (const item of cards) {
+    const anchor = item.seq !== undefined && rows.has(item.seq) ? item.seq : undefined;
+    const group = groups.get(anchor) ?? [];
+    group.push(
+      <RemoteDecision
+        key={`${item.type}:${item.id}`}
+        item={item}
+        scope={self}
+        to={to}
+        writable={agent.visibility === "write"}
+        refresh={log.refresh}
+      />,
+    );
+    groups.set(anchor, group);
+  }
+  return { groups, failed, cards };
+}
+
+function Log({ log, target, self }: { log: ReturnType<typeof useSharedRecord>; target: Target; self: string }) {
+  const { agent, address } = target;
+  const mood = agent.state === "running" ? "running" : "idle";
+  const { groups, failed, cards } = useInlineDecisions({ log, target, self });
+  const { viewport, content, following, pause, resume, edge, arrivals } = useReading(log);
   return (
     <>
       <TranscriptControls
         viewport={viewport}
         entries={log.entries}
+        decisions={cards}
+        failed={failed}
         pause={pause}
         resume={resume}
         more={log.more}
@@ -268,8 +323,11 @@ function Log({
           onScroll={({ currentTarget: el }) =>
             el.scrollHeight - el.scrollTop - el.clientHeight < 8 ? resume() : pause()
           }
+          onFocusCapture={(event) => {
+            if ((event.target as HTMLElement).closest(".collaborative-decision")) pause();
+          }}
           onClickCapture={(event) => {
-            if ((event.target as HTMLElement).closest("summary")) pause();
+            if ((event.target as HTMLElement).closest("summary, .collaborative-decision")) pause();
           }}
           onKeyDown={(event) => {
             if (event.key === "End" && event.target === event.currentTarget) resume();
@@ -285,27 +343,20 @@ function Log({
                 {log.loading && "Loading earlier entries…"}
               </div>
             )}
-            {log.empty && (
+            {log.empty && !cards.length && (
               <p className="empty" role="status">
                 {log.entries ? "No shared entries yet." : "Loading transcript…"}
               </p>
             )}
             {log.entries?.map((stored) => (
-              <Entry key={stored.seq} stored={stored} name={name} address={address} />
+              <Entry key={stored.seq} stored={stored} name={agent.name} address={address}>
+                {groups.get(stored.seq)}
+              </Entry>
             ))}
+            {groups.get(undefined)}
           </div>
         </div>
-        {!following && (
-          <button
-            className="arrivals"
-            onClick={() => {
-              viewport.current?.focus({ preventScroll: true });
-              resume();
-            }}
-          >
-            {count ? `${count} new` : "Latest"} ↓
-          </button>
-        )}
+        {arrivals}
       </div>
     </>
   );
@@ -347,9 +398,7 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
       {isOrbit ? (
         <OrbitBody log={log} host={host} />
       ) : (
-        (log.authorized || !log.error) && (
-          <Log log={log} mood={agent.state === "running" ? "running" : "idle"} address={address} name={agent.name} />
-        )
+        (log.authorized || !log.error) && <Log log={log} target={target} self={self} />
       )}
       {log.authorized && (
         <LiveChat orbit={isOrbit} key={agent.visibility} peer={host} name={agent.name} id={agent.id} refresh={reload} />
@@ -361,7 +410,6 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
           self={self}
           writable={log.canCompose && agent.visibility === "write"}
           refresh={reload}
-          revision={isOrbit ? null : log.revision}
         />
       )}
     </section>
@@ -417,7 +465,6 @@ export function RemoteThread({ address }: { address: string }) {
           self={scope}
           writable
           refresh={refresh}
-          revision={null}
         />
       </section>
     );

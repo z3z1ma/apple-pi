@@ -22,7 +22,12 @@ import { focusQuestion } from "./decision-outline.tsx";
 import "./elicitation.css";
 
 type Value = string | string[] | number | boolean;
-type FieldProps = { field: ElicitationField; value: Value | undefined; set: (value: Value | undefined) => void };
+type FieldProps = {
+  suggestion?: boolean | undefined;
+  field: ElicitationField;
+  value: Value | undefined;
+  set: (value: Value | undefined) => void;
+};
 
 type ChoiceField = Extract<ElicitationField, { kind: "choice" | "multi_choice" }>;
 type ChoiceControlProps = Omit<FieldProps, "field"> & { field: ChoiceField };
@@ -336,7 +341,7 @@ function NumberEditor({
   );
 }
 
-function Scalar({ field, value, set }: FieldProps) {
+function Scalar({ field, value, set, suggestion }: FieldProps) {
   const required = field.required !== false;
   switch (field.kind) {
     case "text":
@@ -346,7 +351,7 @@ function Scalar({ field, value, set }: FieldProps) {
           required={required}
           maxLength={12000}
           rows={3}
-          placeholder="Write your answer…"
+          placeholder={suggestion ? "Suggest a value…" : "Write your answer…"}
           value={typeof value === "string" ? value : ""}
           onChange={(event) => set(event.target.value || undefined)}
         />
@@ -595,20 +600,36 @@ function fieldNote(notes: Record<string, string>, id: string) {
   return Object.hasOwn(notes, id) ? notes[id]! : "";
 }
 
+// Advice may omit even required questions. Keep the actual constraints on supplied values.
+function suggestionField(field: ElicitationField): ElicitationField {
+  return { ...field, required: false, ...(field.kind === "multi_choice" && { min: choiceLimits(field).min }) };
+}
+type SuggestionForm = Pick<FormState, "draft" | "set" | "disabled"> & { authority: false };
+export function SuggestionFields({ spec, form }: { spec: Elicitation["spec"]; form: SuggestionForm }) {
+  const editors = useEditorIssues();
+  return (
+    <EditorIssues.Provider value={editors}>
+      <ElicitationFields spec={spec} form={form} compact partial />
+    </EditorIssues.Provider>
+  );
+}
+
 function ElicitationFields({
   spec,
   form,
   consultation,
   state,
   compact,
+  partial,
 }: {
   spec: Elicitation["spec"];
-  form: FormState;
+  form: FormState | SuggestionForm;
+  partial?: boolean;
   consultation?: Consultation | undefined;
   state?: HostState | undefined;
   compact?: boolean | undefined;
 }) {
-  const { draft, disabled, set, update } = form;
+  const { draft, disabled, set } = form;
   return (
     <div className="elicit-fields">
       {spec.fields.map((field, index) => (
@@ -622,7 +643,7 @@ function ElicitationFields({
                 <FieldFeedback
                   field={field}
                   value={fieldNote(draft.feedback, field.id)}
-                  set={(text) => update({ feedback: { ...draft.feedback, [field.id]: text } })}
+                  set={(text) => form.update({ feedback: { ...draft.feedback, [field.id]: text } })}
                 />
               </fieldset>
             )
@@ -634,7 +655,8 @@ function ElicitationFields({
           compact={compact}
         >
           <FieldControls
-            field={field}
+            suggestion={partial}
+            field={partial ? suggestionField(field) : field}
             value={Object.hasOwn(draft.answer, field.id) ? draft.answer[field.id] : undefined}
             set={(value) => set(field.id, value)}
             disabled={disabled}

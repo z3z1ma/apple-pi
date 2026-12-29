@@ -1,3 +1,5 @@
+import { parseDecisions, parseContribution } from "../core/network-decisions.ts";
+import type { ElicitationAnswer } from "../core/elicitation.ts";
 import { parseOrbit } from "../core/network-orbit.ts";
 import { z } from "zod";
 import type { Audience, NetworkDecision, Visibility } from "../core/network.ts";
@@ -64,7 +66,7 @@ const row = z.object({
       type: z.literal("custom_message"),
       timestamp: stamp,
       content: z.string(),
-      details: z.object({ sender: z.string().optional() }).optional(),
+      details: z.object({ sender: z.string().optional(), networkOwner: z.string().optional() }).optional(),
     }),
     z.object({
       type: z.literal("message"),
@@ -105,16 +107,21 @@ export async function transcript(to: Destination, signal: AbortSignal, page: { b
   return parsed.data;
 }
 
-const decision = z.object({
-  type: z.enum(["elicitation", "consultation"]),
-  id: z.int().positive(),
-  title: z.string(),
-  description: z.string().optional(),
-  questions: z.array(z.string()).max(100),
-});
 export async function decisions(to: Destination, signal: AbortSignal): Promise<NetworkDecision[]> {
-  const result = await network(`decisions?${new URLSearchParams(to)}`, { signal });
-  const parsed = z.array(decision).max(1024).safeParse(result);
-  if (!parsed.success) throw new Error("Unexpected decision format.");
-  return parsed.data;
+  return parseDecisions(await network(`decisions?${new URLSearchParams(to)}`, { signal }));
+}
+
+export async function contribute(
+  to: Destination,
+  advice: { decision: number; revision: number; key: string; body: string; answer?: ElicitationAnswer },
+) {
+  const result = await change<{ contribution: unknown }>("decisions", { ...to, ...advice });
+  const entry = parseContribution(result.contribution);
+  if (
+    entry.revision !== advice.revision ||
+    entry.body !== advice.body ||
+    JSON.stringify(entry.answer) !== JSON.stringify(advice.answer)
+  )
+    throw new Error("Unexpected contribution receipt.");
+  return entry;
 }

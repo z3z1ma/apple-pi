@@ -299,7 +299,7 @@ function selectSummaries(db: DatabaseSync, waits: Wait[], names: Map<string, str
 
 type SelectDelivery = Pick<
   Delivery,
-  "id" | "kind" | "command_id" | "task_id" | "answers" | "network_sender" | "network_answers"
+  "id" | "kind" | "command_id" | "task_id" | "answers" | "network_sender" | "network_answers" | "chat_owner"
 > & {
   sender_id: string | null;
 };
@@ -308,8 +308,9 @@ export function selectStore(db: DatabaseSync) {
   // Rechecked for each wait on every state change. Match stable sender IDs in one pass;
   // leave bodies, attachments and display names for the actual delivery boundary.
   const mail = db.prepare(`SELECT m.id,m.kind,m.command_id,m.task_id,m.answers,m.sender_id,
-    i.sender AS network_sender,i.answers AS network_answers
+    i.sender AS network_sender,i.answers AS network_answers,chat.owner AS chat_owner
     FROM deliveries d JOIN messages m ON m.id=d.message_id LEFT JOIN network_attribution i ON i.message_id=m.id
+    LEFT JOIN network_chat chat ON d.wake AND chat.message_id=m.id
     WHERE d.trajectory_id=? AND d.entry_id IS NULL AND ${addressedDelivery} ORDER BY m.id`);
   const waking = `SELECT message_id FROM deliveries WHERE trajectory_id=? AND entry_id IS NULL AND wake`;
   const hasWake = db.prepare(waking);
@@ -815,6 +816,8 @@ function selectReason(store: Store, wait: Wait, now = Date.now()): SelectReason 
     (m) => (m.kind === "message" && m.sender_id === null) || m.network_sender?.startsWith("person:"),
   );
   if (human) return { human_interrupt: human.id };
+  const chat = messages.find((m) => m.chat_owner);
+  if (chat) return { chat_interrupt: chat.id };
   const events = JSON.parse(wait.events) as Event[];
   const context: MatchContext = {
     afterRead: standaloneQuery(wait, events),

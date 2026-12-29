@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } f
 import { ChatFullscreen } from "./chat-focus-controls.tsx";
 import { Kbd, KEYS, typing } from "./keys.tsx";
 import { mainCovered } from "./route.ts";
+import type { NetworkDecision } from "../core/network.ts";
 import type { RemoteEntry } from "./network-api.ts";
 
 type Viewport = RefObject<HTMLDivElement | null>;
@@ -129,9 +130,42 @@ function useMatches(viewport: Viewport, entries: RemoteEntry[] | undefined, quer
   return { count: rows.size, i, step, seq: chosen?.dataset.seq };
 }
 
+function DecisionJump({ items, viewport, pause }: { items: NetworkDecision[]; viewport: Viewport; pause: () => void }) {
+  const pending = items.filter((i) => !i.status || i.status === "pending");
+  function jump(key: string) {
+    const card = viewport.current?.querySelector<HTMLElement>(`[data-shared-decision="${key}"]`);
+    if (!card) return;
+    pause();
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "start" });
+  }
+  const key = (item: NetworkDecision) => `${item.type}:${item.id}`;
+  if (!pending.length) return null;
+  if (pending.length === 1)
+    return (
+      <button type="button" className="btn small" onClick={() => jump(key(pending[0]!))}>
+        1 open decision
+      </button>
+    );
+  return (
+    <select aria-label="Jump to open decision" value="" onChange={(e) => jump(e.target.value)}>
+      <option disabled value="">
+        {pending.length} open decisions
+      </option>
+      {pending.map((item) => (
+        <option key={key(item)} value={key(item)}>
+          #{item.id} · {item.title}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function TranscriptControls({
   viewport,
   entries,
+  decisions,
+  failed,
   more,
   loading,
   pause,
@@ -139,6 +173,8 @@ export function TranscriptControls({
 }: {
   viewport: Viewport;
   entries: RemoteEntry[] | undefined;
+  decisions: NetworkDecision[];
+  failed: boolean;
   more: boolean;
   loading: boolean;
   pause: () => void;
@@ -175,6 +211,11 @@ export function TranscriptControls({
   return (
     <div className="record-toolbar">
       <strong>Shared transcript</strong>
+      {failed ? (
+        <span role="status">Decisions unavailable</span>
+      ) : (
+        <DecisionJump items={decisions} viewport={viewport} pause={pause} />
+      )}
       {entries && <span className="remote-loaded">{entries.length} loaded</span>}
       <button
         className="btn record-find-toggle"

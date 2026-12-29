@@ -99,7 +99,7 @@ export function useSharedRecord({ peer, id }: Destination, isOrbit: boolean) {
 }
 
 export function useDecisions({ peer, id }: Destination, revision: number) {
-  const [pending, setPending] = useState<NetworkDecision[]>([]);
+  const [cards, setCards] = useState<NetworkDecision[]>([]);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -109,11 +109,11 @@ export function useDecisions({ peer, id }: Destination, revision: number) {
       try {
         const result = await decisions({ peer, id }, signal);
         if (signal.aborted) return;
-        setPending(result);
+        setCards(result);
         setFailed(false);
       } catch {
         if (signal.aborted) return;
-        setPending([]);
+        setCards([]);
         setFailed(true);
       }
       timer = window.setTimeout(poll, 5000);
@@ -124,5 +124,5 @@ export function useDecisions({ peer, id }: Destination, revision: number) {
       window.clearTimeout(timer);
     };
   }, [peer, id, revision]);
-  return { pending, failed };
+  return { cards, failed };
 }

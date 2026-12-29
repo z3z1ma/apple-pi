@@ -2,13 +2,13 @@ import { networkPeer } from "./network-scope.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { NetworkDirectory, Peer } from "../core/network.ts";
 import { mergeDirectory } from "./machine-health.ts";
-import { request } from "./api.ts";
+import { launchDirectory, request } from "./api.ts";
 
 export const machineName = ({ host, user }: Peer) => `${user}@${host}`;
 
 // One directory per app, shared by the roster, picker, sharing controls and open record.
 // Abort the old request on a refresh so it can't overwrite a more recent sharing change.
-function useSnapshot(enabled: boolean) {
+function useSnapshot(enabled: boolean, launch = false) {
   const [data, setData] = useState<NetworkDirectory>();
   const [error, setError] = useState("");
   const [revision, change] = useState(0);
@@ -20,14 +20,13 @@ function useSnapshot(enabled: boolean) {
     let timer: number;
     async function poll() {
       try {
-        const response = await request("/api/network", {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-        });
+        const timeout = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+        const response = await (launch ? launchDirectory(timeout) : request("/api/network", { signal: timeout }));
         if (!response.ok) throw new Error(`Directory unavailable (${response.status}).`);
         const snapshot: NetworkDirectory | null = await response.json();
         if (signal.aborted) return;
         setData((before) =>
-          snapshot ? mergeDirectory(networkPeer ? { ...snapshot, peers: [] } : snapshot, before) : undefined,
+          snapshot ? mergeDirectory(networkPeer && !launch ? { ...snapshot, peers: [] } : snapshot, before) : undefined,
         );
         setError(snapshot ? "" : "Network is not configured.");
       } catch (reason) {
@@ -41,7 +40,7 @@ function useSnapshot(enabled: boolean) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [revision, enabled]);
+  }, [revision, enabled, launch]);
   // Streaming previews re-render the shell, not the directory or its subscribers.
   return useMemo(
     () => ({ data, enabled, error: enabled ? error : "Disconnected", refresh }),
@@ -58,4 +57,12 @@ export const useDirectory = () => useContext(Directory);
 export function RemoteDirectory({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const snapshot = useSnapshot(enabled);
   return <Directory.Provider value={snapshot}>{children}</Directory.Provider>;
+}
+
+// Never put the launch directory in the selected machine's context. In particular,
+// its agents must not appear in the rail, search, sharing controls or composer.
+export function useMachineDirectory() {
+  const local = useDirectory();
+  const launch = useSnapshot(!!networkPeer, true);
+  return networkPeer ? launch : local;
 }

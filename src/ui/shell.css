@@ -199,6 +199,8 @@
 }
 .host-facts {
   width: min(360px, calc(100vw - var(--s4)));
+  max-height: calc(100dvh - var(--bar) - var(--s4));
+  overflow-y: auto;
 }
 .host-facts:popover-open {
   display: grid;
@@ -208,7 +210,7 @@
 @media (width > 760px) {
   .host-facts:popover-open {
     position-area: none;
-    inset: calc(var(--bar) - 4px) auto auto clamp(240px, var(--rail), calc(100vw - 380px));
+    inset: calc(var(--bar) - 4px) auto auto 116px;
   }
   .hostbar .spend {
     display: flex;
@@ -245,7 +247,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.host-facts .row {
+.host-facts .path .tail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.host-facts .host-stop {
   display: flex;
   justify-content: flex-end;
   margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s4));
@@ -1329,4 +1335,35 @@ dialog.key-sheet[open] {
     margin: auto;
     max-height: calc(100dvh - 16px);
   }
+}
+
+.hostbar .host-plate > .switch-chevron {
+  padding: 0;
+  color: var(--fg-2);
+}
+.host-switch {
+  display: grid;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--s3);
+  font: 400 var(--sans)/1.4 var(--f-sans);
+}
+.host-switch .machine-list {
+  max-height: min(42dvh, 24rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: none;
+}
+.host-switch .machine-list button {
+  padding: var(--s2) var(--s3);
+  gap: var(--s1) var(--s2);
+  border: none;
+  border-radius: 0;
+}
+.host-switch .machine-list button[aria-current] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+  color: var(--fg);
+  opacity: 1;
+  cursor: default;
 }

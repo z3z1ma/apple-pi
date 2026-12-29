@@ -597,7 +597,7 @@
     color: var(--ink);
   }
   .hostbar #host-facts dl {
-    grid-template-columns: 4ch minmax(0, 1fr);
+    grid-template-columns: 5ch minmax(0, 1fr);
   }
   .hostbar #host-facts .btn {
     min-height: 40px;

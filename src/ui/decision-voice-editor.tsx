@@ -98,7 +98,11 @@ function useEditor({ record, entry, invite, done, options }: EditorProps) {
 function followup(invite: boolean, entry: DecisionContribution | undefined) {
   return invite && entry ? `Follow-up on contribution #${entry.id}: ` : "";
 }
-function editorNotice(invite: boolean, recipient: string) {
+function sharedAuthor(entry: DecisionContribution | undefined) {
+  return entry?.author.kind === "person" && entry.author.id.startsWith("network:");
+}
+function editorNotice(invite: boolean, recipient: string, entry: DecisionContribution | undefined) {
+  if (sharedAuthor(entry)) return "Visible in this workspace, not in the shared chat";
   if (!invite) return "Visible on this decision · advice only";
   if (recipient && !recipient.startsWith("person:")) return "Visible on this decision · wakes the agent for advice";
   return "Visible on this decision · requests advice only";
@@ -172,7 +176,7 @@ function Editor(props: EditorProps) {
         {!invite && <Extras {...props} stateData={state} />}
         {!state.recovery && (
           <div className="voice-tools">
-            <small>{editorNotice(invite, state.recipient)}</small>
+            <small>{editorNotice(invite, state.recipient, entry)}</small>
             <button type="button" className="link" onClick={props.close}>
               Close editor
             </button>
@@ -232,6 +236,7 @@ function Extras({ record, state, draft, stateData }: EditorProps & { stateData: 
 }
 function editorLabel(invite: boolean, entry: DecisionContribution | undefined) {
   if (!entry) return invite ? "Invitation message" : "Your perspective";
+  if (sharedAuthor(entry)) return `Workspace note on ${entry.author.name} · #${entry.id}`;
   return `${invite ? "Question for" : "Reply to"} ${entry.author.name} · #${entry.id}`;
 }
 function postData(note: ReturnType<typeof useDecisionDraft>["draft"]) {
@@ -268,7 +273,7 @@ export function VoiceActions(props: Props) {
           aria-expanded={mode === "post"}
           onClick={() => toggle("post")}
         >
-          {entry ? "Reply" : "Add perspective"}
+          {entry ? (sharedAuthor(entry) ? "Add workspace note" : "Reply") : "Add perspective"}
         </button>
         {available && (
           <button

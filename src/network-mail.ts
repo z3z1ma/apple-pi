@@ -187,9 +187,19 @@ function policy({ store, changed, config }: Host, scope: string) {
   return { owns, canRead, canWrite, share };
 }
 
-function attributed(from: Peer, mail: Mail, sender: string, shared: boolean) {
-  const role = mail.actor ? `network agent ${JSON.stringify(mail.actor.name)}` : "network collaborator";
-  const header = `From: ${sender} (${role}${shared ? " · jointly edited draft, submitted by this collaborator" : ""}, owner ${JSON.stringify(from.owner)}) · not local human authority · network message ${mail.id}`;
+function attributed(from: Peer, mail: Mail, sender: string, jointDraft: boolean, canRead: boolean) {
+  const owner = JSON.stringify(from.owner);
+  const provenance = `not local human authority · network message ${mail.id}`;
+  if (!mail.actor) {
+    // Keep the peer/human key for attribution, not as a suggested reply address.
+    const origin = `network human ${owner} on ${JSON.stringify(from.id)}`;
+    const draft = jointDraft ? " · submitted a jointly edited draft" : "";
+    const audience = canRead
+      ? "shared chat · reply normally here for everyone to read, not via send or elicit"
+      : "message only · this sender cannot read replies here or receive direct mail";
+    return `From: ${origin}${draft} · ${audience} · ${provenance}\n\n${mail.message}`;
+  }
+  const header = `From: ${sender} (network agent ${JSON.stringify(mail.actor.name)}, owner ${owner}) · ${provenance}`;
   const reply = mail.request ? `\nOne reply via send with answers=${JSON.stringify(mail.id)}, no to.` : "";
   const answer = mail.answers ? `\nAnswers network message ${mail.answers}` : "";
   return `${header}${reply}${answer}\n\n${mail.message}`;
@@ -207,7 +217,17 @@ function recipient(store: Store, { target, match }: Mail) {
 
 function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
   const { store } = host;
-  return (from: Peer, mail: Mail, shared = false) => {
+  function authorize(from: Peer, mail: Mail) {
+    const { answers, target } = mail;
+    const t = recipient(store, mail);
+    if (!answers && !access.canWrite(from, target)) {
+      if (access.canRead(from, target))
+        throw new Refused(`Delivery unavailable: ${host.config.id}/${t.name} is readable but not writable.`);
+      throw new Refused(unavailable);
+    }
+    return t;
+  }
+  return (from: Peer, mail: Mail, jointDraft = false) => {
     const { id, target, actor, request, wake, answers } = mail;
     checkDisposition(mail);
     const peer = binding(from),
@@ -217,19 +237,21 @@ function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
       if (prior !== hash) throw new Refused("Network message ID already used.");
       return { id };
     }
-    const t = recipient(store, mail);
-    if (!answers && !access.canWrite(from, target)) {
-      if (access.canRead(from, target))
-        throw new Refused(`Delivery unavailable: ${host.config.id}/${t.name} is readable but not writable.`);
-      throw new Refused(unavailable);
-    }
+    const t = authorize(from, mail);
     const source = actor?.id ?? "human";
     const sender = `${from.id}/${source}`;
+    // Freeze the chat audience at acceptance. Directory changes must not relabel a
+    // speaker or promote a message-only note into an interrupt after delivery.
+    const chatOwner = !actor && access.canRead(from, target) ? from.owner : undefined;
     store.transaction(() => {
-      const fact = recordNetworkMessage(store, attributed(from, mail, sender, shared), mail);
+      const fact = recordNetworkMessage(
+        store,
+        attributed(from, mail, sender, jointDraft, chatOwner !== undefined),
+        mail,
+      );
       if (answers && !store.network.answer(scope, peer, answers, source, target, fact.id))
         throw new Refused(unavailable);
-      store.networkAttribute(fact.id, sender, answers);
+      store.networkAttribute(fact.id, sender, answers, chatOwner);
       store.network.accept({ scope, peer, id, target, actor: source, request, digest: hash }, fact.id);
       if (wake) store.taskExecution.defer(target);
     });

@@ -68,11 +68,13 @@ function confirmSharing(name: string, next: Mode, fallback: string | undefined, 
         ? `Remove this override. Current fallback: ${fallback}. Future changes to the broader rule may allow both reading and messaging.`
         : "The rule applies to people and agents. A machine rule overrides its owner’s rule, which overrides the network default.",
       read
-        ? "Readers see past and future messages, pending decision questions, tool calls and command output. Orbit shows active satellites’ names, states and general connections, even for private agents. Live readers also see each other’s names, pointers and reading positions unless paused. Changing access ends live prompts. Check for secrets before sharing. New forks start read-only for readers."
+        ? "Readers see past and future messages, tool calls and command output. They see open decision questions, advice posted in chat and the status of those discussions. Only your workspace can record an answer. Orbit shows active satellites’ names, states and general connections, even for private agents. Live readers also see each other’s names, pointers and reading positions unless paused. Changing access ends live prompts. Check for secrets before sharing. New forks start read-only for readers."
         : "They can find this agent and send messages, but cannot read history or pending decisions.",
       next === "read"
-        ? "Read only does not allow sending messages."
-        : "Messages may wake the agent and trigger work. Senders cannot act as the owner.",
+        ? "Read only does not allow sending messages or posting advice."
+        : read
+          ? "Writers can post recommendations and perspectives. Messages may wake the agent and trigger work."
+          : "Messages may wake the agent and trigger work. Senders cannot act as the owner.",
       "Later changes do not revoke copies, existing forks or more specific rules.",
     ],
     inherit ? "Inherit" : "Share",

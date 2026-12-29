@@ -20,7 +20,7 @@ import {
 import { focusDraft, followSend, useDraftRange } from "./reading-composer.ts";
 import { useNetworkAdvance } from "./network-keys.ts";
 import { networkPeer } from "./network-scope.ts";
-import { pane, networkNew, paneGeneration } from "./pane.ts";
+import { pane, networkFrame, networkNew, paneGeneration } from "./pane.ts";
 import { chooseMachine } from "./remote-start.tsx";
 import { personalKey, namedViewer, personAddress, recipientLabel, session } from "./identity.ts";
 // The one place a human writes: to agents, on a task, or to a new agent, with the exact references picked anywhere.
@@ -1518,7 +1518,7 @@ export function Composer({
   function followNewAgent() {
     return (
       launching &&
-      !networkPeer &&
+      !networkFrame &&
       !pane &&
       !message.portable &&
       singleLaunch(message.fresh) &&

@@ -168,14 +168,26 @@ Repeat on `lab` with its own file. `check` describes **next startup**, not live 
 
 For a private `wss://` endpoint, full rosters, rotation or revocation, see `apple-pi network --help`. To preview systemd services without installing them, follow the [multi-user Linux example](examples/network/).
 
+### Switch the whole workspace
+
+Click **Local** beside Apple Pi and choose a machine you own. On a narrow screen use **… → Switch machine**. The bar shows the selected peer ID. The rail, search, new agents, files, terminals, Settings and Stop all now target that machine. Opening an agent in another machine’s section of the local rail instead keeps the local shell and opens the agent inline.
+
+Reload stays on the selected machine. If it disconnects, retry or explicitly choose **Local**; work never falls back to the other host. Switching opens a new document in this tab, so save edits first. The switcher remembers each workspace’s last page in the tab. A new local launch starts local. Local-only features such as pairing and Supervisor reports aren’t forwarded, and you can’t tunnel through a peer to another machine.
+
 ### Configure a headless peer
 
-In a local owner window, open a machine you own. Choose **Settings** in the bar above its workspace, not the outer window’s Settings. Check the peer ID in the title. Both hosts need a version that supports remote settings. The remote host must already be running; `--headless` still requires a working model at startup.
+In a local owner window, switch to a machine you own and choose **Settings**. If you opened it inline, use **Settings** in the bar above its workspace, not the outer window’s Settings. Check the peer ID in the title. Both hosts need a version that supports remote settings. The remote host must already be running; `--headless` still requires a working model at startup.
 
 - **Models & providers:** Sign in for that machine and choose its defaults. For Anthropic, open the sign-in link here and paste the returned code into the remote workspace. Other providers may show a device code or ask for the final redirect address. A provider requiring a browser on the host without a manual option needs local setup.
 - **Connections:** Add or authorize an MCP server. Open the sign-in link on the computer running the outer window. Its Apple Pi receives the loopback callback and forwards the result to the remote host, which exchanges the code and saves the tokens. Choose **Check sign-in**. No extra SSH forward or public port is needed. If the callback port is busy, finish any other sign-in first.
 
 Use only trusted peers and relays: sign-in details, including any API key you enter, pass through the initiating computer and the network relay. Signing in doesn’t copy existing credentials between machines. If the network disconnects, reconnect and check the saved state before starting again. Paired phones can’t initiate remote settings changes.
+
+### Chat with a shared agent
+
+Everyone with read access sees the same conversation, including ordinary agent replies. If you can also write, just type in the chat. You don’t need to ask the agent to message you back. A message-only contact can send a note but can’t read the conversation.
+
+On a shared decision, writers can recommend an option, explain a constraint or add another perspective. Only the agent’s owner can submit the answer. The shared card shows the questions and public contributions, not workspace notes, interactive HTML or the owner’s submitted values. Messages, tool calls and tool output are still visible to readers, so keep secrets out of the conversation.
 
 ### Find a peer
 

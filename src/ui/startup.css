@@ -18,6 +18,7 @@
 }
 .startup [role="status"] {
   max-width: 38ch;
+  overflow-wrap: anywhere;
   display: grid;
   gap: var(--s2);
   text-wrap: balance;
