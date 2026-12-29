@@ -1,8 +1,8 @@
-import { AppWorkersButton } from "./app-workers.tsx";
+import { AppSettingsButton } from "./app-workers.tsx";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { validateApp } from "../apps/validate.ts";
 import * as api from "./api.ts";
-import { session } from "./identity.ts";
+import { localOwner, session } from "./identity.ts";
 import { ViewComparison } from "./view-comparison.tsx";
 import { useViewTrust } from "./view-trust.ts";
 import { fileName, isHtml, short } from "./views/file-facts.ts";
@@ -136,7 +136,7 @@ function DirectControl(props: { access: Access; trust: Trust; manage: boolean })
         aria-pressed={verified ? granted : "mixed"}
         disabled={busy}
         popoverTarget={id}
-        title={`Review permissions · ${short(revision)}`}
+        title={`Review permissions · ${actionLabel(access)} · ${short(revision)}`}
       >
         {trusted ? "Trusted" : "Actions"} <span>{actionLabel(access)}</span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -275,7 +275,10 @@ function SourceReview({
           <p>
             Opening this app lets it act as <strong>{maker ?? "the workspace"}</strong> without asking you. It can read
             workspace data, run commands, change files and start billable agents.
-            {access.app.worker && " Background workers are enabled separately."}
+            {access.app.worker &&
+              (localOwner()
+                ? " Manage background work separately in App settings."
+                : " Background work requires separate permission.")}
           </p>
           {commands.map(([name, source]) => (
             <div key={name}>
@@ -300,7 +303,7 @@ function SourceReview({
 function Permission({ access, trust, manage }: { access: Access; trust: Trust; manage: boolean }) {
   return (
     <>
-      <AppWorkersButton app={access.app} task={access.home.task} />
+      <AppSettingsButton review={!manage} app={access.app} task={access.home.task} />
       <DirectControl access={access} trust={trust} manage={manage} />
       {access.unavailable && (
         <button type="button" className="btn small" onClick={access.retry}>

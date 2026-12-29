@@ -6,6 +6,7 @@ export const statusLabels: Record<string, string> = {
   A: "Added",
   M: "Modified",
   D: "Deleted",
+  R: "Renamed",
   U: "Unmerged",
   T: "Type changed",
   "?": "Untracked",

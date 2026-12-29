@@ -16,13 +16,13 @@ if (!path) {
 }
 if (path.endsWith(".html")) {
   const bytes = readFileSync(path);
-  const { worker } = manifest(bytes, revisionOf(bytes));
-  if (worker?.error) {
-    console.error(`${path}: ${worker.error}`);
+  const { worker, settings } = manifest(bytes, revisionOf(bytes));
+  if (worker?.error || settings?.error) {
+    console.error(`${path}: ${worker?.error ?? settings?.error}`);
     process.exit(1);
   }
   console.log(
-    `${path}: an HTML page is shown as written${worker ? `; worker triggers: ${JSON.stringify(worker)}` : ""}`,
+    `${path}: an HTML page is shown as written${settings ? `; settings: ${JSON.stringify(settings)}` : ""}${worker ? `; worker triggers: ${JSON.stringify(worker)}` : ""}`,
   );
   process.exit(0);
 }

@@ -128,9 +128,9 @@ export const layout = {
     example: { type: "Text", props: { text: "Two layouts for the task board." } },
   },
   Markdown: {
-    props: z.strictObject({ text: z.string() }),
+    props: z.strictObject({ text: z.string(), external: z.boolean().optional() }),
     description:
-      "Words in Markdown (lists, tables, code). An exact reference in it (entry:..., file:...@sha256:...) is a chip that opens its target.",
+      "Words in Markdown (lists, tables, code). An exact reference in it (entry:..., file:...@sha256:...) is a chip that opens its target. For untrusted content such as PR bodies and comments set external: true. Renders GitHub-flavored Markdown with inert links and images, no workspace references or executable fences; oversized or deeply nested input falls back to plain text.",
     example: {
       type: "Markdown",
       props: { text: "**117 and 204** fail at their last byte: entry:Mira/4f2a#stdout:L2-L3" },

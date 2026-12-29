@@ -56,3 +56,14 @@
   color: var(--bg);
   box-shadow: none;
 }
+@media (forced-colors: active) {
+  .git-workspace .git-file-tree [aria-selected="true"],
+  .rv-diff[data-captured] .d-ln[aria-pressed="true"],
+  .rv-diff[data-captured] .rv-switch [aria-checked="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .rv-diff[data-captured] .d-row .chg {
+    text-decoration: underline;
+  }
+}

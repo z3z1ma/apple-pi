@@ -6,8 +6,11 @@ import { InlineRenderer, ViewRegistry } from "./render-context.ts";
 import { registry } from "./views/registry.tsx";
 import { HtmlFrame } from "./views/evidence.tsx";
 import { isHtml } from "./views/file-facts.ts";
+import PatchPanel from "./views/patch-panel.tsx";
+import { providePanels } from "./views/app-panel.tsx";
 import { provideLibraries } from "./views/drawing.tsx";
 
+providePanels({ patch: PatchPanel });
 provideLibraries({
   mermaid: () => import("./drawing/mermaid.ts"),
   plot: () => import("./drawing/plot.ts"),

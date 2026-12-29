@@ -11,6 +11,7 @@ import {
 import type { z } from "zod";
 import type { lineNote } from "../../apps/components/review.ts";
 import { copyEvidence } from "../evidence-menu.tsx";
+import { InertProse } from "../inert-prose.tsx";
 import { KEYS, Kbd } from "../keys.tsx";
 import { agentStyle, HumanMark, Mark } from "../marks.tsx";
 import { refPattern, Words } from "../words.tsx";
@@ -232,15 +233,15 @@ let made = 0;
 
 // The human's messages on this view's task, as the host recorded them, with the references each carries.
 export type Sent = { id: number; at: string; body: string; refs: string[] };
-function useSent() {
+function useSent(enabled: boolean) {
   const { dir, live, reviewReferences } = useView();
   const task = live.state?.tasks.find((t) => t.dir === dir)?.id;
   const messages = useLive(
-    reviewReferences || task === undefined ? null : () => live.read.taskMessages(task).catch(() => null),
+    !enabled || reviewReferences || task === undefined ? null : () => live.read.taskMessages(task).catch(() => null),
     `messages:${task}`,
   );
   const mentions = useLive(
-    reviewReferences ? () => live.read.mentions(reviewReferences).catch(() => null) : null,
+    enabled && reviewReferences ? () => live.read.mentions(reviewReferences).catch(() => null) : null,
     `review:${reviewReferences}`,
   );
   return useMemo(() => {
@@ -260,7 +261,7 @@ function useSent() {
   }, [mentions, messages, reviewReferences]);
 }
 
-export function useReview(dir: string) {
+export function useReview(dir: string, enabled = true) {
   const scope = useView().reviewScope ?? dir;
   if (!reviews.has(scope))
     reviews.set(scope, { value: { comments: [], focus: null, latest: 0 }, listeners: new Set() });
@@ -269,7 +270,7 @@ export function useReview(dir: string) {
     (listener) => (store.listeners.add(listener), () => void store.listeners.delete(listener)),
     () => store.value,
   );
-  const { sent, latest, unavailable } = useSent();
+  const { sent, latest, unavailable } = useSent(enabled);
   useEffect(() => {
     if (latest > store.value.latest) store.value = { ...store.value, latest };
   }, [latest]);
@@ -287,7 +288,7 @@ export function useReview(dir: string) {
         : [...r.comments, { ...comment, id: ++made, after: Math.max(r.latest, latest) }],
     }));
   const remove = (id: number) => set((r) => ({ ...r, comments: r.comments.filter((c) => c.id !== id) }));
-  const drafts = value.comments.filter((c) => !sent.some((m) => sentComment(m, c)));
+  const drafts = enabled ? value.comments.filter((c) => !sent.some((m) => sentComment(m, c))) : [];
   return { review: value, drafts, sent, set, save, remove, unavailable };
 }
 
@@ -449,9 +450,7 @@ export function AgentNote({ note, where }: { note: Note; where?: string }) {
         {where && <span>{where}</span>}
       </p>
       {note.external ? (
-        <div className="rv-words" dir="auto">
-          {note.text}
-        </div>
+        <InertProse text={note.text} external className="rv-words" />
       ) : (
         <Words text={note.text} className="rv-words" />
       )}

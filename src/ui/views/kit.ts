@@ -86,6 +86,7 @@ addEventListener("unhandledrejection",(e)=>failed("unhandled rejection: "+(e.rea
 const dark=matchMedia("(prefers-color-scheme: dark)");
 dark.addEventListener("change",()=>{if(meta.content==="light dark")changed.forEach((fn)=>fn())});
 channel.onmessage=({data})=>{if(!data)return;
+if(data.fonts)installFonts(data.fonts);
 if(data.type==="apple-pi:scheme"&&applyTheme(data))changed.forEach((fn)=>fn());
 if(data.type==="apple-pi:app-state")appChanged.forEach((fn)=>fn());
 if(data.type==="apple-pi:changed")changed.forEach((fn)=>fn());
@@ -114,7 +115,15 @@ const modal=({title,body,footer,wide})=>{
 };
 const client=(${nonvisualClient.toString()})((${frameFetchClient.toString()})(channel),${tools},${controls},${workspaceClient.toString()},${catalog},${appClient.toString()},appChanged,source=>post({type:"apple-pi:watch",source}));
 const sidebar=(${sidebarClient.toString()})(channel,${readSidebar.toString()});
-return{...client,app:{...client.app,sidebar},modal,view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
+const present=async(message)=>{
+  const trigger=document.activeElement;
+  const selection=await ask(message);
+  if(!document.hasFocus())await new Promise(requestAnimationFrame);
+  if((document.hasFocus()||navigator.userActivation.isActive)&&trigger!==document.body&&document.activeElement===document.body&&trigger?.isConnected)trigger.focus?.({preventScroll:true});
+  return selection;
+};
+return{...client,app:{...client.app,sidebar,openSettings:()=>void present({type:"apple-pi:open-settings"})},modal,
+patch:(request)=>present({type:"apple-pi:panel",kind:"patch",request}),view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},
 draft:(text,{refs,to}={})=>post({type:"apple-pi:draft",text,refs,to}),propose:(operation,params,more={})=>ask({type:"apple-pi:propose",operation,params,...more}),
@@ -158,8 +167,23 @@ export function isolatedHead(bridge: string) {
   const { scheme, css, palette } = frameTheme();
   // Keep the tokens in their own sheet, before any authored overrides. A resync after navigation
   // catches changes during the POST without firing onChange for an unchanged initial snapshot.
+  // Paint once with the local faces or stick with fallback on a slow connection.
+  // Opacity leaves initial focus and layout available to authored scripts.
   const theme = `const meta=document.querySelector('meta[name="color-scheme"]'),tokens=document.querySelector("style");
     document.documentElement.dataset.palette=${JSON.stringify(palette).replaceAll("<", "\\u003c")};
+    const pending=document.createElement("style");
+    pending.textContent="html{opacity:0}";document.head.append(pending);
+    const reveal=()=>pending.remove();
+    setTimeout(reveal,150);
+    async function installFonts(fonts){
+      if(!pending.isConnected)return;
+      await Promise.allSettled(Object.entries(fonts).map(async ([family,bytes])=>{
+        if(!bytes)return;
+        const face=await new FontFace(family,bytes,{weight:"100 900"}).load();
+        if(pending.isConnected)document.fonts.add(face);
+      }));
+      reveal();
+    }
     function applyTheme({scheme,css,palette}){
       if(meta.content===scheme&&tokens.textContent===css&&document.documentElement.dataset.palette===palette)return false;
       document.documentElement.dataset.palette=palette;meta.content=scheme;tokens.textContent=css;return true;

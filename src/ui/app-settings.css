@@ -1,0 +1,178 @@
+.app-preferences {
+  container: app-preferences / inline-size;
+  --control-height: var(--s6);
+}
+.app-preferences fieldset {
+  border: none;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.app-preferences section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  margin-bottom: var(--s5);
+}
+.app-preferences section h4 {
+  font: 580 var(--sans-l)/1.35 var(--f-sans);
+  margin: 0;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+.app-plan-heading,
+.app-preference-actions {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.app-plan-heading {
+  justify-content: space-between;
+  gap: var(--s1) var(--s3);
+  color: var(--fg-3);
+  font-size: var(--sans-s);
+}
+.app-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(45%, 16rem));
+  gap: var(--s3);
+  min-height: var(--control-height);
+  align-items: center;
+  color: var(--fg);
+  font-weight: 500;
+}
+.app-setting-row small {
+  display: block;
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.app-setting-row:has([type="checkbox"]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  cursor: pointer;
+}
+.app-setting-row input[type="checkbox"] {
+  width: var(--s4);
+  height: var(--s4);
+  margin: 0;
+}
+.app-plan-times,
+.app-plan-interval {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.app-plan-interval input {
+  width: 6em;
+}
+.app-plan-times span {
+  display: inline-flex;
+  align-items: center;
+}
+.app-plan-times input {
+  border-radius: var(--control-radius);
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  height: var(--control-height);
+  padding: 0 var(--s2);
+  font-variant-numeric: tabular-nums;
+}
+.app-plan-times span button {
+  border: 0;
+  background: transparent;
+  width: var(--control-height);
+  height: var(--control-height);
+  font: 400 18px/1 var(--f-sans);
+}
+.app-plan-times span button:hover {
+  background: var(--select);
+}
+.app-plan-note,
+.app-preferences [role="status"] {
+  color: var(--fg-2);
+  font-size: var(--sans-s);
+}
+.app-plan-note:empty {
+  display: none;
+}
+.app-save-area {
+  background: var(--bg-float);
+  border-top: 1px solid var(--line-2);
+  padding-top: var(--s3);
+}
+@media (height >= 36rem) {
+  .app-preferences {
+    height: 100%;
+  }
+  .app-preferences fieldset {
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+  }
+  .app-preference-fields,
+  .app-save-area {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .app-save-area {
+    flex: none;
+    max-height: 50%;
+  }
+}
+.app-preference-actions {
+  justify-content: flex-end;
+}
+.app-preference-actions .link {
+  margin-inline-end: auto;
+}
+.app-preference-actions .btn.primary {
+  margin: 0;
+}
+.app-preferences [role="status"] {
+  margin-top: var(--s2);
+  text-align: end;
+}
+.app-preferences [role="alert"] {
+  margin-bottom: var(--s3);
+}
+.app-preferences [role="alert"] .link {
+  display: block;
+}
+@container app-preferences (width < 25rem) {
+  .app-setting-row:not(:has([type="checkbox"])) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s1);
+  }
+  .app-plan-times,
+  .app-plan-interval {
+    justify-content: flex-start;
+  }
+}
+@container app-preferences (18rem <= width < 25rem) {
+  .app-plan-day .app-setting-row:not(:has([type="checkbox"])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 65%);
+  }
+}
+@media (pointer: coarse) {
+  .app-preferences {
+    --control-height: 44px;
+  }
+  .app-preferences section {
+    gap: var(--s2);
+    margin-bottom: var(--s4);
+  }
+  .app-preferences :is(input, select) {
+    font-size: 16px;
+  }
+}
+@container app-preferences (width < 19rem) {
+  .app-preference-actions {
+    gap: var(--s1);
+  }
+  .app-preference-actions .btn {
+    padding-inline: var(--s2);
+  }
+}

@@ -1,4 +1,4 @@
-import type { AppMetadata, WorkerTarget, WorkerResult, WorkerAction } from "../core/page-api.d.ts";
+import type { AppSettings, AppMetadata, WorkerTarget, WorkerResult, WorkerAction } from "../core/page-api.d.ts";
 import type { ApiResults } from "../core/api-results.d.ts";
 import { createApi } from "../core/api.ts";
 import { operationPath } from "../core/operation-names.ts";
@@ -700,11 +700,24 @@ export const changeApp = (input: AppChange) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
   });
-export const appWorker = ({ appId, path, revision, task }: WorkerTarget, action: WorkerAction) =>
+export const appSettings = (
+  { appId, path, revision, task }: WorkerTarget,
+  save?: { expected: number; values: AppSettings["values"]; schedule?: AppSettings["schedule"] },
+) =>
+  get<AppSettings>("/api/apps/settings", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ appId, path, revision, task, save }),
+  });
+export const appWorker = (
+  { appId, path, revision, task }: WorkerTarget,
+  action: WorkerAction,
+  expectedSettings?: number,
+) =>
   get<WorkerResult>("/api/apps/worker", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ appId, path, revision, task, action }),
+    body: JSON.stringify({ appId, path, revision, task, action, expectedSettings }),
   });
 export type AppEdit = import("../apps/improve.ts").AppEdit;
 export const editApp = (view: AppEdit["view"], action: AppEdit["action"]) =>

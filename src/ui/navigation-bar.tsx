@@ -1,4 +1,4 @@
-import { AppWorkersButton } from "./app-workers.tsx";
+import { AppSettingsButton } from "./app-workers.tsx";
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { navigationIcons } from "../core/desktop-preferences.ts";
 import { useRowMenu } from "./file-menu.tsx";
@@ -282,7 +282,7 @@ export function NavigationBar({ space, nav, destinations }: Props) {
       >
         <header>
           <strong>{current ? "Edit shortcut" : "Navigation"}</strong>
-          {!current && <AppWorkersButton />}
+          {!current && <AppSettingsButton />}
           <button className="places-clear" popoverTarget={id} aria-label="Close navigation">
             ×
           </button>

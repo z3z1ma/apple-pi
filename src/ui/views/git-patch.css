@@ -1,0 +1,69 @@
+.git-workspace.supplied-patch {
+  height: clamp(22rem, 70dvh, 54rem);
+  flex: none;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.app-git-panel > .supplied-patch {
+  height: auto;
+  flex: 1;
+  border: 0;
+}
+.supplied-patch > .split-panes {
+  flex: 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.supplied-patch .split-pane:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.supplied-patch .split-panes[data-stacked] > .split-row {
+  grid-template-rows: minmax(0, 1fr);
+}
+.supplied-patch .split-panes[data-stacked] > .split-row > :not(:last-child),
+.supplied-patch .split-panes[data-stacked] .git-expand-diff {
+  display: none;
+}
+.supplied-patch .git-patch-footer bdi {
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .supplied-patch .git-file-tree .tree-list-row,
+  .supplied-patch .git-diff-title .btn,
+  .supplied-patch .git-choose-file,
+  .supplied-patch .git-file-switcher [role="option"] {
+    min-height: 44px;
+  }
+}
+.supplied-patch .git-patch-footer > .rv-pick {
+  display: inline-flex;
+  flex: none;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.supplied-patch .git-patch-footer .rv-picked {
+  box-shadow: none;
+  background: none;
+  padding: 0;
+}
+.supplied-patch .git-patch-footer:has(.rv-pick) > bdi {
+  display: none;
+}
+@media (pointer: coarse) {
+  .supplied-patch .git-patch-footer .btn,
+  .supplied-patch .git-diff-nav [aria-label$="changed file"],
+  .supplied-patch .rv-diff[data-captured] .rv-toggle,
+  .supplied-patch .d-hunk-jump,
+  .supplied-patch .d-viewed {
+    min-height: 36px;
+    min-width: 36px;
+  }
+  .supplied-patch .d-captured-scroll :is(.d-ln, .d-code, .d-sign) {
+    line-height: 30px;
+    min-height: 30px;
+  }
+  .supplied-patch .git-patch-footer {
+    min-height: 50px;
+  }
+}

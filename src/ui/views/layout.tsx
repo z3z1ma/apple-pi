@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import type { layout as schemas } from "../../apps/components/layout.ts";
 import { Kbd as Keys } from "../keys.tsx";
 import { InlineViewNumber, ReadingPlace } from "../reading-place.ts";
+import { InertProse } from "../inert-prose.tsx";
 import { Words } from "../words.tsx";
 import { SplitPanes } from "../split-panes.tsx";
 import "./layout.css";
@@ -273,7 +274,12 @@ export const layout: Renderers<typeof schemas> = {
     return <Tag className={`view-heading level-${props.level}`}>{props.text}</Tag>;
   },
   Text: ({ props }) => <p className="view-text">{props.text}</p>,
-  Markdown: ({ props }) => <Words text={props.text} className="view-md" />,
+  Markdown: ({ props }) =>
+    props.external ? (
+      <InertProse text={props.text} external className="view-md" />
+    ) : (
+      <Words text={props.text} className="view-md" />
+    ),
   Note: ({ props }) => (
     <div className="view-note" data-kind={props.kind} role="note">
       {props.kind !== "info" && <span className="note-kind">{notes[props.kind]}</span>}

@@ -83,6 +83,7 @@ export function appClient(
         await call("badge", { badge });
       },
       identity: () => call("identity"),
+      settings: () => call("settings"),
     },
     worker: {
       run: (data?: unknown): Promise<{ id: number }> => call("run", { data }),

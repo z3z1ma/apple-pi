@@ -7,7 +7,30 @@ export interface AppBadge {
   progress?: number;
   status?: "active" | "error";
 }
+export type DayPlan = null | { every: number } | { times: string[] };
+export type AppSchedule = { weekdays: DayPlan; weekends: DayPlan };
+export type AppField = { key: string; label: string; description?: string | undefined } & (
+  | { type: "boolean"; default: boolean }
+  | { type: "text"; default: string }
+  | { type: "number"; default: number; min: number; max: number }
+  | { type: "choice"; default: string; options: { value: string; label: string }[] }
+);
+export interface AppSettingsSpec {
+  fields: AppField[];
+  schedule?: AppSchedule;
+  every?: number;
+  error?: string;
+}
+export interface AppSettings {
+  spec: AppSettingsSpec;
+  values: Record<string, string | number | boolean>;
+  schedule?: AppSchedule;
+  revision: number;
+  timeZone: string;
+  next?: number;
+}
 export interface AppMetadata {
+  settings?: AppSettingsSpec;
   appId?: string;
   title?: string;
   icon?: string;
@@ -44,6 +67,8 @@ export interface WorkerRun {
   error?: string;
 }
 export interface WorkerInfo extends WorkerTarget {
+  settings?: AppSettingsSpec;
+  schedule?: AppSchedule;
   owner: string;
   spec: WorkerSpec;
   paused: boolean;
@@ -149,9 +174,29 @@ type RenderSpec<C> =
       to?: string[];
     };
 
+export type PatchSelection = { file: string; side: "old" | "new"; start: number; end: number };
+export interface PatchOptions {
+  title?: string;
+  review?: boolean;
+  files: {
+    path: string;
+    previousPath?: string | null;
+    status: string;
+    additions: number;
+    deletions: number;
+    patch: string | null;
+  }[];
+  file?: string | null;
+  line?: number | null;
+  side?: "old" | "new";
+  layout?: "unified" | "split";
+  annotations?: { path?: string; side?: "old" | "new"; line?: number; re?: string; text: string; author?: string }[];
+}
 export interface PageKit<Proposals = Record<string, Record<string, unknown>>, ComponentName = string> {
   readonly app: {
     identity(): Promise<WorkerTarget>;
+    settings(): Promise<AppSettings>;
+    openSettings(): void;
     setBadge(badge: AppBadge | null): Promise<void>;
     sidebar(
       spec: AppSidebar,
@@ -200,5 +245,6 @@ export interface PageKit<Proposals = Record<string, Record<string, unknown>>, Co
   open: (ref: string) => void;
   attach: (ref: string) => void;
   render(node: Element, spec: RenderSpec<ComponentName> | null): void;
+  patch(options: PatchOptions): Promise<PatchSelection | undefined>;
   modal(options: { title: string; body: Node | string; footer?: Node | string; wide?: boolean }): HTMLDialogElement;
 }

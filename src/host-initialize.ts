@@ -199,7 +199,7 @@ An HTML app can call a script as its owner with await applePi.run("node analyze.
 
 ## App workers
 
-For scheduled checks, file changes, select events or a durable queue, put a script of type apple-pi-worker inside the HTML app. The owner can review and enable that revision without opening the page. See ${join(stateDir, "reference", "views", "html.md")} for triggers, persistent app state, navigation badges and sidebars. Query app_calls joined to script_calls on script_call_id = script_calls.id for direct calls with app_id, path, revision and worker_run_id.
+For scheduled checks, file changes, select events or a durable queue, put a script of type apple-pi-worker inside the HTML app. The owner can review and enable that revision without opening the page. See ${join(stateDir, "reference", "views", "html.md")} for apple-pi-settings (owner-editable schedules and fields), triggers, persistent app state, navigation badges and sidebars. Query app_calls joined to script_calls on script_call_id = script_calls.id for direct calls with app_id, path, revision and worker_run_id.
 
 ## services/
 

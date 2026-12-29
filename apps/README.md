@@ -20,11 +20,11 @@ _Activity Factory sample preview in the App library. No agents are running for t
 
 Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges. Closing a page doesn't stop workers, agents or services.
 
-**Add to navigation** gives the app its own destination. Pinning only changes its place in Apps. Open **More → Workers** to review the background code and enable an exact revision. GitHub Reviews can then maintain a queue and a badge without keeping a page open.
+**Add to navigation** gives the app its own destination. Pinning only changes its place in Apps. Open **More → App settings → Background worker** to review the background code and enable an exact revision. GitHub Reviews can then maintain a queue and a badge without keeping a page open. In **Preferences**, set a weekday and weekend schedule, opening queue and default review mode.
 
 ## Stop, change or remove a copy
 
-For a worker, use **More → Workers → Disable…** to cancel pending work and withdraw permission. For a service, pause the team or stop polling in the app first. If you can't trust the page anymore, open its entry in **App library** instead. **Stop service** can unregister an unchanged shared service without running the app. For Activity Factory, stop both named agents and move the collector out of Triage's `services/` directory. Follow **Stop without opening the app** for recovery. Never just rename an executable inside `services/`: it may run under the new name.
+For a worker, use **More → App settings → Background worker → Disable…** to cancel pending work and withdraw permission. For a service, pause the team or stop polling in the app first. If you can't trust the page anymore, open its entry in **App library** instead. **Stop service** can unregister an unchanged shared service without running the app. For Activity Factory, stop both named agents and move the collector out of Triage's `services/` directory. Follow **Stop without opening the app** for recovery. Never just rename an executable inside `services/`: it may run under the new name.
 
 **Remove** deletes the recorded page and scripts, not your data, decisions, history or independent agents. Move edited files aside to keep them. After an interruption, refresh and remove any incomplete copy before adding again. Host upgrades don't overwrite installed copies. To pick up a new version, remove and add again. The library doesn't adopt a manual installation.
 

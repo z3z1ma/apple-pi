@@ -639,3 +639,24 @@ button.btn.queue-option[data-recorded]:disabled {
     line-height: 1.3;
   }
 }
+
+/* Keep the app, not its maintenance tools, in the foreground. Elevated
+   permissions and changed sources keep their own high-contrast treatment. */
+.view-line > :is(.comparison-trigger:not([data-changed]), .view-direct[aria-pressed="false"]).btn {
+  color: var(--fg-2);
+  border-color: transparent;
+}
+.view-line > .view-direct[aria-pressed="false"] span {
+  display: none;
+}
+@container (width < 560px) {
+  .view-line:has(.worker-button) > .place-name:has(.place-switch) {
+    flex-basis: calc(100% - 148px);
+  }
+}
+@media (pointer: coarse) {
+  .view-line > :is(.view-pin, .view-info).btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

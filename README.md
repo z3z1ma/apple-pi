@@ -281,9 +281,9 @@ An agent can describe a view in JSON using Apple Pi’s own components, write HT
 
 *An example workspace with sample data. Look at the first column. We put two apps between Agents and Tasks and hid six built-ins. Reviews has two requests for us. Build watch, a small app we made for this example, has four results.*
 
-[GitHub Reviews](apps/github-reviews/) is [one HTML file](apps/github-reviews/Reviews.html). The page presents the pull requests. The sidebar lets you switch queues and repositories. A **worker** can check GitHub every five minutes on the host, save the queue and change the number on the icon. You can quit the browser. Come back on another device and the queue is there.
+[GitHub Reviews](apps/github-reviews/) is [one HTML file](apps/github-reviews/Reviews.html). The page presents the pull requests. The sidebar lets you switch queues and repositories. With **Keep in sync**, a **worker** checks GitHub on the host, saves the queue and changes the number on the icon. It checks hourly on weekdays and skips weekends by default. Want two checks on Saturdays and Sundays? Open the gear, choose **Weekends → Twice daily** and set the times. You can quit the browser. Come back on another device and the queue is there.
 
-Click **Reviews** to go straight to that desk. Open a diff, follow a thread back to the line it’s about, or start a review. **Review & comment** lets the agent post findings on GitHub directly. You can also pick which comments to post or request a read-only review.
+Click **Reviews** to go straight to that desk. Follow a thread to the line it’s about. **View diff** opens the native Git file browser across the whole window, using just the changes supplied by the app. **Review & comment** lets the agent post findings on GitHub directly. You can also pick which comments to post or request a read-only review.
 
 For continuous work, you can also give a **service** to an agent.
 
@@ -293,7 +293,7 @@ Where’s the code that knows how to set up a team like that? In [the app’s ow
 
 Open **Apps → App library** to [browse the collection](apps/). Try [**API Explorer**](apps/api-explorer/) to run a workspace read and copy the working JavaScript. [**Second opinion**](apps/second-opinion/) gives two readers the same brief and brings their findings back together. The readers come and go. The brief, the passages they cited and your notes are still there when you reopen the app. You can read the files, change them or ask an agent to build something else entirely.
 
-Try **Add to navigation** on an app, or drag it onto the far-left bar. **More** lets you edit a shortcut, find hidden destinations or restore the defaults. [Workers](GUIDE.md#work-while-the-page-is-closed) require separate approval for each revision. Inspect or disable them from **More → Workers** without opening a page. Review what you enable: commands have the app owner’s permissions and agents can incur costs while you’re away.
+Try **Add to navigation** on an app, or drag it onto the far-left bar. **More** lets you edit a shortcut, find hidden destinations or restore the defaults. [Workers](GUIDE.md#work-while-the-page-is-closed) require separate approval for each revision. Inspect or disable them from **More → App settings → Background worker** without opening a page. Review what you enable: commands have the app owner’s permissions and agents can incur costs while you’re away.
 
 ## What if the most useful answer is the dissent?
 

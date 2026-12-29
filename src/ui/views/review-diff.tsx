@@ -611,19 +611,37 @@ function unchanged(f: FilePatch, full: string[]) {
 // The human's own marks, per revision of a patch, kept in this browser beside the pins: a new revision starts with none.
 const viewedListeners = new Set<() => void>();
 addEventListener("storage", () => viewedListeners.forEach((listener) => listener()));
-function useViewed(key: string | null) {
+function viewedSnapshot(key: string | null) {
+  try {
+    return (key && localStorage.getItem(personalKey(key))) || "[]";
+  } catch {
+    return "[]";
+  }
+}
+export function useViewed(key: string | null, localRevision?: string) {
+  const [local, setLocal] = useState<{ revision: string; paths: Set<string> }>();
   const raw = useSyncExternalStore(
     (listener) => (viewedListeners.add(listener), () => void viewedListeners.delete(listener)),
-    () => (key && localStorage.getItem(personalKey(key))) || "[]",
+    () => viewedSnapshot(key),
   );
-  const viewed = useMemo(() => new Set(decodePreference(raw, stringList, [])), [raw]);
+  const stored = useMemo(() => new Set(decodePreference(raw, stringList, [])), [raw]);
+  const revision = key ?? localRevision;
+  const viewed = local && local.revision === revision ? local.paths : stored;
   const toggle = (path: string) => {
-    if (!key) return;
-    localStorage.setItem(
-      personalKey(key),
-      JSON.stringify(viewed.has(path) ? [...viewed].filter((p) => p !== path) : [...viewed, path]),
-    );
-    viewedListeners.forEach((listener) => listener());
+    if (!revision) return;
+    const paths = new Set(viewed);
+    if (!paths.delete(path)) paths.add(path);
+    if (key) {
+      try {
+        localStorage.setItem(personalKey(key), JSON.stringify([...paths]));
+        setLocal(undefined);
+        viewedListeners.forEach((listener) => listener());
+        return;
+      } catch {
+        /* Unavailable or full browser storage: retain this reading's marks in memory. */
+      }
+    }
+    setLocal({ revision, paths });
   };
   return [viewed, toggle] as const;
 }
@@ -744,18 +762,21 @@ function selection(model: Model, picked: Pick | null) {
   return { pickedFile, from, to, atFrom, atTo, place };
 }
 
-type Captured = { compact: boolean; evidence: ReactNode; onAskAuthor?: AskAuthor | undefined };
+type Captured = { compact: boolean } & (
+  | { supplied?: undefined; evidence: ReactNode; onAskAuthor?: AskAuthor | undefined }
+  | { supplied: ReturnType<typeof useViewed>; evidence?: never; onAskAuthor?: never }
+);
 const diffWide = (captured: Captured | undefined, width: number) => (captured ? width >= 560 : isWide(width));
 
-function CaptureCoverage({ files }: { files: FilePatch[] }) {
+function CaptureCoverage({ files, supplied }: { files: FilePatch[]; supplied: boolean }) {
   const rows = files.reduce((sum, f) => sum + rowsOf(f).length, 0);
   const incomplete = files.some((f) => f.incomplete);
   const binary = files.some((f) => f.binary);
   const state = incomplete ? "truncated" : binary ? "binary" : rows ? "complete" : "metadata";
   const count = `${rows} ${rows === 1 ? "row" : "rows"}`;
   const labels = {
-    complete: `Complete patch · ${count}`,
-    truncated: `Truncated hunk · ${count}`,
+    complete: supplied ? count : `Complete patch · ${count}`,
+    truncated: supplied ? `Partial patch · ${count}` : `Truncated hunk · ${count}`,
     binary: "Binary patch",
     metadata: "No text hunks",
   };
@@ -924,6 +945,11 @@ function DiffContent({ captured, children }: { captured: boolean; children: Reac
   );
 }
 
+function shownFiles(files: FilePatch[], file: string | null) {
+  const filtered = files.filter((f) => f.path === file);
+  return filtered.length ? filtered : files;
+}
+
 function onlyFile(files: FilePatch[]) {
   return files.length === 1 ? files[0] : undefined;
 }
@@ -933,6 +959,19 @@ function onlyFile(files: FilePatch[]) {
 function toolbarPair(files: FilePatch[]) {
   const file = onlyFile(files);
   return file?.status === "compared" && !file.path.includes("/") && !file.from?.includes("/") ? file : undefined;
+}
+
+// Supplied changes have app-owned annotations and viewed marks only. Never resolve
+// sides or look up workspace messages for paths provided by an app.
+function useSurfaceData(model: Model, captured?: Captured) {
+  const { dir } = useView();
+  const ownMarks = useViewed(model.viewed);
+  const review = useReview(dir, !captured?.supplied);
+  const sides = useLive(
+    !captured && model.sides ? () => Promise.all(model.files.map((f) => api.taskFile(within(dir, f.path)))) : null,
+    model.sides ? `sides ${model.source} ${model.revision}` : "",
+  );
+  return { marks: captured?.supplied ?? ownMarks, review, sides };
 }
 
 export function Surface({
@@ -958,21 +997,20 @@ export function Surface({
   side?: Side | undefined;
   captured?: Captured;
 }) {
-  const { dir, attach } = useView();
+  const { attach } = useView();
   const { files, source } = model;
   const [split, setSplit] = useState(layout === "split");
   const [wrap, setWrap] = useState(model.prose);
   const [picked, setPicked] = useState<Pick | null>(null);
   const [writing, setWriting] = useState<Writing>(null);
   const menu = useEvidenceMenu();
-  const [viewed, toggleViewed] = useViewed(model.viewed);
+  const {
+    marks: [viewed, toggleViewed],
+    review: { review, drafts, sent, save, remove },
+    sides,
+  } = useSurfaceData(model, captured);
   const [closed, setClosed] = useState<Set<string>>(() => new Set(viewed));
-  const { review, drafts, sent, save, remove } = useReview(dir);
   const [opened, setOpened] = useState<Set<string>>(new Set());
-  const sides = useLive(
-    model.sides ? () => Promise.all(files.map((f) => api.taskFile(within(dir, f.path)))) : null,
-    `sides ${source} ${model.revision}`,
-  );
   const root = useRef<HTMLElement>(null);
   const bar = useRef<HTMLElement>(null);
   const width = useFrame(root, bar);
@@ -1007,6 +1045,7 @@ export function Surface({
     return () => cancelAnimationFrame(frame);
   }, [model.revision, file, targetLine, targetSide]);
   useFocus(review, source, (c) => {
+    if (captured?.supplied) return;
     if (captured && !c.ref.startsWith(`file:${source}@${model.revision}#`)) return;
     const [target, side] = c.scope.split("\n");
     if (target === undefined) return;
@@ -1018,7 +1057,7 @@ export function Surface({
     );
   });
 
-  const shown = files.some((f) => f.path === file) ? files.filter((f) => f.path === file) : files;
+  const shown = shownFiles(files, file);
   const { pickedFile, from, to, atFrom, atTo, place } = selection(model, picked);
   const totals = files.reduce<[number, number]>((t, f) => [t[0] + f.added, t[1] + f.removed], [0, 0]);
   const mine = drafts.filter(
@@ -1079,7 +1118,11 @@ export function Surface({
     if (rows.length) pickRow(next, firstChange(rows));
     else reveal(root.current, `[data-file="${CSS.escape(next.path)}"]`);
   };
-  const comment = () => place && setWriting({ text: "" });
+  const comment = () => {
+    if (place) setWriting({ text: "" });
+    // Move directly past the line gutters, but never submit a selection by shortcut.
+    else if (captured?.supplied) root.current?.querySelector<HTMLButtonElement>(".rv-pick button")?.focus();
+  };
   const attachPick = () => place && attach(place.ref);
   const openLineMenu = (next: Pick, source: HTMLElement, point: MenuPoint) => {
     const selected = selection(model, next);
@@ -1148,6 +1191,10 @@ export function Surface({
       (event.key.startsWith("Arrow") && target.closest("[role=radiogroup], [role=listbox]"))
     )
       return;
+    if (captured?.supplied && event.key === "Escape") {
+      if (!picked) return;
+      root.current?.focus({ preventScroll: true });
+    }
     const run = {
       j: () => hunkStep(1),
       k: () => hunkStep(-1),
@@ -1174,7 +1221,7 @@ export function Surface({
     const listen = (event: KeyboardEvent) => {
       const owner = (event.target as HTMLElement).closest("[data-keys]");
       if (owner && owner !== root.current) return;
-      if (!owner && (picker || scope.querySelector(".rv-diff") !== root.current)) return;
+      if (!owner && (captured?.supplied || picker || scope.querySelector(".rv-diff") !== root.current)) return;
       latest.current(event);
     };
     scope.addEventListener("keydown", listen as EventListener);
@@ -1512,7 +1559,7 @@ export function Surface({
   const captionIdentity = () =>
     single ? (
       <>
-        {model.viewed && (
+        {(model.viewed || captured?.supplied) && !single.unavailable && (
           <label className="d-viewed">
             <input type="checkbox" checked={viewed.has(single.path)} onChange={() => toggleViewed(single.path)} />{" "}
             viewed
@@ -1526,7 +1573,7 @@ export function Surface({
       </span>
     );
   const pickedActions = () =>
-    picked && !place && renderSelection ? (
+    picked && picked.file === file && !place && renderSelection ? (
       renderSelection({ file: picked.file, side: picked.side, start: from, end: to })
     ) : place ? (
       <PickActions
@@ -1550,7 +1597,7 @@ export function Surface({
           Ask
         </button>
       )}
-      {captured && !place && (
+      {captured && !captured.supplied && !place && (
         <button
           type="button"
           className="btn small"
@@ -1575,7 +1622,7 @@ export function Surface({
       {layoutTools()}
 
       {patchActions()}
-      {pickedActions()}
+      {!captured?.supplied && pickedActions()}
     </figcaption>
   );
   const emptyState = () => (
@@ -1610,8 +1657,10 @@ export function Surface({
   const footer = () =>
     captured && (
       <footer className="git-patch-footer">
-        <CaptureCoverage files={files} />
+        <CaptureCoverage files={files} supplied={Boolean(captured.supplied)} />
+        {captured.supplied && single?.from && <bdi>Renamed from {single.from}</bdi>}
         {hunks.length > 0 && <span>J/K hunks · Shift-click to extend</span>}
+        {captured.supplied && pickedActions()}
         {captured.evidence}
       </footer>
     );

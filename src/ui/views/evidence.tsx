@@ -1,3 +1,4 @@
+import { frameFonts } from "../fonts.ts";
 import { workObject } from "../../core/work-object.ts";
 import { AppSidebarHost, connectSidebar } from "../app-sidebar.tsx";
 import { frameFetch } from "./frame-fetch.ts";
@@ -5,12 +6,13 @@ import { safeViews, ViewSource } from "./safe.tsx";
 import { useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
 import type { evidence as schemas } from "../../apps/components/evidence.ts";
 import * as api from "../api.ts";
+import { localOwner } from "../identity.ts";
 import type { TaskFile } from "../api.ts";
 import { RefChip } from "../words.tsx";
 import { reference } from "../../apps/catalog.ts";
 import { proposal } from "../../apps/validate.ts";
-import { absolute, useView, watchedPath, within, Workspace, type SourceView } from "./host.tsx";
-import { useFramePanel } from "./app-panel.tsx";
+import { AppSettingsHost, absolute, useView, watchedPath, within, Workspace, type SourceView } from "./host.tsx";
+import { restoreAppFrame, useFramePanel } from "./app-panel.tsx";
 import { frameHead, frameTheme, postFrame, watchFrameTheme } from "./kit.ts";
 import type { Renderers } from "./registry.tsx";
 import { log } from "./log.tsx";
@@ -76,6 +78,15 @@ function handleNotice(data: Record<string, any>, view: FrameView, workspace: Fra
   if (!using) return;
   if (data.type === "apple-pi:draft") draftFrame(data, view, workspace);
   if (data.type === "apple-pi:open" || data.type === "apple-pi:attach") navigateFrame(data, view, workspace);
+}
+
+function openAppSettings(using: boolean, host: ContextType<typeof AppSettingsHost>, closed: () => void) {
+  if (!using || !navigator.userActivation.isActive || !localOwner() || !host?.current) return closed();
+  const frame = document.activeElement;
+  host.current(() => {
+    restoreAppFrame(frame);
+    closed();
+  });
 }
 
 function navigateFrame(data: Record<string, any>, view: FrameView, workspace: FrameWorkspace) {
@@ -148,8 +159,9 @@ export function HtmlFrame(props: FrameProps) {
 
 function ActiveFrame({ html, title, view, name }: FrameProps & { name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const panel = useFramePanel();
+  const panel = useFramePanel(view?.path);
   const sidebarTitle = useContext(AppSidebarHost);
+  const settings = useContext(AppSettingsHost);
   const workspace = useContext(Workspace);
   const latest = useRef({ workspace, view });
   latest.current = { workspace, view };
@@ -178,6 +190,7 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
     tell({ type: "apple-pi:changed" });
   }, [told]);
   useEffect(() => {
+    const sendFonts = frameFonts();
     const themed = watchFrameTheme(sendTheme);
     const sidebar = sidebarTitle ? connectSidebar(sidebarTitle, tell) : undefined;
     let revision: number | undefined;
@@ -227,6 +240,8 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       using: boolean,
     ) => {
       switch (data.type) {
+        case "apple-pi:open-settings":
+          return openAppSettings(using, settings, () => tell({ type: "apple-pi:value", id }));
         case "apple-pi:panel":
           return panel.show(using, data.kind, data.request, (value) => tell({ type: "apple-pi:value", id, value }));
         case "apple-pi:propose": {
@@ -260,6 +275,7 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       channel.current = ports[0];
       channel.current.onmessage = receive;
       channel.current.addEventListener("close", close);
+      sendFonts(channel.current);
       sendTheme();
     }
     function close() {

@@ -223,8 +223,3 @@
 .view-comparison .draft-images figure {
   min-width: 0;
 }
-@container (width < 560px) {
-  .view-line > .view-direct[aria-pressed="false"] span {
-    display: none;
-  }
-}

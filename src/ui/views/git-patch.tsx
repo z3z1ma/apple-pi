@@ -1,13 +1,17 @@
 import { useBoundProp } from "@json-render/react";
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef, type KeyboardEvent } from "react";
 import type { z } from "zod";
+import type { PatchSelection } from "../../core/page-api.d.ts";
 import type { gitPatch as schemas } from "../../apps/components/git-patch.ts";
+import { GitDiffTitle, GitFiles, useFileNavigation, usePatchPosition } from "../git-files.tsx";
+import { SplitPanes } from "../split-panes.tsx";
+import "./git-patch.css";
 import { taskFile } from "../api.ts";
 import { useCarried } from "./common.tsx";
 import { useLive, useView, within } from "./host.tsx";
 import type { Renderers, ViewProps } from "./registry.tsx";
 import { lineLabel } from "./review-lines.tsx";
-import { parsePatch, patchModel, Surface, type FilePatch, type Model } from "./review-diff.tsx";
+import { parsePatch, patchModel, Surface, useViewed, type FilePatch, type Model } from "./review-diff.tsx";
 
 type Props = z.infer<typeof schemas.GitPatch.props>;
 type Files = NonNullable<Props["files"]>;
@@ -37,7 +41,8 @@ function inlineFile(item: Files[number]): FilePatch {
     from: previousPath ?? null,
     status: changeKind(item),
     binary: false,
-    facts: partial && !unavailable ? ["Partial patch"] : [],
+    incomplete: Boolean(partial && !unavailable),
+    facts: [],
     added: additions,
     removed: deletions,
     hunks: unavailable ? [] : file.hunks,
@@ -46,13 +51,13 @@ function inlineFile(item: Files[number]): FilePatch {
 }
 
 // Supplied hunks have neither an exact host revision nor a local worktree.
-function inlineModel(files: Files, revision: string): Model {
+function inlineModel(item: Files[number], revision: string): Model {
   return {
     source: "",
     revision,
-    title: "Patch",
+    title: item.path,
     hint: "Supplied hunks · no local file references",
-    files: files.map(inlineFile),
+    files: [inlineFile(item)],
     sides: false,
     prose: false,
     viewed: null,
@@ -61,13 +66,12 @@ function inlineModel(files: Files, revision: string): Model {
   };
 }
 
-function usePatch(path: string | undefined, files: Files | undefined) {
+function usePatch(path: string | undefined) {
   const { dir } = useView();
   const abs = path ? within(dir, path) : "";
   const patch = useLive(path ? () => taskFile(abs) : null, abs);
-  const revision = JSON.stringify(files);
+
   return useMemo(() => {
-    if (files) return inlineModel(files, revision);
     if (!patch) return;
     if (!patch.ok) return { error: patch.text };
     const model = patchModel(abs, patch);
@@ -76,7 +80,7 @@ function usePatch(path: string | undefined, files: Files | undefined) {
     model.sides = false;
     for (const f of model.files) if (f.incomplete) f.facts.push("Partial patch");
     return model;
-  }, [abs, patch, revision]);
+  }, [abs, patch]);
 }
 
 function useFile(view: ViewProps<Props>) {
@@ -114,12 +118,190 @@ function filePicker(files: FilePatch[], file: string | null, setFile: (path: str
   );
 }
 
+type Supplied = {
+  props: Props & { files: Files };
+  scope?: string | undefined;
+  select?: ((range: PatchSelection) => void) | undefined;
+};
+
+// A host panel scopes marks to both the calling app and the exact hunks and paths.
+// Inline copies keep their own marks in memory, including in opaque-origin sandboxes.
+function useViewKey(scope: string | undefined, revision: string) {
+  const [entry, setEntry] = useState<{ scope: string; revision: string; key: string }>();
+  useEffect(() => {
+    if (!scope || !crypto.subtle) return;
+    let live = true;
+    const input = new TextEncoder().encode(JSON.stringify([scope, revision]));
+    void crypto.subtle.digest("SHA-256", input).then((bytes) => {
+      if (live)
+        setEntry({
+          scope,
+          revision,
+          key: `apple-pi-supplied:${Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("")}`,
+        });
+    });
+    return () => {
+      live = false;
+    };
+  }, [scope, revision]);
+  return entry && entry.scope === scope && entry.revision === revision ? entry.key : null;
+}
+
+const markers = { added: "A", deleted: "D", modified: "M", renamed: "R", compared: "M" };
+
+export function SuppliedPatch({ props, scope, select }: Supplied) {
+  const [file, setFile] = useState(props.file ?? null);
+  return <PatchBrowser props={props} scope={scope} select={select} file={file} setFile={setFile} />;
+}
+
+function ignoreShortcut(event: KeyboardEvent<HTMLElement>) {
+  return (
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey ||
+    (event.target as HTMLElement).closest("input,textarea,select,.git-file-switcher")
+  );
+}
+
+function PatchBrowser({
+  props,
+  scope,
+  select,
+  file,
+  setFile,
+}: Supplied & { file: string | null; setFile: (path: string) => void }) {
+  const root = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLElement>(null);
+  const [flat, setFlat] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [filter, setFilter] = useState("");
+  const revision = useMemo(() => JSON.stringify(props.files), [props.files]);
+  const marks = useViewed(useViewKey(scope, revision), revision);
+  const value = useMemo(
+    () => ({
+      files: props.files.map((item) => ({ path: item.path, status: markers[changeKind(item)] })),
+      truncated: false,
+    }),
+    [props.files],
+  );
+  const item = props.files.find((f) => f.path === file) ?? props.files[0];
+  const path = item?.path ?? "";
+  const model = useMemo(() => item && inlineModel(item, revision), [revision, path]);
+
+  const focus = () =>
+    requestAnimationFrame(() => pane.current?.querySelector<HTMLElement>(".rv-diff")?.focus({ preventScroll: true }));
+  const open = (next: string) => {
+    setFile(next);
+    if (!root.current?.ownerDocument.activeElement?.closest(".git-files")) focus();
+  };
+  const changes = { value, file: path, filter, setFilter, select: open, viewed: marks[0] };
+  const { step, pickFile, switcher } = useFileNavigation(changes);
+  usePatchPosition(pane, { file: path, revision: item?.patch ?? "" });
+  // The tree can mount hidden until a dialog opens or a split becomes wide.
+  // Scroll only its own viewport, never the app or conversation enclosing it.
+  useEffect(() => {
+    const tree = root.current?.querySelector<HTMLElement>(".git-file-tree");
+    if (!tree) return;
+    const observer = new ResizeObserver(() => {
+      const row = tree.querySelector("[aria-selected=true]")?.getBoundingClientRect();
+      if (!row || !tree.clientHeight) return;
+      const frame = tree.getBoundingClientRect();
+      if (row.top < frame.top) tree.scrollTop += row.top - frame.top;
+      else if (row.bottom > frame.bottom) tree.scrollTop += row.bottom - frame.bottom;
+    });
+    observer.observe(tree);
+    return () => observer.disconnect();
+  }, [path, filter, flat]);
+  const keys = (event: KeyboardEvent<HTMLElement>) => {
+    if (ignoreShortcut(event)) return;
+    if (event.key === "g") pickFile();
+    else if (["[", "]", "n", "p"].includes(event.key)) step(event.key === "]" || event.key === "n" ? 1 : -1);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  if (!model) return <p className="git-empty">No changed files.</p>;
+  return (
+    <section className="git-workspace supplied-patch" aria-label="Supplied changes" ref={root} onKeyDownCapture={keys}>
+      {switcher}
+      <SplitPanes
+        sizes={[1, 10]}
+        minSizes={[268, 330]}
+        stackBelow={640}
+        labels={["Files", "Diff"]}
+        fill
+        paneScroll={false}
+        collapsible="external"
+        folded={expanded}
+        onFoldChange={setExpanded}
+      >
+        <GitFiles changes={changes} flat={flat} setFlat={setFlat} />
+        <section className="git-diff-pane" aria-label="Selected file diff" tabIndex={-1} ref={pane}>
+          <GitDiffTitle
+            path={path}
+            value={value}
+            filter={filter}
+            step={step}
+            pickFile={pickFile}
+            expanded={expanded}
+            toggle={() => setExpanded(!expanded)}
+          />
+          <div className="git-diff-scroll">
+            <Surface
+              model={model}
+              file={path}
+              setFile={setFile}
+              annotations={(props.annotations ?? [])
+                .filter((note) => !note.path || note.path === path)
+                .map((note) => ({ ...note, external: true }))}
+              layout={props.layout ?? "unified"}
+              captured={{ compact: true, supplied: marks }}
+              line={path === props.file ? props.line : null}
+              side={props.side}
+              renderSelection={(range) => (
+                <span className="rv-pick">
+                  <span className="rv-picked">
+                    {range.side} {lineLabel(range.start, range.end)}
+                  </span>
+                  {select && (
+                    <button
+                      className="btn small"
+                      type="button"
+                      aria-keyshortcuts="c"
+                      title="Focus review action (C)"
+                      onClick={() => select(range)}
+                    >
+                      Review selection
+                    </button>
+                  )}
+                </span>
+              )}
+            />
+          </div>
+        </section>
+      </SplitPanes>
+    </section>
+  );
+}
+
 export const gitPatch: Renderers<typeof schemas> = {
   GitPatch: (view) => {
     const { props } = view;
-    const model = usePatch(props.path, props.files);
+    const model = usePatch(props.path);
     const [file, setFile] = useFile(view);
     const select = useCarried(view, "select");
+    if (props.files)
+      return (
+        <PatchBrowser
+          props={{ ...props, files: props.files }}
+          file={file}
+          setFile={setFile}
+          select={select ?? undefined}
+        />
+      );
     if (!model) return <p className="rv-empty">Loading patch…</p>;
     if ("error" in model) return <p className="view-error">{model.error}</p>;
     const selected = model.files.some((f) => f.path === file) ? file : null;
@@ -129,25 +311,11 @@ export const gitPatch: Renderers<typeof schemas> = {
         model={model}
         file={selected}
         setFile={setFile}
-        annotations={(props.annotations ?? []).map((note) => ({ ...note, external: Boolean(props.files) }))}
+        annotations={props.annotations ?? []}
         layout={props.layout ?? "unified"}
         picker={filePicker(model.files, selected, setFile)}
         line={selected === props.file ? props.line : null}
         side={props.side}
-        renderSelection={(range) =>
-          props.files &&
-          select && (
-            <span className="rv-pick">
-              <span className="rv-picked">
-                {!selected && `${range.file} · `}
-                {range.side} {lineLabel(range.start, range.end)}
-              </span>
-              <button className="btn small" type="button" onClick={() => void select(range)}>
-                Review selection
-              </button>
-            </span>
-          )
-        }
       />
     );
   },

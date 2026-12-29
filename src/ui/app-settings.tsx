@@ -1,0 +1,391 @@
+import { useContext, useEffect, useLayoutEffect, useState } from "react";
+import type { AppField, AppSchedule, AppSettings, DayPlan, WorkerInfo, WorkerTarget } from "../core/page-api.d.ts";
+import { appSettings } from "./api.ts";
+import { Live } from "./time.tsx";
+import "./app-settings.css";
+
+export function interval(ms: number) {
+  for (const [size, unit] of [
+    [86400000, "day"],
+    [3600000, "hour"],
+    [60000, "minute"],
+    [1000, "second"],
+  ] as const) {
+    if (ms % size === 0) return ms === size ? `Every ${unit}` : `Every ${ms / size} ${unit}s`;
+  }
+  return `Every ${ms} ms`;
+}
+
+const intervals = [15, 30, 60, 120, 240, 360];
+function intervalLabel(minutes: number) {
+  if (minutes === 60) return "Hourly";
+  return interval(minutes * 60000);
+}
+function planLabel(plan: DayPlan) {
+  if (!plan) return "Off";
+  return "times" in plan ? plan.times.join(", ") : intervalLabel(plan.every);
+}
+export function scheduleLabel(schedule: AppSchedule) {
+  return `Weekdays: ${planLabel(schedule.weekdays)} · Weekends: ${planLabel(schedule.weekends)}`;
+}
+
+function Times({ label, times, change }: { label: string; times: string[]; change: (times: string[]) => void }) {
+  return (
+    <div className="app-plan-times">
+      {times.map((time, i) => (
+        <span key={i}>
+          <input
+            type="time"
+            required
+            aria-label={`${label} time ${i + 1}`}
+            value={time}
+            ref={(input) => {
+              input?.setCustomValidity(time && times.indexOf(time) !== i ? "Choose a different time." : "");
+            }}
+            onChange={(e) => change(times.with(i, e.target.value))}
+          />
+          {times.length > 1 && (
+            <button
+              type="button"
+              aria-label={`Remove ${label.toLowerCase()} time ${i + 1}`}
+              onClick={() => change(times.toSpliced(i, 1))}
+            >
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+      {times.length < 24 && (
+        <button
+          type="button"
+          className="link"
+          onClick={(e) => {
+            const row = e.currentTarget.parentElement!;
+            change([...times, ""]);
+            requestAnimationFrame(() => row.querySelector<HTMLInputElement>("span:last-of-type input")?.focus());
+          }}
+        >
+          Add time
+        </button>
+      )}
+    </div>
+  );
+}
+function planMode(plan: DayPlan) {
+  if (!plan) return "off";
+  if ("every" in plan) return intervals.includes(plan.every) ? String(plan.every) : "interval";
+  return plan.times.length === 1 ? "daily" : plan.times.length === 2 ? "twice" : "times";
+}
+function newPlan(mode: string): DayPlan {
+  switch (mode) {
+    case "off":
+      return null;
+    case "daily":
+      return { times: ["09:00"] };
+    case "twice":
+      return { times: ["09:00", "17:00"] };
+    case "times":
+      return { times: ["09:00", "13:00", "17:00"] };
+    case "interval":
+      return { every: 45 };
+    default:
+      return { every: Number(mode) };
+  }
+}
+function Day({ label, plan, change }: { label: string; plan: DayPlan; change: (plan: DayPlan) => void }) {
+  // Keep the custom input mounted even while typing a number that matches a preset.
+  const [custom, setCustom] = useState(planMode(plan) === "interval");
+  const mode = custom ? "interval" : planMode(plan);
+  return (
+    <div className="app-plan-day">
+      <label className="app-setting-row">
+        <span>{label}</span>
+        <select
+          value={mode}
+          onChange={(e) => {
+            const value = e.target.value;
+            setCustom(value === "interval");
+            change(newPlan(value));
+          }}
+        >
+          <option value="off">Off</option>
+          <option value="daily">Once daily</option>
+          <option value="twice">Twice daily</option>
+          {intervals.map((n) => (
+            <option key={n} value={n}>
+              {intervalLabel(n)}
+            </option>
+          ))}
+          <option value="times">Specific times</option>
+          <option value="interval">Custom interval</option>
+        </select>
+      </label>
+      {plan && "times" in plan && <Times label={label} times={plan.times} change={(times) => change({ times })} />}
+      {plan && "every" in plan && mode === "interval" && (
+        <label className="app-plan-interval">
+          Every{" "}
+          <input
+            aria-label={`${label} interval in minutes`}
+            type="number"
+            required
+            min={1}
+            max={1440}
+            value={plan.every || ""}
+            onChange={(e) => change({ every: Number(e.target.value) })}
+          />{" "}
+          minutes
+        </label>
+      )}
+    </div>
+  );
+}
+type Draft = { values: AppSettings["values"]; schedule: AppSchedule | undefined };
+type Props = {
+  target: WorkerTarget;
+  title?: string;
+  active?: WorkerInfo | undefined;
+  onDirty: (value: boolean) => void;
+  onSettings: (settings: AppSettings | undefined) => void;
+};
+function scheduleNote(schedule: AppSchedule | undefined, active: WorkerInfo | undefined) {
+  if (schedule && !schedule.weekdays && !schedule.weekends) return "No scheduled runs. Other triggers still apply.";
+  const start =
+    schedule && [schedule.weekdays, schedule.weekends].some((p) => p && "every" in p)
+      ? "Intervals start at midnight. "
+      : "";
+  if (!active) return `${start}Enable the background worker to run on schedule.`;
+  return active.paused ? `${start}Resume the background worker to run on schedule.` : start;
+}
+function Schedule({
+  settings,
+  schedule,
+  active,
+  change,
+}: {
+  settings: AppSettings;
+  schedule: AppSchedule | undefined;
+  active: WorkerInfo | undefined;
+  change: (schedule: AppSchedule | undefined) => void;
+}) {
+  const every = settings.spec.every;
+  if (!schedule && !every) return null;
+  return (
+    <section>
+      <div className="app-plan-heading">
+        <h4>Schedule</h4>
+        <span>Host time · {settings.timeZone}</span>
+      </div>
+      {every && (
+        <label className="app-setting-row">
+          <span>
+            Use app interval <small>{interval(every)}</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={!schedule}
+            onChange={(e) => change(e.target.checked ? undefined : { weekdays: { every: 60 }, weekends: null })}
+          />
+        </label>
+      )}
+      {schedule && (
+        <>
+          <Day label="Weekdays" plan={schedule.weekdays} change={(weekdays) => change({ ...schedule, weekdays })} />
+          <Day label="Weekends" plan={schedule.weekends} change={(weekends) => change({ ...schedule, weekends })} />
+        </>
+      )}
+      <div className="app-plan-note">{scheduleNote(schedule, active)}</div>
+    </section>
+  );
+}
+function Field({
+  field,
+  value,
+  change,
+}: {
+  field: AppField;
+  value: AppSettings["values"][string];
+  change: (value: AppSettings["values"][string]) => void;
+}) {
+  switch (field.type) {
+    case "boolean":
+      return <input type="checkbox" checked={!!value} onChange={(e) => change(e.target.checked)} />;
+    case "choice":
+      return (
+        <select value={String(value)} onChange={(e) => change(e.target.value)}>
+          {field.options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      );
+    case "number":
+      return (
+        <input
+          type="number"
+          required
+          min={field.min}
+          max={field.max}
+          value={String(value)}
+          onChange={(e) => change(e.target.value === "" ? "" : e.target.valueAsNumber)}
+        />
+      );
+    case "text":
+      return <input type="text" maxLength={512} value={String(value)} onChange={(e) => change(e.target.value)} />;
+  }
+}
+function draftOf(settings: AppSettings): Draft {
+  return { values: settings.values, schedule: settings.schedule };
+}
+function defaults({ spec }: AppSettings): Draft {
+  return { values: Object.fromEntries(spec.fields.map((f) => [f.key, f.default])), schedule: spec.schedule };
+}
+function same(a: Draft, b: Draft) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// This editor belongs to a single app revision. Host updates may change worker status,
+// never the draft or the settings revision against which the user is saving.
+export function AppPreferences(props: Props) {
+  return <Editor key={props.target.appId + props.target.revision} {...props} />;
+}
+function usePreferences({ target, onDirty, onSettings }: Props) {
+  const live = useContext(Live);
+  const [settings, setSettings] = useState<AppSettings>();
+  const [draft, setDraft] = useState<Draft>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [version, reset] = useState(0);
+  const dirty = !!settings && !!draft && !same(draft, draftOf(settings));
+  useLayoutEffect(() => {
+    onDirty(dirty);
+  }, [dirty, onDirty]);
+  useEffect(() => {
+    onSettings(error ? undefined : settings);
+  }, [settings, error, onSettings]);
+  async function request(save?: Draft) {
+    setBusy(true);
+    try {
+      const result = await appSettings(target, save && settings ? { ...save, expected: settings.revision } : undefined);
+      setSettings(result);
+      setError("");
+      replace(draftOf(result));
+      setSaved(!!save);
+    } catch (e) {
+      setError(`${save ? "Save not confirmed." : "Couldn’t load settings."} ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (live && !settings && !busy) void request();
+  }, [live]);
+  function replace(next: Draft) {
+    setDraft(next);
+    reset((n) => n + 1);
+    setSaved(false);
+  }
+  return { live, settings, draft, setDraft, busy, error, saved, version, dirty, request, replace };
+}
+function Editor(props: Props) {
+  const state = usePreferences(props);
+  const { live, settings, draft, error, busy, request } = state;
+  if (!settings || !draft)
+    return (
+      <p role="status">
+        {error || (live ? "Loading settings…" : "Disconnected.")}{" "}
+        {error && (
+          <button type="button" className="link" disabled={!live || busy} onClick={() => request()}>
+            Retry
+          </button>
+        )}
+      </p>
+    );
+  if (settings.spec.error) return <p role="alert">{settings.spec.error}</p>;
+  return <SettingsForm edits={{ ...state, settings, draft }} active={props.active} title={props.title} />;
+}
+function SettingsForm({
+  edits,
+  title,
+  active,
+}: {
+  edits: ReturnType<typeof usePreferences> & { settings: AppSettings; draft: Draft };
+  title: string | undefined;
+  active: WorkerInfo | undefined;
+}) {
+  const { live, settings, draft, setDraft, busy, error, saved, version, dirty, request, replace } = edits;
+  const initial = defaults(settings);
+  return (
+    <form
+      className="app-preferences"
+      aria-label={title ? `${title} preferences` : "App preferences"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (live && dirty && !busy) void request(draft);
+      }}
+    >
+      <fieldset disabled={busy}>
+        <div className="app-preference-fields">
+          <Schedule
+            key={version}
+            settings={settings}
+            schedule={draft.schedule}
+            active={active}
+            change={(schedule) => setDraft({ ...draft, schedule })}
+          />
+          {!!settings.spec.fields.length && (
+            <section>
+              <h4>App options</h4>
+              {settings.spec.fields.map((field) => (
+                <label className="app-setting-row" key={field.key}>
+                  <span>
+                    <bdi>{field.label}</bdi>
+                    {field.description && (
+                      <small>
+                        <bdi>{field.description}</bdi>
+                      </small>
+                    )}
+                  </span>
+                  <Field
+                    field={field}
+                    value={draft.values[field.key]!}
+                    change={(value) => setDraft({ ...draft, values: { ...draft.values, [field.key]: value } })}
+                  />
+                </label>
+              ))}
+            </section>
+          )}
+        </div>
+        <div className="app-save-area">
+          {error && (
+            <div role="alert">
+              {error}{" "}
+              <button className="link" type="button" disabled={!live} onClick={() => request()}>
+                Discard and reload
+              </button>
+            </div>
+          )}
+          <div className="app-preference-actions">
+            <button className="link" type="button" disabled={same(initial, draft)} onClick={() => replace(initial)}>
+              Restore defaults
+            </button>
+            {dirty && !error && (
+              <button className="btn" type="button" onClick={() => replace(draftOf(settings))}>
+                Discard
+              </button>
+            )}
+            <button className="btn primary" disabled={!live || !dirty}>
+              Save settings
+            </button>
+          </div>
+          <div role="status">{status(busy, saved && !dirty)}</div>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+function status(busy: boolean, saved: boolean) {
+  return busy ? "Working…" : saved ? "Saved for this workspace." : "Changes apply to everyone in this workspace.";
+}

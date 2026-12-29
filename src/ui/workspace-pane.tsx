@@ -4,7 +4,8 @@ import { networkTarget } from "./network-routes.ts";
 import { NetworkSurface } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { session } from "./identity.ts";
-import { createContext, useContext, useLayoutEffect, useRef } from "react";
+import { AppPanel, type PanelProps } from "./views/app-panel.tsx";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { openSettings } from "./settings.tsx";
 import { buffers } from "./workspace-buffers.ts";
 import * as api from "./api.ts";
@@ -56,6 +57,7 @@ function splitTarget(frame: PaneFrame, path: string) {
 
 function SharedPane({ path, title }: WorkspaceProps) {
   const frame = useRef<PaneFrame>(null);
+  const [patch, setPatch] = useState<PanelProps>();
   useLayoutEffect(() => bindRoomFrame(frame.current!), []);
   const host = useContext(SharedHost)!;
   const workspace = useContext(Workspace);
@@ -98,6 +100,16 @@ function SharedPane({ path, title }: WorkspaceProps) {
         return true;
       },
       settings: openSettings,
+      // Render in this document, not via a cross-realm portal: the reader's
+      // shortcuts, focus handling and measurements all belong to this window.
+      showPatch: (props: PanelProps) => {
+        if (!selected() || element.inert || document.activeElement !== element) {
+          props.close();
+          return;
+        }
+        setPatch(props);
+        return () => setPatch((current) => (current === props ? undefined : current));
+      },
       focusTabs: () => document.querySelector<HTMLButtonElement>(".side-tabs [aria-selected=true]")?.focus(),
     };
     if (!element.workspace) element.workspace = data;
@@ -116,13 +128,16 @@ function SharedPane({ path, title }: WorkspaceProps) {
   // The URL is fixed. Only our own application shell can receive the bridge;
   // navigation changes props, not the document or its session history.
   return (
-    <iframe
-      className="workspace-pane"
-      title={title}
-      ref={frame}
-      data-network={networkPeer}
-      src={networkPeer ? `/?network=${encodeURIComponent(networkPeer)}` : "/"}
-    />
+    <>
+      <iframe
+        className="workspace-pane"
+        title={title}
+        ref={frame}
+        data-network={networkPeer}
+        src={networkPeer ? `/?network=${encodeURIComponent(networkPeer)}` : "/"}
+      />
+      {patch && <AppPanel {...patch} kind="patch" />}
+    </>
   );
 }
 

@@ -417,7 +417,10 @@ A page is interactive. A worker wakes for a job and exits. A [service](#services
 ```html
 <meta name="apple-pi-title" content="Task watch">
 <meta name="apple-pi-icon" content="activity">
-<script type="apple-pi-worker" startup every="5m" manual>
+<script type="apple-pi-settings">
+  {"schedule":{"weekdays":{"every":60},"weekends":null}}
+</script>
+<script type="apple-pi-worker" manual>
   const rows = await applePi.sql("SELECT id,title FROM tasks WHERE status='blocked' ORDER BY id")
   await applePi.app.state.set("blocked", rows)
   await applePi.app.setBadge({count: rows.length, label: `${rows.length} blocked tasks`})
@@ -430,9 +433,11 @@ A page is interactive. A worker wakes for a job and exits. A [service](#services
 </script>
 ```
 
-As a host owner, open **More → Workers** or choose **Worker · Off** on the app. Review the triggers, source and owner. **Enable worker** applies to this revision across the workspace, separately from opening the page. It can run ordinary commands as its owner and start billable work. Dependencies outside the app can change. **Add to navigation**, close the page and check the badge. Try **Run now**. The host needs to be running, but no browser or model session does.
+As a host owner, open **More → App settings** or the gear on the app. Choose **Background worker**. Review the triggers, source and owner. **Enable worker** applies to this revision across the workspace, separately from opening the page. It can run ordinary commands as its owner and start billable work. Dependencies outside the app can change. Try **Run now**, then **Add to navigation**, close the page and check the badge. The host needs to be running, but no browser or model session does.
 
-Use one inline worker script, with any combination of these triggers:
+The example checks hourly on weekdays only. Change **Preferences → Weekends** to **Twice daily** and pick two times, or turn both schedules off to run only on demand. Times use the host’s time zone. Intervals start at midnight. Missed minutes and skipped clock times don’t run later; a repeated local time runs once. Changing the schedule drops pending ticks, not work in progress.
+
+Use one inline worker script. Combine a schedule with these triggers, except `every`, which sets a periodic interval instead:
 
 | Attribute | When it runs |
 | --- | --- |
@@ -442,9 +447,25 @@ Use one inline worker script, with any combination of these triggers:
 | `file="data/input.json"` | File metadata changes, sampled once a second. Relative to the directory containing `apps/`. Transient changes can be missed. |
 | `on='{"state":{"scope":"app","key":"input"}}'` | One local `select` filter with a host-managed cursor. Also supports `observation`, `link`, `task_result` and `run_completion`, e.g. `on='{"run_completion":{"outcome":"failure"}}'`. |
 
-The script receives `event` with `id`, `type` and optional `data`. Use `applePi.worker.status()` for recent runs. Await all work. Each invocation gets fresh JavaScript, not Node or a hidden browser. Use the same nonvisual APIs as the page, including `applePi.run` for ordinary programs. No timers, DOM or open-ended response streams. See `reference/views/html.md` for limits. Each app runs one job at a time, up to four apps at once. Runs have a ten-minute deadline; more than 60 starts in 15 minutes pauses the worker.
+The script receives `event` with `id`, `type` and optional `data`. Use `applePi.worker.status()` for pending work and the latest 50 finished runs. Older runs are pruned as jobs finish or are cancelled. Starts from the last 15 minutes stay on the host for rate limiting until a later cleanup. Await all work. Each invocation gets fresh JavaScript, not Node or a hidden browser. Use the same nonvisual APIs as the page, including `applePi.run` for ordinary programs. No timers, DOM or open-ended response streams. See `reference/views/html.md` for limits. Each app runs one job at a time, up to four apps at once. Runs have a ten-minute deadline; more than 60 starts in 15 minutes pauses the worker.
 
 **Pause** interrupts active work and keeps the queue. **Stop** cancels active and queued work without turning off future triggers. **Disable** does both and removes permission. **Stop all** pauses workers. Queued jobs survive a restart, but an interrupted invocation isn't retried automatically. Check the external result before repeating an action. Stopping a worker doesn't undo writes, stop an independent agent or close a terminal. Editing or removing the app invalidates its worker. A new revision needs a new review.
+
+### Give an app settings
+
+The host builds the form. Declare fields in the same `apple-pi-settings` script as the schedule. You can also declare fields without a schedule or worker:
+
+```html
+<script type="apple-pi-settings">
+  {"fields":[{"key":"drafts","label":"Include drafts","type":"boolean","default":false}]}
+</script>
+<button id="settings">Preferences</button>
+<script>
+  document.querySelector("#settings").onclick = () => applePi.app.openSettings()
+</script>
+```
+
+Pages and workers read `const {values, schedule} = await applePi.app.settings()`. Only owners can save. Values apply across the workspace, persist across app edits and aren’t for secrets. Editing preferences neither changes source nor grants worker permission. See `reference/views/html.md` for text, integer and choice fields, schedules and limits.
 
 ### Keep state and publish a sidebar
 
@@ -499,6 +520,8 @@ applePi.render(node, { type: "Terminal", props: { id } })
 ```
 
 Read a snapshot with `await applePi.terminal({ id })`. A write doesn’t wait for a result. Only the same app revision can drive this session through that API, and not while you have control. Closing the page leaves it running. Use `await applePi.terminal({ id, close: true })` or end it in **Terminals**.
+
+For remote changes, use `await applePi.patch({title, files, review:true})` from a click. Each file supplies `path`, `status`, `additions`, `deletions` and `patch` (raw `@@` hunks or `null`). The native file tree, hunk navigation and split view fill the window. The app gets a range only when you choose **Review selection**. No checkout is required. Use `applePi.render(node, {type:"Markdown", props:{text, external:true}})` for discussion with chat formatting and no active embeds, image requests or workspace references.
 
 JSON apps can bind `GitHistory` or `GitRefs` to a selected commit and feed it to `GitCompare`. Use `GitWorkspace` to open the full Git interface, `GitPatch` for supplied changes such as a pull request, and `Modal` to show any group of components on demand.
 

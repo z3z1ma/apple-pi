@@ -1,10 +1,18 @@
 import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import type { WorkerAction, WorkerEvent, WorkerInfo, WorkerResult, WorkerTarget } from "../core/page-api.d.ts";
+import type {
+  AppSettings,
+  WorkerAction,
+  WorkerEvent,
+  WorkerInfo,
+  WorkerResult,
+  WorkerTarget,
+} from "../core/page-api.d.ts";
 import type { Host } from "../host.ts";
 import { refuse } from "../server-http.ts";
 import { historyDb } from "./history.ts";
-import { workerSource } from "./identity.ts";
+import { effective, nextSlot, preferences } from "./settings.ts";
+import { appSource, workerSource } from "./identity.ts";
 import { subscribe, nextEvent } from "./worker-events.ts";
 import { workerJournal, type Registration } from "./worker-journal.ts";
 import { runWorker } from "./worker-runner.ts";
@@ -25,7 +33,7 @@ async function stamp(path: string) {
 function matches(a: WorkerTarget, b: WorkerTarget) {
   return a.path === b.path && a.appId === b.appId && a.task === b.task && a.revision === b.revision;
 }
-async function registration(host: Host, target: WorkerTarget, { owner, spec }: Source) {
+async function registration(host: Host, target: WorkerTarget, { owner, spec, settings }: Source) {
   const { appId, path, revision, task } = target;
   const reg: Registration = {
     appId,
@@ -34,10 +42,11 @@ async function registration(host: Host, target: WorkerTarget, { owner, spec }: S
     ...(task === undefined ? {} : { task }),
     owner,
     spec,
+    ...(settings && { settings }),
     paused: false,
   };
   if (spec.file) reg.stamp = await stamp(filePath(reg));
-  if (spec.every) reg.next = Date.now() + spec.every;
+
   if (spec.on) {
     reg.subscription = subscribe(host.store, appId, spec.on);
     reg.cursor = host.store.workerEvents.cursor(reg.subscription);
@@ -45,10 +54,33 @@ async function registration(host: Host, target: WorkerTarget, { owner, spec }: S
   return reg;
 }
 
+function setClock(reg: Registration, { schedule }: AppSettings) {
+  delete reg.next;
+  delete reg.schedule;
+  if (schedule) {
+    reg.schedule = schedule;
+    const next = nextSlot(schedule, Date.now());
+    if (next !== undefined) reg.next = next;
+  } else if (reg.spec.every) reg.next = Date.now() + reg.spec.every;
+}
+function advance(reg: Registration, now: number, pending: boolean, events: Omit<WorkerEvent, "id">[]) {
+  const due = reg.next;
+  if (!due || due > now) return;
+  if (reg.schedule) {
+    const next = nextSlot(reg.schedule, now);
+    if (next === undefined) delete reg.next;
+    else reg.next = next;
+    // Wall-clock appointments aren't polling intervals. Don't wake a worker
+    // on Saturday to catch up a missed Friday, even after pause or sleep.
+    if (now - due >= 60000) return;
+  } else if (reg.spec.every) reg.next = due + (1 + Math.floor((now - due) / reg.spec.every)) * reg.spec.every;
+  if (!pending) events.push({ type: "schedule", data: { due } });
+}
 export interface Workers {
+  settings(target: WorkerTarget, save?: unknown): Promise<AppSettings>;
   start(): void;
   list(): WorkerInfo[];
-  control(target: WorkerTarget, action: WorkerAction, data?: unknown): Promise<WorkerResult>;
+  control(target: WorkerTarget, action: WorkerAction, data?: unknown, expectedSettings?: number): Promise<WorkerResult>;
   pause(): Promise<void>;
   close(): Promise<void>;
   reconcile(this: void): void;
@@ -119,10 +151,7 @@ export function createWorkers(host: Host, changed: () => void): Workers {
   ) {
     const next = { ...reg };
     const now = Date.now();
-    if (reg.next && reg.next <= now && reg.spec.every) {
-      next.next = reg.next + (1 + Math.floor((now - reg.next) / reg.spec.every)) * reg.spec.every;
-      if (!pending.has("schedule")) events.push({ type: "schedule", data: { due: reg.next } });
-    }
+    advance(next, now, pending.has("schedule"), events);
     if (file !== undefined && file !== reg.stamp && !pending.has("file")) {
       next.stamp = file;
       events.push({ type: "file", data: { path: filePath(reg), exists: file !== "missing" } });
@@ -149,6 +178,7 @@ export function createWorkers(host: Host, changed: () => void): Workers {
     // Consuming a cursor, advancing the clock and making its notification
     // durable are a single commit. A crash cannot skip or replay the edge.
     journal.persist(next, events);
+    if (!next.next) delete reg.next;
     Object.assign(reg, next);
     notify();
     drain();
@@ -188,7 +218,8 @@ export function createWorkers(host: Host, changed: () => void): Workers {
     const source = await validate(reg);
     const { signal } = controller;
     if (!source || !runnable(reg) || signal.aborted) return;
-    const event = journal.claim(id);
+    const event = journal.claim(id, reg);
+    if (!event) return;
     const timeout = setTimeout(() => controller.abort("Worker exceeded 10 minutes."), 600_000);
     try {
       notify();
@@ -266,7 +297,19 @@ export function createWorkers(host: Host, changed: () => void): Workers {
     drain();
     return { id };
   }
-  async function prepare(target: WorkerTarget, action: WorkerAction) {
+  function grant(reg: Registration, expected?: number) {
+    // Review covers the exact app bytes and the preferences the owner saw.
+    // No yield between checking those preferences and persisting the grant.
+    if (reg.settings) {
+      const prefs = effective(reg.settings, journal.preferences(reg.appId));
+      if (prefs.revision !== expected) return refuse(409, "App settings changed. Reopen settings before enabling.");
+      setClock(reg, prefs);
+    }
+    arm(reg);
+    notify();
+    drain();
+  }
+  async function prepare(target: WorkerTarget, action: WorkerAction, expectedSettings?: number) {
     const before = epoch;
     const initial = installed.get(target.appId);
     const source = await workerSource(host, target);
@@ -280,13 +323,16 @@ export function createWorkers(host: Host, changed: () => void): Workers {
     }
     if (fresh && !reg) {
       reg = fresh;
-      arm(reg);
-      notify();
-      drain();
+      grant(reg, expectedSettings);
     }
     return { reg, source };
   }
-  async function control(target: WorkerTarget, action: WorkerAction, data?: unknown): Promise<WorkerResult> {
+  async function control(
+    target: WorkerTarget,
+    action: WorkerAction,
+    data?: unknown,
+    expectedSettings?: number,
+  ): Promise<WorkerResult> {
     // Emergency controls target the saved grant itself. They must work
     // even when permissions, syntax or a broken link prevent source review.
     if (!closed && ["stop", "disable", "pause"].includes(action)) {
@@ -294,7 +340,7 @@ export function createWorkers(host: Host, changed: () => void): Workers {
       if (!saved || !matches(saved, target)) return refuse(409, "Worker registration changed.");
       return applyAction(saved, action, data);
     }
-    const { reg, source } = await prepare(target, action);
+    const { reg, source } = await prepare(target, action, expectedSettings);
     if (closed || (reg && !current(reg))) return refuse(409, "Worker registrations changed.");
     if (action === "inspect")
       return { code: source.code, runs: journal.runs(target.appId), ...(reg ? { worker: info(reg) } : {}) };
@@ -313,7 +359,35 @@ export function createWorkers(host: Host, changed: () => void): Workers {
     if (action === "resume") reg = resume(reg);
     return current(reg) ? { worker: info(reg) } : {};
   }
+  async function settings(target: WorkerTarget, save?: unknown) {
+    const { settings: spec } = await appSource(host, target);
+    if (!spec) return refuse(400, "This app declares no settings.");
+    const { appId } = target;
+    const reg = installed.get(appId);
+    if (closed || (reg && !matches(reg, target))) return refuse(409, "App changed. Refresh before editing settings.");
+    const current = effective(spec, journal.preferences(appId));
+    if (save === undefined) return withNext(current, reg);
+    return changeSettings(appId, reg, current, save);
+  }
+  function withNext(data: AppSettings, reg?: Registration) {
+    return reg?.next ? { ...data, next: reg.next } : data;
+  }
+  function changeSettings(appId: string, reg: Registration | undefined, current: AppSettings, save: unknown) {
+    const { spec } = current;
+    const prefs = preferences(spec, current.revision, save);
+    const updated = effective(spec, prefs);
+    const changed =
+      reg && JSON.stringify(current.schedule) !== JSON.stringify(updated.schedule)
+        ? { ...reg, settings: spec }
+        : undefined;
+    if (changed) setClock(changed, updated);
+    journal.configure(appId, prefs, changed);
+    if (changed) installed.set(appId, changed);
+    notify();
+    return withNext(updated, changed ?? reg);
+  }
   return {
+    settings,
     start() {
       if (timer || closed) return;
       for (const reg of journal.recover()) arm(reg);

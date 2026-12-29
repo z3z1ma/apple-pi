@@ -1,4 +1,4 @@
-import { AppWorkersButton } from "./app-workers.tsx";
+import { AppSettingsButton } from "./app-workers.tsx";
 // Pins and a short preview stay in the rail; search reaches the entire directory.
 import { AppLibraryButton } from "./app-library.tsx";
 import { useState } from "react";
@@ -109,7 +109,7 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
           )}
           <div className="app-management">
             <AppLibraryButton open={directory.openApp} />
-            <AppWorkersButton />
+            <AppSettingsButton />
           </div>
         </div>
       )}

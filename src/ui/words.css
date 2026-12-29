@@ -53,7 +53,10 @@
     display: grid;
     gap: var(--s1);
   }
-  :scope li > * + :is(p, blockquote, pre) {
+  :scope li {
+    min-width: 0;
+  }
+  :scope li > * + :is(p, blockquote, pre, table) {
     margin-top: var(--s2);
   }
   :scope li > :is(ul, ol) {
@@ -63,7 +66,7 @@
     font-variant-numeric: tabular-nums;
     color: var(--fg-3);
   }
-  :scope li:has(> input[type="checkbox"]) {
+  :scope li.task-list-item {
     list-style: none;
   }
   :scope code {
@@ -76,6 +79,7 @@
     box-decoration-break: clone;
   }
   :scope pre {
+    background: none;
     margin: 0;
     padding: 2px 0 2px var(--s3);
     border-left: 1px solid var(--line-2);
@@ -88,6 +92,15 @@
     font: inherit;
     padding: 0;
     background: none;
+  }
+  :scope .md-language {
+    display: block;
+    font: 500 var(--mono-s)/1.4 var(--f-mono);
+    color: var(--fg-3);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: var(--s1);
+    user-select: none;
   }
   :scope blockquote {
     margin: 0;
@@ -103,8 +116,9 @@
     margin: 0;
   }
   :scope table {
+    margin: 0;
     border-collapse: collapse;
-    font-size: var(--sans);
+    font: 400 var(--sans)/1.5 var(--f-sans);
     font-variant-numeric: tabular-nums;
     justify-self: start;
     display: block;
@@ -153,6 +167,7 @@
     color: var(--fg-2);
   }
   :scope input[type="checkbox"] {
+    opacity: 1;
     margin: 0 var(--s1) 0 0;
     vertical-align: -1px;
   }

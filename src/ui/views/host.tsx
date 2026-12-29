@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { getByPath, type StateModel, type UIElement } from "@json-render/core";
 import { globBase } from "../../apps/parse.ts";
@@ -36,6 +37,10 @@ export type Draft = {
   source?: string;
 };
 export type { Act, Proposal };
+
+// One app instance connects its own frame to its own header, even when the same file is open twice.
+export type OpenAppSettings = (closed: () => void) => void;
+export const AppSettingsHost = createContext<RefObject<OpenAppSettings | null> | null>(null);
 
 // Host-owned navigation, selection and drafting, available to every view.
 export type Partials = Record<string, AgentSessionEvent | null>;

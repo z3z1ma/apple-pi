@@ -4,6 +4,7 @@ import { parse, type DefaultTreeAdapterMap } from "parse5";
 import type { AppMetadata, WorkerSpec } from "../core/page-api.d.ts";
 import type { Task } from "../store.ts";
 import { taskOwner, versionLimitBytes } from "./history.ts";
+import { settingsSpec } from "./settings.ts";
 import { parseWorkerEvent } from "./worker-events.ts";
 
 // A slot in a particular home. Changing the bytes, renaming the owning
@@ -56,18 +57,27 @@ function triggers(node: Element) {
         throw new Error(`Unknown worker attribute: ${name}.`);
     }
   }
-  if (!Object.values(spec).some(Boolean)) throw new Error("Specify manual, startup, every, file or on for the worker.");
   return spec;
 }
-function worker(nodes: Element[]) {
+function validate(spec: WorkerSpec, scheduled: boolean) {
+  if (scheduled && spec.every) throw new Error("Use either a schedule or every, not both.");
+  if (!scheduled && !Object.values(spec).some(Boolean))
+    throw new Error("Specify manual, startup, every, file or on for the worker.");
+  return spec;
+}
+function scriptText(node: Element) {
+  return node.childNodes.map((n) => ("value" in n ? n.value : "")).join("");
+}
+function worker(nodes: Element[], settings: AppMetadata["settings"]) {
   const node = nodes[0]!;
-  const code = node.childNodes.map((n) => ("value" in n ? n.value : "")).join("");
+  const code = scriptText(node);
   try {
     if (nodes.length !== 1) throw new Error("An app has at most one worker script.");
     if (Buffer.byteLength(code) > 512 * 1024)
       throw new Error("Workers require a script up to 512 KiB in an app up to 8 MiB.");
     if (!code.trim()) throw new Error("Empty worker script.");
-    const spec = triggers(node);
+    if (settings?.error) throw new Error(settings.error);
+    const spec = validate(triggers(node), !!settings?.schedule);
     return { worker: spec, code };
   } catch (error) {
     return { worker: { manual: false, startup: false, error: (error as Error).message.slice(0, 512) }, code };
@@ -82,18 +92,37 @@ function presentation(node: Element, metadata: AppMetadata) {
 }
 // Honor HTML parsing (including raw script text, comments and inert templates),
 // never execute the page to discover capabilities or metadata.
-function parseManifest(bytes: Buffer) {
+function parseManifest(bytes: Buffer): Manifest {
   const metadata: AppMetadata = {};
   const scripts: Element[] = [];
+  const declarations: Element[] = [];
   const pending: DefaultTreeAdapterMap["node"][] = [parse(bytes.toString("utf8"))];
   while (pending.length) {
     const node = pending.pop()!;
     if ("childNodes" in node) for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]!);
     if (!("tagName" in node) || node.namespaceURI !== "http://www.w3.org/1999/xhtml") continue;
     if (node.tagName === "meta") presentation(node, metadata);
-    if (node.tagName === "script" && attribute(node, "type") === "apple-pi-worker") scripts.push(node);
+    if (node.tagName !== "script") continue;
+    const type = attribute(node, "type");
+    if (type === "apple-pi-worker") scripts.push(node);
+    if (type === "apple-pi-settings") declarations.push(node);
   }
-  return { ...metadata, ...(scripts.length ? worker(scripts) : {}) };
+  return describe(metadata, scripts, declarations);
+}
+function describe(metadata: AppMetadata, scripts: Element[], declarations: Element[]) {
+  if (declarations.length) {
+    try {
+      if (declarations.length !== 1) throw new Error("Use just one settings script.");
+      metadata.settings = settingsSpec(scriptText(declarations[0]!), scripts.length > 0);
+    } catch (error) {
+      metadata.settings = { fields: [], error: `App settings: ${(error as Error).message.slice(0, 512)}` };
+    }
+  }
+  if (!scripts.length) return metadata;
+  const source = worker(scripts, metadata.settings);
+  const every = source.worker.every;
+  if (every) metadata.settings = { ...(metadata.settings ?? { fields: [] }), every };
+  return { ...metadata, ...source };
 }
 // Source is content-addressed, so repeated library scans or status reads
 // need not parse every HTML document. Never cache authorization or a home.

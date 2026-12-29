@@ -190,7 +190,10 @@ A single file can keep working when no page is open. The host derives an opaque 
 
     <meta name="apple-pi-title" content="Task watch">
     <meta name="apple-pi-icon" content="activity">
-    <script type="apple-pi-worker" startup every="5m" manual>
+    <script type="apple-pi-settings">
+      {"schedule":{"weekdays":{"every":60},"weekends":null}}
+    </script>
+    <script type="apple-pi-worker" manual>
       const tasks = await applePi.sql("SELECT id,title FROM tasks WHERE status='blocked' ORDER BY id");
       await applePi.app.state.set("blocked", tasks);
       await applePi.app.setBadge({count: tasks.length, label: tasks.length + " blocked tasks"});
@@ -209,6 +212,26 @@ Optional presentation hints, not authority. A person chooses Add to navigation, 
 - Page only: watch(key, (value,revision)=>{}, onError?) returns unsubscribe. Initial value, then latest changes including deletion; intermediate revisions may coalesce. No polling loop needed.
 - Page only: const clear = applePi.app.sidebar({selected:"new",sections:[{title:"Queues",items:[{id:"new",label:"New",count:4}]}]}, id=>show(id), visible=>{tabs.hidden=visible}); Call again to replace, clear() to remove. Publish plain text only (nonempty, ≤256 characters), ≤32 sections, ≤500 items total, unique ids. Optional selected must name an item. Keep an in-page path: the optional third callback reports true only for a persistent visible sidebar, not a phone drawer, embed, secondary pane or Apps browser. Navigation never grants the app control of the shell.
 
+## App settings
+
+One inert apple-pi-settings script (strict JSON, ≤64 KiB) declares defaults. The host supplies the UI. Include fields, a schedule, or both. An app with fields alone needs no worker. Example:
+
+    <script type="apple-pi-settings">
+      {"fields":[
+        {"key":"team","label":"Team","type":"text","default":""},
+        {"key":"includeDrafts","label":"Include drafts","type":"boolean","default":false},
+        {"key":"limit","label":"Rows","type":"number","min":1,"max":100,"default":25},
+        {"key":"order","label":"Sort by","type":"choice","default":"new",
+         "options":[{"value":"new","label":"Created"},{"value":"recent","label":"Updated"}]}
+      ]}
+    </script>
+
+Up to 24 fields. Unique keys start with an ASCII letter, then letters, digits, - or _ (64 characters total; not constructor or prototype). Labels ≤80, optional description ≤240, text ≤512, numbers safe integers, 1–32 choices with distinct string values ≤64. Defaults must be valid. Run check-view on the HTML to check declarations.
+
+In a page or worker, await applePi.app.settings() for {values, schedule?, spec, revision, timeZone, next?}. The page can call applePi.app.openSettings() from a click and re-read settings on applePi.onChange. Only a workspace owner can save, not the app. Settings apply across the workspace and follow appId, not source revision. New code may read compatible values. Never use settings for secrets. Changing settings doesn't enable a worker.
+
+A schedule is a worker trigger instead of the every attribute. Specify both weekdays and weekends. Each is null (off), {"every":60} (1–1440 minutes starting at local midnight) or {"times":["09:00","17:00"]} (1–24 distinct 24-hour HH:mm times). The host clock applies, not the browser's. Missed minutes and nonexistent local times are skipped; repeated times run once. A schedule change drops queued ticks for the old schedule, not work already started. Other triggers still apply, including startup if declared. Owners can also replace an every interval with a schedule. Both deliver type schedule with data.due in epoch ms.
+
 ## Background workers
 
 One inline script of type apple-pi-worker (≤512 KiB in an HTML app ≤8 MiB). It is the async function body, not a module or a registration program. A host owner must review and enable this exact revision separately from opening the page. Applies to the whole workspace. Like an open app it runs as the app owner, not a human. It can launch ordinary OS commands and costly agents. A changed script dependency is NOT pinned. Don't arrange a service or start work from the page to bypass this choice.
@@ -223,7 +246,7 @@ Fresh QuickJS runtime per invocation. Use applePi.api, tools, controls, sql, fil
 
 One run at a time per app, four at once per host. Runs time out after ten minutes. Starts are at least a second apart; an attempt beyond 60 starts in 15 minutes pauses the worker. Queued jobs survive restart. Claimed jobs interrupted by a crash are not retried automatically: use event.id for deduplication and verify the external result before doing it again. A new startup event can still run. Direct worker tool calls are attributed in app_calls (join script_calls via script_call_id).
 
-More → Workers works without opening an app. Pause cancels the active run but keeps the queue. Stop cancels active and queued work, not future triggers. Disable withdraws permission. Stop all pauses workers. Edits, removal, owner retirement and task closure invalidate registrations. Cancellation doesn't undo commits or terminate independent agents, terminals or services. Use services/ for a true daemon, not a scheduled check.
+More → App settings → Background worker works without opening an app. History shows up to 50 finished runs. Older records are pruned as work finishes or is cancelled; recent starts stay for rate limiting until a later cleanup. Pause cancels the active run but keeps the queue. Stop cancels active and queued work, not future triggers. Disable withdraws permission. Stop all pauses workers. Edits, removal, owner retirement and task closure invalidate registrations. Cancellation doesn't undo commits or terminate independent agents, terminals or services. Use services/ for a true daemon, not a scheduled check.
 
 ## Call the host
 
@@ -254,7 +277,7 @@ The caller is the owning agent, the task's creator, or the workspace for a share
 
 ## Match the interface
 
-Headings, tables, buttons, inputs, code and links follow the current palette and light/dark mode. No imports needed. The frame inherits font stacks, not the interface’s font files; allow labels to wrap when system fonts differ. For compact layouts, pi-stack spaces direct children vertically and pi-row wraps them horizontally, replacing their block margins with gaps. Example:
+Headings, tables, buttons, inputs, code and links follow the current palette and light/dark mode. No imports needed. Frames receive the interface’s Latin sans and mono fonts; allow labels to wrap when system fallbacks differ. For compact layouts, pi-stack spaces direct children vertically and pi-row wraps them horizontally, replacing their block margins with gaps. Example:
 
     <main class="pi-stack">
       <div class="pi-row"><span class="pi-label">Queued</span><strong class="pi-value">12</strong><span class="pi-muted">of 40</span></div>
@@ -288,13 +311,19 @@ The page has applePi:
 - applePi.modal({title, body, footer?, wide?}): opens a styled dialog in the app and returns the HTMLDialogElement. Supply text or DOM nodes (moved, not cloned); render components inside. Escape and Close dispatch a cancellable cancel event. Call dialog.close("done") and listen for close to read dialog.returnValue. The dialog is removed on close.
 - applePi.terminal({cwd?, input?}): starts interactive Bash as the app owner with the CLI on PATH. Default cwd is the directory containing apps/; overrides are absolute. Returns a promise of {id, screen, rows, cols, closed}. screen is the visible grid as plain text, not scrollback. Use {id} to sample, {id, input} to send keystrokes (\\n is Enter) or {id, close:true} to end it. Writes do not wait for output. An already exited session rejects as not live. Only the originating app revision can use this API for the session. Each live terminal uses one Bash slot and outlives its page until exit, hangup or host shutdown. Use run for one-shot results.
 
-Use Terminal to open a human session or show the app's session by id. The widget itself never sends keystrokes automatically. While the human controls it the app cannot drive it or read the host stream. The running program still sees input. In HTML, local Git and terminal panels open from the human's interaction with a widget; only selections come back. To display a remote PR directly, supply its hunks to GitPatch instead.
+Use Terminal to open a human session or show the app's session by id. The widget itself never sends keystrokes automatically. While the human controls it the app cannot drive it or read the host stream. The running program still sees input. In HTML, local Git and terminal panels open from the human's interaction with a widget; only selections come back. For a remote PR, pass the data instead of a local repository path.
 
-    const body = document.createElement("div");
-    applePi.modal({title: "Pull request", body, wide: true});
-    applePi.render(body, {type: "GitPatch", props: {files}, on: {
-      select: ({file, side, start, end}) => applePi.draft("Review " + file + " (" + side + "), lines " + start + "–" + end)
-    }});
+- applePi.patch({files,title?,review?,file?,line?,side?,annotations?,layout?}) opens the full-window Git diff from a user gesture. It shows supplied hunks only: no repository access, staging, local references or filling gaps from a checkout. Resolves to undefined on close, or with review:true, {file,side,start,end} when the user explicitly chooses Review selection (one hunk, 1-based inclusive). No automatic post or agent call. Prepare files before the click.
+
+    const files = [{path:"app.ts", status:"modified", additions:1, deletions:1,
+      patch:"@@ -1 +1 @@\\n-const limit = 5;\\n+const limit = 10;"}];
+    button.onclick = async () => {
+      const picked = await applePi.patch({title:"Review #42",files,review:true});
+      if (picked) showRange(picked);
+    };
+
+- To embed the same browser in the page, use applePi.render(node,{type:"GitPatch",props:{files},on:{select:showRange}}). Use unique paths, optional previousPath, raw @@ hunks or null for unavailable content. Set file to a path and line and side (old or new) to focus a thread. Layout: unified or split. Supply annotations like {path,side,line,author,text}.
+- For untrusted descriptions or discussion, use applePi.render(node,{type:"Markdown",props:{text,external:true}}). Chat typography, fenced code, task lists and tables; no actions, embeds, remote image fetches or local references. Not a full GitHub HTML renderer. Long or complex input falls back to text.
 
 An uncaught error is reported to the agents on the task, or to the owner of an app in its own directory, with its line and column in the file. The same revision/error deduplication and recipient rules as JSON apps apply.
 `;

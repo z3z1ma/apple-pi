@@ -1,3 +1,4 @@
+import { useDirectoryFolds } from "./git-files.tsx";
 import {
   type FocusEvent,
   type KeyboardEvent,
@@ -135,34 +136,6 @@ function PathAction({
       </button>
     </>
   );
-}
-
-// Folder folds are per status group. Filtering gets its own temporary folding state.
-export function useDirectoryFolds(filter: string, selected: string | null, folders: string[]) {
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const [filtered, setFiltered] = useState<{ filter: string; closed: ReadonlySet<string> }>({
-    filter: "",
-    closed: new Set(),
-  });
-  const visibleClosed = filter ? (filtered.filter === filter ? filtered.closed : new Set<string>()) : closed;
-  useEffect(() => {
-    if (!selected) return;
-    const reveal = (old: ReadonlySet<string>) => {
-      if (![...old].some((path) => selected.startsWith(path))) return old;
-      return new Set([...old].filter((path) => !selected.startsWith(path)));
-    };
-    setClosed(reveal);
-    setFiltered((old) => ({ ...old, closed: reveal(old.closed) }));
-  }, [selected]);
-  return {
-    expanded: folders.filter((path) => !visibleClosed.has(path)),
-    onExpandedChange: (open: string[]) => {
-      const expanded = new Set(open);
-      const next = new Set(folders.filter((path) => !expanded.has(path)));
-      if (filter) setFiltered({ filter, closed: next });
-      else setClosed(next);
-    },
-  };
 }
 
 function GroupCount({

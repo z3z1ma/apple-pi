@@ -25,6 +25,7 @@ type Pane = {
   open: (tab: string) => void;
   focusTabs: () => void;
   settings: () => void;
+  showPatch: (props: import("./views/app-panel.tsx").PanelProps) => (() => void) | undefined;
   buffers: (root: string) => BufferStore;
   paired: boolean;
   attachToCodebase: (ref: string) => boolean;

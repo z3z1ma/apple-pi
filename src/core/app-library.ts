@@ -29,7 +29,7 @@ export const catalog = {
     purpose:
       "Find pull requests that need another look. Read diffs and discussion together, then ask an agent for a second pass.",
     details:
-      "Enable the worker to try sample PRs or connect gh for one read or ongoing sync. Details can share private code and discussion. Agents you ask to review post findings by default. You can choose comments yourself or ask for a read-only review.",
+      "In App settings, enable the worker to try sample PRs or connect gh. Read once or sync on your schedule (hourly on weekdays by default). Details can share private code and discussion. Agents you ask to review post findings by default. You can choose comments yourself or ask for a read-only review.",
     file: "Reviews.html",
     support: [],
     example: "Review queue with a changed pull request selected",

@@ -1,4 +1,4 @@
-import geistUrl from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2";
+import { geistBase64 } from "./fonts.ts";
 import { memo, useMemo } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -297,9 +297,8 @@ function serialize(
 // packaged Geist face; native fallback still covers emoji and other scripts.
 async function exportFont() {
   try {
-    const response = await fetch(geistUrl);
-    if (!response.ok) return "";
-    const data = (await response.bytes()).toBase64();
+    const data = await geistBase64();
+    if (!data) return "";
     return `@font-face{font-family:"Geist Variable";font-weight:100 900;src:url(data:font/woff2;base64,${data}) format("woff2")}`;
   } catch {
     return "";

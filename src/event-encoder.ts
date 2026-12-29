@@ -26,7 +26,7 @@ export function eventEncoder(compact = false) {
         } = state;
         // Trigger predicates can contain paths and matching values; an app's
         // badge can summarize records available only to owners.
-        const views = shared.views.map(({ worker: _trigger, badge: _badge, ...view }) => view);
+        const views = shared.views.map(({ worker: _trigger, settings: _preferences, badge: _badge, ...view }) => view);
         return { ...shared, views, browsers: [] };
       });
     },

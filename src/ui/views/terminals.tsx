@@ -151,7 +151,9 @@ export const terminals: Renderers<typeof schemas> = {
       <>
         <Session id={id} open={open} busy={!!pending} />
         {error && <p role="alert">Could not open the host terminal.</p>}
-        {pending && !framed && <AppPanel kind="terminal" request={pending} close={close} />}
+        {pending && !framed && (
+          <AppPanel kind="terminal" request={pending} close={(id) => close(typeof id === "string" ? id : undefined)} />
+        )}
       </>
     );
   },

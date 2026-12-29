@@ -6,8 +6,8 @@ import { customReferencePattern, type ReferenceRule } from "../core/reference-ru
 import { developerPattern } from "../core/developer-work.ts";
 import { workObject } from "../core/work-object.ts";
 import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { mathPlugins, MathCode, Raw } from "./math-prose.tsx";
+import { MarkdownImage, prosePlugins } from "./inert-prose.tsx";
+import { MathCode, Raw } from "./math-prose.tsx";
 import * as api from "./api.ts";
 import { validateApp, viewBlocks } from "../apps/validate.ts";
 import { RefChip, WebLink, isRef, Saying } from "./ref-chip.tsx";
@@ -51,16 +51,6 @@ function remarkRefs(rules?: readonly ReferenceRule[]) {
       child.type === "text" ? linkedText(child.value, rules) : (walk(child), [child]),
     );
   };
-  return walk;
-}
-
-// A line break written as a tag, as models write them in table cells; all other raw HTML stays text.
-function remarkBreaks() {
-  const walk = (node: any) =>
-    node.children?.forEach((child: any, index: number) => {
-      if (child.type === "html" && /^<br\s*\/?>$/i.test(child.value)) node.children[index] = { type: "break" };
-      else walk(child);
-    });
   return walk;
 }
 
@@ -137,11 +127,7 @@ const components: Components = {
       </span>
     );
   },
-  img: ({ alt, src }) => (
-    <span className="md-img">
-      image{alt ? `: ${alt}` : ""} <span className="md-addr">{String(src ?? "")}</span>
-    </span>
-  ),
+  img: MarkdownImage,
   pre: ({ node, children }) => <Code node={node} children={children} />,
   code: MathCode,
 };
@@ -286,7 +272,7 @@ const ParsedWords = memo(function ParsedWords({
 }) {
   return (
     <Markdown
-      remarkPlugins={[remarkGfm, ...mathPlugins, remarkBreaks, () => remarkRefs(rules)]}
+      remarkPlugins={[...prosePlugins("chat"), () => remarkRefs(rules)]}
       rehypePlugins={caret ? [rehypeTypingCaret] : decorate ? [decorate] : []}
       components={components}
       urlTransform={(url) => url}

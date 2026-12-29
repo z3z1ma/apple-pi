@@ -43,18 +43,32 @@ export async function appCaller(host: Host, encoded: string | Invocation, url: U
 }
 export type AppCaller = Awaited<ReturnType<typeof appCaller>>;
 
-const management = identity.extend({
+const target = identity.extend({
   appId: z.string().regex(/^[0-9a-f]{64}$/),
+});
+const management = target.extend({
+  expectedSettings: z.int().nonnegative().optional(),
   action: z.enum(["enable", "pause", "resume", "stop", "disable", "inspect", "run"]),
 });
+const settings = target.extend({ save: z.unknown().optional() });
+export function manageSettings(host: Host, body: unknown) {
+  const { save, task, ...target } = settings.parse(body);
+  return host.workers.settings({ ...target, ...(task === undefined ? {} : { task }) }, save);
+}
 export function manageWorker(host: Host, body: unknown) {
-  const { action, task, ...target } = management.parse(body);
-  return host.workers.control({ ...target, ...(task === undefined ? {} : { task }) }, action);
+  const { action, task, expectedSettings, ...target } = management.parse(body);
+  return host.workers.control(
+    { ...target, ...(task === undefined ? {} : { task }) },
+    action,
+    undefined,
+    expectedSettings,
+  );
 }
 export async function self(host: Host, app: AppCaller | undefined, body: unknown) {
   if (!app) return refuse(403, "An app revision is required.");
   const { caller: _, project: _project, actor, runId: _run, ...target } = app;
   const { action, data } = body as { action: string; data?: unknown };
+  if (action === "settings") return host.workers.settings(target);
   if (action === "identity") return target;
   if (action === "run") return host.workers.control(target, "run", data);
   if (action === "status") {

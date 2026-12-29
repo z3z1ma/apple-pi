@@ -194,7 +194,7 @@ export function AppShelfDialog({
   toolbar?: ReactNode;
   selected: string | undefined;
   showing: boolean;
-  hide: () => void;
+  hide: (() => void) | undefined;
   children: ReactNode;
 }) {
   const title = useId();
@@ -213,7 +213,7 @@ export function AppShelfDialog({
     target?.focus();
   }, [selected, showing]);
   function back() {
-    if (showing && dialog.current?.querySelector<HTMLElement>(".app-back")?.offsetWidth) hide();
+    if (showing && hide && dialog.current?.querySelector<HTMLElement>(".app-back")?.offsetWidth) hide();
     else close();
   }
   return (
@@ -229,7 +229,7 @@ export function AppShelfDialog({
       }}
     >
       <header>
-        {showing && (
+        {showing && hide && (
           <button className="link app-back" onClick={hide}>
             ‹ All
           </button>

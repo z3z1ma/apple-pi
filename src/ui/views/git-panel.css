@@ -76,3 +76,15 @@
     min-height: 44px;
   }
 }
+.app-git-panel[data-patch] {
+  inset: var(--app-top, 0px) 0 auto;
+  width: 100%;
+  height: var(--app-height, 100dvh);
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.app-git-panel[data-patch] > [role="alert"] {
+  padding: var(--s4);
+}

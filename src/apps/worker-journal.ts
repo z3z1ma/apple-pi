@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { WorkerEvent, WorkerInfo, WorkerRun } from "../core/page-api.d.ts";
 import { refuse } from "../server-http.ts";
+import type { Preferences } from "./settings.ts";
 import type { Subscription } from "./worker-events.ts";
 
 export type Registration = Omit<WorkerInfo, "running" | "last" | "queued"> & {
@@ -18,6 +19,7 @@ const windowMs = 15 * 60_000;
 // history, they live outside the SQL-readable workspace and only while queued.
 export function workerJournal(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS workers (app TEXT PRIMARY KEY, registration TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS app_settings (app TEXT PRIMARY KEY, settings TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS worker_runs (
       id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, revision TEXT NOT NULL,
       type TEXT NOT NULL, data TEXT, status TEXT NOT NULL, queued INTEGER NOT NULL,
@@ -27,6 +29,8 @@ export function workerJournal(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS worker_queue ON worker_runs(app,id) WHERE status='queued';
     CREATE UNIQUE INDEX IF NOT EXISTS worker_active ON worker_runs(app) WHERE status='running';`);
   const save = db.prepare("INSERT OR REPLACE INTO workers VALUES (?,?)");
+  const read = db.prepare("SELECT settings FROM app_settings WHERE app=?");
+  const write = db.prepare("INSERT OR REPLACE INTO app_settings VALUES (?,?)");
   const insert = db.prepare(
     `INSERT INTO worker_runs(app,revision,type,data,status,queued) VALUES (?,?,?,?,'queued',?)`,
   );
@@ -72,6 +76,20 @@ export function workerJournal(db: DatabaseSync) {
       );
   }
   return {
+    preferences(app: string): Preferences | undefined {
+      const row = read.get(app);
+      return row ? JSON.parse(String(row.settings)) : undefined;
+    },
+    configure(app: string, prefs: Preferences, changed?: Registration) {
+      commit(() => {
+        write.run(app, JSON.stringify(prefs));
+        if (!changed) return;
+        save.run(app, JSON.stringify(changed));
+        db.prepare(`UPDATE worker_runs SET status='stopped',finished=?,data=NULL,error='Schedule changed.'
+          WHERE app=? AND status='queued' AND type='schedule'`).run(Date.now(), app);
+        prune(app);
+      });
+    },
     recover() {
       // Claim commits before invocation. Never infer from missing output that
       // an external effect did not happen. Only unclaimed jobs survive queued.
@@ -109,9 +127,16 @@ export function workerJournal(db: DatabaseSync) {
       if (Number(n) >= 60) return "limit";
       return last !== null && now - Number(last) < 1000 ? "wait" : "ready";
     },
-    claim(id: number): WorkerEvent {
+    claim(id: number, reg: Registration): WorkerEvent | undefined {
       const row = db.prepare("SELECT type,data FROM worker_runs WHERE id=?").get(id)!;
       const data = row.data === null ? undefined : JSON.parse(String(row.data));
+      if (reg.schedule && row.type === "schedule" && Date.now() - data.due >= 60000) {
+        db.prepare(
+          `UPDATE worker_runs SET status='stopped',finished=?,data=NULL,error='Scheduled minute passed.' WHERE id=? AND status='queued'`,
+        ).run(Date.now(), id);
+        prune(reg.appId);
+        return;
+      }
       if (!claim.run(Date.now(), id).changes) throw new Error("Worker run is no longer queued.");
       return { id, type: row.type as RunType, data };
     },

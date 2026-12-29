@@ -1,7 +1,7 @@
 import { endpointList, type Endpoint, readPattern } from "./core/api.ts";
 import { appFetchRoute, apiTarget } from "./core/app-fetch.ts";
 import { workerTransport } from "./apps/worker-fetch.ts";
-import { appCaller, type AppCaller, self, manageWorker } from "./apps/fetch.ts";
+import { appCaller, type AppCaller, self, manageWorker, manageSettings } from "./apps/fetch.ts";
 import { validateReferenceRules } from "./core/work-object.ts";
 import { supervisorSettings } from "./supervisor-settings.ts";
 import type { ReportArgs, ReportName } from "./reports.ts";
@@ -1019,10 +1019,10 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["POST", /^\/api\/apps\/self$/, ({ app, body }) => self(host, app, body)],
     [
       "POST",
-      /^\/api\/apps\/worker$/,
-      ({ caller, body }) => {
+      /^\/api\/apps\/(worker|settings)$/,
+      ({ caller, body, params: [kind] }) => {
         if (caller !== null || currentPerson()?.role !== "owner") return refuse(403, "Owner required.");
-        return manageWorker(host, body);
+        return kind === "worker" ? manageWorker(host, body) : manageSettings(host, body);
       },
     ],
     ["POST", /^\/api\/choices$/, ({ body }) => choose(host, body)],
@@ -1190,6 +1190,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/desktop-preferences", maxPreferenceBytes],
     ["/api/apps/trust", 32768],
     ["/api/apps/worker", 32768],
+    ["/api/apps/settings", 128 * 1024],
     ["/api/apps/self", 4 * 1024 * 1024],
     ["/api/apps/change", 65536],
     ["/api/apps/library", 1024],

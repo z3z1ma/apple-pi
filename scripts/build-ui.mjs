@@ -73,6 +73,8 @@ for (const options of [
     // Frame: inlineable JS/CSS, with no imports from the host page.
     entryPoints: ["src/ui/views/frame.tsx"],
     jsx: "automatic",
+    // Only the outer page supplies font bytes; nested hosts cannot load assets.
+    loader: { ".woff2": "empty" },
     outfile: `${outdir}/frame.js`,
   },
   {

@@ -6,28 +6,24 @@ import {
   type GitCommit,
   type RevisionPair,
   type WorkspaceHistory,
-  type WorkspaceChange,
-  type WorkspaceChangesList,
 } from "../core/workspace-changes.ts";
 import { workObject } from "../core/work-object.ts";
 import { commitPair, comparisonDraft, type StartComparison } from "./git-comparison.ts";
 import { GitSync } from "./git-sync.tsx";
 import { GitChangesSplit, GitLayout, GitSplit, useGitLayout } from "./git-layout.tsx";
-import { GitFileSwitcher } from "./git-file-switcher.tsx";
+import { usePatchPosition, GitFiles, GitDiffTitle, matchingFiles, useFileNavigation } from "./git-files.tsx";
 import { ProjectFolder } from "./project-folder.tsx";
 import { workspaceHistory, type HostState } from "./api.ts";
 import { projectPath, useViewRoot } from "./view-root.ts";
 import { GitHistory, GIT_WORKING_COPY_ID } from "./git-history.tsx";
-import { buildPathTree, statusLabels } from "./git-path-tree.ts";
 import { RefBrowser } from "./git-refs.tsx";
 import { Copy } from "./controls.tsx";
-import { GitWorkingTree, useDirectoryFolds } from "./git-working-tree.tsx";
+import { GitWorkingTree } from "./git-working-tree.tsx";
 import { CodebaseGlyph, GitGlyph } from "./marks.tsx";
 import { CommitLinks } from "./git-commit-links.tsx";
 import { go, paths } from "./route.ts";
 import { When } from "./shell.tsx";
 import { SplitPanes } from "./split-panes.tsx";
-import { TreeList } from "./tree-list.tsx";
 import { ViewContext } from "./views/host.tsx";
 import {
   ChangeReview,
@@ -258,96 +254,6 @@ function CommitHeading({
 }
 
 const listingOf = (changes: Changes) => (changes.listing && "value" in changes.listing ? changes.listing.value : null);
-const matchingFiles = (value: WorkspaceChangesList | null, filter: string) =>
-  value?.files.filter((item) => item.path.toLowerCase().includes(filter.trim().toLowerCase())) ?? [];
-
-function FileListing({
-  matching,
-  value,
-  changes,
-  flat,
-}: {
-  flat: boolean;
-  matching: WorkspaceChange[];
-  value: WorkspaceChangesList;
-  changes: Changes;
-}) {
-  const tree = buildPathTree(matching);
-  const folds = useDirectoryFolds(changes.filter, changes.file, tree.folders);
-  if (!matching.length)
-    return <p className="git-empty">{value.files.length ? "No matching paths." : "No changes in this comparison."}</p>;
-  return (
-    <TreeList
-      key={`${value.revisions?.base}:${value.revisions?.target}`}
-      {...folds}
-      label="Changed file tree"
-      className="git-file-tree"
-      items={
-        flat
-          ? matching.map(({ path, status }) => ({
-              id: path,
-              label: path,
-              marker: status,
-              accessibleLabel: `${statusLabels[status] ?? status}: ${path}`,
-            }))
-          : tree.items
-      }
-      selected={changes.file}
-      onSelect={(id) => {
-        if (matching.some((item) => item.path === id)) changes.select(id);
-      }}
-    />
-  );
-}
-
-function changeCount(value: WorkspaceChangesList | null, matching: number, filter: string) {
-  return value ? `${filter.trim() ? `${matching} / ` : ""}${value.files.length}${value.truncated ? "+" : ""}` : "—";
-}
-
-function FileFilter({ changes, flat, toggle }: { changes: Changes; flat: boolean; toggle: () => void }) {
-  return (
-    <div className="git-search">
-      <input
-        type="search"
-        aria-label="Filter changed paths"
-        placeholder="Filter paths"
-        title="Filter paths · Enter opens the first match"
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape" && changes.filter) {
-            event.stopPropagation();
-            event.preventDefault();
-            changes.setFilter("");
-          }
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          const match = matchingFiles(listingOf(changes), changes.filter)[0];
-          if (match) {
-            changes.select(match.path);
-            const root = event.currentTarget.closest(".git-workspace");
-            requestAnimationFrame(() =>
-              root?.querySelector<HTMLElement>(".git-diff-pane")?.focus({ preventScroll: true }),
-            );
-          }
-        }}
-        value={changes.filter}
-        onChange={(e) => changes.setFilter(e.target.value)}
-      />
-      <button
-        className="btn small"
-        aria-label="Flat file list"
-        title={flat ? "Show folders" : "Show full paths"}
-        aria-pressed={flat}
-        onClick={toggle}
-      >
-        <svg width="14" height="14" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true">
-          <path d={flat ? "M1 3h5v4H1zM3 7v6h4M7 11h7v4H7z" : "M1 3h2m2 0h10M1 8h2m2 0h10M1 13h2m2 0h10"} />
-        </svg>
-      </button>
-    </div>
-  );
-}
-
 function ListingStatus({ changes }: { changes: Changes }) {
   return (
     <>
@@ -375,108 +281,21 @@ export function ChangedFiles({
 }) {
   const { flat, setFlat } = selection;
   const value = listingOf(changes);
-  const matching = matchingFiles(value, changes.filter);
   return (
-    <section className="git-files" aria-label="Files in comparison">
-      <header className="git-pane-title label">
-        <span>
-          {changeCount(value, matching.length, changes.filter)} {value?.files.length === 1 ? "file" : "files"}
-        </span>
-      </header>
-      {!changes.waitingForRevisions && <FileFilter changes={changes} flat={flat} toggle={() => setFlat(!flat)} />}
-      <ListingStatus changes={changes} />
-      {value && (
-        <>
-          <FileListing flat={flat} matching={matching} value={value} changes={changes} />
-          {value.truncated && <p className="fact-line git-empty">First {value.files.length} paths</p>}
+    <GitFiles
+      changes={{ ...changes, value }}
+      flat={flat}
+      setFlat={setFlat}
+      waiting={changes.waitingForRevisions}
+      status={<ListingStatus changes={changes} />}
+      footer={
+        value && (
           <footer className="git-file-footer fact-line">
             Read <When at={value.readAt} />
           </footer>
-        </>
-      )}
-    </section>
-  );
-}
-
-function DiffFileTitle({ changes, pickFile }: { changes: Changes; pickFile: () => void }) {
-  const value = listingOf(changes);
-  const path = changes.file ?? "";
-  const status = value?.files.find((item) => item.path === path)?.status;
-  const slash = path.lastIndexOf("/");
-  return (
-    <div className="git-diff-file">
-      <h3 title={path} aria-label={path}>
-        <button
-          type="button"
-          className="git-choose-file"
-          aria-haspopup="dialog"
-          aria-label={`Go to changed file: ${path}`}
-          aria-keyshortcuts="g"
-          title={`${path} · Jump to file (G)`}
-          disabled={!value?.files.length}
-          onClick={pickFile}
-        >
-          <span className="git-ellipsis">{path.slice(slash + 1)}</span>
-          <svg viewBox="0 0 12 12" aria-hidden="true">
-            <path d="m3 5 3 3 3-3" />
-          </svg>
-          {slash >= 0 && <span className="git-path-prefix git-ellipsis">{path.slice(0, slash)}</span>}
-        </button>
-      </h3>
-      <div className="git-diff-context fact-line">
-        {slash >= 0 && (
-          <span className="git-ellipsis" title={path.slice(0, slash + 1)}>
-            {path.slice(0, slash + 1)}
-          </span>
-        )}
-        <ChangeStatus status={status} />
-        <span title={changeSourceLabel[changes.source]}>{changeSourceLabel[changes.source].split(" · ")[0]}</span>
-      </div>
-    </div>
-  );
-}
-
-function DiffFileSteps({
-  changes,
-  filter,
-  step,
-}: {
-  changes: Changes;
-  filter: string;
-  step: (direction: number) => void;
-}) {
-  const value = listingOf(changes);
-  const matching = matchingFiles(value, filter);
-  const index = matching.findIndex((item) => item.path === changes.file);
-  return (
-    <>
-      <span className="count" aria-live="polite" title={index < 0 ? "File outside the current list" : undefined}>
-        {index < 0 ? (value && filter.trim() ? "Filtered" : "—") : `${index + 1} / ${matching.length}`}
-      </span>
-      <span className="git-step-hint" aria-hidden="true">
-        <kbd>[</kbd> <kbd>]</kbd> Files
-      </span>
-      <button
-        className="btn small"
-        aria-label="Previous changed file"
-        aria-keyshortcuts="["
-        title={`Previous file ([)${matching[index - 1] ? ` · ${matching[index - 1]!.path}` : ""}`}
-        disabled={!matching.length || index === 0}
-        onClick={() => step(-1)}
-      >
-        ‹
-      </button>
-      <button
-        className="btn small"
-        aria-label="Next changed file"
-        aria-keyshortcuts="]"
-        title={`Next file (])${matching[index + 1] ? ` · ${matching[index + 1]!.path}` : ""}`}
-        disabled={!matching.length || index >= matching.length - 1}
-        onClick={() => step(1)}
-      >
-        ›
-      </button>
-    </>
+        )
+      }
+    />
   );
 }
 
@@ -500,24 +319,7 @@ function DiffPane({
   const back = useRef<HTMLButtonElement>(null);
   const { expanded, graph, setGraph } = selection;
   const patch = currentPatchOf(changes);
-  // Revisiting an unchanged capture should return to the same passage. Never
-  // use a remembered scroll position for a different revision of the file.
-  const positions = useRef(new Map<string, { left: number; top: number }>());
-  useLayoutEffect(() => {
-    const scroll = back.current?.closest(".git-diff-pane")?.querySelector<HTMLElement>(".d-captured-scroll");
-    if (!patch || !scroll) return;
-    const key = JSON.stringify([patch.file, patch.revision]);
-    const saved = positions.current.get(key);
-    if (saved) scroll.scrollTo(saved);
-    const remember = () => {
-      const readings = positions.current;
-      readings.delete(key);
-      readings.set(key, { top: scroll.scrollTop, left: scroll.scrollLeft });
-      if (readings.size > 50) readings.delete(readings.keys().next().value!);
-    };
-    scroll.addEventListener("scroll", remember, { passive: true });
-    return () => scroll.removeEventListener("scroll", remember);
-  }, [patch]);
+  usePatchPosition(back, patch);
   useLayoutEffect(() => {
     const pane = back.current?.closest(".git-diff-pane");
     if (patch && pane && document.activeElement === pane) focusDiff(pane.parentElement);
@@ -533,22 +335,35 @@ function DiffPane({
   }, []);
   return (
     <section className="git-diff-pane" aria-label="Selected file diff" tabIndex={-1}>
-      <header className="git-diff-title">
-        <button
-          className="btn small git-back-history"
-          ref={back}
-          aria-label="Back to History and files"
-          title="Back to History and files (Esc)"
-          aria-keyshortcuts="Escape"
-          onClick={close}
-        >
-          <span aria-hidden="true">←</span>
-          <span className="git-diff-back-wide">History</span>
-          <span className="git-diff-back-narrow">Files</span>
-        </button>
-        <DiffFileTitle changes={changes} pickFile={pickFile} />
-        <div className="git-diff-nav" role="group" aria-label="Changed file navigation">
-          <DiffFileSteps changes={changes} filter={filter} step={step} />
+      <GitDiffTitle
+        path={changes.file ?? ""}
+        value={listingOf(changes)}
+        filter={filter}
+        step={step}
+        pickFile={pickFile}
+        expanded={expanded}
+        toggle={toggle}
+        back={
+          <button
+            className="btn small git-back-history"
+            ref={back}
+            aria-label="Back to History and files"
+            title="Back to History and files (Esc)"
+            aria-keyshortcuts="Escape"
+            onClick={close}
+          >
+            <span aria-hidden="true">←</span>
+            <span className="git-diff-back-wide">History</span>
+            <span className="git-diff-back-narrow">Files</span>
+          </button>
+        }
+        context={
+          <>
+            <ChangeStatus status={listingOf(changes)?.files.find((item) => item.path === changes.file)?.status} />
+            <span title={changeSourceLabel[changes.source]}>{changeSourceLabel[changes.source].split(" · ")[0]}</span>
+          </>
+        }
+        actions={
           <button
             className="btn small git-graph-diff"
             aria-pressed={graph}
@@ -563,25 +378,8 @@ function DiffPane({
             <GitGlyph />
             <span>{graph ? "Review" : "History"}</span>
           </button>
-          <button
-            className="btn small git-expand-diff"
-            aria-pressed={expanded}
-            title={expanded ? "Show files" : "Expand diff"}
-            aria-label={expanded ? "Show files" : "Expand diff"}
-            onClick={toggle}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path
-                d={
-                  expanded
-                    ? "M6 2v4H2m12 0h-4V2M6 14v-4H2m12 0h-4v4"
-                    : "M2 6V2h4m4 0h4v4M2 10v4h4m4 0h4v-4M2 2l4 4m8-4-4 4m4 8-4-4m-8 4 4-4"
-                }
-              />
-            </svg>
-          </button>
-        </div>
-      </header>
+        }
+      />
       <div className="git-diff-scroll">
         <PatchReading reading={changes.patch} />
       </div>
@@ -1063,9 +861,7 @@ function focusDiff(root: Element | null) {
   (pane?.querySelector<HTMLElement>(".rv-diff") ?? pane)?.focus({ preventScroll: true });
 }
 
-function useFileNavigation(changes: Changes, selection: Selection, body: React.RefObject<HTMLDivElement | null>) {
-  const [picking, setPicking] = useState(false);
-  const pickFile = () => setPicking(true);
+function useWorkspaceNavigation(changes: Changes, selection: Selection, body: React.RefObject<HTMLDivElement | null>) {
   const filter = selection.selected === GIT_WORKING_COPY_ID ? selection.workFilter : changes.filter;
   const list = listingOf(changes);
   const openFile = (path: string) => {
@@ -1074,27 +870,13 @@ function useFileNavigation(changes: Changes, selection: Selection, body: React.R
     body.current?.querySelector<HTMLElement>(".git-diff-pane")?.focus({ preventScroll: true });
     changes.select(path);
   };
-  const step = (by: number) => {
-    const matching = matchingFiles(list, filter);
-    const at = matching.findIndex((item) => item.path === changes.file);
-    const next = matching[at < 0 ? (by > 0 ? 0 : matching.length - 1) : at + by];
-    if (next) openFile(next.path);
-  };
-  const switcher = picking && list && changes.file && (
-    <GitFileSwitcher
-      files={list.files}
-      path={changes.file}
-      choose={(path) => {
-        if (filter.trim() && !path.toLowerCase().includes(filter.trim().toLowerCase())) {
-          if (selection.selected === GIT_WORKING_COPY_ID) selection.setWorkFilter("");
-          else changes.setFilter("");
-        }
-        openFile(path);
-      }}
-      close={() => setPicking(false)}
-    />
-  );
-  return { filter, step, pickFile, switcher, list };
+  return useFileNavigation({
+    value: list,
+    file: changes.file,
+    filter,
+    setFilter: selection.selected === GIT_WORKING_COPY_ID ? selection.setWorkFilter : changes.setFilter,
+    select: openFile,
+  });
 }
 
 function shortcutTarget(event: KeyboardEvent<HTMLElement>) {
@@ -1249,7 +1031,7 @@ function GitWorkbench({
       body.current?.querySelector<HTMLInputElement>(".git-files input")?.focus({ preventScroll: true });
     }
   }, [selected, changes.file, changes.listing]);
-  const { filter, step, pickFile, switcher, list } = useFileNavigation(changes, selection, body);
+  const { filter, step, pickFile, switcher, list } = useWorkspaceNavigation(changes, selection, body);
   const backToHistory = () => {
     if (isNarrow() || !selection.commit) return close();
     setExpanded(false);

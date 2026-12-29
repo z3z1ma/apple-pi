@@ -31,14 +31,22 @@
       flex-wrap: wrap;
     }
     header {
-      padding: 16px 20px 12px;
+      padding: var(--s2) var(--s4);
     }
     h1 {
-      font-size: 19px;
+      font-size: var(--sans-l);
       margin-right: 4px;
     }
-    header .end {
-      min-height: 34px;
+    #account {
+      font: var(--mono)/1.5 var(--f-mono);
+    }
+    #sync time {
+      white-space: nowrap;
+    }
+    .icon {
+      width: 16px;
+      height: 16px;
+      flex: none;
     }
     .end {
       margin-left: auto;
@@ -55,11 +63,7 @@
     .brand {
       display: grid;
       place-items: center;
-      background: var(--ink);
-      color: var(--on-ink);
-      width: 30px;
-      height: 30px;
-      border-radius: 9px;
+      color: var(--cyan);
     }
     .ok {
       color: var(--ok);
@@ -84,12 +88,12 @@
     input {
       border-radius: var(--control-radius);
       height: auto;
-      min-height: 34px;
+      min-height: var(--control-height);
       font-size: 13px;
       max-width: 100%;
     }
     button {
-      padding: 6px 10px;
+      padding: 5px 10px;
     }
     .primary {
       background: var(--ink);
@@ -100,7 +104,7 @@
       opacity: 0.88;
     }
     nav {
-      padding: 0 14px 10px;
+      padding: 0 var(--s2) var(--s2);
       gap: 3px;
       border-bottom: 1px solid var(--line);
     }
@@ -114,6 +118,9 @@
       background: var(--select);
       border-color: var(--ink);
       font-weight: 600;
+    }
+    nav select {
+      display: none;
     }
     nav span {
       margin-left: 5px;
@@ -131,6 +138,11 @@
       max-height: 20vh;
       overflow: auto;
     }
+    #notice:not(:empty) {
+      order: 1;
+      border-bottom: none;
+      border-top: 1px solid var(--line);
+    }
     main {
       flex: 1;
       min-height: 14rem;
@@ -143,30 +155,50 @@
       min-height: 0;
       border-right: 1px solid var(--line);
     }
+    aside {
+      background: var(--bg-2);
+    }
     #queue,
     #detail {
       overflow: auto;
     }
     .search {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--line);
+      position: relative;
+      margin: var(--s3);
+    }
+    .search .icon {
+      position: absolute;
+      left: var(--s2);
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--fg-3);
+      pointer-events: none;
     }
     #find {
       width: 100%;
-      background: var(--bg-2);
-      padding: 6px 10px;
+      padding: 6px var(--s2) 6px var(--s6);
       border-color: var(--line);
     }
+    #find:hover {
+      border-color: var(--line-2);
+    }
     .item {
+      background: transparent;
       display: grid;
       width: 100%;
       text-align: left;
-      gap: 5px;
-      padding: 14px 17px;
-      border: none;
-      border-bottom: 1px solid var(--line);
-      border-radius: 0;
+      gap: var(--s1);
+      padding: var(--s3) var(--s4);
       line-height: 1.4;
+      border: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+    }
+    .item:last-child {
+      border-bottom: 1px solid var(--line);
+    }
+    .item:hover {
+      background: var(--bg-3);
     }
     .item:focus-visible {
       outline-offset: -3px;
@@ -184,18 +216,20 @@
       }
     }
     @media (pointer: coarse) {
+      nav select,
       button,
       summary,
       #find {
         min-height: 44px;
       }
+      nav select,
       #find {
         font-size: 16px;
       }
     }
     .title {
       font-size: 14px;
-      font-weight: 560;
+      font-weight: 550;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -209,8 +243,22 @@
       font-size: 12px;
       font-weight: 400;
     }
-    .meta time {
+    .meta:first-child {
+      font: var(--mono-s)/1.55 var(--f-mono);
+      color: var(--fg-3);
+    }
+    .meta time,
+    .check {
       flex: none;
+    }
+    .check {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s1);
+    }
+    .empty button {
+      margin: var(--s3) auto;
+      display: block;
     }
     .empty {
       padding: 30px 18px;
@@ -219,12 +267,12 @@
     }
     #detail > article {
       margin: auto;
-      padding: clamp(18px, 2.6vw, 38px);
+      padding: clamp(16px, 2.4vw, 36px);
       max-width: 900px;
     }
     #setup h2,
-    #detail h2 {
-      font-size: clamp(21px, 2.2vw, 28px);
+    #detail > article > h2 {
+      font-size: clamp(20px, 2vw, var(--display));
       line-height: 1.22;
       letter-spacing: -0.025em;
       margin: 9px 0;
@@ -232,19 +280,52 @@
     h3 {
       font-size: 14px;
     }
+    .subject {
+      font: var(--mono)/1.5 var(--f-mono);
+      color: var(--fg-2);
+    }
     .reason {
       margin: var(--s4) 0;
-      padding: 12px 14px;
-      background: var(--bg-2);
-      border-radius: 9px;
       display: grid;
-      gap: 6px;
+      gap: var(--s2);
+    }
+    .revision {
+      color: var(--fg-2);
+    }
+    .revision code {
+      color: var(--fg);
     }
     .actions {
-      margin-bottom: 8px;
+      gap: var(--s1);
+      margin-inline-start: calc(-1 * var(--s2));
+    }
+    .actions button {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--s1);
+      color: var(--fg-2);
+      border-color: transparent;
+      padding-inline: var(--s2);
+    }
+    .links summary {
+      width: fit-content;
     }
     .links {
-      margin: var(--s4) 0;
+      margin-left: auto;
+      flex: 0 1 auto;
+    }
+    .links[open] {
+      padding: var(--s2) 0 var(--s2) var(--s2);
+    }
+    .links[open] summary {
+      margin-bottom: var(--s2);
+    }
+    .links .row {
+      gap: var(--s1);
+    }
+    #action-state:not(:empty) {
+      margin-top: var(--s2);
+      color: var(--fg-2);
     }
     .files {
       padding-top: var(--s4);
@@ -275,25 +356,35 @@
       margin-top: 4px;
     }
     .meter {
-      margin: 10px 0 16px;
       display: flex;
-      background: var(--bg-3);
-      border-radius: 4px;
-      overflow: hidden;
+      gap: 2px;
+      width: 54px;
       height: 6px;
+      flex: none;
     }
-    .meter i {
+    .meter span {
+      flex: 1;
+      background: var(--bg-3);
+    }
+    .meter .add {
       background: var(--ok);
     }
-    .meter b {
+    .meter .del {
       background: var(--fail);
+    }
+    .file:first-child {
+      border: 0;
+    }
+    .file-list {
+      margin-block: var(--s2);
+      container-type: inline-size;
     }
     .file {
       display: flex;
       align-items: center;
       gap: var(--s2);
       width: 100%;
-      padding: 9px var(--s2);
+      padding: var(--s2) 0;
       border: 0;
       border-radius: 0;
       border-top: 1px solid var(--line);
@@ -302,6 +393,36 @@
     .file code {
       flex: 1;
     }
+    .file .directory {
+      color: var(--fg-3);
+    }
+    .file .icon {
+      color: var(--fg-3);
+    }
+    .file:hover code {
+      color: var(--cyan);
+    }
+    .file:focus-visible {
+      outline-offset: -2px;
+    }
+    @container (max-width:440px) {
+      .meter,
+      .file .icon {
+        display: none;
+      }
+    }
+    @container (max-width:320px) {
+      .file {
+        flex-wrap: wrap;
+      }
+      .file code {
+        flex-basis: 100%;
+      }
+      .file .nums {
+        margin-left: auto;
+      }
+    }
+
     button.file::after {
       content: "";
       width: 6px;
@@ -321,41 +442,66 @@
       flex: none;
       margin-left: auto;
     }
-    .file .nums {
-      margin-left: 0;
-    }
+
     .readout {
       margin-top: var(--s3);
     }
     .copy {
+      max-width: var(--prose);
+      font-size: var(--sans-l);
+    }
+    .copy > div:not([data-apple-pi-part]) {
       white-space: pre-wrap;
       unicode-bidi: plaintext;
-      max-width: var(--prose);
-      line-height: 1.55;
+    }
+    .description {
+      margin: var(--s4) 0;
+    }
+    .description > summary {
+      color: var(--fg);
+      font-weight: 600;
+      width: fit-content;
+    }
+    .description[open] > summary {
+      margin-bottom: var(--s1);
+    }
+    .discussion:focus-visible {
+      outline-offset: var(--s1);
+    }
+    .discussion time {
+      color: var(--fg-3);
+      font: var(--mono-s) var(--f-mono);
+    }
+    .discussion .byline {
+      font-size: var(--sans);
+    }
+    .discussion .byline strong {
+      font-weight: 600;
     }
     .discussion {
       margin: var(--s5) 0;
+      scroll-margin-top: var(--s4);
     }
-    .discussion h3 {
+    .discussion > .row > h3 {
       margin-right: auto;
     }
     .post {
-      padding: 0 0 var(--s4) var(--s4);
+      padding: 0 0 var(--s5) var(--s4);
       border-left: 1px solid var(--line);
       margin-left: var(--s1);
     }
     .byline {
       position: relative;
-      margin-bottom: var(--s1);
+      margin-bottom: var(--s2);
     }
     .byline::before {
       content: "";
       position: absolute;
-      left: calc(-1 * var(--s4) - 5px);
+      left: calc(-1 * var(--s4) - 6px);
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      border: 1px solid var(--line-2);
+      border: 2px solid var(--line-2);
       background: var(--bg);
     }
     .byline strong {
@@ -363,6 +509,9 @@
     }
     .post:last-child {
       border-left-color: transparent;
+    }
+    .post[data-open="true"] .byline::before {
+      border-color: var(--cyan);
     }
     .thread {
       border-left: 2px solid var(--line-2);
@@ -389,13 +538,9 @@
     }
     .review-mode {
       height: auto;
-      min-height: 34px;
+      min-height: var(--control-height);
       border-radius: var(--control-radius);
       padding: 6px 8px;
-    }
-    .patch-view .pi-modal-body {
-      background: var(--bg);
-      padding: var(--s2);
     }
     @media (pointer: coarse) {
       .review-mode {
@@ -407,14 +552,18 @@
       display: none;
     }
     @media (max-width: 720px) {
-      header {
-        padding: 12px 14px 8px;
-      }
       nav {
-        padding: 0 7px 8px;
+        padding: 0 var(--s3) var(--s2);
       }
-      button {
-        min-height: 44px;
+      nav button {
+        display: none;
+      }
+      nav select {
+        display: block;
+        width: 100%;
+        border-radius: var(--control-radius);
+        height: auto;
+        padding: var(--s1) var(--s2);
       }
       main {
         display: flex;
@@ -428,17 +577,23 @@
       .reading nav {
         display: none;
       }
-      .reading #back {
+      .reading:not(.setting-up) #back {
         display: block;
-        margin: 10px 16px 0;
-        align-self: flex-start;
+      }
+      .reading:not(.setting-up) :is(.brand, h1) {
+        display: none;
       }
       .reading main {
         border-top: 1px solid var(--line);
       }
-      .item[aria-current="true"] {
-        background: var(--bg);
-        box-shadow: none;
+    }
+    @media (max-width: 360px) {
+      header {
+        padding-inline: var(--s2);
+        gap: var(--s1);
+      }
+      header .brand {
+        display: none;
       }
     }
     .setting-up > :is(main, nav),
@@ -448,7 +603,8 @@
       display: none !important;
     }
     #setup {
-      width: min(100%, 38rem);
+      width: min(100%, 580px);
+      font-size: var(--sans-l);
       padding: clamp(16px, 4vw, 40px) clamp(16px, 3vw, 32px);
       margin: 0 auto;
       line-height: 1.5;
@@ -469,6 +625,11 @@
       color: var(--fg);
       font: 600 var(--sans-l)/1.4 var(--f-sans);
       margin: 0 0 var(--s1);
+    }
+    button.quiet {
+      color: var(--cyan);
+      border-color: transparent;
+      padding-inline: var(--s1);
     }
     #setup .row {
       margin-top: var(--s3);
@@ -508,6 +669,7 @@
   }
 </style>
 <header>
+  <button id="back">← Queue</button>
   <span class="brand"
     ><svg
       viewBox="0 0 24 24"
@@ -536,30 +698,39 @@
   <p id="loading">Checking for saved reviews…</p>
   <div id="welcome" hidden>
     <h2>Which PRs need another look?</h2>
-    <p>See direct requests, changes since your last review and team requests in one shared queue.</p>
-    <button id="demo">Try 5 sample PRs</button>
-    <div class="block">
-      <h3>Connect GitHub.com</h3>
-      <p>
-        Reviews will check which account <code>gh</code> uses on this host. Confirm the account before reading pull
-        requests.
-      </p>
-      <div class="row">
-        <button id="snapshot" class="primary">Read once</button><button id="live">Keep in sync</button>
+    <p>
+      Find direct requests and new commits since your last review. Compare the changes, follow a thread or ask an agent
+      to review.
+    </p>
+    <div id="activate" class="block">
+      <h3>Enable this shared desk</h3>
+      <p id="hint"></p>
+      <button class="primary settings-link">App settings</button>
+    </div>
+    <div id="connect" hidden>
+      <div class="block">
+        <h3>Connect GitHub.com</h3>
+        <p>
+          Confirm the account used by <code>gh</code> on this host before loading pull requests. Use a trusted private
+          workspace. PR metadata and local marks are shared.
+        </p>
+        <div class="row">
+          <button id="snapshot" class="primary">Read once</button><button id="live">Keep in sync</button>
+        </div>
+        <div class="row sub"><span id="plan"></span><button class="quiet settings-link">App settings</button></div>
       </div>
-      <p class="sub" style="margin-top: var(--s2)">
-        Sync reads from GitHub.com every 5 minutes, even with Reviews closed.
-      </p>
-      <p>
-        Private metadata and local marks are shared. Load code and comments separately. Review agents post findings on
-        GitHub by default.
-      </p>
+      <div class="block">
+        <h3>Explore without GitHub</h3>
+        <p>Try a shared sample queue. No sign-in, GitHub requests or agent runs.</p>
+        <button id="demo">Try 5 sample PRs</button>
+      </div>
     </div>
   </div>
   <div id="settings" hidden>
     <h2 id="source"></h2>
     <p id="summary"></p>
-    <div id="polling">
+    <button class="settings-link">App settings</button>
+    <div id="polling" class="block">
       <h3>GitHub sync</h3>
       <p id="cadence"></p>
       <div class="row">
@@ -581,14 +752,93 @@
 <main>
   <aside>
     <div class="search">
-      <input id="find" type="search" aria-label="Filter this queue" placeholder="Filter by repo, title, author or #" />
+      <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+        <circle cx="7" cy="7" r="5" />
+        <path d="m11 11 3.5 3.5" />
+      </svg>
+      <input
+        id="find"
+        type="search"
+        aria-keyshortcuts="/"
+        title="/ to filter · ↑ ↓ to move · Enter to open"
+        aria-label="Filter this queue"
+        placeholder="Filter by repo, title, author or #"
+      />
     </div>
     <div id="queue"><p class="empty">Loading reviews…</p></div>
   </aside>
-  <button id="back">← Queue</button>
   <section id="detail" aria-label="Selected pull request" tabindex="-1"></section>
 </main>
-<script type="apple-pi-worker" every="5m" startup manual>
+<script type="apple-pi-settings">
+  {
+    "schedule": {
+      "weekdays": {
+        "every": 60
+      },
+      "weekends": null
+    },
+    "fields": [
+      {
+        "type": "choice",
+        "key": "initialQueue",
+        "label": "Opening queue",
+        "default": "focus",
+        "options": [
+          {
+            "value": "focus",
+            "label": "For you"
+          },
+          {
+            "value": "team",
+            "label": "Team"
+          },
+          {
+            "value": "watching",
+            "label": "Watching"
+          },
+          {
+            "value": "draft",
+            "label": "Drafts"
+          },
+          {
+            "value": "later",
+            "label": "Snoozed"
+          },
+          {
+            "value": "seen",
+            "label": "Reviewed locally"
+          },
+          {
+            "value": "all",
+            "label": "All"
+          }
+        ]
+      },
+      {
+        "type": "choice",
+        "key": "reviewMode",
+        "label": "Agent review mode",
+        "description": "Default for a new page. Post directly lets a paid agent comment on GitHub without asking again.",
+        "default": "post",
+        "options": [
+          {
+            "value": "post",
+            "label": "Post directly"
+          },
+          {
+            "value": "choose",
+            "label": "Choose comments"
+          },
+          {
+            "value": "read",
+            "label": "Read only"
+          }
+        ]
+      }
+    ]
+  }
+</script>
+<script type="apple-pi-worker" manual>
   // All writers go through this one serialized worker. No GitHub call on
   // installation, or on a scheduled tick without a live connection.
   const { state, setBadge } = applePi.app;
@@ -730,7 +980,7 @@
 
   const samples = {
     215: {
-      body: "Save pins with each map instead of clearing them on close.\n\n**Test plan**\n- Drop two pins and reopen the map.\n- Open a different map and check it has no pins.",
+      body: "Save pins with each map instead of clearing them on close.\n\n### Test plan\n- [x] Drop two pins, close the map and reopen it.\n- [x] Check that a different map has no pins.\n- [ ] Restore the tablet session.",
       original: "  return new MapView(id, [])",
       replacement: [
         "  const pins = store.read(id) ?? []",
@@ -745,30 +995,56 @@
         "view.close()",
         'expect(openMap("home").pins).toHaveLength(1)',
       ],
-      comment: "Verified on desktop. Could someone check the tablet restore flow?",
-      thread: "Will we lose recent pins if the app is killed without a close event?",
+      comment: "Verified on **desktop**. Could someone check the tablet restore flow?",
+      thread: "Will we lose recent pins if the app is killed without an `onClose` event?",
     },
     214: {
-      body: "Retry a dropped connection once. A permanent error should still reach the caller.\n\nThe latest push limits retries to network failures.",
-      signature: "export async function fetchTile(url: string) {",
-      original: "  return download(url)",
-      replacement: [
-        "  try {",
-        "    return await download(url)",
-        "  } catch (error) {",
-        "    if (!(error instanceof NetworkError)) throw error",
-        "    return download(url)",
-        "  }",
+      body: "Retry a dropped connection once. A permanent error should still reach the caller.\n\nThe latest push limits retries to `NetworkError`.\n\n| First attempt | Retry? |\n| --- | --- |\n| Connection lost | Once |\n| Permission denied | Never |",
+      // In the previous review the retry was unconditional. The current
+      // thread and the one-line comparison point at the same guard.
+      patch: [
+        "@@ -1,6 +1,16 @@",
+        '-import { download } from "./transport"',
+        '+import { download, NetworkError } from "./transport"',
+        ' import { cache } from "./cache"',
+        ' import type { Tile } from "./types"',
+        " ",
+        "+// A connection can drop when switching between Wi-Fi and cellular.",
+        "+export async function fetchTile(url: string): Promise<Tile> {",
+        "+  try {",
+        "+    return await download(url)",
+        "+  } catch (error) {",
+        "+    if (!(error instanceof NetworkError)) throw error",
+        "+    return download(url)",
+        "+  }",
+        "+}",
+        "+",
+        " export function tileKey(x: number, y: number, zoom: number) {",
+        '   return [zoom, x, y].join("/")',
+        "@@ -21,11 +31,11 @@ export async function loadTile(key: string, url: string) {",
+        "   const cached = cache.get(key)",
+        "   if (cached) return cached",
+        " ",
+        "-  const tile = await download(url)",
+        "+  const tile = await fetchTile(url)",
+        "   cache.set(key, tile)",
+        "   return tile",
+        " }",
+        " ",
+        " export async function prefetch(urls: string[]) {",
+        "-  await Promise.all(urls.map(download))",
+        "+  await Promise.all(urls.map(fetchTile))",
+        " }",
       ],
       test: [
         "download.mockRejectedValueOnce(new NetworkError())",
         "download.mockResolvedValueOnce(tile)",
         "expect(await fetchTile(url)).toBe(tile)",
       ],
-      comment: "I reproduced this by switching from Wi-Fi to cellular during a download.",
+      comment: "I reproduced this by switching from **Wi-Fi to cellular** during a download.",
       thread: "Can we avoid retrying permission errors here?",
-      reply: "Added a NetworkError guard in the latest push.",
-      review: "Please restrict this to transient failures. We should not retry a 403.",
+      reply: "The new guard lets permission errors pass straight through.\n\n```ts\nif (!(error instanceof NetworkError)) throw error\n```",
+      review: "> Retry a dropped connection once.\n\nPlease restrict this to transient failures. We should **not** retry a `403`.",
     },
     213: {
       body: "Use the accessible palette for contour lines in high contrast mode.\n\nThe image snapshot still needs to be updated.",
@@ -802,7 +1078,7 @@
   };
 
   function demoFiles(number, module, from) {
-    const { signature, original, replacement, test } = samples[number];
+    const { signature, original, replacement, test, patch } = samples[number];
     const path = `src/${module}.ts`;
     if (from)
       return [
@@ -812,24 +1088,25 @@
           status: "modified",
           additions: 1,
           deletions: 0,
-          patch: `@@ -3,4 +3,5 @@\n ${replacement[1]}\n ${replacement[2]}\n+${replacement[3]}\n ${replacement[4]}\n ${replacement[5]}`,
+          patch: ["@@ -7,6 +7,7 @@", ...patch.slice(8, 15).map((line, i) => (i === 3 ? line : " " + line.slice(1)))].join("\n"),
         },
       ];
+    const lines = patch ?? [
+      `@@ -1,3 +1,${replacement.length + 2} @@`,
+      ` ${signature}`,
+      `-${original}`,
+      ...replacement.map((line) => `+${line}`),
+      " }",
+    ];
     const spec = [`it("${module} regression", async () => {`, ...test.map((line) => `  ${line}`), "})"];
     return [
       {
         path,
         previousPath: null,
         status: "modified",
-        additions: replacement.length,
-        deletions: 1,
-        patch: [
-          `@@ -1,3 +1,${replacement.length + 2} @@`,
-          ` ${signature}`,
-          `-${original}`,
-          ...replacement.map((line) => `+${line}`),
-          " }",
-        ].join("\n"),
+        additions: lines.filter((line) => line.startsWith("+")).length,
+        deletions: lines.filter((line) => line.startsWith("-")).length,
+        patch: lines.join("\n"),
       },
       {
         path: `spec/${module}.ts`,
@@ -861,12 +1138,26 @@
       threads: [
         {
           path: files[0].path,
-          line: p.number === 214 ? 5 : 2,
+          line: p.number === 214 ? 10 : 2,
           side: "RIGHT",
           resolved: !!s.reply,
           outdated: p.number === 214,
           comments,
         },
+        ...(p.number === 214
+          ? [{
+              path: files[0].path,
+              line: 10,
+              side: "RIGHT",
+              resolved: false,
+              outdated: false,
+              comments: [{
+                author: "sam",
+                at: p.updatedAt,
+                body: "Does `NetworkError` include a cancelled request? We shouldn’t retry when the map closes.",
+              }],
+            }]
+          : []),
       ],
       files,
       warnings: [],
@@ -982,6 +1273,9 @@
   const prior = await state.get("queue");
   const current = prior?.instance ? prior : null;
   const request = event.type === "manual" ? event.data : null;
+  const starting = request?.action === "start" || (request?.action === "create" && request.mode === "live");
+  if (starting && request.settings !== (await applePi.app.settings()).revision)
+    throw Error("The schedule changed. Check it and try again.");
   if (!request) {
     if (current?.mode === "live") await refresh({ ...current }, current);
     else await badge(current);
@@ -1087,9 +1381,9 @@
   const configuring = () => document.body.classList.contains("setting-up");
   const inactive = (worker) =>
     !worker
-      ? "Choose Worker · Off above, review the source and enable the worker."
+      ? "In App settings, choose Background worker. Review the code, then choose Enable worker."
       : worker.paused
-        ? "Choose Worker · Paused above and resume the worker to update this desk."
+        ? "In App settings, choose Background worker, then Resume to update this desk."
         : "";
   function workerHint() {
     const hint = inactive(snapshot.worker);
@@ -1097,21 +1391,24 @@
     return (
       hint +
       (snapshot.source?.mode === "live"
-        ? ` This resumes GitHub reads for @${snapshot.source.login}.`
+        ? scheduleOff()
+          ? " Automatic checks are off."
+          : ` This resumes GitHub reads for @${snapshot.source.login}.`
         : !snapshot.source
-          ? " GitHub stays disconnected until you confirm a read."
+          ? " You can then try a sample queue. GitHub stays disconnected until you confirm a read."
           : "")
     );
   }
   async function inspect() {
-    const [queue, sync, { worker }] = await Promise.all([
+    const [queue, sync, { worker }, prefs] = await Promise.all([
       applePi.app.state.get("queue"),
       applePi.app.state.get("sync"),
       applePi.worker.status(),
+      applePi.app.settings(),
     ]);
     const source = queue?.instance ? queue : null;
     if (source && sync?.instance === source.instance && sync.at > source.syncedAt) source.syncedAt = sync.at;
-    return { source, worker, expected: { instance: source?.instance ?? null, version: queue?.version ?? null } };
+    return { source, worker, prefs, expected: { instance: source?.instance ?? null, version: queue?.version ?? null } };
   }
 
   async function submit(request) {
@@ -1120,7 +1417,7 @@
     for (;;) {
       const { runs, worker } = await applePi.worker.status();
       const run = runs?.find((r) => r.id === id);
-      if (!run) throw Error("Worker receipt unavailable. Check Worker history before retrying.");
+      if (!run) throw Error("No receipt. Check the run history in App settings before retrying.");
       if (run.status === "completed") return;
       if (!["queued", "running"].includes(run.status))
         throw Error(run.error || `Worker run ${run.status}. Check the desk before retrying.`);
@@ -1129,6 +1426,15 @@
     }
   }
 
+  const scheduleOff = () => !snapshot.prefs.schedule.weekdays && !snapshot.prefs.schedule.weekends;
+  function plan() {
+    const { schedule, timeZone } = snapshot.prefs;
+    if (scheduleOff()) return "Automatic checks off";
+    const when = (day) =>
+      !day ? "off" : day.times ? day.times.join(", ") : day.every === 60 ? "hourly" : `every ${day.every} min`;
+    return `Weekdays ${when(schedule.weekdays)} · Weekends ${when(schedule.weekends)} · ${timeZone}`;
+  }
+  for (const button of document.querySelectorAll(".settings-link")) button.onclick = () => applePi.app.openSettings();
   function settings() {
     const { source } = snapshot;
     const demo = source?.mode === "demo";
@@ -1139,16 +1445,24 @@
     $("#welcome").hidden = !!source;
     $("#settings").hidden = !source;
     const hint = workerHint();
-    $("#alert").textContent = hint;
-    for (const b of document.querySelectorAll("#setup button:not(#retry)")) b.disabled = !!hint || working;
+    $("#alert").textContent = problem || (source ? hint : "");
+    $("#activate").hidden = !hint;
+    $("#hint").textContent = hint;
+    $("#connect").hidden = !!hint;
+    $("#plan").textContent = plan();
+    for (const b of document.querySelectorAll("#setup button:not(#retry,.settings-link)"))
+      b.disabled = !!hint || working;
+    if (scheduleOff()) $("#live").disabled = $("#start").disabled = true;
     if (!source) return;
     $("#source").textContent = demo ? "Sample reviews" : `@${source.login} on GitHub.com`;
     $("#summary").textContent =
       `${source.prs.length} pull request${source.prs.length === 1 ? "" : "s"} · ${source.prs.filter((p) => p.seen).length} reviewed locally · ${source.prs.filter(later).length} snoozed`;
     $("#polling").hidden = demo;
     $("#cadence").textContent = live
-      ? "The enabled worker checks GitHub on startup and every 5 minutes, even with Reviews closed."
-      : "Polling is off. Read once or check every 5 minutes. Local marks carry over for unchanged reviews.";
+      ? scheduleOff()
+        ? "No automatic checks. Adding times in App settings resumes GitHub reads."
+        : `${plan()}. Scheduled reads run even when Reviews is closed.`
+      : `Polling is off. Keep in sync uses this schedule: ${plan()}.`;
     $("#stop").hidden = !live;
     $("#start").hidden = live;
     $("#refresh").textContent = live ? "Refresh now" : "Read once";
@@ -1185,7 +1499,7 @@
       ];
     const live = mode === "live" || action === "start";
     const cadence = live
-      ? " Let the app worker read again every 5 minutes, even when Reviews is closed."
+      ? ` Then check again even when Reviews is closed, using the schedule in App settings.<br><strong>${esc(plan())}</strong>`
       : " No background polling.";
     return [
       live ? "Start polling" : "Read once",
@@ -1211,8 +1525,10 @@
 
   async function setup(action, mode) {
     if (working || !snapshot) return;
+    const trigger = document.activeElement;
     const request = { action, ...snapshot.expected };
     if (action === "create") request.mode = mode;
+    if (mode === "live" || action === "start") request.settings = snapshot.prefs.revision;
     working = true;
     ++generation;
     const buttons = document.querySelectorAll("#manage, #setup button");
@@ -1238,7 +1554,7 @@
           ? "Stopping polling…"
           : mode === "demo" || action === "erase"
             ? "Updating the shared desk…"
-            : "Reading GitHub… You can close Reviews while the worker runs.";
+            : "Reading GitHub… You can close Reviews while it loads.";
       progress.scrollIntoView({ block: "nearest" });
       await submit(request);
     } catch (error) {
@@ -1248,6 +1564,7 @@
       working = false;
       for (const button of buttons) button.disabled = false;
       settings();
+      if (document.activeElement === document.body) trigger?.focus({ preventScroll: true });
     }
     if (failure) {
       if (!configuring()) configure(true);
@@ -1259,31 +1576,34 @@
     if (problem) return;
     configure(!desk || action === "stop");
     if (action === "stop" && snapshot.source?.mode === "snapshot") progress.textContent = "Polling stopped.";
-    (desk ? $("#manage") : $("#demo")).focus();
+    (desk ? $("#manage") : $("#snapshot")).focus();
   }
   for (const mode of ["demo", "snapshot", "live"]) $("#" + mode).onclick = () => setup("create", mode);
   for (const action of ["stop", "start", "refresh", "erase"]) $("#" + action).onclick = () => setup(action);
 
   function status() {
     const latest = updates || desk;
-    const stale = !latest.syncedAt || Date.now() - Date.parse(latest.syncedAt) > 420000;
+    const manual = scheduleOff();
     const failed = latest.error || problem;
     const off = workerHint();
     const live = latest.mode === "live";
     const label = off
       ? snapshot.worker?.paused
         ? "Paused"
-        : "Worker off"
+        : "Updates off"
       : !live
         ? latest.mode === "demo"
           ? "Demo"
           : "Snapshot"
         : failed
           ? "Sync failed"
-          : stale
-            ? "Stale"
-            : "Live";
-    const tone = off || failed || (live && stale) ? "warn" : live ? "ok" : "accent";
+          : manual
+            ? "Schedule off"
+            : "Scheduled";
+    const tone = off || failed || (live && manual) ? "warn" : live ? "ok" : "accent";
+    $("#sync").title = live ? plan() : "";
+    const current = rows.find((p) => key(p) === selected);
+    if (current) disableActions(current);
     $("#account").textContent = desk.login ? `@${desk.login}` : "";
     $("#update").hidden = !updates;
     $("#sync").innerHTML =
@@ -1298,12 +1618,25 @@
       .join(" · ");
   }
 
+  const icons = {
+    ok: "M2 8l4 4 8-9",
+    bad: "M3 3l10 10M3 13L13 3",
+    warn: "M8 4v4l3 2M8 1.5A6.5 6.5 0 1 0 8 14.5A6.5 6.5 0 1 0 8 1.5",
+    file: "M3 1.5h6l4 4v9H3zM9 1.5v4h4",
+    commit: "M1 8h4m6 0h4M8 5a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
+    open: "M8 2H2v12h12V8M7 9l7-7M9 2h5v5",
+    reviewed: "M3 8l3 3 7-7",
+  };
+  const icon = (name) =>
+    icons[name]
+      ? `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`
+      : "";
   function item(p, i) {
     const [tone, ci] = checks[p.checks] || ["", "No check data"];
     return `<button class="item" data-index="${i}" aria-current="${key(p) === selected}">
       <span class="meta"><bdi>${esc(p.repo)} #${esc(p.number)}</bdi>${time(p.updatedAt)}</span>
       <bdi class="title">${esc(p.title)}</bdi>
-      <span class="meta"><span class="${p.lane === "return" ? "accent" : ""}">${later(p) ? "Snoozed" : p.seen ? "Reviewed locally" : esc(lanes[p.lane])} · @${esc(p.author)}</span><span class="${tone}">${ci}</span></span>
+      <span class="meta"><span><span class="${group(p) === "focus" && p.lane === "return" ? "accent" : ""}">${later(p) ? "Snoozed" : p.seen ? "Reviewed locally" : esc(lanes[p.lane])}</span> · @${esc(p.author)}</span><span class="check ${tone}">${icon(tone)}${ci}</span></span>
     </button>`;
   }
 
@@ -1314,12 +1647,19 @@
     const counts = { all: desk.prs.length };
     for (const p of desk.prs) counts[group(p)] = (counts[group(p)] || 0) + 1;
     sidebar(counts);
-    $("nav").innerHTML = Object.entries(tabs)
+    const options = Object.entries(tabs)
       .map(
-        ([id, label]) =>
-          `<button data-tab="${id}" aria-pressed="${tab === id}">${label}<span>${counts[id] || 0}</span></button>`,
+        ([id, label]) => `<option value="${id}" ${tab === id ? "selected" : ""}>${label} · ${counts[id] || 0}</option>`,
       )
       .join("");
+    $("nav").innerHTML =
+      `<select aria-label="Queue">${options}</select>` +
+      Object.entries(tabs)
+        .map(
+          ([id, label]) =>
+            `<button data-tab="${id}" aria-pressed="${tab === id}">${label}<span>${counts[id] || 0}</span></button>`,
+        )
+        .join("");
     const query = $("#find").value.trim().toLowerCase();
     const exact = query.startsWith("repo:");
     rows = desk.prs.filter(
@@ -1330,11 +1670,15 @@
           : `${key(p)} ${p.title} @${p.author}`.toLowerCase().includes(query)),
     );
     const previous = selected;
-    if (!rows.some((p) => key(p) === selected)) selected = rows.length ? key(rows[0]) : null;
+    if (!rows.some((p) => key(p) === selected)) {
+      // Continue at the same slot after triaging a PR, not the top of a long queue.
+      const index = reset ? 0 : Number($("#queue [aria-current=true]")?.dataset.index ?? 0);
+      selected = rows.length ? key(rows[Math.min(index, rows.length - 1)]) : null;
+    }
     if (previous !== selected || reset) document.body.classList.remove("reading");
     $("#queue").innerHTML =
       rows.map(item).join("") ||
-      `<p class="empty">${query ? "No matches in this queue." : tab === "focus" ? "No direct requests or updates since your last review." : "Nothing in this queue."}</p>`;
+      `<p class="empty">${query ? "No matches in this queue." : tab === "focus" ? "No direct requests or updates since your last review." : "Nothing in this queue."}${query || (desk.prs.length && tab !== "all") ? `<button id="reset">${query ? "Clear filter" : "See all pull requests"}</button>` : ""}</p>`;
     if (reset) $("#queue").scrollTop = 0;
     detail(reset || previous !== selected);
   }
@@ -1346,46 +1690,49 @@
     const panel = $("#detail");
     if (!p || opened?.pr !== p) opened = null;
     if (!p) {
-      panel.innerHTML = '<p class="empty">Choose another queue or clear your filter.</p>';
+      unmountProse();
+      panel.replaceChildren();
       return;
     }
     const blocked = !valid(p) || pending.has(key(p));
     const demo = desk.mode === "demo";
-    const action = (id, label) => `<button data-action="${id}" ${blocked ? "disabled" : ""}>${label}</button>`;
+    const action = (id, label, symbol, title) =>
+      `<button data-action="${id}" title="${title}">${icon(symbol)}${label}</button>`;
     const [tone, ci] = checks[p.checks] || ["", "No check data"];
     const root = `https://github.com/${p.repo}`;
     const link = (name, path) =>
       `<label>${name} · select to copy<input readonly value="${esc(root + path)}" dir="ltr"></label>`;
     const data = opened?.data ?? (demo ? p.sample : null);
-    const expanded = !reset && $(".links details[open]");
+
+    unmountProse();
     panel.innerHTML = `<article>
-      <div class="row sub"><bdi>${esc(p.repo)} #${esc(p.number)}</bdi>${later(p) ? '<span class="tag warn">Snoozed</span>' : ""}${p.seen ? '<span class="tag">Reviewed locally</span>' : ""}</div>
+      <div class="row subject"><bdi>${esc(p.repo)} #${esc(p.number)}</bdi>${later(p) ? '<span class="tag warn">Snoozed</span>' : ""}${p.seen ? '<span class="tag">Reviewed locally</span>' : ""}
+        <span class="end check ${tone}">${icon(tone)}${p.checks ? "Checks: " : ""}${ci}</span></div>
       <h2 dir="auto">${esc(p.title)}</h2>
       <div class="sub">@${esc(p.author)} · opened ${time(p.createdAt)} · updated ${time(p.updatedAt)}</div>
       <div class="reason">
-        <div class="row"><strong class="accent">${esc(p.reason)}</strong><span class="end ${tone}">${p.checks ? "Checks: " : ""}${ci}</span></div>
-        <div>${changed(p) ? `Reviewed ${short(p.review.sha)} → ` : ""}Head ${short(p.head)} <span class="sub">into <bdi><code>${esc(p.base)}</code></bdi></span></div>
-        ${p.review ? `<div class="sub">Your review: ${pretty(p.review.state)} ${time(p.review.at)}</div>` : ""}
+        <div class="row"><strong class="accent">${esc(p.reason)}</strong>${p.review ? `<span class="sub">${p.lane === "return" && ["CHANGES_REQUESTED", "APPROVED"].includes(p.review.state) ? "" : `Your review: ${pretty(p.review.state)} · `}${time(p.review.at)}</span>` : ""}</div>
+        <div class="revision row">${icon("commit")}${changed(p) ? `<span>Reviewed ${short(p.review.sha)} →</span>` : ""}<span>Head ${short(p.head)}</span><span>into <bdi><code>${esc(p.base)}</code></bdi></span></div>
         ${p.decision ? `<div class="sub">GitHub review decision: ${pretty(p.decision)}</div>` : ""}
         ${later(p) ? `<div class="warn">Snoozed until ${esc(stamp(p.snoozedUntil))} or a new commit</div>` : ""}
       </div>
-      ${
-        demo
-          ? ""
-          : `<div class="row links">
-        ${action("open", "Open PR on host")}
-        ${changed(p) ? action("compare", "Compare on host") : ""}
-        ${valid(p) ? `<details ${expanded ? "open" : ""}><summary>GitHub links</summary>${link("Pull request", `/pull/${p.number}`)}${changed(p) ? link("Changes since your review", `/compare/${p.review.sha}..${p.head}`) : ""}</details>` : ""}
-      </div>`
-      }
       <div class="row actions">
-        ${p.seen ? action("unseen", "Mark unreviewed") : action("seen", "Mark reviewed locally")}
-        ${later(p) ? action("restore", "Restore") : action("snooze", "Snooze until tomorrow")}
+        ${p.seen ? action("unseen", "Mark unreviewed", "reviewed", "Undo the shared local mark") : action("seen", "Mark reviewed locally", "reviewed", "Shared with this workspace · doesn’t change GitHub")}
+        ${later(p) ? action("restore", "Restore", "warn", "End the shared snooze") : action("snooze", "Snooze until tomorrow", "warn", "Until 09:00 on the host · shared with this workspace")}
+        ${
+          demo
+            ? ""
+            : `<details class="links"><summary>GitHub links</summary>
+          <div class="row">${action("open", "Open PR on host", "open", "Open in the host’s browser")}${changed(p) ? action("compare", "Compare on host", "open", "Open the comparison in the host’s browser") : ""}</div>
+          ${valid(p) ? link("Pull request", `/pull/${p.number}`) + (changed(p) ? link("Changes since your review", `/compare/${p.review.sha}..${p.head}`) : "") : ""}</details>`
+        }
       </div>
-      <p class="sub">${blocked ? pending.get(key(p)) || "Invalid repository, PR number or commit." : demo ? "Demo · shared marks only. GitHub and agent review are off." : "Local marks are shared."}</p>
+      <p id="action-state" class="sub" role="status">${blocked ? pending.get(key(p)) || "Invalid repository, PR number or commit." : ""}</p>
       ${demo ? "" : launcher(blocked)}
-      <section id="evidence">${evidence(p, data, blocked, demo)}</section>
+      <section id="evidence">${evidence(p, data, demo)}</section>
     </article>`;
+    disableActions(p);
+    mountProse();
     if (reset) panel.scrollTop = 0;
     if (!demo) bindMode(panel);
     showAgent();
@@ -1398,13 +1745,13 @@
   }
 
   const side = (thread) => (thread.side === "LEFT" ? "old" : "new");
-  function patch(p, data, file = null, thread) {
+  async function patch(p, data, file = null, thread) {
     const range = data.from ? `${data.from.slice(0, 8)} → ` : "";
     const title = `${key(p)} · ${range}${p.head.slice(0, 8)}`;
-    const body = fragment('<p class="sub">Opening diff…</p>');
-    const dialog = applePi.modal({ title, body, wide: true });
-    dialog.classList.add("patch-view");
-    const props = {
+    const area = $("#evidence");
+    const request = {
+      title,
+      review: desk.mode !== "demo",
       files: data.files,
       file,
       line: thread?.line,
@@ -1422,32 +1769,36 @@
           })),
         ),
     };
-    const render = () =>
-      applePi.render(body, {
-        type: "GitPatch",
-        props,
-        on: {
-          ...(desk.mode === "demo"
-            ? {}
-            : {
-                select: (selection) => {
-                  if (dialog.open) focusReview(p, data.from, selection, dialog);
-                },
-              }),
-          press: ({ file }) => {
-            if (!dialog.open) return;
-            props.file = file;
-            props.line = null;
-            render();
-          },
-        },
-      });
-    render();
-    dialog.addEventListener("close", () => applePi.render(body, null));
+    try {
+      const selection = await applePi.patch(request);
+      if (selection && request.review && area.isConnected && !configuring()) focusReview(p, data.from, selection);
+    } catch (error) {
+      notice(`Couldn’t show diff: ${error.message || error}`);
+    }
   }
 
   const signature = (c) => `<bdi><strong>@${esc(c.author)}</strong></bdi>${time(c.at)}`;
-  const copy = (s) => `<p class="copy" dir="auto">${esc(s)}</p>`;
+  // Only mount nearby comments, not hundreds of React roots for a long review.
+  // Keep escaped text in place until the shared Markdown renderer is ready.
+  const copy = (s) => (s?.trim() ? `<div class="copy"><div dir="auto">${esc(s)}</div></div>` : "");
+  const prose = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries)
+        if (isIntersecting && target.isConnected && !target.hasAttribute("data-prose")) {
+          prose.unobserve(target);
+          target.setAttribute("data-prose", "");
+          applePi.render(target, { type: "Markdown", props: { text: target.textContent, external: true } });
+        }
+    },
+    { root: $("#detail"), rootMargin: "500px 0px" },
+  );
+  function mountProse() {
+    for (const node of document.querySelectorAll("#evidence .copy > div:not([data-prose])")) prose.observe(node);
+  }
+  function unmountProse() {
+    prose.disconnect();
+    for (const node of document.querySelectorAll("#evidence .copy > div[data-prose]")) applePi.render(node, null);
+  }
   function inlineThread(data, thread, index) {
     const [first, ...replies] = thread.comments;
     const target = `<code dir="ltr">${esc(thread.path)}${thread.line ? `:${thread.line}${thread.side === "LEFT" ? " · old" : ""}` : ""}</code>`;
@@ -1470,13 +1821,36 @@
     }));
     data.threads.forEach((t, i) => posts.push({ at: t.comments[0].at, html: inlineThread(data, t, i) }));
     posts.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    return `<section class="discussion pi-stack"><div class="row"><h3>Discussion</h3>${open ? `<button id="unresolved" aria-pressed="false">Open threads · ${open}</button>` : ""}</div>
+    return `<section class="discussion pi-stack" aria-label="Discussion" tabindex="-1"><div class="row"><h3>Discussion${data.from ? " · Full PR" : ""}</h3>${open ? `<button id="unresolved" aria-pressed="false">Open threads · ${open}</button>` : ""}</div>
       <div>${posts.map((c) => c.html).join("") || `<p class="sub">${data.warnings.length ? "No discussion in this preview." : "No comments or reviews yet."}</p>`}</div></section>`;
   }
 
-  function evidence(p, data, blocked, demo) {
+  // The five marks compare the size of files within this range. Keep both
+  // signs visible even when a file has only one deletion in a large addition.
+  function fileRow(f, i, data, disabled, max) {
+    const count = data?.threads.filter((t) => !t.resolved && !t.outdated && t.path === f.path).length;
+    const n = f.additions + f.deletions;
+    const filled = n ? Math.max(f.additions && f.deletions ? 2 : 1, Math.round((5 * n) / max)) : 0;
+    const added = n
+      ? Math.min(
+          filled - Number(!!f.deletions),
+          Math.max(Number(!!f.additions), Math.round((filled * f.additions) / n)),
+        )
+      : 0;
+    const meter = Array.from(
+      { length: 5 },
+      (_, k) => `<span class="${k < added ? "add" : k < filled ? "del" : ""}"></span>`,
+    ).join("");
+    const cut = f.path.lastIndexOf("/") + 1;
+    const row = `${icon("file")}<code dir="ltr"><span class="directory">${esc(f.path.slice(0, cut))}</span>${esc(f.path.slice(cut))}</code>${count ? `<span class="accent sub">${count} open</span>` : ""}${data && !f.patch ? '<span class="sub">No patch</span>' : ""}${diff(f)}<span class="meter" aria-hidden="true">${meter}</span>`;
+    return !data || f.patch
+      ? `<button class="file" ${data ? "" : `data-load="full" ${disabled}`} data-file="${i}">${row}</button>`
+      : `<div class="file">${row}</div>`;
+  }
+
+  function evidence(p, data, demo) {
     const files = data?.files ?? p.files;
-    const disabled = blocked ? "disabled" : "";
+    const disabled = valid(p) ? "" : "disabled";
     const compare = data?.from;
     const stats = compare
       ? files.reduce((a, f) => ({ additions: a.additions + f.additions, deletions: a.deletions + f.deletions }), {
@@ -1484,27 +1858,19 @@
           deletions: 0,
         })
       : p;
+    const max = Math.max(1, ...files.map((f) => f.additions + f.deletions));
     const controls = data
       ? `${files.length ? '<button id="patch" class="primary">View diff</button>' : ""}${demo ? "" : '<button data-load="refresh">Reload</button>'}`
       : `<button class="primary" data-load="full" ${disabled}>Load diff &amp; discussion</button>`;
     const range = changed(p)
       ? `<button data-load="${compare ? "full" : "compare"}" ${disabled}>${compare ? "Show full PR" : "Since your review"}</button>`
       : "";
-    return `<div class="row files">${controls}${range}${diff(stats)}</div>
+    return `<div class="row files">${controls}${range}${data ? `<button class="quiet" id="jump">Discussion ↓</button>` : ""}${opened?.at ? `<span class="sub end">Loaded ${time(opened.at)}</span>` : ""}</div>
       <p id="load-state" class="sub readout" role="status">${data ? "" : demo ? "Load sample code and comments." : "Open a file to load code and comments via gh. They can remain in shared command history."}</p>
       ${data?.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join("") ?? ""}
-      ${data?.body ? `<details class="readout"><summary>PR description</summary>${copy(data.body)}</details>` : ""}
-      <div class="row readout"><h3>${compare ? `Since ${short(compare)}` : "Full PR"} · ${compare ? files.length : esc(p.changedFiles)} ${(compare ? files.length : p.changedFiles) === 1 ? "file" : "files"}</h3>${opened?.at ? `<span class="sub end">Loaded ${time(opened.at)}</span>` : ""}</div>
-      <div class="meter">${stats.additions + stats.deletions > 0 ? `<i style="flex:${Number(stats.additions)}"></i><b style="flex:${Number(stats.deletions)}"></b>` : ""}</div>
-      ${files
-        .map((f, i) => {
-          const count = data?.threads.filter((t) => !t.resolved && !t.outdated && t.path === f.path).length;
-          const row = `<code dir="ltr">${esc(f.path)}</code>${count ? `<span class="accent sub">${count} open</span>` : ""}${data && !f.patch ? '<span class="sub">No patch</span>' : ""}${diff(f)}`;
-          return !data || f.patch
-            ? `<button class="file" ${data ? "" : `data-load="full" ${disabled}`} data-file="${i}">${row}</button>`
-            : `<div class="file">${row}</div>`;
-        })
-        .join("")}
+      ${data?.body ? `<details class="description" ${data.body.length < 600 && data.body.split("\n").length < 14 ? "open" : ""}><summary>PR description</summary>${copy(data.body)}</details>` : ""}
+      <div class="row readout"><h3>${compare ? `Since ${short(compare)}` : "Full PR"} · ${compare ? files.length : esc(p.changedFiles)} ${(compare ? files.length : p.changedFiles) === 1 ? "file" : "files"}</h3>${diff(stats)}</div>
+      <div class="file-list">${files.map((f, i) => fileRow(f, i, data, disabled, max)).join("")}</div>
       ${!data && p.changedFiles > files.length ? `<p class="sub">${p.changedFiles - files.length} more files not shown</p>` : ""}
       ${data ? discussion(data) : ""}`;
   }
@@ -1710,7 +2076,10 @@
     const demo = desk.mode === "demo";
     const data = opened?.data ?? (demo ? p.sample : null);
     const { load, file, thread } = button.dataset;
-    if (button.id === "unresolved") {
+    if (button.id === "jump") {
+      $(".discussion").focus({ preventScroll: true });
+      $(".discussion").scrollIntoView({ block: "start" });
+    } else if (button.id === "unresolved") {
       const only = button.getAttribute("aria-pressed") !== "true";
       button.setAttribute("aria-pressed", only);
       for (const post of document.querySelectorAll(".discussion .post"))
@@ -1739,13 +2108,23 @@
           !configuring() &&
           area.getClientRects().length &&
           (area.contains(document.activeElement) || document.activeElement === document.body);
-        area.innerHTML = evidence(p, result, false, demo);
+        const expand = area.querySelector(".description")?.open;
+        const filtered = $("#unresolved")?.getAttribute("aria-pressed") === "true";
+        unmountProse();
+        area.innerHTML = evidence(p, result, demo);
+        if (expand !== undefined && $(".description")) $(".description").open = expand;
+        if (filtered) $("#unresolved")?.click();
+        mountProse();
         const target = file === undefined ? null : p.files[file]?.path;
         const index = result.files.findIndex((f) => f.path === target && f.patch);
         const row = area.querySelector(`[data-file="${index}"]`);
         if (focused) {
           (row || area.querySelector("button"))?.focus({ preventScroll: true });
-          if (row && !$("dialog[open]")) patch(p, result, target);
+          if (row && !$("dialog[open]")) {
+            row.scrollIntoView({ block: "nearest" });
+            if (navigator.userActivation.isActive) patch(p, result, target);
+            else $("#load-state").textContent = "Ready. Choose the file again to view its diff.";
+          }
         }
       } catch (error) {
         state.textContent =
@@ -1819,18 +2198,17 @@
       }
     };
   }
-  function focusReview(p, from, selection, patchDialog) {
+  function focusReview(p, from, selection) {
     const { file, start, end, side } = selection;
     const body =
       fragment(`<div class="pi-stack"><div><code dir="ltr">${esc(file)}:${start}${end === start ? "" : "–" + end}</code> · ${side} side</div>
       <label>What should the agent check? (optional)<textarea class="focus-question" maxlength="2000" placeholder="Does this handle interrupted writes?"></textarea></label></div>${launcher(pending.has(key(p)), true)}`);
     const modal = applePi.modal({ title: `${key(p)} · Review selection`, body });
     bindMode(body);
-    const button = body.querySelector("button");
+    const button = body.querySelector('[data-action="agent"]');
     button.onclick = () => {
       const question = body.querySelector("textarea").value.trim();
       modal.close();
-      patchDialog.close();
       act(button, p, { ...selection, from, question });
     };
   }
@@ -1904,10 +2282,22 @@ ${instruction}`;
     return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm")));
   }
 
+  function disableActions(p) {
+    const blocked = !valid(p) || pending.has(key(p));
+    for (const el of document.querySelectorAll("#detail [data-action], #detail .review-mode"))
+      el.disabled = blocked || (!!inactive(snapshot.worker) && el.matches(".actions > button"));
+  }
+  function showPending(p) {
+    const text = pending.get(key(p));
+    $("#action-state").textContent = text || "";
+    disableActions(p);
+    if (!text) showAgent();
+  }
   async function act(button, p, focus) {
     const { action } = button.dataset;
     if (!valid(p) || pending.has(key(p))) return;
     const { repo, number, head } = p;
+    if (!desk || !rows.includes(p)) return;
     const { instance } = desk;
     if (action === "agent" && (desk.mode === "demo" || !/^[a-zA-Z0-9_-]{1,100}$/.test(desk.login))) return;
     if (
@@ -1920,7 +2310,7 @@ ${instruction}`;
     const message = action === "agent" ? brief(p, mode, focus) : null;
     pending.set(key(p), action === "agent" ? "Starting review…" : "Running on host…");
     try {
-      if (selected === key(p)) detail(false);
+      if (selected === key(p)) showPending(p);
       if (action === "agent") {
         const started = await applePi.tools.spawn({ message });
         if (!started?.id) throw Error("No agent receipt. Check Agents before retrying.");
@@ -1942,10 +2332,12 @@ ${instruction}`;
       notice(`${key(p)} · ${error.message || error}`);
     } finally {
       pending.delete(key(p));
-      if (selected === key(p)) detail(false);
+      if (selected === key(p)) showPending(p);
       if (document.activeElement === document.body) {
         const next = selected === key(p) ? $(`[data-action="${action}"]`) : null;
-        (next || $("#queue [aria-current=true]") || $("#find")).focus({ preventScroll: true });
+        if (next) next.focus({ preventScroll: true });
+        else if ($("#back").clientWidth) $("#back").focus();
+        else ($("#queue [aria-current=true]") || $("#find")).focus();
       }
     }
   }
@@ -1984,6 +2376,10 @@ ${instruction}`;
     selected = null;
     draw(true);
   }
+  $("nav").onchange = (event) => {
+    selectTab(event.target.value);
+    $("nav select").focus();
+  };
   $("nav").onclick = (event) => {
     const id = event.target.closest("button")?.dataset.tab;
     if (!id) return;
@@ -1994,6 +2390,14 @@ ${instruction}`;
   $("#queue").onclick = (event) => {
     const button = event.target.closest("button");
     if (!button) return;
+    if (button.id === "reset") {
+      if ($("#find").value.trim()) {
+        $("#find").value = "";
+        draw(true);
+      } else selectTab("all");
+      $("#find").focus();
+      return;
+    }
     selected = key(rows[button.dataset.index]);
     $("#queue [aria-current=true]")?.setAttribute("aria-current", "false");
     button.setAttribute("aria-current", "true");
@@ -2002,16 +2406,46 @@ ${instruction}`;
     if (matchMedia("(max-width:720px)").matches) $("#back").focus();
     else if (!event.detail) $("#detail").focus();
   };
+  $("aside").onkeydown = (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+    const index = Number(event.target.closest(".item")?.dataset.index ?? -1);
+    if (event.key === "Enter" && event.target.id === "find") {
+      event.preventDefault();
+      return $("#queue .item")?.click();
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const next = index + (event.key === "ArrowDown" ? 1 : -1);
+    const target = next < 0 ? $("#find") : $(`[data-index="${next}"]`);
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  };
   $("#back").onclick = () => {
     document.body.classList.remove("reading");
     $("#queue [aria-current=true]")?.focus();
   };
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || $("dialog[open]")) return;
+    if ($("dialog[open]") || event.defaultPrevented || event.isComposing) return;
+    if (
+      event.key === "/" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !configuring() &&
+      $("#find").clientWidth &&
+      !event.target.closest("input, select, textarea, [contenteditable]")
+    ) {
+      event.preventDefault();
+      $("#find").focus();
+      $("#find").select();
+      return;
+    }
+    if (event.key !== "Escape" || event.target.matches("select")) return;
     if (configuring() && desk) $("#manage").click();
-    else if (event.target.closest("#detail, #back")) $("#back").click();
+    else if (event.target.closest("#detail, #back") || $("#back").clientWidth) $("#back").click();
   });
   $("#detail").onclick = (event) => {
+    if (event.target.closest("[data-apple-pi-part]")) return;
     if (event.target.matches("input[readonly]")) event.target.select();
     const button = event.target.closest("button[data-action]");
     const current = rows.find((p) => key(p) === selected);
@@ -2026,9 +2460,10 @@ ${instruction}`;
     if (!snapshot || problem) return read();
     const current = generation;
     try {
-      const { worker } = await applePi.worker.status();
+      const [{ worker }, prefs] = await Promise.all([applePi.worker.status(), applePi.app.settings()]);
       if (current !== generation) return;
-      if (inactive(worker) !== inactive(snapshot.worker)) {
+      if (inactive(worker) !== inactive(snapshot.worker) || prefs.revision !== snapshot.prefs.revision) {
+        snapshot.prefs = prefs;
         snapshot.worker = worker;
         settings();
         if (desk) status();
@@ -2048,6 +2483,7 @@ ${instruction}`;
       problem = null;
       $("#retry").hidden = true;
       if (!data) {
+        if (desk) for (const dialog of document.querySelectorAll("dialog.pi-modal[open]")) dialog.close();
         desk = updates = selected = lastRead = opened = null;
         clearSidebar?.();
         clearSidebar = null;
@@ -2055,6 +2491,7 @@ ${instruction}`;
         rows = [];
         tab = "focus";
         $("#find").value = "";
+        unmountProse();
         for (const selector of ["#sync", "#account", "#queue", "#detail", "#alert", "nav"])
           $(selector).textContent = "";
         document.body.classList.remove("reading");
@@ -2067,8 +2504,11 @@ ${instruction}`;
       const initial = !desk;
       const encoded = data.version;
       snapshot = latest;
-      if (initial) configure(false);
-      else settings();
+      if (initial) {
+        tab = latest.prefs.values.initialQueue;
+        mode = latest.prefs.values.reviewMode;
+        configure(false);
+      } else settings();
       if (encoded === lastRead) {
         updates = null;
         desk.syncedAt = data.syncedAt;

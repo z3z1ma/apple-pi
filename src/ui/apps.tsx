@@ -16,6 +16,8 @@ import { agentStyle, Mark, PinGlyph, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { fileName, HtmlFrame, short } from "./views/evidence.tsx";
 import {
+  AppSettingsHost,
+  type OpenAppSettings,
   Contained,
   reads,
   useData,
@@ -1124,13 +1126,16 @@ export function AppView(props: Parameters<typeof AppRevision>[0]) {
     app: { path, revision },
     home,
   } = props;
+  const settings = useRef<OpenAppSettings>(null);
   const scratch = useMemo(() => ({ text: "" }), [path, home.agent, home.task?.id, home.task?.created_by]);
   return (
     <ImprovementText.Provider value={scratch}>
-      <AppRevision
-        key={JSON.stringify([path, revision, home.agent, home.task?.id, home.task?.created_by])}
-        {...props}
-      />
+      <AppSettingsHost.Provider value={settings}>
+        <AppRevision
+          key={JSON.stringify([path, revision, home.agent, home.task?.id, home.task?.created_by])}
+          {...props}
+        />
+      </AppSettingsHost.Provider>
     </ImprovementText.Provider>
   );
 }

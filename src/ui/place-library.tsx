@@ -1,4 +1,4 @@
-import { AppWorkersButton } from "./app-workers.tsx";
+import { AppSettingsButton } from "./app-workers.tsx";
 import { appTitle, AppGlyph, AppBadge } from "./navigation.tsx";
 import { workspaceKey, navigationDrop } from "./navigation-model.ts";
 // The rail and the title switcher browse the same host listing, without opening any files.
@@ -356,7 +356,7 @@ function LibraryContents({ actions, close }: { actions: Actions; close: () => vo
       </div>
       <div className="places-footer">
         <AppLibraryButton open={openApp} />
-        <AppWorkersButton />
+        <AppSettingsButton />
         {!!all.length && <span className="places-hints fact-line">↑↓ Move · Enter Open · ⇧↵ Split · P Pin</span>}
         {session()?.person.role === "owner" && (
           <button className="btn small" onClick={() => setDeleted(true)}>

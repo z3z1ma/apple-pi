@@ -1,3 +1,4 @@
+import { frameFonts } from "./fonts.ts";
 import { validateElicitationAnswer, type ElicitationAnswer, type ElicitationSpec } from "../core/elicitation.ts";
 import { frameTheme, isolatedHead, postFrame, watchFrameTheme } from "./views/kit.ts";
 
@@ -10,6 +11,7 @@ function bridge(nonce: string) {
     const {port1,port2}=new MessageChannel(), listeners=new Set();
     parent.postMessage('${nonce}', '*', [port2]);
     port1.onmessage=({data})=>{
+      if(data.fonts) installFonts(data.fonts);
       if(data.scheme) applyTheme(data);
       if(data.draft) for(const fn of [...listeners]) fn(data.draft);
     };
@@ -48,6 +50,7 @@ export function readProposal(spec: ElicitationSpec, data: unknown): ElicitationA
 export function connectDecision(frame: HTMLIFrameElement, html: string, receive: (message: unknown) => void) {
   let port: MessagePort | undefined;
   const nonce = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  const sendFonts = frameFonts();
   const sendTheme = () => port?.postMessage(frameTheme());
   function accept(event: MessageEvent) {
     if (event.source !== frame.contentWindow || event.origin !== "null" || event.data !== nonce || !event.ports[0])
@@ -55,6 +58,7 @@ export function connectDecision(frame: HTMLIFrameElement, html: string, receive:
     removeEventListener("message", accept);
     port = event.ports[0];
     port.onmessage = ({ data }) => receive(data);
+    sendFonts(port);
     sendTheme();
   }
   addEventListener("message", accept);
