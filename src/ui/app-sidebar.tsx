@@ -10,6 +10,7 @@ import "./app-sidebar.css";
 export const AppSidebarHost = createContext<string | null>(null);
 type Sidebar = {
   title: string;
+  header: Element | null;
   list: AppSidebar;
   select: (id: string) => void;
   visibility: (visible: boolean) => void;
@@ -24,14 +25,15 @@ export function useAppSidebar() {
   return useSyncExternalStore(subscribe, () => current);
 }
 
-export function connectSidebar(title: string, tell: (message: unknown) => void) {
+export function connectSidebar(title: string, tell: (message: unknown) => void, frame: HTMLIFrameElement) {
+  const header = frame.closest(".view-page")?.querySelector(":scope > .view-line") ?? null;
   let mine: Sidebar | undefined;
   const visibility = (visible: boolean) => tell({ type: "apple-pi:sidebar-visible", visible });
   return (spec: AppSidebar | null, generation?: number) => {
     const list = spec && readSidebar(spec);
     if (spec !== null && (!list || !Number.isSafeInteger(generation))) return;
     if (list?.sections.length) {
-      mine = { title, list, visibility, select: (id) => tell({ type: "apple-pi:select", generation, id }) };
+      mine = { title, header, list, visibility, select: (id) => tell({ type: "apple-pi:select", generation, id }) };
     } else {
       if (!mine || current !== mine) return;
       mine = undefined;
@@ -45,20 +47,30 @@ const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFracti
 
 export function SidebarList({ sidebar }: { sidebar: Sidebar }) {
   const desktop = useDesktopRail();
-  const { title, list, select, visibility } = sidebar;
+  const { title, header, list, select, visibility } = sidebar;
   const menu = useRef<HTMLElement>(null);
   // A phone drawer is transient, not a replacement for navigation in the page.
   useLayoutEffect(() => {
     if (!desktop) return;
-    const observer = new ResizeObserver(([entry]) =>
-      visibility(!!entry?.contentRect.width && !!entry.contentRect.height),
-    );
-    observer.observe(menu.current!);
+    const nav = menu.current!;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === header) {
+          // Follow the publishing app's toolbar, including wrapped rows in narrow panes.
+          const height = entry.borderBoxSize[0]?.blockSize;
+          if (height) nav.style.setProperty("--app-header-height", `${height}px`);
+        } else visibility(!!entry.contentRect.width && !!entry.contentRect.height);
+      }
+    });
+    // Observe the scrollport, not the list whose height we just changed.
+    observer.observe(nav.parentElement!);
+    if (header) observer.observe(header, { box: "border-box" });
     return () => {
       observer.disconnect();
+      nav.style.removeProperty("--app-header-height");
       visibility(false);
     };
-  }, [desktop, visibility]);
+  }, [desktop, header, visibility]);
   function choose(id: string) {
     revealMain();
     document.querySelector<HTMLElement>("#drawer:popover-open")?.hidePopover();

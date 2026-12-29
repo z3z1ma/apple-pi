@@ -1908,7 +1908,7 @@ button.proc:active {
     top: 0;
     z-index: 1;
     background: var(--bg-2);
-    height: 59px;
+    height: var(--app-header-height, 59px);
     border: none;
     border-bottom: 1px solid var(--line);
     margin: 0 -10px 8px;

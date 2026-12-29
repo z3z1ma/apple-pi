@@ -8,6 +8,7 @@ import type {
   WorkerResult,
   WorkerTarget,
 } from "../core/page-api.d.ts";
+import { defaultWorkerTimeout, workerTimeoutLabel } from "../core/worker-timeout.ts";
 import type { Host } from "../host.ts";
 import { refuse } from "../server-http.ts";
 import { historyDb } from "./history.ts";
@@ -29,6 +30,9 @@ async function stamp(path: string) {
     if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return "missing";
     throw error;
   }
+}
+function deadline(controller: AbortController, limit = defaultWorkerTimeout) {
+  return setTimeout(() => controller.abort(`Worker exceeded ${workerTimeoutLabel(limit)}.`), limit);
 }
 function matches(a: WorkerTarget, b: WorkerTarget) {
   return a.path === b.path && a.appId === b.appId && a.task === b.task && a.revision === b.revision;
@@ -220,7 +224,7 @@ export function createWorkers(host: Host, changed: () => void): Workers {
     if (!source || !runnable(reg) || signal.aborted) return;
     const event = journal.claim(id, reg);
     if (!event) return;
-    const timeout = setTimeout(() => controller.abort("Worker exceeded 10 minutes."), 600_000);
+    const timeout = deadline(controller, source.spec.timeout);
     try {
       notify();
       await runWorker(host, reg, source.code, event, signal);

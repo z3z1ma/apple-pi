@@ -38,6 +38,8 @@ export interface AppMetadata {
   worker?: WorkerSpec;
 }
 export interface WorkerSpec {
+  /** Per-run deadline in milliseconds. Defaults to ten minutes. */
+  timeout?: number;
   every?: number;
   startup: boolean;
   manual: boolean;

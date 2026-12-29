@@ -43,7 +43,7 @@
     min-height: var(--control-height);
     padding: var(--s1) var(--s2);
     font: 450 var(--sans)/1.4 var(--f-sans);
-    scroll-margin-top: 60px;
+    scroll-margin-top: var(--app-header-height, 60px);
   }
   & .row span {
     font: 450 var(--mono-s)/1.4 var(--f-mono);

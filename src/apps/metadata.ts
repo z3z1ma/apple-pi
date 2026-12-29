@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import type { AppMetadata, WorkerSpec } from "../core/page-api.d.ts";
+import { maxWorkerTimeout } from "../core/worker-timeout.ts";
 import type { Task } from "../store.ts";
 import { taskOwner, versionLimitBytes } from "./history.ts";
 import { settingsSpec } from "./settings.ts";
@@ -18,11 +19,13 @@ export function appId(owner: string | Task, path: string) {
 
 type Element = DefaultTreeAdapterMap["element"];
 const attribute = (node: Element, name: string) => node.attrs.find((attr) => attr.name === name)?.value;
-function interval(value: string) {
+function duration(name: "every" | "timeout", value: string) {
   const match = /^(\d+)([smhd])$/.exec(value);
   const units: Record<string, number> = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
   const ms = match ? Number(match[1]) * units[match[2]!]! : 0;
-  if (ms < 60000 || ms > 30 * 86400000) throw new Error('Use an interval from 1m to 30d, such as every="5m".');
+  if (name === "timeout") {
+    if (ms < 60000 || ms > maxWorkerTimeout) throw new Error('Use a timeout from 1m to 1h, such as timeout="30m".');
+  } else if (ms < 60000 || ms > 30 * 86400000) throw new Error('Use an interval from 1m to 30d, such as every="5m".');
   return ms;
 }
 function flag(name: string, value: string) {
@@ -33,7 +36,7 @@ function singleFile(value: string) {
   if (!value.trim() || value.length > 4096 || value.includes("\0")) throw new Error("Expected one file path.");
   return value;
 }
-function triggers(node: Element) {
+function workerSpec(node: Element) {
   const spec: WorkerSpec = { startup: false, manual: false };
   for (const { name, value } of node.attrs) {
     switch (name) {
@@ -44,7 +47,8 @@ function triggers(node: Element) {
         spec[name] = flag(name, value);
         break;
       case "every":
-        spec.every = interval(value);
+      case "timeout":
+        spec[name] = duration(name, value);
         break;
       case "file":
         spec.file = singleFile(value);
@@ -61,7 +65,7 @@ function triggers(node: Element) {
 }
 function validate(spec: WorkerSpec, scheduled: boolean) {
   if (scheduled && spec.every) throw new Error("Use either a schedule or every, not both.");
-  if (!scheduled && !Object.values(spec).some(Boolean))
+  if (!scheduled && !(spec.manual || spec.startup || spec.every || spec.file || spec.on))
     throw new Error("Specify manual, startup, every, file or on for the worker.");
   return spec;
 }
@@ -77,7 +81,7 @@ function worker(nodes: Element[], settings: AppMetadata["settings"]) {
       throw new Error("Workers require a script up to 512 KiB in an app up to 8 MiB.");
     if (!code.trim()) throw new Error("Empty worker script.");
     if (settings?.error) throw new Error(settings.error);
-    const spec = validate(triggers(node), !!settings?.schedule);
+    const spec = validate(workerSpec(node), !!settings?.schedule);
     return { worker: spec, code };
   } catch (error) {
     return { worker: { manual: false, startup: false, error: (error as Error).message.slice(0, 512) }, code };

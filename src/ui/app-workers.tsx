@@ -10,6 +10,7 @@ import type {
   WorkerSpec,
   WorkerTarget,
 } from "../core/page-api.d.ts";
+import { workerTimeoutLabel } from "../core/worker-timeout.ts";
 import { appWorker, type App, type HostState, type TaskInfo } from "./api.ts";
 import { AppShelfDialog } from "./app-library.tsx";
 import { localOwner } from "./identity.ts";
@@ -266,6 +267,7 @@ function triggerSummary(row: Worker, saved: AppSettings | undefined) {
       <p>
         {visibleDirection(triggers(row.spec, schedule))}
         {schedule && ` · Host time${saved ? ` (${saved.timeZone})` : ""}`}
+        {row.spec.timeout && ` · Up to ${workerTimeoutLabel(row.spec.timeout)} per run`}
       </p>
     ),
   };

@@ -891,107 +891,221 @@
     ]
   }
 </script>
-<script type="apple-pi-worker" manual>
+<script type="apple-pi-worker" manual timeout="1h">
   // All writers go through this one serialized worker. No GitHub call on
   // installation, or on a scheduled tick without a live connection.
   const { state, setBadge } = applePi.app;
   const key = (p) => `${p.repo}#${p.number}`;
-  const query = `query($search:String!, $login:String!, $cursor:String){
- viewer {login}
- search(type:ISSUE,query:$search,first:25,after:$cursor){
- issueCount pageInfo{hasNextPage endCursor}
- nodes{ ... on PullRequest {
- repository{nameWithOwner} number title author{login} headRefOid baseRefName
- createdAt updatedAt isDraft reviewDecision additions deletions changedFiles
- files(first:20){nodes{path additions deletions}}
- commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}
- reviews(author:$login, states:[APPROVED,CHANGES_REQUESTED,COMMENTED,DISMISSED],last:1){
- nodes{state submittedAt commit{oid}}}
- } }
- }
-}`;
-
-  async function fetchPage(login, qualifier, cursor) {
-    const search = `is:open is:pr -author:@me ${qualifier}:@me sort:updated-desc`;
-    const args = ["-f", `query=${query}`, "-f", `search=${search}`, "-f", `login=${login}`];
-    if (cursor) args.push("-f", `cursor=${cursor}`);
-    const { data, errors } = await applePi.run('GH_PROMPT_DISABLED=1 gh api --hostname github.com graphql "$@"', args);
+  // One slow read shouldn't monopolize the serialized worker. Pass GraphQL
+  // variables as JSON on stdin, never as shell source or CLI flags.
+  const github = `node -e '
+    const {execFileSync} = require("node:child_process");
+    const input = require("node:fs").readFileSync(0);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        process.stdout.write(execFileSync("gh", ["api", "--hostname", "github.com", "graphql", "--method", "POST", "--input", "-"], {
+          input, timeout: 30000, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024,
+          stdio: ["pipe", "pipe", "pipe"], env: {...process.env, GH_PROMPT_DISABLED: "1"}
+        }));
+        break;
+      } catch (error) {
+        if (!attempt && error.code === "ETIMEDOUT") continue;
+        console.error(error.code);
+        process.exitCode = 1;
+        break;
+      }
+    }
+  '`;
+  async function graphql(login, query, variables = {}) {
+    const { data, errors } = await applePi.run(github, [], { query, variables });
     if (errors?.length || !data?.viewer?.login) throw Error("GitHub query failed");
     if (data.viewer.login.toLowerCase() !== login.toLowerCase()) throw Error("account");
-    return data.search;
+    return data;
   }
 
-  function headChecks(node) {
+  // An updated-since cursor misses removals and CI can finish without a PR
+  // edit. Read the current index, not the expensive details, on every pass.
+  const fields = `id headRefOid baseRefOid updatedAt reviewDecision isDraft`;
+  const indexFields = `${fields} repository{nameWithOwner} number title author{login} baseRefName createdAt
+    commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}`;
+  async function searchPage(login, queues) {
+    const args = [],
+      searches = [],
+      variables = {};
+    for (const { name, qualifier, cursor, count } of queues) {
+      args.push(`$${name}:String`);
+      variables[name] = cursor;
+      searches.push(`${name}:search(type:ISSUE,query:"is:open is:pr -author:@me ${qualifier}:@me sort:updated-desc",
+        first:${Math.min(100, 250 - count)},after:$${name}){
+        issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest {${indexFields}}}}`);
+    }
+    return graphql(login, `query(${args.join(",")}){viewer{login} ${searches.join(" ")}}`, variables);
+  }
+
+  function indexPR(node, previous, name) {
     const commit = node.commits.nodes[0]?.commit;
-    return commit?.oid === node.headRefOid ? (commit.statusCheckRollup?.state ?? null) : null;
-  }
-
-  function latestReview(node) {
-    const review = node.reviews.nodes[0];
-    return review ? { state: review.state, at: review.submittedAt, sha: review.commit?.oid ?? null } : null;
-  }
-
-  function mergePR(prs, node, qualifier) {
-    const repo = node.repository.nameWithOwner;
-    const id = key({ repo, number: node.number });
-    const previous = prs.get(id);
-    const p = {
-      repo,
+    return {
+      id: node.id,
+      repo: node.repository.nameWithOwner,
       number: node.number,
       title: node.title,
       author: node.author?.login ?? "deleted",
       head: node.headRefOid,
       base: node.baseRefName,
+      baseOid: node.baseRefOid,
       createdAt: node.createdAt,
       updatedAt: node.updatedAt,
-      direct: previous?.direct || qualifier === "user-review-requested",
-      requested: previous?.requested || qualifier !== "reviewed-by",
+      direct: previous?.direct || name === "direct",
+      requested: previous?.requested || name !== "reviewed",
+      reviewed: previous?.reviewed || name === "reviewed",
       draft: node.isDraft,
-      checks: headChecks(node),
+      checks: commit?.oid === node.headRefOid ? (commit.statusCheckRollup?.state ?? null) : null,
       decision: node.reviewDecision,
-      additions: node.additions,
-      deletions: node.deletions,
-      changedFiles: node.changedFiles,
-      files: node.files?.nodes?.filter(Boolean) ?? [],
-      review: latestReview(node),
     };
-    const [lane, reason] = classify(p);
-    prs.set(id, { ...p, lane, reason, seen: false, snoozedUntil: null });
-    return id;
   }
 
-  // Track completeness per query, independently of overlaps between queries.
-  async function collectQueue(login, qualifier, prs) {
-    let cursor = null;
-    let partial = false;
-    const ids = new Set();
-    for (let page = 0; page < 10; page++) {
-      const result = await fetchPage(login, qualifier, cursor);
-      for (const node of result.nodes) {
-        if (!node?.repository || !node.headRefOid) partial = true;
-        else ids.add(mergePR(prs, node, qualifier));
-      }
-      if (!result.pageInfo.hasNextPage) return partial || ids.size !== result.issueCount;
-      cursor = result.pageInfo.endCursor;
-      if (!cursor) return true;
-    }
-    return true;
-  }
-
-  async function fetchDesk(login) {
-    // The active account can change between confirmation and a queued or scheduled run.
-    const { data, errors } = await applePi.run(
-      "GH_PROMPT_DISABLED=1 gh api --hostname github.com graphql -f 'query={viewer{login}}'",
-    );
-    if (errors?.length || !data?.viewer?.login) throw Error("GitHub query failed");
-    if (data.viewer.login.toLowerCase() !== login.toLowerCase()) throw Error("account");
+  async function indexQueue(login) {
     const prs = new Map();
-
+    let active = Object.entries({
+      direct: "user-review-requested",
+      reviewed: "reviewed-by",
+      requested: "review-requested",
+    }).map(([name, qualifier]) => ({ name, qualifier, cursor: null, count: 0, ids: new Set() }));
     let partial = false;
-    for (const qualifier of ["user-review-requested", "reviewed-by", "review-requested"]) {
-      if (await collectQueue(login, qualifier, prs)) partial = true;
+    while (active.length) {
+      const data = await searchPage(login, active);
+      for (const queue of active) {
+        const { nodes, pageInfo, issueCount } = data[queue.name];
+        for (const node of nodes) {
+          if (!node?.id || !node.repository || !node.headRefOid) partial = true;
+          else {
+            queue.ids.add(node.id);
+            prs.set(node.id, indexPR(node, prs.get(node.id), queue.name));
+          }
+        }
+        queue.count += nodes.length;
+        queue.cursor = pageInfo.hasNextPage && queue.count < 250 ? pageInfo.endCursor : null;
+        if (pageInfo.hasNextPage && (!nodes.length || !pageInfo.endCursor)) throw Error("Incomplete search page");
+        if (!queue.cursor && (pageInfo.hasNextPage || queue.ids.size !== issueCount)) partial = true;
+      }
+      active = active.filter((q) => q.cursor);
     }
+    return { prs, partial };
+  }
+
+  const reviewFields = `reviews(author:$login, states:[APPROVED,CHANGES_REQUESTED,COMMENTED,DISMISSED],last:1){
+    nodes{state submittedAt commit{oid}}}`;
+  const fileFields = `additions deletions changedFiles files(first:20){nodes{path additions deletions}}`;
+  function sameDiff(p, old) {
+    return old?.id === p.id && old.head === p.head && old.baseOid === p.baseOid && old.base === p.base;
+  }
+  function sameReview(p, old) {
+    return (
+      old.updatedAt === p.updatedAt &&
+      old.decision === p.decision &&
+      old.draft === p.draft &&
+      old.direct === p.direct &&
+      old.requested === p.requested &&
+      old.reviewed === p.reviewed
+    );
+  }
+  function copyFiles(p, old) {
+    const { additions, deletions, changedFiles, files } = old;
+    Object.assign(p, { additions, deletions, changedFiles, files });
+  }
+  async function fetchDetails(login, batch, files) {
+    const query = `query($ids:[ID!]!,$login:String!){viewer{login} nodes(ids:$ids){... on PullRequest {
+      ${fields} ${reviewFields} ${files ? fileFields : ""} }}}`;
+    const { nodes } = await graphql(login, query, { ids: batch.map((p) => p.id), login });
+    for (const [i, p] of batch.entries()) {
+      const node = nodes[i];
+      if (
+        node?.id !== p.id ||
+        node.headRefOid !== p.head ||
+        node.baseRefOid !== p.baseOid ||
+        node.updatedAt !== p.updatedAt ||
+        node.reviewDecision !== p.decision ||
+        node.isDraft !== p.draft
+      )
+        throw Error("changed");
+      if (files) copyFiles(p, { ...node, files: node.files?.nodes?.filter(Boolean) ?? [] });
+      const review = node.reviews.nodes[0];
+      p.review = review ? { state: review.state, at: review.submittedAt, sha: review.commit?.oid ?? null } : null;
+    }
+  }
+
+  // Only completed batches are reusable. Never resume an old search cursor:
+  // revalidate each cached PR against this run's account and current index.
+  const staging = "pending";
+  const batchKey = (i) => `${staging}/${i}`;
+  const [prior, pending] = await Promise.all([state.get("queue"), state.get(staging)]);
+  let batches = pending?.count ?? 0;
+  function clearBatches() {
+    if (!batches) return [];
+    return [staging, ...Array.from({ length: batches }, (_, i) => batchKey(i))].map((key) => ({ key, remove: true }));
+  }
+  async function cacheFor(desk, prs) {
+    const { login } = desk;
+    const cache = new Map(desk.prs.map((p) => [p.id, p]));
+    if (pending?.login === login) {
+      for (let i = 0; i < batches; i++) {
+        for (const p of await state.get(batchKey(i))) {
+          const current = prs.get(p.id);
+          if (current && sameDiff(current, p)) cache.set(p.id, p);
+        }
+      }
+    } else if (batches) {
+      await state.transaction(clearBatches());
+      batches = 0;
+    }
+    return cache;
+  }
+
+  async function loadChanges(desk, prs) {
+    const cache = await cacheFor(desk, prs);
+    const full = [],
+      reviews = [];
+    for (const p of prs.values()) {
+      const old = cache.get(p.id);
+      if (!sameDiff(p, old)) full.push(p);
+      else {
+        copyFiles(p, old);
+        if (sameReview(p, old)) p.review = old.review;
+        else reviews.push(p);
+      }
+    }
+    for (const list of [full, reviews]) {
+      while (list.length) {
+        const batch = list.splice(0, 25);
+        await fetchDetails(desk.login, batch, list === full);
+        // Cap interrupted work at one desk (3 searches × 250 PRs / 25).
+        if ((full.length || reviews.length) && batches < 30) {
+          await state.transaction([
+            { key: batchKey(batches), value: batch },
+            { key: staging, value: { login: desk.login, count: batches + 1 } },
+          ]);
+          batches++;
+        }
+      }
+    }
+  }
+
+  async function fetchDesk(desk) {
+    await graphql(desk.login, "{viewer{login}}");
+    const { prs, partial } = await indexQueue(desk.login);
+    // Fast path: don't sort, stringify or write the saved file lists on a quiet tick.
+    if (
+      prs.size === desk.prs.length &&
+      desk.prs.every((old) => {
+        const row = prs.get(old.id);
+        return row && Object.keys(row).every((k) => row[k] === old[k]);
+      })
+    ) {
+      return { error: null, partial, prs: desk.prs };
+    }
+    await loadChanges(desk, prs);
     const order = ["requested", "return", "team", "watching", "draft"];
+    for (const p of prs.values()) [p.lane, p.reason] = classify(p);
     return {
       error: null,
       partial,
@@ -1020,15 +1134,14 @@
     return ["watching", "No new commits since your review"];
   }
 
-  function merge(d, result) {
-    const old = new Map(d.prs.map((p) => [key(p), p]));
+  function restoreMarks(d, result) {
+    const old = new Map(d.prs.map((p) => [p.id ?? key(p), p]));
     for (const p of result.prs) {
-      const prior = old.get(key(p));
+      const prior = old.get(p.id) ?? old.get(key(p));
       const keep = prior?.head === p.head && !(p.direct && !prior.direct) && !(prior.draft && !p.draft);
       p.seen = keep && prior.seen;
       p.snoozedUntil = keep ? prior.snoozedUntil : null;
     }
-    Object.assign(d, result);
   }
 
   const samples = {
@@ -1293,37 +1406,53 @@
     await setBadge(desk.error ? { count, label: label + " · sync failed", status: "error" } : { count, label });
   }
 
+  function syncError(error) {
+    if (/command not found|ENOENT/.test(error.message))
+      return "Check that Node.js and GitHub CLI (gh) are on the host’s PATH.";
+    if (error.message === "account")
+      return "The active GitHub account changed. Check gh auth status on the host and try again.";
+    if (error.message === "changed") return "A PR changed during sync. Refresh to pick up the latest revision.";
+    if (error.message.includes("ETIMEDOUT")) return "GitHub timed out twice. Check the network and retry.";
+    return "GitHub sync failed. Check gh authentication, organization access, network and rate limits.";
+  }
+
   async function refresh(desk, previous) {
     let result;
     try {
-      result = await fetchDesk(desk.login);
+      result = await fetchDesk(desk);
     } catch (error) {
       // Neither gh output nor exception text is safe to put on a failed run.
-      const reason =
-        error.message === "account"
-          ? "The active GitHub account changed. Check gh auth status on the host and try again."
-          : "GitHub sync failed. Check gh authentication, organization access, network and rate limits.";
+      const reason = syncError(error);
       if (previous) {
         if (previous.error === reason) await badge(previous);
         else await save({ ...previous, error: reason });
       }
       throw Error(reason);
     }
-    merge(desk, result);
+    if (desk.prs !== result.prs) restoreMarks(desk, result);
+    Object.assign(desk, result);
     // An unchanged poll should not append the entire queue to state history.
-    if (!previous || JSON.stringify(previous) !== JSON.stringify(desk)) {
-      desk.syncedAt = new Date().toISOString();
-      await save(desk);
-    } else await badge(desk);
-    await state.set("sync", { instance: desk.instance, at: new Date().toISOString() });
-  }
-
-  async function save(desk) {
-    await state.set("queue", desk ? { ...desk, version: event.id } : { version: event.id });
+    const at = new Date().toISOString();
+    const edits = [...clearBatches(), { key: "sync", value: { instance: desk.instance, at } }];
+    if (
+      !previous ||
+      previous.prs !== desk.prs ||
+      previous.error ||
+      previous.partial !== desk.partial ||
+      previous.mode !== desk.mode
+    ) {
+      edits.push({ key: "queue", value: { ...desk, syncedAt: at, version: event.id } });
+    }
+    await state.transaction(edits);
     await badge(desk);
   }
 
-  const prior = await state.get("queue");
+  async function save(desk) {
+    const value = desk ? { ...desk, version: event.id } : { version: event.id };
+    await state.transaction([...(desk && desk.mode !== "demo" ? [] : clearBatches()), { key: "queue", value }]);
+    await badge(desk);
+  }
+
   const current = prior?.instance ? prior : null;
   const request = event.type === "manual" ? event.data : null;
   const starting = request?.action === "start" || (request?.action === "create" && request.mode === "live");
@@ -1338,11 +1467,7 @@
     const { mode, login } = request;
     if (mode === "demo") await save({ instance: event.id, mode, login: "pilot", ...demo() });
     else {
-      if (
-        !["live", "snapshot"].includes(mode) ||
-        typeof login !== "string" ||
-        !/^[a-zA-Z0-9_-]{1,100}$/.test(login)
-      )
+      if (!["live", "snapshot"].includes(mode) || typeof login !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(login))
         throw Error("Invalid GitHub account or sync mode. Reopen Reviews and try again.");
       await refresh({ instance: event.id, mode, login, prs: [] }, null);
     }
@@ -1467,6 +1592,7 @@
   async function submit(request) {
     const { id } = await applePi.worker.run(request);
     // Wait only for this receipt. Other open pages can submit their own actions.
+    let delay = 400;
     for (;;) {
       const { runs, worker } = await applePi.worker.status();
       const run = runs?.find((r) => r.id === id);
@@ -1475,7 +1601,8 @@
       if (!["queued", "running"].includes(run.status))
         throw Error(run.error || `Worker run ${run.status}. Check the desk before retrying.`);
       if (worker?.paused) throw Error("Worker paused. Check queued actions before resuming.");
-      await new Promise((resolve) => setTimeout(resolve, 650));
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(5000, delay * 1.5);
     }
   }
 
@@ -1561,19 +1688,10 @@
   }
 
   async function activeLogin() {
-    try {
-      const { data, errors } = await applePi.run(
-        "GH_PROMPT_DISABLED=1 gh api --hostname github.com graphql -f 'query={viewer{login}}'",
-      );
-      const login = data?.viewer?.login;
-      if (!errors?.length && typeof login === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(login)) return login;
-    } catch (error) {
-      if (error.message.includes("command not found"))
-        throw Error("GitHub CLI (gh) isn’t on the host’s PATH. Install it and restart Apple Pi.");
-    }
-    throw Error(
-      "Couldn’t identify the GitHub.com account. Run gh auth status --hostname github.com on the host and check the network, then try again.",
-    );
+    const { data, errors } = await detailAPI(["graphql", "-f", "query={viewer{login}}"], "GitHub account");
+    const login = data?.viewer?.login;
+    if (!errors?.length && typeof login === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(login)) return login;
+    throw Error("Couldn’t identify the GitHub.com account. Check gh auth status --hostname github.com on the host.");
   }
 
   async function setup(action, mode) {
@@ -1991,6 +2109,8 @@
         args,
       );
     } catch (error) {
+      if (/command not found|ENOENT/.test(error.message))
+        throw Error("Check that Node.js and GitHub CLI (gh) are on the host’s PATH.");
       if (error.message.includes("ENOBUFS")) throw Error(`${label} exceeded the 12 MiB GitHub response limit.`);
       if (error.message.includes("ETIMEDOUT")) throw Error(`${label} timed out.`);
       throw Error(`${label} unavailable. Check gh authentication, repository access, network and rate limits.`);

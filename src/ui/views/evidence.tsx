@@ -192,7 +192,7 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
   useEffect(() => {
     const sendFonts = frameFonts();
     const themed = watchFrameTheme(sendTheme);
-    const sidebar = sidebarTitle ? connectSidebar(sidebarTitle, tell) : undefined;
+    const sidebar = sidebarTitle ? connectSidebar(sidebarTitle, tell, frame.current!) : undefined;
     let revision: number | undefined;
     const unwatch = api.onHostEvent((event) => {
       if (event.type !== "partial") tell({ type: "apple-pi:changed" });
