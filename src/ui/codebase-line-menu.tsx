@@ -3,7 +3,7 @@ import type { Editor, Range, TextDocument } from "@pierre/diffs/edit";
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { showRefusal } from "./api.ts";
-import { clearMenuPoint, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
+import { clearMenuPoint, onMenuKeys, showAfterRelease, showMenu, type MenuPoint } from "./context-menu.ts";
 import { copyEvidence, isMenuKey, menuPoint } from "./evidence-menu.tsx";
 
 export { isMenuKey, menuPoint };
@@ -57,18 +57,9 @@ export function useCodebaseLineMenu(text: string, revision: string, canAttach: b
     const source = event.currentTarget;
     const point = { x: event.clientX, y: event.clientY };
     const show = () => open(source, point, label, groups);
-    // WebKit can dispatch contextmenu on press, then dismiss the new popover
-    // on release. Keep the original selection but wait for that release.
-    if (!event.buttons) return show();
     close();
-    const controller = new AbortController();
-    pending.current = controller;
-    const options = { capture: true, signal: controller.signal };
-    window.addEventListener("pointerup", show, options);
-    const cancel = () => controller.abort();
-    window.addEventListener("pointercancel", cancel, options);
-    window.addEventListener("pointerdown", cancel, options);
-    window.addEventListener("blur", cancel, { signal: controller.signal });
+    pending.current = new AbortController();
+    showAfterRelease(event, show, pending.current.signal);
   };
   const menu = (
     <div

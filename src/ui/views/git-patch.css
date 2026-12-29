@@ -67,3 +67,18 @@
     min-height: 50px;
   }
 }
+.supplied-patch .git-diff-nav .patch-file-actions {
+  order: 3;
+}
+.supplied-patch .patch-copy textarea {
+  display: block;
+  width: 100%;
+  margin-block: var(--s3);
+  font: var(--mono)/1.4 var(--f-mono);
+}
+.supplied-patch .evidence-menu-label > bdi {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

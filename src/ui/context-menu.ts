@@ -40,8 +40,13 @@ export function menuItems(menu: HTMLElement) {
 
 // Shared popovers use arrow navigation without changing the opener's own tab order.
 export function onMenuKeys(event: KeyboardEvent<HTMLElement>) {
-  const menu = event.currentTarget;
-  const items = menuItems(menu);
+  navigateMenu(menuItems(event.currentTarget), event);
+}
+
+export function navigateMenu(
+  items: HTMLElement[],
+  event: Pick<KeyboardEvent, "key" | "preventDefault" | "stopPropagation">,
+) {
   if (!items.length) return;
   const at = items.indexOf(document.activeElement as HTMLElement);
   const next = {
@@ -55,4 +60,24 @@ export function onMenuKeys(event: KeyboardEvent<HTMLElement>) {
   event.stopPropagation();
   items[next]?.focus({ preventScroll: true });
   items[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+// WebKit can fire contextmenu on press, then light-dismiss the new popover on release.
+// Snapshot the target on press, but present it only once that gesture completes.
+export function showAfterRelease(event: { buttons?: number }, show: () => void, signal: AbortSignal) {
+  if (!event.buttons) return show();
+  const pending = new AbortController();
+  const cancel = () => pending.abort();
+  const options = { capture: true, signal: AbortSignal.any([signal, pending.signal]) };
+  window.addEventListener(
+    "pointerup",
+    () => {
+      cancel();
+      show();
+    },
+    options,
+  );
+  window.addEventListener("pointercancel", cancel, options);
+  window.addEventListener("pointerdown", cancel, options);
+  window.addEventListener("blur", cancel, options);
 }

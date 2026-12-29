@@ -523,6 +523,26 @@ Read a snapshot with `await applePi.terminal({ id })`. A write doesn’t wait fo
 
 For remote changes, use `await applePi.patch({title, files, review:true})` from a click. Each file supplies `path`, `status`, `additions`, `deletions` and `patch` (raw `@@` hunks or `null`). The native file tree, hunk navigation and split view fill the window. The app gets a range only when you choose **Review selection**. No checkout is required. Use `applePi.render(node, {type:"Markdown", props:{text, external:true}})` for discussion with chat formatting and no active embeds, image requests or workspace references.
 
+Use `applePi.menu` to share actions between right-click and a visible **…** button. Name the object under the pointer, not an unrelated selection. Keep the browser menu for editable fields, links and highlighted text. For example, with two sibling buttons:
+
+```js
+function actions(event) {
+  applePi.menu(event, {
+    label: file.path,
+    items: [
+      { label: "View diff", run: () => applePi.patch({ files, file: file.path }) },
+      { label: "Draft a question", separate: true, run: () => applePi.draft(`What changed in ${file.path}?`) }
+    ]
+  })
+}
+row.oncontextmenu = more.onclick = actions
+row.onkeydown = event => {
+  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) actions(event)
+}
+```
+
+Call it directly in the event handler. For delegated events, pass `target` alongside `items` so Escape can return focus there. The menu stays in the app; opening it runs no action.
+
 JSON apps can bind `GitHistory` or `GitRefs` to a selected commit and feed it to `GitCompare`. Use `GitWorkspace` to open the full Git interface, `GitPatch` for supplied changes such as a pull request, and `Modal` to show any group of components on demand.
 
 ### Call the host from an HTML app

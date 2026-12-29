@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useEffect, useState, type ReactNode } from "react";
 import type { WorkspaceChange, WorkspaceChangesList } from "../core/workspace-changes.ts";
 import { buildPathTree, statusLabels } from "./git-path-tree.ts";
-import { TreeList } from "./tree-list.tsx";
+import { TreeList, type TreeMenu } from "./tree-list.tsx";
 import { GitFileSwitcher } from "./git-file-switcher.tsx";
 import "./git-colors.css";
 import "./workspace-changes.css";
@@ -11,6 +11,7 @@ type Listing = Pick<WorkspaceChangesList, "files" | "revisions" | "truncated">;
 type Files = {
   value: Listing | null;
   viewed?: ReadonlySet<string>;
+  onMenu?: TreeMenu;
   file: string | null;
   select: (path: string) => void;
   filter: string;
@@ -73,6 +74,7 @@ function FileListing({
       key={`${value.revisions?.base}:${value.revisions?.target}`}
       {...folds}
       label="Changed file tree"
+      onMenu={changes.onMenu}
       className="git-file-tree"
       items={
         flat

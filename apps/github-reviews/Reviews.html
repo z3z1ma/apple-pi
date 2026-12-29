@@ -182,6 +182,32 @@
     #find:hover {
       border-color: var(--line-2);
     }
+    .ticket {
+      position: relative;
+    }
+    .more {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: var(--control-height);
+      padding: 0;
+      border: 0;
+      color: var(--fg-3);
+      background: transparent;
+    }
+    .more:hover,
+    .more:focus-visible {
+      background: var(--bg-3);
+      color: var(--fg);
+    }
+    .ticket > .more {
+      position: absolute;
+      right: var(--s2);
+      top: var(--s1);
+    }
+    .ticket .meta:first-child {
+      padding-right: var(--control-height);
+    }
     .item {
       background: transparent;
       display: grid;
@@ -194,7 +220,7 @@
       border-top: 1px solid var(--line);
       border-radius: 0;
     }
-    .item:last-child {
+    .ticket:last-child .item {
       border-bottom: 1px solid var(--line);
     }
     .item:hover {
@@ -221,6 +247,19 @@
       summary,
       #find {
         min-height: 44px;
+      }
+      .more {
+        width: 44px;
+      }
+      .ticket > .more {
+        top: 0;
+        right: var(--s1);
+      }
+      .ticket .item {
+        padding-right: 52px;
+      }
+      .ticket .meta:first-child {
+        padding-right: 0;
       }
       nav select,
       #find {
@@ -372,8 +411,16 @@
     .meter .del {
       background: var(--fail);
     }
-    .file:first-child {
-      border: 0;
+    .file-pair {
+      display: flex;
+      align-items: center;
+      gap: var(--s1);
+    }
+    .file-pair + .file-pair {
+      border-top: 1px solid var(--line);
+    }
+    .file-pair .more {
+      outline-offset: -2px;
     }
     .file-list {
       margin-block: var(--s2);
@@ -387,7 +434,6 @@
       padding: var(--s2) 0;
       border: 0;
       border-radius: 0;
-      border-top: 1px solid var(--line);
       text-align: left;
     }
     .file code {
@@ -411,7 +457,7 @@
         display: none;
       }
     }
-    @container (max-width:320px) {
+    @container (max-width:350px) {
       .file {
         flex-wrap: wrap;
       }
@@ -423,16 +469,6 @@
       }
     }
 
-    button.file::after {
-      content: "";
-      width: 6px;
-      height: 6px;
-      margin-inline: 3px;
-      border: solid var(--fg-3);
-      border-width: 1px 1px 0 0;
-      transform: rotate(45deg);
-      flex: none;
-    }
     code,
     .nums {
       font: var(--mono)/1.5 var(--f-mono);
@@ -490,8 +526,25 @@
       border-left: 1px solid var(--line);
       margin-left: var(--s1);
     }
-    .byline {
+    .post .more {
+      position: absolute;
+      right: 0;
+      top: 0;
+    }
+    .byline,
+    .reply > .row {
       position: relative;
+      min-height: var(--control-height);
+      padding-right: calc(var(--control-height) + var(--s1));
+    }
+    @media (pointer: coarse) {
+      .byline,
+      .reply > .row {
+        min-height: 44px;
+        padding-right: 48px;
+      }
+    }
+    .byline {
       margin-bottom: var(--s2);
     }
     .byline::before {
@@ -521,7 +574,7 @@
     .thread > .row {
       margin-bottom: var(--s2);
     }
-    .thread .copy + .row {
+    .thread .reply {
       margin-top: var(--s3);
     }
     .location {
@@ -1631,16 +1684,18 @@
     icons[name]
       ? `<svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`
       : "";
+  const more = (subject) =>
+    `<button class="more" aria-label="Actions for ${esc(subject)}" title="More actions · Shift+F10" aria-haspopup="menu" aria-keyshortcuts="Shift+F10"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg></button>`;
   function item(p, i) {
     const [tone, ci] = checks[p.checks] || ["", "No check data"];
-    return `<button class="item" data-index="${i}" aria-current="${key(p) === selected}">
+    return `<div class="ticket"><button class="item" data-index="${i}" aria-current="${key(p) === selected}">
       <span class="meta"><bdi>${esc(p.repo)} #${esc(p.number)}</bdi>${time(p.updatedAt)}</span>
       <bdi class="title">${esc(p.title)}</bdi>
       <span class="meta"><span><span class="${group(p) === "focus" && p.lane === "return" ? "accent" : ""}">${later(p) ? "Snoozed" : p.seen ? "Reviewed locally" : esc(lanes[p.lane])}</span> · @${esc(p.author)}</span><span class="check ${tone}">${icon(tone)}${ci}</span></span>
-    </button>`;
+    </button>${more(key(p))}</div>`;
   }
 
-  function draw(reset = false) {
+  function draw(reset = false, keepDetail = false) {
     if (!desk) return;
     status();
     nextExpiry = Math.min(...desk.prs.filter(later).map((p) => Date.parse(p.snoozedUntil)));
@@ -1680,11 +1735,21 @@
       rows.map(item).join("") ||
       `<p class="empty">${query ? "No matches in this queue." : tab === "focus" ? "No direct requests or updates since your last review." : "Nothing in this queue."}${query || (desk.prs.length && tab !== "all") ? `<button id="reset">${query ? "Clear filter" : "See all pull requests"}</button>` : ""}</p>`;
     if (reset) $("#queue").scrollTop = 0;
-    detail(reset || previous !== selected);
+    if (!keepDetail || previous !== selected) detail(reset || previous !== selected);
   }
 
   // A detail read belongs to one selected PR snapshot, never a different head or account.
   let opened;
+  function triage(p) {
+    return [
+      p.seen
+        ? ["unseen", "Mark unreviewed", "reviewed", "Undo the shared local mark"]
+        : ["seen", "Mark reviewed locally", "reviewed", "Shared with this workspace · doesn’t change GitHub"],
+      later(p)
+        ? ["restore", "Restore", "warn", "End the shared snooze"]
+        : ["snooze", "Snooze until tomorrow", "warn", "Until 09:00 on the host · shared with this workspace"],
+    ];
+  }
   function detail(reset) {
     const p = rows.find((p) => key(p) === selected);
     const panel = $("#detail");
@@ -1707,7 +1772,7 @@
     unmountProse();
     panel.innerHTML = `<article>
       <div class="row subject"><bdi>${esc(p.repo)} #${esc(p.number)}</bdi>${later(p) ? '<span class="tag warn">Snoozed</span>' : ""}${p.seen ? '<span class="tag">Reviewed locally</span>' : ""}
-        <span class="end check ${tone}">${icon(tone)}${p.checks ? "Checks: " : ""}${ci}</span></div>
+        <span class="end check ${tone}">${icon(tone)}${p.checks ? "Checks: " : ""}${ci}</span>${more(key(p))}</div>
       <h2 dir="auto">${esc(p.title)}</h2>
       <div class="sub">@${esc(p.author)} · opened ${time(p.createdAt)} · updated ${time(p.updatedAt)}</div>
       <div class="reason">
@@ -1717,8 +1782,9 @@
         ${later(p) ? `<div class="warn">Snoozed until ${esc(stamp(p.snoozedUntil))} or a new commit</div>` : ""}
       </div>
       <div class="row actions">
-        ${p.seen ? action("unseen", "Mark unreviewed", "reviewed", "Undo the shared local mark") : action("seen", "Mark reviewed locally", "reviewed", "Shared with this workspace · doesn’t change GitHub")}
-        ${later(p) ? action("restore", "Restore", "warn", "End the shared snooze") : action("snooze", "Snooze until tomorrow", "warn", "Until 09:00 on the host · shared with this workspace")}
+        ${triage(p)
+          .map((args) => action(...args))
+          .join("")}
         ${
           demo
             ? ""
@@ -1806,18 +1872,18 @@
       !thread.outdated &&
       (!data.from || side(thread) === "new") &&
       data.files.some((f) => f.path === thread.path && f.patch);
-    return `<div class="post" data-open="${!thread.resolved}">
-      <div class="byline row sub">${signature(first)}<span class="tag ${thread.resolved ? "" : "accent"}">${thread.resolved ? "Resolved" : "Open thread"}</span>${thread.outdated ? '<span class="sub">Outdated</span>' : ""}</div>
+    return `<div class="post" data-inline="${index}" data-open="${!thread.resolved}">
+      <div class="byline row sub">${signature(first)}<span class="tag ${thread.resolved ? "" : "accent"}">${thread.resolved ? "Resolved" : "Open thread"}</span>${thread.outdated ? '<span class="sub">Outdated</span>' : ""}${more(`thread on ${thread.path}`)}</div>
       <div class="thread"><div class="row">${linked ? `<button class="location" data-thread="${index}">${target} · View diff</button>` : target}</div>
-      ${copy(first.body)}${replies.map((c) => `<div class="row sub">${signature(c)}</div>${copy(c.body)}`).join("")}</div></div>`;
+      ${copy(first.body)}${replies.map((c, i) => `<div class="reply" data-reply="${i + 1}"><div class="row sub">${signature(c)}${more(`reply by @${c.author}`)}</div>${copy(c.body)}</div>`).join("")}</div></div>`;
   }
 
   function discussion(data) {
     const open = data.threads.filter((t) => !t.resolved).length;
-    const posts = [...data.comments, ...data.reviews].map((c) => ({
+    const posts = [...data.comments, ...data.reviews].map((c, i) => ({
       at: c.at,
-      html: `<div class="post">
-      <div class="row byline sub">${signature(c)}${c.state ? `<span class="tag">${pretty(c.state)}</span>${c.sha ? short(c.sha) : ""}` : ""}</div>${copy(c.body)}</div>`,
+      html: `<div class="post" data-comment="${i}">
+      <div class="row byline sub">${signature(c)}${c.state ? `<span class="tag">${pretty(c.state)}</span>${c.sha ? short(c.sha) : ""}` : ""}${more(`comment by @${c.author}`)}</div>${copy(c.body)}</div>`,
     }));
     data.threads.forEach((t, i) => posts.push({ at: t.comments[0].at, html: inlineThread(data, t, i) }));
     posts.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -1843,9 +1909,11 @@
     ).join("");
     const cut = f.path.lastIndexOf("/") + 1;
     const row = `${icon("file")}<code dir="ltr"><span class="directory">${esc(f.path.slice(0, cut))}</span>${esc(f.path.slice(cut))}</code>${count ? `<span class="accent sub">${count} open</span>` : ""}${data && !f.patch ? '<span class="sub">No patch</span>' : ""}${diff(f)}<span class="meter" aria-hidden="true">${meter}</span>`;
-    return !data || f.patch
-      ? `<button class="file" ${data ? "" : `data-load="full" ${disabled}`} data-file="${i}">${row}</button>`
-      : `<div class="file">${row}</div>`;
+    const content =
+      !data || f.patch
+        ? `<button class="file" ${data ? "" : `data-load="full" ${disabled}`} data-file="${i}">${row}</button>`
+        : `<div class="file">${row}</div>`;
+    return `<div class="file-pair" data-path-index="${i}">${content}${more(f.path)}</div>`;
   }
 
   function evidence(p, data, demo) {
@@ -2070,9 +2138,8 @@
     return result;
   }
 
-  async function explore(event, p) {
-    const button = event.target.closest("button");
-    if (!button || !valid(p)) return;
+  async function explore(button, p) {
+    if (!button || button.disabled || !valid(p)) return;
     const demo = desk.mode === "demo";
     const data = opened?.data ?? (demo ? p.sample : null);
     const { load, file, thread } = button.dataset;
@@ -2209,7 +2276,7 @@
     button.onclick = () => {
       const question = body.querySelector("textarea").value.trim();
       modal.close();
-      act(button, p, { ...selection, from, question });
+      act("agent", p, { ...selection, from, question });
     };
   }
 
@@ -2293,8 +2360,7 @@ ${instruction}`;
     disableActions(p);
     if (!text) showAgent();
   }
-  async function act(button, p, focus) {
-    const { action } = button.dataset;
+  async function act(action, p, focus) {
     if (!valid(p) || pending.has(key(p))) return;
     const { repo, number, head } = p;
     if (!desk || !rows.includes(p)) return;
@@ -2322,9 +2388,12 @@ ${instruction}`;
         } catch {
           throw Error("Couldn’t open a browser on the host. Copy the URL under GitHub links instead.");
         }
-      } else await submit({ instance, repo, number, head, action });
-      if (action !== "open" && action !== "compare")
-        await read(action !== "agent" && (!selected || selected === key(p)));
+      } else {
+        if (inactive(snapshot.worker)) throw Error(inactive(snapshot.worker));
+        await submit({ instance, repo, number, head, action });
+        await read(!selected || selected === key(p), p);
+      }
+      if (action === "agent") await read();
       notice(
         `${key(p)} · ${{ agent: "Agent started", seen: "Reviewed locally", unseen: "Marked unreviewed", snooze: "Snoozed until tomorrow at 09:00 on the host", restore: "Restored", open: "Opened on host", compare: "Comparison opened on host" }[action]}`,
       );
@@ -2398,17 +2467,21 @@ ${instruction}`;
       $("#find").focus();
       return;
     }
+    if (button.matches(".more")) return context(event);
+    openRow(button, !event.detail);
+  };
+  function openRow(button, focus) {
     selected = key(rows[button.dataset.index]);
     $("#queue [aria-current=true]")?.setAttribute("aria-current", "false");
     button.setAttribute("aria-current", "true");
     document.body.classList.add("reading");
     detail(true);
     if (matchMedia("(max-width:720px)").matches) $("#back").focus();
-    else if (!event.detail) $("#detail").focus();
-  };
+    else if (focus) $("#detail").focus();
+  }
   $("aside").onkeydown = (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
-    const index = Number(event.target.closest(".item")?.dataset.index ?? -1);
+    const index = Number(event.target.closest(".ticket")?.querySelector(".item").dataset.index ?? -1);
     if (event.key === "Enter" && event.target.id === "find") {
       event.preventDefault();
       return $("#queue .item")?.click();
@@ -2447,11 +2520,156 @@ ${instruction}`;
   $("#detail").onclick = (event) => {
     if (event.target.closest("[data-apple-pi-part]")) return;
     if (event.target.matches("input[readonly]")) event.target.select();
-    const button = event.target.closest("button[data-action]");
+    const button = event.target.closest("button");
+    if (button?.matches(".more")) return context(event);
     const current = rows.find((p) => key(p) === selected);
-    if (event.target.closest("#evidence") && current) return explore(event, current);
-    if (button && current) act(button, current);
+    if (event.target.closest("#evidence") && current) return explore(button, current);
+    if (button?.dataset.action && current) act(button.dataset.action, current);
   };
+
+  function copyText(value) {
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.value = value;
+    field.setAttribute("aria-label", "Text to copy");
+    field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    const focus = document.activeElement;
+    document.body.append(field);
+    field.focus({ preventScroll: true });
+    field.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      // Some browsers block clipboard access inside sandboxed pages.
+    }
+    field.remove();
+    focus?.focus({ preventScroll: true });
+    if (copied) return notice("Copied to clipboard");
+    field.style.cssText = "width:100%; font:var(--mono)/1.5 var(--f-mono)";
+    field.rows = 6;
+    applePi.modal({ title: "Select and copy", body: field });
+    field.focus();
+    field.select();
+  }
+  const copying = (label, text, separate = false) => ({ label, separate, run: () => copyText(text) });
+  const exploreItem = (label, button, p) => ({
+    label,
+    disabled: button.disabled || !valid(p),
+    run: () => button.isConnected && explore(button, p),
+  });
+
+  function pullActions(p, row) {
+    const items = [];
+    if (row) items.push({ label: "Open in desk", run: () => openRow(row, true) });
+    else {
+      for (const button of document.querySelectorAll("#evidence .files > button:not([data-load=refresh])")) {
+        items.push(exploreItem(button.id === "jump" ? "Go to discussion" : button.textContent, button, p));
+      }
+    }
+    const blocked = pending.has(key(p)) || !valid(p);
+    const local = blocked || !!inactive(snapshot.worker);
+    const host = desk.mode !== "demo" && valid(p);
+    if (host) {
+      items.push({ label: "Open PR on host", disabled: blocked, run: () => act("open", p) });
+      if (changed(p)) items.push({ label: "Compare on host", disabled: blocked, run: () => act("compare", p) });
+    }
+    for (const [action, label] of triage(p)) {
+      items.push({
+        label,
+        separate: action === "seen" || action === "unseen",
+        detail: action === "snooze" ? "09:00 on host · Shared desk" : undefined,
+        disabled: local,
+        run: () => act(action, p),
+      });
+    }
+    items.push(copying("Copy PR reference", key(p), true));
+    if (host) items.push(copying("Copy PR link", githubURL(desk.mode, p, "open")));
+    if (shaOK(p.head)) items.push(copying("Copy head SHA", p.head));
+    return { label: key(p), items };
+  }
+
+  function fileActions(p, data, pair) {
+    const file = (data?.files ?? p.files)[pair.dataset.pathIndex];
+    const items = [];
+    const view = pair.querySelector("button.file");
+    if (view) items.push(exploreItem(data ? "View file diff" : "Load diff & discussion", view, p));
+    const index = data?.threads.findIndex((t) => t.path === file.path && !t.resolved && !t.outdated);
+    if (index >= 0) {
+      const post = $(`.post[data-inline="${index}"]`);
+      items.push({
+        label: "Go to open thread",
+        run: () => {
+          post.querySelector(".more").focus({ preventScroll: true });
+          post.scrollIntoView({ block: "start" });
+        },
+      });
+    }
+    items.push(copying("Copy file path", file.path, !!items.length));
+    if (file.previousPath) items.push(copying("Copy previous path", file.previousPath));
+    if (file.patch) items.push(copying("Copy patch", file.patch));
+    return { label: file.path, items };
+  }
+
+  function postActions(p, data, post, reply) {
+    const thread = data.threads[post.dataset.inline];
+    const comment = thread
+      ? thread.comments[reply?.dataset.reply ?? 0]
+      : [...data.comments, ...data.reviews][post.dataset.comment];
+    const items = [];
+    const location = post.querySelector(".location");
+    if (location) items.push(exploreItem("View in diff", location, p));
+    if (comment.body?.trim()) items.push(copying(comment.state ? "Copy review" : "Copy comment", comment.body));
+    if (thread) {
+      if (thread.comments.length > 1)
+        items.push(copying("Copy thread", thread.comments.map((c) => `@${c.author}: ${c.body}`).join("\n\n")));
+      const line = thread.line ? `:${thread.line}` : "";
+      items.push(copying(line ? "Copy path & line" : "Copy file path", thread.path + line));
+    }
+    if (shaOK(comment.sha)) items.push(copying("Copy reviewed SHA", comment.sha));
+    items.push(copying("Copy author", `@${comment.author}`));
+    return { label: `@${comment.author} · ${thread ? thread.path : comment.state ? "Review" : "Comment"}`, items };
+  }
+
+  // WebKit can select a word between secondary press and contextmenu. Only
+  // yield to the native Copy menu for a selection the reader already made.
+  let selectionAtPress;
+  $("main").onpointerdown = (event) => {
+    selectionAtPress = event.button === 2 || event.ctrlKey ? !getSelection().isCollapsed : undefined;
+  };
+  function context(event) {
+    const hit = event.target;
+    if (
+      event.defaultPrevented ||
+      hit.closest("input, textarea, select, [contenteditable], a, [data-apple-pi-part] button")
+    )
+      return;
+    if (event.type === "keydown" && !hit.closest("button") && !getSelection().isCollapsed) return;
+    if (event.type === "contextmenu" && !hit.closest("button")) {
+      const selectedText = selectionAtPress ?? !getSelection().isCollapsed;
+      selectionAtPress = undefined;
+      if (selectedText && !getSelection().isCollapsed) return;
+    }
+    const surface = hit.closest(".ticket, .file-pair, .post, #detail > article, #detail");
+    if (!surface) return;
+    const row = surface.matches(".ticket") ? surface.querySelector(".item") : null;
+    const p = row ? rows[row.dataset.index] : rows.find((p) => key(p) === selected);
+    if (!p) return;
+    const data = opened?.data ?? (desk.mode === "demo" ? p.sample : null);
+    const reply = hit.closest(".reply");
+    const target = hit.closest("button, summary") ?? (reply || surface).querySelector(".more");
+    const menu = surface.matches(".file-pair")
+      ? fileActions(p, data, surface)
+      : surface.matches(".post")
+        ? postActions(p, data, surface, reply)
+        : pullActions(p, row);
+    applePi.menu(event, { ...menu, target });
+  }
+  $("main").oncontextmenu = context;
+  $("main").addEventListener("keydown", (event) => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) context(event);
+  });
 
   // The bridge coalesces changes while an async callback is running.
   async function schedule() {
@@ -2474,7 +2692,7 @@ ${instruction}`;
     }
   }
   let generation = 0;
-  async function read(force = false) {
+  async function read(force = false, triaged) {
     const current = ++generation;
     try {
       const latest = await inspect();
@@ -2516,9 +2734,19 @@ ${instruction}`;
         await showAgent();
         return;
       }
+      // A row menu can triage a different PR. Reflect that mark in the queue
+      // and sidebar without replacing the reader or accepting unrelated updates.
+      if (triaged && rows.includes(triaged) && selected !== key(triaged) && desk.instance === data.instance) {
+        const saved = data.prs.find((p) => key(p) === key(triaged) && p.head === triaged.head);
+        if (saved) {
+          triaged.seen = saved.seen;
+          triaged.snoozedUntil = saved.snoozedUntil;
+          draw(false, true);
+        }
+      }
       // A quiet poll must not replace a focused control or move a PR under the pointer.
       const engaged =
-        $("main:hover, main :focus, nav :focus, dialog[open], details[open]") ||
+        $("main:hover, main :focus, nav :focus, dialog[open], details[open], [role=menu]") ||
         $("#queue").scrollTop ||
         $("#detail").scrollTop ||
         document.body.classList.contains("reading");
@@ -2582,7 +2810,8 @@ ${instruction}`;
   applePi.onChange(schedule);
   setInterval(() => {
     if (!desk || configuring()) return;
-    if (nextExpiry <= Date.now() && !$("dialog[open], main:hover, main :focus") && !$("#detail").scrollTop) draw();
+    if (nextExpiry <= Date.now() && !$("dialog[open], main:hover, main :focus, [role=menu]") && !$("#detail").scrollTop)
+      draw();
     else {
       status();
       for (const node of document.querySelectorAll("[data-time]")) node.textContent = age(node.dataset.time);

@@ -3,6 +3,8 @@ import type { FrameIdentity } from "../../core/page-api.d.ts";
 import type { HostState } from "../api.ts";
 import { appClient } from "../../core/app-client.ts";
 import { nonvisualClient } from "../../core/nonvisual-client.ts";
+import { navigateMenu, menuItems, showAfterRelease } from "../context-menu.ts";
+import { frameMenu, menuStyle } from "./frame-menu.ts";
 import { frameFetchClient, sidebarClient, readSidebar } from "./frame-client.ts";
 
 // What every agent-made HTML page gets in its head: the interface tokens as CSS variables, quiet styles for plain
@@ -49,6 +51,7 @@ const style = `
 :where(button.pi-primary:enabled:active){background:color-mix(in srgb,var(--ink) 90%,var(--bg))}
 :where(svg.pi-svg:not([fill])){fill:currentColor}
 
+${menuStyle}
 :where(html:has(dialog.pi-modal:modal)){overflow:hidden}
 :where(dialog.pi-modal){box-sizing:border-box;width:34rem;max-width:calc(100% - 2 * var(--s3));max-height:calc(100dvh - 2 * var(--s3));padding:0;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);color:var(--fg);background:var(--bg-float);font:400 var(--sans)/1.45 var(--f-sans);overflow-wrap:anywhere;text-align:left}
 :where(dialog.pi-modal[open]){display:flex;flex-direction:column}
@@ -123,6 +126,7 @@ const present=async(message)=>{
   return selection;
 };
 return{...client,app:{...client.app,sidebar,openSettings:()=>void present({type:"apple-pi:open-settings"})},modal,
+menu:(${frameMenu.toString()})(${menuItems.toString()},${navigateMenu.toString()},${showAfterRelease.toString()}),
 patch:(request)=>present({type:"apple-pi:panel",kind:"patch",request}),view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},

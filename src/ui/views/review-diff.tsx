@@ -1,8 +1,10 @@
 import "./captured-diff.css";
+import type { PatchSelection } from "../../core/page-api.d.ts";
 import { personalKey } from "../identity.ts";
 // Two versions compared as a review surface: a patch file, or two files or entries; and the patch's file tree.
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,12 +19,13 @@ import { decodePreference, stringList } from "../preferences.ts";
 import {
   isMenuKey,
   menuPoint,
+  pointerPoint,
+  type EvidencePoint,
   selectionContainsPoint,
   selectedLines,
   elementOf,
   useEvidenceMenu,
 } from "../evidence-menu.tsx";
-import type { MenuPoint } from "../context-menu.ts";
 import { KEYS } from "../keys.tsx";
 import { entryLine } from "../record-facts.ts";
 import { keyTitle } from "./common.tsx";
@@ -731,21 +734,19 @@ function lineInFile(node: Node | null, f: FilePatch, side: Side) {
 }
 
 function contextDiffPick(
-  point: MenuPoint,
+  highlight: boolean,
   f: FilePatch,
   r: Row,
   picked: Pick | null,
   explicit?: Side,
-  gutter = false,
 ): Pick | undefined {
   const current = picked?.file === f.path ? picked : null;
   const side = contextSide(r, current, explicit);
   const line = r[side];
   if (line === null) return;
-  const range =
-    !gutter && selectionContainsPoint(point)
-      ? selectedLines((node) => lineInFile(node, f, side))
-      : contextPick(current?.side === side ? current : null, line);
+  const range = highlight
+    ? selectedLines((node) => lineInFile(node, f, side))
+    : contextPick(current?.side === side ? current : null, line);
   return range && { file: f.path, side, ...range };
 }
 
@@ -759,12 +760,18 @@ function selection(model: Model, picked: Pick | null) {
   const atFrom = Math.min(...chosen.map((r) => r.at));
   const atTo = Math.max(...chosen.map((r) => r.at));
   const place = pickedFile && chosen.length ? model.place(pickedFile, picked!.side, from, to) : null;
-  return { pickedFile, from, to, atFrom, atTo, place };
+  return { pickedFile, from, to, atFrom, atTo, place, chosen };
 }
 
 type Captured = { compact: boolean } & (
   | { supplied?: undefined; evidence: ReactNode; onAskAuthor?: AskAuthor | undefined }
-  | { supplied: ReturnType<typeof useViewed>; evidence?: never; onAskAuthor?: never }
+  | {
+      supplied: ReturnType<typeof useViewed>;
+      evidence?: never;
+      onAskAuthor?: never;
+      select?: ((value: PatchSelection) => void) | undefined;
+      copy: (text: string) => void;
+    }
 );
 const diffWide = (captured: Captured | undefined, width: number) => (captured ? width >= 560 : isWide(width));
 
@@ -981,7 +988,6 @@ export function Surface({
   annotations,
   layout,
   picker,
-  renderSelection,
   line: targetLine,
   side: targetSide,
   captured,
@@ -992,7 +998,6 @@ export function Surface({
   annotations: Annotation[];
   layout: "unified" | "split";
   picker?: ReactNode;
-  renderSelection?: (value: { file: string; side: Side; start: number; end: number }) => ReactNode;
   line?: number | null | undefined;
   side?: Side | undefined;
   captured?: Captured;
@@ -1018,15 +1023,15 @@ export function Surface({
   const single = captured && onlyFile(files);
   const contiguous = Boolean(captured) || Boolean(picker);
   const sideBySide = split && wide;
+  const reviewable = Boolean(captured?.supplied && captured.select);
+  useLayoutEffect(() => menu.close(), [model.revision, file, reviewable, targetLine, targetSide]);
   useEffect(() => {
-    menu.close();
     setPicked(null);
     setWriting(null);
     setClosed(new Set(viewed));
   }, [model.revision]);
   useEffect(() => {
     if (file && picked && picked.file !== file) {
-      menu.close();
       setPicked(null);
       setWriting(null);
     }
@@ -1124,16 +1129,35 @@ export function Surface({
     else if (captured?.supplied) root.current?.querySelector<HTMLButtonElement>(".rv-pick button")?.focus();
   };
   const attachPick = () => place && attach(place.ref);
-  const openLineMenu = (next: Pick, source: HTMLElement, point: MenuPoint) => {
-    const selected = selection(model, next);
-    const { pickedFile, from, to, place } = selected;
-    if (!place || !pickedFile) return false;
+  const focusMenuSource = (source: HTMLElement, words?: string) => {
+    if (!words) (source.matches("button") ? source : root.current)?.focus({ preventScroll: true });
+  };
+  const openLineMenu = (next: Pick, source: HTMLElement, point: EvidencePoint, words?: string) => {
+    const { pickedFile, from, to, place, chosen } = selection(model, next);
+    if (!pickedFile) return false;
     const { side } = next;
+    const text = chosen.map((r) => r.text).join("\n");
+    if (captured?.supplied) {
+      const { copy, select } = captured;
+      const range = { file: next.file, side, start: from, end: to };
+      const label = `${side} ${lineLabel(from, to)} · ${next.file}`;
+      const actions = [
+        { label: "Copy code", run: () => copy(text) },
+        { label: "Copy path", run: () => copy(next.file) },
+        {
+          label: from === to ? "Copy path with line" : "Copy path with lines",
+          run: () => copy(`${next.file}:${lineLabel(from, to)} (${side})`),
+        },
+      ];
+      if (words) actions.unshift({ label: "Copy selected text", run: () => copy(words) });
+      if (select) actions.push({ label: "Review selection", run: () => select(range) });
+      setPicked(next);
+      focusMenuSource(source, words);
+      menu.open(source, point, label, actions, Boolean(words));
+      return true;
+    }
+    if (!place) return false;
     const askSelection = { side, from, to, ref: place.ref, quote: place.quote };
-    const text = rowsOf(pickedFile)
-      .filter((r) => r[side] !== null && r[side]! >= from && r[side]! <= to)
-      .map((r) => r.text)
-      .join("\n");
     const actions = lineMenuActions({
       ref: place.ref,
       text,
@@ -1155,10 +1179,12 @@ export function Surface({
   };
   const contextLine = (event: ReactMouseEvent<HTMLElement>, f: FilePatch, r: Row, explicit?: Side, gutter = false) => {
     if (event.defaultPrevented) return;
-    const point = { x: event.clientX, y: event.clientY };
-    const next = contextDiffPick(point, f, r, picked, explicit, gutter);
+    const point = pointerPoint(event);
+    const highlight = !gutter && selectionContainsPoint(point);
+    const next = contextDiffPick(highlight, f, r, picked, explicit);
     if (!next || (contiguous && !sameHunk(f, next.side, next.anchor, next.head))) return;
-    if (openLineMenu(next, event.currentTarget, point)) {
+    const words = highlight ? getSelection()?.toString() : undefined;
+    if (openLineMenu(next, event.currentTarget, point, words)) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -1187,7 +1213,7 @@ export function Surface({
     // The canvas listener runs before React handles arrow navigation inside controls.
     const target = event.target as HTMLElement;
     if (
-      target.closest("select") ||
+      target.closest("select,[role=menu]") ||
       (event.key.startsWith("Arrow") && target.closest("[role=radiogroup], [role=listbox]"))
     )
       return;
@@ -1573,8 +1599,33 @@ export function Surface({
       </span>
     );
   const pickedActions = () =>
-    picked && picked.file === file && !place && renderSelection ? (
-      renderSelection({ file: picked.file, side: picked.side, start: from, end: to })
+    picked && picked.file === file && captured?.supplied ? (
+      <span className="rv-pick">
+        <span className="rv-picked">
+          {picked.side} {lineLabel(from, to)}
+        </span>
+        {captured.select && (
+          <button
+            className="btn small"
+            type="button"
+            aria-keyshortcuts="c"
+            title="Focus review action (C)"
+            onClick={() => captured.select?.({ file: picked.file, side: picked.side, start: from, end: to })}
+          >
+            Review selection
+          </button>
+        )}
+        <button
+          className="btn small"
+          type="button"
+          aria-label="Selection actions"
+          title="Selection actions"
+          aria-haspopup="menu"
+          onClick={(e) => openLineMenu(picked, e.currentTarget, menuPoint(e.currentTarget))}
+        >
+          ⋯
+        </button>
+      </span>
     ) : place ? (
       <PickActions
         label={captured ? `${picked!.side} ${lineLabel(from, to)}` : place.label}

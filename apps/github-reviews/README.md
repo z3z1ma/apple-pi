@@ -43,6 +43,7 @@ Open the destination to switch queues in the sidebar or choose a repository acro
 
 - **For you** shows direct requests and PRs whose head changed since your review. A different SHA could be a rebase. It doesn't prove your feedback was addressed. Drafts and team-only requests have their own queues. Use **All** to search across queues by repository, title, author or number.
 - Press `/` to filter the visible queue. Use ↑ and ↓ to move focus, Enter to open a PR and Escape to return. In a narrow pane, use the queue picker and **← Queue**.
+- Right-click a PR or choose **…** to copy its reference or triage it without opening it. You can also focus the row and press Shift+F10 or the Menu key. Escape closes the menu. If the browser blocks copying, use the selected text in the dialog.
 - Select a PR to see why it's here, checks, your review, the current head and base branch. Initial file stats describe the **whole PR**. If the queue changes while you're reading, choose **Show updates** to load the new snapshot.
 - Under **GitHub links**, **Open PR on host** and **Compare on host** launch GitHub in the host's browser (`open` on macOS or `xdg-open` on Linux). Compare uses the previously reviewed commit and the current head. To open elsewhere, select and copy the URL.
 - **Mark reviewed locally** and **Snooze** change the shared desk, never GitHub. Snoozes end tomorrow at 09:00 in the host's time zone. A new head, transition out of draft or new direct request clears both marks on the next sync. PRs that leave the snapshot lose local state. The desk rejects local actions on a superseded cached head.
@@ -55,7 +56,11 @@ Open a file or choose **Load diff & discussion**. Reviews reads GitHub directly;
 
 The PR description and discussion use the chat Markdown renderer. Tables, task lists, code and quotes work without enabling embedded views, loading remote images or following workspace links. The discussion below the files includes PR comments, submitted reviews and inline threads. Choose **Discussion** to jump straight there. Filter to open threads, or jump from a current thread to its file. **Reload** fetches new details. Sync refreshes the queue, not the discussion.
 
+Use **…** beside a file to copy its path or patch, or jump to an open thread. A comment’s menu can copy the original Markdown, including code fences. For inline feedback, copy the thread or go to the diff when the location is still current. Select text first to use the browser’s own Copy menu instead. None of these menus starts an agent.
+
 **Since your review** compares the reviewed commit with this head. It requires the reviewed commit to be an ancestor; after a rebase try **Show full PR**. The discussion always belongs to the whole PR. Outdated threads aren't pinned to current lines, and old-side threads aren't pinned to a different base.
+
+In the diff, right-click a file to copy its path or patch, or mark it viewed. Right-click a line or selected range to copy code or the path with line numbers. The **…** buttons beside the filename and selected range offer the same actions on touchscreens.
 
 ### Review with an agent
 

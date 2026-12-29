@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import "./tree-list.css";
+import { isMenuKey, menuPoint, pointerPoint, type EvidencePoint } from "./evidence-menu.tsx";
 
 export type TreeItem = {
   id: string;
@@ -12,7 +13,10 @@ export type TreeItem = {
   children?: readonly TreeItem[] | undefined;
 };
 
+export type TreeMenu = (id: string, source: HTMLElement, point: EvidencePoint) => void;
+
 type TreeListProps = {
+  onMenu?: TreeMenu | undefined;
   label: string;
   items: readonly TreeItem[];
   selected?: string | null | undefined;
@@ -92,7 +96,9 @@ function TreeRow({
   focus,
   pick,
   toggle,
+  onMenu,
 }: {
+  onMenu: TreeMenu | undefined;
   row: Row;
   id: string;
   selected: boolean;
@@ -117,6 +123,13 @@ function TreeRow({
       data-active={active || undefined}
       className="tree-list-row"
       style={{ "--depth": level - 1 } as CSSProperties}
+      onContextMenu={(event) => {
+        if (!onMenu || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        focus();
+        onMenu(item.id, event.currentTarget.parentElement!, pointerPoint(event));
+      }}
       onClick={() => {
         focus();
         pick();
@@ -156,6 +169,7 @@ export function TreeList({
   label,
   selected,
   onSelect,
+  onMenu,
   expanded,
   onExpandedChange,
   className = "",
@@ -197,12 +211,21 @@ export function TreeList({
       aria-label={label}
       tabIndex={0}
       aria-activedescendant={active ? rowId(active.item.id) : undefined}
-      onKeyDown={(event) => active && treeKeys(event, active, rows, open, actions)}
+      onKeyDown={(event) => {
+        if (!active) return;
+        if (onMenu && isMenuKey(event) && event.target === event.currentTarget) {
+          event.preventDefault();
+          event.stopPropagation();
+          const row = document.getElementById(rowId(active.item.id))!;
+          onMenu(active.item.id, event.currentTarget, menuPoint(row));
+        } else treeKeys(event, active, rows, open, actions);
+      }}
     >
       {rows.map((row) => (
         <TreeRow
           key={row.item.id}
           row={row}
+          onMenu={onMenu}
           id={rowId(row.item.id)}
           active={row === active}
           selected={row.item.id === chosen}

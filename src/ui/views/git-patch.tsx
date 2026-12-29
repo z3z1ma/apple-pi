@@ -1,5 +1,5 @@
 import { useBoundProp } from "@json-render/react";
-import { useMemo, useState, useEffect, useRef, type KeyboardEvent } from "react";
+import { useMemo, useState, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import type { z } from "zod";
 import type { PatchSelection } from "../../core/page-api.d.ts";
 import type { gitPatch as schemas } from "../../apps/components/git-patch.ts";
@@ -10,7 +10,8 @@ import { taskFile } from "../api.ts";
 import { useCarried } from "./common.tsx";
 import { useLive, useView, within } from "./host.tsx";
 import type { Renderers, ViewProps } from "./registry.tsx";
-import { lineLabel } from "./review-lines.tsx";
+import { isMenuKey, menuPoint, pointerPoint, useEvidenceMenu, type EvidenceAction } from "../evidence-menu.tsx";
+import type { TreeMenu } from "../tree-list.tsx";
 import { parsePatch, patchModel, Surface, useViewed, type FilePatch, type Model } from "./review-diff.tsx";
 
 type Props = z.infer<typeof schemas.GitPatch.props>;
@@ -162,8 +163,52 @@ function ignoreShortcut(event: KeyboardEvent<HTMLElement>) {
     event.ctrlKey ||
     event.altKey ||
     event.shiftKey ||
-    (event.target as HTMLElement).closest("input,textarea,select,.git-file-switcher")
+    (event.target as HTMLElement).closest("input,textarea,select,.git-file-switcher,.patch-copy,[role=menu]")
   );
+}
+
+// An opaque app frame cannot use the host clipboard. Keep its copy gesture
+// in the frame and offer the actual text if the browser disallows copying.
+function usePatchCopy() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const copy = async (text: string) => {
+    try {
+      if (window.origin !== "null") return await navigator.clipboard.writeText(text);
+      let copied = false;
+      const write = (event: ClipboardEvent) => {
+        if (!event.clipboardData) return;
+        event.clipboardData.setData("text/plain", text);
+        event.preventDefault();
+        copied = true;
+      };
+      document.addEventListener("copy", write);
+      try {
+        if (document.execCommand("copy") && copied) return;
+      } finally {
+        document.removeEventListener("copy", write);
+      }
+    } catch {
+      // Permission denied or no clipboard API.
+    }
+    const modal = dialog.current;
+    if (!modal) return;
+    const field = modal.querySelector("textarea")!;
+    field.value = text;
+    modal.showModal();
+    field.select();
+  };
+  const fallback = (
+    <dialog ref={dialog} aria-label="Copy manually" className="patch-copy" onKeyDown={(e) => e.stopPropagation()}>
+      <label>
+        Clipboard unavailable. Copy this text manually:
+        <textarea readOnly rows={5} />
+      </label>
+      <button type="button" className="btn" onClick={() => dialog.current?.close()}>
+        Done
+      </button>
+    </dialog>
+  );
+  return { copy, fallback };
 }
 
 function PatchBrowser({
@@ -197,7 +242,24 @@ function PatchBrowser({
     setFile(next);
     if (!root.current?.ownerDocument.activeElement?.closest(".git-files")) focus();
   };
-  const changes = { value, file: path, filter, setFilter, select: open, viewed: marks[0] };
+  const menu = useEvidenceMenu();
+  const { copy, fallback } = usePatchCopy();
+  useLayoutEffect(() => menu.close(), [revision, path, marks[0]]);
+  const onMenu: TreeMenu = (id, source, point) => {
+    const target = props.files.find((f) => f.path === id);
+    const actions: EvidenceAction[] = [{ label: "Copy path", run: () => void copy(id) }];
+    if (target) {
+      const { previousPath, patch } = target;
+      if (previousPath) actions.push({ label: "Copy previous path", run: () => void copy(previousPath) });
+      if (patch) actions.push({ label: "Copy patch", run: () => void copy(patch) });
+      if (patch || marks[0].has(id))
+        actions.push({ label: marks[0].has(id) ? "Mark as unviewed" : "Mark as viewed", run: () => marks[1](id) });
+      if (id !== path) actions.unshift({ label: "Show diff", run: () => open(id) });
+    }
+    source.focus({ preventScroll: true });
+    menu.open(source, point, id, actions);
+  };
+  const changes = { value, file: path, filter, setFilter, select: open, viewed: marks[0], onMenu };
   const { step, pickFile, switcher } = useFileNavigation(changes);
   usePatchPosition(pane, { file: path, revision: item?.patch ?? "" });
   // The tree can mount hidden until a dialog opens or a split becomes wide.
@@ -216,6 +278,13 @@ function PatchBrowser({
     return () => observer.disconnect();
   }, [path, filter, flat]);
   const keys = (event: KeyboardEvent<HTMLElement>) => {
+    if (isMenuKey(event) && (event.target as HTMLElement).matches(".git-choose-file,.patch-file-actions")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const source = event.target as HTMLElement;
+      onMenu(path, source, menuPoint(source));
+      return;
+    }
     if (ignoreShortcut(event)) return;
     if (event.key === "g") pickFile();
     else if (["[", "]", "n", "p"].includes(event.key)) step(event.key === "]" || event.key === "n" ? 1 : -1);
@@ -225,7 +294,21 @@ function PatchBrowser({
   };
   if (!model) return <p className="git-empty">No changed files.</p>;
   return (
-    <section className="git-workspace supplied-patch" aria-label="Supplied changes" ref={root} onKeyDownCapture={keys}>
+    <section
+      className="git-workspace supplied-patch"
+      aria-label="Supplied changes"
+      ref={root}
+      onKeyDownCapture={keys}
+      onContextMenu={(event) => {
+        const source = (event.target as Element).closest<HTMLElement>(".git-choose-file,.patch-file-actions");
+        if (!source || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onMenu(path, source, pointerPoint(event));
+      }}
+    >
+      {menu.menu}
+      {fallback}
       {switcher}
       <SplitPanes
         sizes={[1, 10]}
@@ -248,6 +331,18 @@ function PatchBrowser({
             pickFile={pickFile}
             expanded={expanded}
             toggle={() => setExpanded(!expanded)}
+            actions={
+              <button
+                type="button"
+                className="btn small patch-file-actions"
+                aria-haspopup="menu"
+                aria-label="File actions"
+                title="File actions"
+                onClick={(e) => onMenu(path, e.currentTarget, menuPoint(e.currentTarget))}
+              >
+                ⋯
+              </button>
+            }
           />
           <div className="git-diff-scroll">
             <Surface
@@ -258,27 +353,9 @@ function PatchBrowser({
                 .filter((note) => !note.path || note.path === path)
                 .map((note) => ({ ...note, external: true }))}
               layout={props.layout ?? "unified"}
-              captured={{ compact: true, supplied: marks }}
+              captured={{ compact: true, supplied: marks, select, copy }}
               line={path === props.file ? props.line : null}
               side={props.side}
-              renderSelection={(range) => (
-                <span className="rv-pick">
-                  <span className="rv-picked">
-                    {range.side} {lineLabel(range.start, range.end)}
-                  </span>
-                  {select && (
-                    <button
-                      className="btn small"
-                      type="button"
-                      aria-keyshortcuts="c"
-                      title="Focus review action (C)"
-                      onClick={() => select(range)}
-                    >
-                      Review selection
-                    </button>
-                  )}
-                </span>
-              )}
             />
           </div>
         </section>

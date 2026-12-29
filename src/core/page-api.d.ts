@@ -192,6 +192,17 @@ export interface PatchOptions {
   layout?: "unified" | "split";
   annotations?: { path?: string; side?: "old" | "new"; line?: number; re?: string; text: string; author?: string }[];
 }
+export interface MenuOptions {
+  label: string;
+  target?: HTMLElement;
+  items: readonly {
+    label: string;
+    detail?: string;
+    separate?: boolean;
+    disabled?: boolean;
+    run(): unknown;
+  }[];
+}
 export interface PageKit<Proposals = Record<string, Record<string, unknown>>, ComponentName = string> {
   readonly app: {
     identity(): Promise<WorkerTarget>;
@@ -246,5 +257,6 @@ export interface PageKit<Proposals = Record<string, Record<string, unknown>>, Co
   attach: (ref: string) => void;
   render(node: Element, spec: RenderSpec<ComponentName> | null): void;
   patch(options: PatchOptions): Promise<PatchSelection | undefined>;
+  menu(event: MouseEvent | KeyboardEvent, options: MenuOptions): void;
   modal(options: { title: string; body: Node | string; footer?: Node | string; wide?: boolean }): HTMLDialogElement;
 }

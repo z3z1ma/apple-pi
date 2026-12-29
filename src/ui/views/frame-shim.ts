@@ -11,6 +11,8 @@ const storage = {
     return memory.size;
   },
 };
+// An opaque frame has no accessible embedding element. WebKit can throw instead of returning null.
+Object.defineProperty(window, "frameElement", { value: null });
 Object.defineProperty(window, "sessionStorage", { value: storage });
 Object.defineProperty(window, "localStorage", { value: storage });
 
