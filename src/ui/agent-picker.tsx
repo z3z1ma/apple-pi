@@ -153,7 +153,7 @@ function nextRowIndex(key: string, index: number, step: number, length: number) 
   return Math.min(length - 1, Math.max(0, index + step));
 }
 
-function Results(props: Props) {
+export function AgentPickerResults(props: Props) {
   const root = useViewRoot();
   const [query, setQuery] = useState("");
   const pressed = useRef<string | null>(null);
@@ -283,7 +283,9 @@ function Results(props: Props) {
             </div>
           </Fragment>
         ))}
-        {!rows.length && <p role="presentation">{query ? "No matches" : "No conversations yet"}</p>}
+        {!rows.length && (
+          <p role="presentation">{query ? "No matches" : props.roster ? "No agents yet" : "No conversations yet"}</p>
+        )}
       </div>
       <PickerFoot {...props} />
     </>
@@ -291,6 +293,7 @@ function Results(props: Props) {
 }
 
 function PickerFoot(props: Props) {
+  if (props.roster && !(props.clearLabel && props.selected)) return null;
   return (
     <div className="agent-picker-foot">
       {!props.roster && "Find other agents by full name or a 4-character prefix."}
@@ -358,7 +361,7 @@ export function AgentPicker(props: Props) {
       >
         {open && props.footer?.(close)}
         {open && (
-          <Results
+          <AgentPickerResults
             {...props}
             onSelect={(id) => {
               close();

@@ -181,6 +181,7 @@ type RenderSpec<C> =
       to?: string[];
     };
 
+export type AgentSelection = { id: string; name: string };
 export type PatchSelection = { file: string; side: "old" | "new"; start: number; end: number };
 export type TextAttachment = { name: string; text: string };
 export interface PatchOptions {
@@ -255,6 +256,8 @@ export interface PageKit<Proposals = Record<string, Record<string, unknown>>, Co
   state(): Promise<PageState | null>;
   acts(): Promise<Act[]>;
   onChange(fn: () => unknown): void;
+  /** From a user gesture, choose an existing agent without sending a message. */
+  pickAgent(options: { label: string; selected?: string }): Promise<AgentSelection | null>;
   draft(text: string, options?: { refs?: string[]; to?: string[] }): void;
   propose<K extends keyof Proposals>(
     operation: K,

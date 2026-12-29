@@ -1,0 +1,33 @@
+.app-agent-picker[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  width: min(420px, calc(100vw - var(--s4)));
+  max-height: min(540px, calc(min(100dvh, var(--app-height, 100dvh)) - var(--s4)));
+  padding: var(--s2);
+}
+.app-agent-picker > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  flex: none;
+}
+.app-agent-picker h2 {
+  font: 580 var(--sans-l)/1.4 var(--f-sans);
+}
+.app-agent-picker bdi {
+  color: var(--fg-2);
+}
+.app-agent-picker > p {
+  padding: var(--s3);
+}
+.app-agent-picker .agent-picker-list {
+  min-height: 96px;
+}
+@media (pointer: coarse) {
+  .app-agent-picker .btn {
+    min-height: 44px;
+  }
+}

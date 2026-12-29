@@ -202,6 +202,62 @@
     text-underline-offset: 3px;
     min-height: 24px;
   }
+  .evidence {
+    margin: -8px 0 var(--s5);
+  }
+  .evidence p,
+  #guide {
+    white-space: pre-wrap;
+  }
+  .evidence summary {
+    color: var(--fg-2);
+    cursor: pointer;
+  }
+  .evidence input,
+  #digest {
+    font: 400 var(--mono-s)/1.5 var(--f-mono);
+  }
+  #heading:focus {
+    outline: none;
+  }
+  #roles > div + div,
+  #catalog > div {
+    border-top: 1px solid var(--line);
+    padding-top: var(--s3);
+  }
+  #fields .compact {
+    gap: var(--s1);
+  }
+  #fields .choice {
+    flex: 1 1 10rem;
+  }
+  .choice strong {
+    display: block;
+  }
+  #code {
+    white-space: pre-wrap;
+    max-height: 35dvh;
+    tab-size: 2;
+  }
+  #return {
+    justify-self: start;
+  }
+  #guide {
+    background: none;
+    padding: 0;
+  }
+  #minutes {
+    width: 7em;
+    display: inline-block;
+    margin: 0 var(--s1);
+  }
+  dialog:has(#code, #guide) {
+    width: min(60rem, 96vw);
+  }
+  #failure:not(:empty) {
+    max-height: 18dvh;
+    overflow: auto;
+  }
   #summary {
     flex: 1 1 11rem;
   }
@@ -339,6 +395,7 @@
   <h1>Activity Factory</h1>
   <span id="mode"></span>
   <div class="pi-row end" id="controls">
+    <button hidden id="sources">Sources</button>
     <button hidden id="team">Team</button>
     <button hidden id="setup" class="pi-primary">Set up team</button>
     <button hidden id="add">Add entry</button>
@@ -363,13 +420,13 @@
 <footer class="pi-row meta">
   <span id="summary">Reading local status…</span>
   <div class="pi-row">
-    <button id="check" title="Check GitHub notifications" hidden>Check now</button>
+    <button id="check" title="Check enabled sources outside their usual schedule" hidden>Check now</button>
     <button id="refresh" title="Reload the local inbox">Refresh</button>
   </div>
 </footer>
 <dialog aria-labelledby="heading">
   <form class="pi-stack">
-    <h2 id="heading"></h2>
+    <h2 id="heading" tabindex="-1"></h2>
     <div class="pi-stack" id="fields"></div>
     <div class="error" id="failure" role="alert"></div>
     <div class="pi-row">
@@ -398,14 +455,16 @@
   }
 </script>
 <script type="apple-pi-worker" startup manual file="activity-factory-data/change">
-  // Local entries and handoffs never wait for the next provider check.
+  // Local entries and handoffs never wait for a scheduled check.
   const { values } = await applePi.app.settings();
   const pulse = await applePi.run("node activity-factory/setup.mjs collect", [], {
     poll: event.type === "schedule" || event.type === "manual",
+    manual: event.type === "manual",
+    id: event.data?.id,
     batchSize: values.batchSize,
   });
   if (pulse.changed || event.type !== "schedule") {
-    await applePi.app.state.set("pulse", { at: event.id, issue: pulse.issue, success: pulse.success });
+    await applePi.app.state.set("pulse", { at: event.id, issue: pulse.issue ?? null });
   }
   if (pulse.failed) throw Error(pulse.issue);
 </script>
@@ -414,7 +473,7 @@
   const sample = [
     {
       seq: 5,
-      source: "github",
+      source: "collector:release-notes",
       kind: "review requested",
       title: "Switch checkout to the new tax service",
       at: "09:42",
@@ -435,8 +494,8 @@
     },
     {
       seq: 3,
-      source: "github",
-      kind: "subscribed",
+      source: "collector:release-notes",
+      kind: "maintenance",
       title: "Refresh the sandbox seed data",
       at: "09:31",
       review: "pass",
@@ -444,8 +503,8 @@
     },
     {
       seq: 2,
-      source: "github",
-      kind: "mention",
+      source: "collector:release-notes",
+      kind: "milestone",
       title: "Confirm the API freeze date",
       at: "09:18",
       review: "ask",
@@ -474,12 +533,13 @@
   const demo = () => desk.state === "new";
   const active = () => desk.state === "active";
   const needs = (item) => item.question && !item.answer;
-  const source = (item) => (item.source === "github" ? "GitHub" : "Local");
+  const source = (item) => (item.source === "local" ? "Local" : item.source.replace(/^collector:/, ""));
   const time = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const date = (at) => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   function label(item) {
     if (item.answer) return demo() ? "Noted" : item.answer === "answered" ? "Answered" : "Cancelled";
     if (item.question) return "Question";
+    if (item.outcome) return "Resolved";
     if (item.review === "pass") return "Passed";
     if (item.receipt) return "With Coordinator";
     return item.review ? "Awaiting delivery" : "Unreviewed";
@@ -505,6 +565,30 @@
     const title = document.createElement("h2");
     title.textContent = item.title;
     target.append(meta, title);
+    if (item.detail || item.url || (item.source.startsWith("collector:") && item.event)) {
+      const evidence = document.createElement("div");
+      evidence.className = "pi-stack evidence";
+      if (item.detail) {
+        const text = document.createElement("p");
+        text.textContent = item.detail;
+        evidence.append(text);
+      }
+      if (item.url) {
+        const url = document.createElement("input");
+        url.readOnly = true;
+        url.setAttribute("aria-label", "Source URL · select to copy");
+        url.value = item.url;
+        url.onclick = () => url.select();
+        evidence.append(url);
+      }
+      if (item.event && item.source.startsWith("collector:")) {
+        const info = document.createElement("details");
+        info.innerHTML = "<summary>Source record</summary><code></code>";
+        info.lastChild.textContent = `Event ${item.event} · Revision ${item.revision}`;
+        evidence.append(info);
+      }
+      target.append(evidence);
+    }
     function step(role, status, note, style = "") {
       const block = document.createElement("section");
       block.className = "step " + style;
@@ -524,6 +608,10 @@
     if (item.receipt)
       triage.append(button("Handoff · message:" + item.receipt, () => applePi.open("message:" + item.receipt), "link"));
     if (!item.review || item.review === "pass") return;
+    if (item.outcome) {
+      step("Coordinator", "Resolved", item.outcome);
+      return;
+    }
     const coord = step(
       "Coordinator",
       item.answer && !demo()
@@ -553,7 +641,7 @@
     }
     if (active() && !item.answer)
       actions.append(
-        button("Draft to Coordinator", () => {
+        button("Draft to current Coordinator", () => {
           if (!active()) return;
           applePi.draft(`Let’s discuss Activity #${item.seq}. What should I consider before deciding?`, {
             to: [desk.coordinator],
@@ -643,7 +731,7 @@
   let prefs,
     worker,
     workerError,
-    checking = false;
+    checking = null;
   function workerHint() {
     if (workerError) return workerError;
     if (!worker) return "Choose Background worker → Enable worker in App settings.";
@@ -653,31 +741,49 @@
   function schedule() {
     if (!prefs?.schedule) return "Schedule unavailable";
     const { weekdays, weekends } = prefs.schedule;
-    if (!weekdays && !weekends) return "Automatic GitHub checks off";
+    if (!weekdays && !weekends) return "Automatic checks off";
     return `${prefs.scheduleLabel} · ${prefs.timeZone}`;
   }
-  function lastRead() {
-    return desk.success ? "Last successful GitHub check: " + date(desk.success) : "No successful GitHub check yet";
+  function sourceCount() {
+    const count = desk.collectors.filter((c) => c.approved).length;
+    return count ? `${count} approved ${count === 1 ? "source" : "sources"}` : "Local entries only";
   }
-  // GitHub supplies the earliest allowed retry, not the next scheduled run.
+  // A retry time is a lower bound, not a promise about the shared schedule.
   let cooldown;
   function checkButton() {
     clearTimeout(cooldown);
-    const check = $("#check");
-    check.hidden = !active() || !desk.account;
-    if (check.hidden) return;
-    const wait = desk.retry - Date.now();
-    check.disabled = !!workerHint() || checking || busy || wait > 0;
-    check.textContent = checking
-      ? "Checking…"
-      : wait > 0
-        ? `Check after ${new Date(desk.retry).toLocaleTimeString()}`
-        : "Check now";
-    if (wait > 0) cooldown = setTimeout(checkButton, Math.min(wait, 2147483647));
+    const enabled = desk.collectors.filter((c) => c.approved);
+    const now = Date.now();
+    const retry = Math.min(...enabled.map((c) => c.retry || 0));
+    const label = (button, until, id) => {
+      button.disabled = !!workerHint() || !!checking || busy || until > now;
+      button.textContent =
+        checking && (!id || checking === id || checking === true)
+          ? "Checking…"
+          : until > now
+            ? `Check after ${new Date(until).toLocaleString()}`
+            : "Check now";
+    };
+    $("#check").hidden = !active() || !enabled.length;
+    if ($("#check").hidden) return;
+    label($("#check"), retry);
+    for (const c of enabled) {
+      const b = dialog.open && $("#check-" + c.id);
+      if (b) {
+        label(b, c.retry, c.id);
+        b.setAttribute("aria-label", b.textContent + " · " + c.id);
+      }
+    }
+    const next = Math.min(...enabled.map((c) => c.retry).filter((t) => t > now));
+    if (isFinite(next)) cooldown = setTimeout(checkButton, Math.min(next - now, 2147483647));
   }
   function controls() {
     if (!desk) return;
     const hint = workerHint();
+    $("#sources").hidden = false;
+    const attention = desk.collectors.some((c) => c.enabled && (!c.approved || c.issue));
+    $("#sources").classList.toggle("need", attention);
+    $("#sources").setAttribute("aria-label", attention ? "Sources · Needs attention" : "Sources");
     $("#team").hidden = demo();
     $("#setup").hidden = !demo() && desk.state !== "paused";
     $("#setup").textContent = demo() ? "Set up team" : "Start again";
@@ -689,22 +795,23 @@
     $("#banner").textContent = [
       desk.state !== "paused" && desk.issue,
       issue,
-      !desk.issue && desk.state === "interrupted" && "Pause both agents before restarting.",
+      !desk.issue && desk.state === "interrupted" && "Pause the team before restarting.",
     ]
       .filter(Boolean)
       .join(" ");
     $("#summary").textContent = demo()
-      ? "Sample inbox · No agents or GitHub reads"
-      : `${desk.total} recorded · ${desk.wakes} ${desk.wakes === 1 ? "batch" : "batches"} · ${desk.account ? lastRead() : "Local entries only"}`;
+      ? "Sample inbox · No team or checks running"
+      : `${desk.total} recorded · ${desk.wakes} ${desk.wakes === 1 ? "batch" : "batches"} · ${sourceCount()}`;
     if (!dialog.open) return;
-    if ($("textarea") && active()) {
+    if ($("#hint") && active()) {
       $("#commit").disabled = busy || !!hint;
       $("#hint").textContent = hint || "Saved in the shared inbox and model transcripts.";
     }
-    if (!$("#settings")) return;
-    $("#worker").textContent = hint;
-    $("#plan").textContent = schedule();
-    if ($("#github")) $("#commit").disabled = busy || !!hint;
+    if ($("#settings")) {
+      $("#worker").textContent = hint;
+      $("#plan").textContent = schedule();
+    }
+    if ($("#roles")) $("#commit").disabled = busy || !!hint;
   }
   function draw(data, repaint = true) {
     const changed = !desk || demo() !== (data.state === "new");
@@ -737,13 +844,18 @@
     $("#commit").onclick = () => {
       if (!busy && action && $("form").reportValidity()) action();
     };
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
+    ($("textarea") || $("#heading")).focus();
     dialog.scrollTop = 0;
   }
   $("form").onsubmit = (e) => e.preventDefault();
   $("#cancel").onclick = () => dialog.close();
   dialog.oncancel = (e) => {
     if (busy) e.preventDefault();
+    else if ($("#return")) {
+      e.preventDefault();
+      $("#return").click();
+    }
   };
   const settings = `<div class="pi-row"><span id="worker" role="status"></span><button type="button" id="settings" class="link">App settings</button></div>`;
   function connectSettings() {
@@ -751,58 +863,274 @@
     controls();
     inspect();
   }
+  const roles = { triage: "Triage", coordinator: "Coordinator" };
+  const ownership = (agent) => (agent.managed ? "Managed" : "Connected");
+  const pausePolicy = `<p><strong>Pause</strong> stops new checks and managed agents. Connected agents get assignments per batch and keep working independently when you pause.</p>`;
   function team() {
     form(
       "Team",
-      `<div id="roles" class="pi-row"></div>
-       <p>Open an agent to see its record and model costs. Pause stops both agents. Starting again retries unfinished reviews.</p>
-       <section class="pi-stack"><h3 id="scope"></h3><p id="poll"></p><p id="plan"></p>${settings}</section>
-       <p>Pause before removing the app. Agents, transcripts, decisions and <code>shared/activity-factory-data</code> remain in the workspace.</p>`,
+      `<div id="members" class="pi-stack"></div>
+       <p>Open an agent to see its record and model costs.</p>${pausePolicy}
+       <section class="pi-stack compact"><h3 id="scope"></h3><p id="plan"></p>${settings}</section>
+       <p>Pause before removing the app. Agents, transcripts, decisions, collectors and the shared inbox remain in the workspace.</p>`,
     );
-    for (const name of [desk.triage, desk.coordinator])
-      if (name) $("#roles").append(button(name, () => applePi.open("agent:" + name), "link"));
-    $("#scope").textContent = desk.account ? "GitHub @" + desk.account + " and local entries" : "Local entries only";
-    $("#poll").hidden = $("#plan").hidden = !desk.account;
-    $("#poll").textContent =
-      lastRead() +
-      (active() && desk.retry > Date.now()
-        ? `. Next check allowed after ${new Date(desk.retry).toLocaleString()}.`
-        : "");
+    for (const [role, label] of Object.entries(roles)) {
+      const agent = desk.bindings[role];
+      const row = document.createElement("div");
+      row.className = "pi-row";
+      row.innerHTML = '<strong></strong><span class="meta"></span>';
+      row.firstChild.textContent = label;
+      row.lastChild.textContent = agent ? ownership(agent) : "Not assigned";
+      if (agent) row.append(button(agent.name, () => applePi.open("agent:" + agent.id), "link end"));
+      $("#members").append(row);
+    }
+    $("#scope").textContent = sourceCount();
     connectSettings();
   }
   function setup() {
+    const choices = { ...desk.bindings };
     form(
-      demo() ? "Start a team" : "Restart this team",
-      `<p><strong>Triage</strong> reviews incoming entries. <strong>Coordinator</strong> brings questions to Apple Pi Decisions. Local entries and handoffs go straight to the team, even outside work hours.</p>
-       ${demo() ? "" : "<p>Unfinished reviews resume, including earlier GitHub entries.</p>"}
-       <section class="pi-stack">
-         <label><input type="checkbox" id="github" aria-controls="scope">Read GitHub notifications</label>
-         <div id="scope" class="pi-stack" hidden>
-           <label>GitHub login<input id="login" disabled pattern="[a-zA-Z0-9][a-zA-Z0-9_\\x2d]{0,38}" autocomplete="off" placeholder="Username, not a token"></label>
-           <p>The host’s <code>gh</code> reads new notifications, read or unread, including private repository names, titles, reasons, IDs and times. This inbox keeps one login.</p>
-           <p id="plan"></p>
-         </div>
-         ${settings}
-       </section>
-       <p><strong>Start team</strong> authorizes paid model use until you choose <strong>Pause</strong>, even with this page closed. No spending cap.</p>
-       <p>Entries go to model providers and stay in shared records and transcripts.</p>`,
+      demo() ? "Set up team" : "Restart team",
+      `<div id="roles" class="pi-stack"></div>${pausePolicy}
+       ${demo() ? "" : `<p>Unfinished reviews resume. Existing decisions stay with the original requester.</p>`}
+      ${desk.unfinished ? '<p class="warn">Unfinished handoffs will go to the selected Coordinator.</p>' : ""}
+       <section class="pi-stack compact"><h3 id="scope"></h3><p id="plan"></p>
+        <p>Local entries and handoffs go straight to the team, even outside scheduled hours.</p>${settings}</section>
+       <p><strong>Start team</strong> authorizes paid model calls until you pause, even with this page closed. No spending cap. Entries go to model providers and stay in shared records and transcripts.</p>`,
       "Start team",
-      () => run({ action: "start", consent: true, account: $("#github").checked ? $("#login").value.trim() : null }),
+      () =>
+        run({
+          action: "start",
+          consent: true,
+          roles: { triage: choices.triage?.id ?? null, coordinator: choices.coordinator?.id ?? null },
+        }),
     );
-    if (desk.login) {
-      $("#login").value = desk.login;
-      $("#login").readOnly = true;
+    for (const [role, label] of Object.entries(roles)) {
+      const row = document.createElement("div");
+      row.className = "pi-stack compact";
+      row.innerHTML =
+        '<div class="pi-row"><h3></h3><span class="meta"></span></div><div class="pi-row"><div class="choice"><strong></strong><span class="meta"></span></div></div>';
+      row.querySelector("h3").textContent = label;
+      row.querySelector("span").textContent =
+        role === "triage"
+          ? "Reviews entries and flags what needs attention."
+          : "Resolves handoffs or asks you in Decisions.";
+      const primary = button("", async () => {
+        try {
+          const selected = choices[role]?.id;
+          const agent = await applePi.pickAgent({ label: `Choose ${label}`, ...(selected ? { selected } : {}) });
+          if (!agent || !row.isConnected || !dialog.open) return;
+          choose(agent.id === desk.bindings[role]?.id ? desk.bindings[role] : agent);
+        } catch (e) {
+          $("#failure").textContent = e.message;
+        }
+      });
+      const create = button("Use new", () => {
+        choose(null);
+        primary.focus();
+      });
+      const restore = button(
+        "Restore",
+        () => {
+          choose(desk.bindings[role]);
+          primary.focus();
+        },
+        "link",
+      );
+      function choose(agent) {
+        if (agent && choices[role === "triage" ? "coordinator" : "triage"]?.id === agent.id) {
+          $("#failure").textContent = "Choose different agents for Triage and Coordinator.";
+          $("#failure").scrollIntoView({ block: "nearest" });
+          return;
+        }
+        choices[role] = agent;
+        row.querySelector("strong").textContent = agent?.name ?? "Create a new agent";
+        row.querySelector(".choice span").textContent = agent ? ownership(agent) : "Managed by Activity Factory";
+        primary.textContent = agent ? "Change…" : "Choose existing…";
+        primary.setAttribute("aria-label", primary.textContent + " for " + label);
+        create.setAttribute("aria-label", "Use new agent for " + label);
+        restore.setAttribute("aria-label", "Restore previous " + label);
+        create.hidden = !agent;
+        restore.hidden = !desk.bindings[role] || desk.bindings[role].id === agent?.id;
+        $("#failure").textContent = "";
+      }
+      row.lastChild.append(restore, create, primary);
+      choose(choices[role]);
+      $("#roles").append(row);
     }
-    $("#github").onchange = () => {
-      $("#login").disabled = $("#scope").hidden = !$("#github").checked;
-      $("#login").required = $("#github").checked;
-    };
+    const enabled = desk.collectors.filter((c) => c.approved);
+    $("#scope").textContent = enabled.length
+      ? "Approved sources: " + enabled.map((c) => c.id).join(", ")
+      : "Local entries only";
+    $("#plan").hidden = !enabled.length;
     connectSettings();
+  }
+
+  // The directory can change without a worker pulse, including before setup.
+  $("#sources").onclick = () => {
+    form("Sources", '<p id="catalog">Reading workspace collectors…</p>');
+    refreshSources();
+  };
+  async function refreshSources() {
+    const catalog = $("#catalog");
+    if ($("#scan")) $("#scan").textContent = "Reading…";
+    const snapshot = desk;
+    try {
+      const data = await command({ action: "status", before: pages.at(-1), questions });
+      if (!dialog.open || !catalog.isConnected || busy || desk !== snapshot) return;
+      if (!Array.isArray(data?.collectors)) throw Error("No source list returned. Check the installation.");
+      const focus = document.activeElement;
+      const scroll = dialog.scrollTop;
+      pending = null;
+      $("#refresh").textContent = "Refresh";
+      const repaint = demo() !== (data.state === "new") || JSON.stringify(desk.items) !== JSON.stringify(data.items);
+      draw(data, repaint);
+      sources();
+      if (focus.id && document.getElementById(focus.id)?.closest("dialog")) document.getElementById(focus.id).focus();
+      dialog.scrollTop = scroll;
+    } catch (e) {
+      if (!dialog.open || !catalog.isConnected) return;
+      if ($("#scan")) $("#scan").textContent = "Rescan";
+      catalog.replaceChildren(button("Retry", refreshSources));
+      $("#failure").textContent = e.message;
+    }
+  }
+  function sources(returnId) {
+    form(
+      "Sources",
+      `<p>Each source is a collector script in this workspace. Review its code before allowing it to run on this host.</p>
+      <div class="pi-row"><button type="button" id="request">Ask an agent to add a source…</button><button type="button" id="docs" class="link">Collector guide</button></div>
+      <div class="pi-stack compact"><div class="pi-row"><code class="choice" id="directory"></code><button id="scan" type="button">Rescan</button></div></div>
+      <div class="pi-stack" id="catalog"></div>
+      <section class="pi-stack compact"><h3>Shared schedule</h3><p id="plan"></p><p id="timing"></p>${settings}</section>`,
+    );
+    $("#directory").textContent = desk.collectorDir;
+    $("#docs").onclick = guide;
+    $("#request").onclick = requestSource;
+    $("#scan").onclick = refreshSources;
+    $("#timing").textContent =
+      (active() ? "" : "Checks wait until the team is active. ") +
+      "Check now skips the minimum interval but respects retry delays. Disabling stops new checks, not a read already in progress.";
+    if (!desk.collectors.length)
+      $("#catalog").innerHTML =
+        "<div><h3>No collectors yet</h3><p>Add a script here, then rescan. Local entries work without a collector.</p></div>";
+    for (const c of desk.collectors) {
+      const row = document.createElement("div");
+      row.className = "pi-stack compact";
+      row.innerHTML =
+        '<div class="pi-row"><h3></h3><span class="meta"></span><span class="meta end"></span></div><p class="meta"></p><p class="warn"></p><div class="pi-row"></div>';
+      row.querySelector("h3").textContent = c.id;
+      const state = row.querySelector("span");
+      state.textContent = c.approved ? "Enabled" : !c.enabled ? "Off" : c.revision ? "Review changes" : "Unavailable";
+      if (c.enabled && !c.approved) state.className = "warn";
+      row.querySelector(".end").textContent = `${c.minutes} min minimum`;
+      row.querySelector("p").textContent = [
+        c.success ? `Last success ${date(c.success)}` : "No successful check yet",
+        c.attempt && (!c.success || Date.parse(c.attempt) > Date.parse(c.success)) && `Last attempt ${date(c.attempt)}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const issue = row.querySelector("p.warn");
+      issue.hidden = !c.issue;
+      issue.textContent = c.issue;
+      function add(id, text, onclick) {
+        const b = button(text, onclick);
+        b.id = id + "-" + c.id;
+        b.setAttribute("aria-label", text + " · " + c.id);
+        row.lastChild.append(b);
+      }
+      if (active() && c.approved) add("check", "Check now", () => check(c.id));
+      if (c.revision) add("review", c.approved ? "Code & interval" : "Review to enable…", () => review(c));
+      if (c.enabled) add("off", "Disable", () => configure(c, false, c.minutes));
+      $("#catalog").append(row);
+    }
+    connectSettings();
+    if (returnId) queueMicrotask(() => (document.getElementById("review-" + returnId) || $("#scan"))?.focus());
+  }
+  function backToSources(id) {
+    const origin = $("#guide") ? "#docs" : "#request";
+    const back = button(
+      "← Sources",
+      () => {
+        sources(id);
+        if (!id) $(origin).focus();
+      },
+      "link",
+    );
+    back.id = "return";
+    $("#fields").prepend(back);
+    return back;
+  }
+  function requestSource() {
+    form(
+      "Ask for a source",
+      `<label>What should arrive in this inbox?<textarea required maxlength="1500" rows="4" placeholder="Describe where to read activity and which events matter. Leave out secrets."></textarea></label>
+    <p>The draft includes the collector guide and workspace directory. You choose the recipient and send it from the composer. Review the new code here before enabling it.</p>`,
+      "Choose agent…",
+      async () => {
+        const prompt = $("textarea").value.trim();
+        if (!prompt) return $("textarea").focus();
+        try {
+          const agent = await applePi.pickAgent({ label: "Choose a coding agent" });
+          if (!agent) return;
+          applePi.draft(
+            `Please build a workspace collector for Activity Factory. ${prompt}\n\nFollow ${desk.guide}. Create a new <id>.mjs in ${desk.collectorDir}. Do not edit the app, enable the collector or access accounts. Test with synthetic data and explain the access and data it needs before I review the code.`,
+            { to: [agent.name] },
+          );
+          dialog.close();
+        } catch (e) {
+          $("#failure").textContent = e.message;
+        }
+      },
+    );
+    backToSources();
+  }
+  async function guide() {
+    form("Collector guide", '<pre id="guide">Reading guide…</pre>');
+    const back = backToSources();
+    try {
+      const { text } = await command({ action: "guide" });
+      if (back.isConnected) $("#guide").textContent = text || "Collector guide missing. Check the installation.";
+    } catch (e) {
+      if (back.isConnected) $("#guide").textContent = e.message;
+    }
+  }
+  function configure({ id, revision }, enabled, minutes) {
+    return run({ action: "configure", id, revision, enabled, minutes });
+  }
+  async function review(c) {
+    form(
+      c.id + ".mjs",
+      `<p id="digest" class="meta"></p><pre id="code" tabindex="0">Reading code…</pre>
+      <label>Minimum interval <input type="number" id="minutes" required min="1" max="1440" step="1"> minutes</label>
+      <p>Automatic checks use the shared schedule and wait at least this long between reads.</p>
+      <p><strong>This is executable host code.</strong> It can read files, run commands and use the network as your user. Approval covers this file version, not changes in its dependencies. Entries are shared with agents and model providers.</p>
+      ${c.approved ? "" : '<label><input required type="checkbox" id="trust">I trust this code to run while the team is active, even with the app closed.</label>'}`,
+      c.approved ? "Save interval" : "Approve & enable",
+      () => configure(c, true, $("#minutes").valueAsNumber),
+    );
+    const back = backToSources(c.id);
+    $("#digest").textContent = "SHA-256 · " + c.revision;
+    $("#minutes").value = c.minutes;
+    $("#commit").disabled = true;
+    try {
+      const { text } = await command({ action: "inspect", id: c.id, revision: c.revision });
+      if (!back.isConnected) return;
+      if (typeof text !== "string") throw Error("No code returned.");
+      // Reveal direction overrides and invisible formatting instead of displaying misleading source.
+      $("#code").textContent = text.replace(
+        /[\p{Cf}\u2028\u2029]/gu,
+        (c) => `⟨U+${c.codePointAt(0).toString(16).toUpperCase()}⟩`,
+      );
+      $("#commit").disabled = false;
+    } catch (e) {
+      if (back.isConnected) $("#code").textContent = e.message + " Return to Sources and rescan.";
+    }
   }
   function write(item) {
     form(
       item ? "Record a note" : "Add a local entry",
-      `<p id="prompt"></p><label>${item ? "Your note" : "Entry"}<textarea required rows="4" maxlength="${item ? 500 : 300}" autofocus></textarea></label><p id="hint"></p>`,
+      `<p id="prompt"></p><label>${item ? "Your note" : "Entry"}<textarea required rows="4" maxlength="${item ? 500 : 300}"></textarea></label><p id="hint"></p>`,
       item ? "Save note" : "Add for review",
       () => {
         const text = $("textarea").value.trim();
@@ -844,18 +1172,20 @@
     $("#commit").disabled = $("#cancel").disabled = true;
     try {
       const status = input.action === "status";
-      if (input.action !== "pause") {
+      if (["status", "add", "start"].includes(input.action)) {
         const revision = prefs?.revision;
         await inspect();
         if (!status && workerHint()) throw Error(workerHint());
-        if (input.account && revision !== prefs.revision)
+        if (input.action === "start" && desk.collectors.some((c) => c.approved) && revision !== prefs.revision)
           throw Error("Schedule changed. Review the new schedule first.");
       }
       const data = await command(
         status ? { ...input, before: next.at(-1), questions: filter } : { ...input, version: desk.version },
       );
-      if (!Array.isArray(data?.items)) throw Error("No Activity ledger returned. Check the installation.");
-      if (dialog.open) dialog.close();
+      if (!Array.isArray(data?.items) || !Array.isArray(data.collectors))
+        throw Error("No Activity ledger returned. Check the installation.");
+      const stay = input.action === "configure";
+      if (dialog.open && !stay) dialog.close();
       if (!status || next !== pages) {
         pages = status ? next : [];
         selected = null;
@@ -865,10 +1195,12 @@
       }
       pending = null;
       draw(data);
+      if (stay) sources(input.id);
     } catch (error) {
       if (!desk) $("#summary").textContent = "Local status unavailable";
       else $("#mode").textContent = "Status unverified";
       $(dialog.open ? "#failure" : "#problem").textContent = `${error.message || error}`;
+      if (dialog.open) $("#failure").scrollIntoView({ block: "nearest" });
     } finally {
       busy = false;
       $("#commit").textContent = commit;
@@ -916,12 +1248,14 @@
     controls();
   }
   // A manual check has its own receipt. Waiting for it never blocks Pause.
-  $("#check").onclick = async () => {
-    checking = true;
+  $("#check").onclick = () => check();
+  async function check(sourceId) {
+    if (checking || busy || !active()) return;
+    checking = sourceId ?? true;
     controls();
     $("#problem").textContent = "";
     try {
-      const { id } = await applePi.worker.run();
+      const { id } = await applePi.worker.run(sourceId ? { id: sourceId } : {});
       for (;;) {
         const { worker, runs } = await applePi.worker.status();
         const result = runs?.find((r) => r.id === id);
@@ -933,11 +1267,14 @@
     } catch (error) {
       if (active()) $("#problem").textContent = error.message || String(error);
     } finally {
-      checking = false;
+      checking = null;
       controls();
-      update();
+      if (dialog.open && $("#catalog") && !busy) {
+        await refreshSources();
+        if ($("#catalog") && $("#problem").textContent) $("#failure").textContent = $("#problem").textContent;
+      } else update();
     }
-  };
+  }
   // Coalesce worker pulses during a read or edit. Only an explicit action
   // replaces the ledger while someone is interacting with it.
   let dirty = false,
@@ -964,6 +1301,7 @@
   dialog.onclose = () => {
     release();
     if (dirty) update();
+    if (desk) checkButton();
   };
   async function update() {
     dirty = true;

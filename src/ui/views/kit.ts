@@ -127,6 +127,7 @@ const present=async(message)=>{
 };
 return{...client,app:{...client.app,sidebar,openSettings:()=>void present({type:"apple-pi:open-settings"})},modal,
 menu:(${frameMenu.toString()})(${menuItems.toString()},${navigateMenu.toString()},${showAfterRelease.toString()}),
+pickAgent:(request)=>present({type:"apple-pi:panel",kind:"agent",request}).then(value=>value??null),
 patch:(request)=>present({type:"apple-pi:panel",kind:"patch",request}),view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},
 state:()=>ask({type:"apple-pi:state"}),acts:()=>ask({type:"apple-pi:acts"}),
 onChange:(fn)=>{let busy,again;changed.push(async()=>{if(busy)return void(again=true);busy=true;try{do{again=false;await fn()}while(again)}finally{busy=false}})},

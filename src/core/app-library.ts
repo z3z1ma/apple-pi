@@ -5,11 +5,11 @@ export const catalog = {
     kind: "Inbox · Agents · Worker",
     purpose: "Triage reviews new activity. Coordinator brings you the questions that need a decision.",
     details:
-      "Try the sample, then enable the worker in App settings and start your team. Local entries go straight to Triage. Connect GitHub for scheduled checks. The team uses paid models until you pause it.",
+      "Try the sample, then enable the worker in App settings and start your team. Add local notes or ask an agent to write a collector using COLLECTORS.md. No collectors are bundled. The team uses paid models until you pause it.",
     file: "Activity.html",
-    support: ["setup.mjs", "ledger.mjs", "roles.mjs", "sources.mjs"],
+    support: ["setup.mjs", "ledger.mjs", "roles.mjs", "collectors.mjs", "COLLECTORS.md"],
     example: "Activity inbox and a handoff to the coordinator",
-    stop: "Disable the worker in App settings and stop Triage and Coordinator in the agent list. For an old service install, move activity-factory out of Triage’s services folder. Check Commands for running work before moving shared/activity-factory/.active aside.",
+    stop: "Disable the worker in App settings and stop only Activity-managed agents in the roster. Connected agents keep their other work. For an old service install, move activity-factory out of Triage’s services folder. Check Commands for running work before moving shared/activity-factory/.active aside.",
   },
   "second-opinion": {
     name: "Second opinion",

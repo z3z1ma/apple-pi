@@ -51,9 +51,7 @@ function SharedFiles({ app, file }: { app: LibraryApp; file: string }) {
           {app.id}/{name}
         </code>
       ))}
-      {!!app.support.length && (
-        <p>The page calls these scripts with host access. Review local changes before running.</p>
-      )}
+      {!!app.support.length && <p>Scripts run with host access. Review local changes before running.</p>}
     </details>
   );
 }
@@ -128,7 +126,7 @@ function Confirm({
       <p>
         {stop
           ? `Unregister shared/services/${id}? Saved data stays here.`
-          : "Remove the shared page and its scripts? Saved data and independent agents stay here."}
+          : "Remove the shared page and its supporting files? Saved data and independent agents stay here."}
       </p>
       <button className="btn" onClick={cancel}>
         Cancel

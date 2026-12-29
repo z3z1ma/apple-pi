@@ -118,6 +118,7 @@ import { Score, TimelineView } from "./timeline.tsx";
 import { TrajectoryView, type ChosenEntry } from "./trajectory.tsx";
 import { provideGit } from "./views/git.tsx";
 import { GitNative } from "./views/git-native.tsx";
+import AgentPanel from "./views/agent-panel.tsx";
 import AttachmentPanel from "./views/attachment-panel.tsx";
 import PatchPanel from "./views/patch-panel.tsx";
 import GitPanel from "./views/git-panel.tsx";
@@ -150,7 +151,13 @@ fitViewport();
 applyTheme();
 addEventListener("storage", applyTheme);
 provideGit(GitNative);
-providePanels({ attachment: AttachmentPanel, patch: PatchPanel, git: GitPanel, terminal: TerminalPanel });
+providePanels({
+  agent: AgentPanel,
+  attachment: AttachmentPanel,
+  patch: PatchPanel,
+  git: GitPanel,
+  terminal: TerminalPanel,
+});
 provideLibraries({
   mermaid: () => import("./drawing/mermaid.ts"),
   plot: () => import("./drawing/plot.ts"),

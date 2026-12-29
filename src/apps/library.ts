@@ -37,11 +37,11 @@ export type LibraryApp = {
 };
 const digest = (value: unknown) => revisionOf(Buffer.from(JSON.stringify(value)));
 const asset = (id: Id, name: string) => readFileSync(resourceFile(`apps/${id}/${name}`));
-// A receipt can outlive this release. Only accept plain script names in
-// the app's own directory, even for files the bundle no longer ships.
+// A receipt can outlive this release. Accept only simple script names and
+// the collector guide, even when a release drops a file.
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
-const script = z.string().regex(/^[a-z0-9][a-z0-9-]*\.mjs$/);
-const release = z.strictObject({ generation: z.uuid(), view: hash, support: z.record(script, hash) });
+const supportName = z.string().regex(/^(?:[a-z0-9][a-z0-9-]*\.mjs|COLLECTORS\.md)$/);
+const release = z.strictObject({ generation: z.uuid(), view: hash, support: z.record(supportName, hash) });
 export type Release = z.infer<typeof release>;
 const receipt = release.extend({ next: release.optional() });
 type Receipt = z.infer<typeof receipt>;

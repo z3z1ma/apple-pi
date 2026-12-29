@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
-import type { PatchSelection } from "../../core/page-api.d.ts";
+import type { AgentSelection, PatchSelection } from "../../core/page-api.d.ts";
 import { pane } from "../pane.ts";
 import { Contained } from "./host.tsx";
 import type { PanelKind } from "./panel.ts";
 
-type PanelResult = string | PatchSelection | boolean;
+type PanelResult = string | PatchSelection | AgentSelection | boolean;
 export type PanelProps = {
   stage?: ((file: File) => Promise<void>) | undefined;
   request: unknown;
@@ -52,7 +52,7 @@ export function useFramePanel(scope?: string, capture?: () => PanelProps["stage"
   function show(using: boolean, kind: unknown, request: unknown, reply: PanelProps["close"]) {
     if (
       !using ||
-      (kind !== "git" && kind !== "terminal" && kind !== "patch" && kind !== "attachment") ||
+      (kind !== "git" && kind !== "terminal" && kind !== "patch" && kind !== "attachment" && kind !== "agent") ||
       current.current ||
       !navigator.userActivation.isActive
     )
@@ -62,7 +62,7 @@ export function useFramePanel(scope?: string, capture?: () => PanelProps["stage"
       if (current.current?.close !== close) return;
       current.current = null;
       setPanel(null);
-      if (kind === "patch" || kind === "attachment") restoreAppFrame(trigger);
+      if (kind === "patch" || kind === "attachment" || kind === "agent") restoreAppFrame(trigger);
       reply(result);
     }
     current.current = { request, close };

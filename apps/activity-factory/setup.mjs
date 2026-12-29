@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { github, validAccount } from "./sources.mjs";
+import { configure, inspect, list, poll } from "./collectors.mjs";
 import { brief } from "./roles.mjs";
 import {
   active,
@@ -24,6 +24,7 @@ import {
   open,
   Refusal,
   regular,
+  reassign,
   review,
   route,
   save,
@@ -34,6 +35,8 @@ import {
 
 process.umask(0o077);
 const caller = process.env.APPLE_PI_TRAJECTORY;
+const guide = join(import.meta.dirname, "COLLECTORS.md");
+const collectorDir = join(home, "collectors");
 const roles = ["coordinator", "triage"];
 const write = (path, value, mode = 0o600) => writeFileSync(path, value, { mode, flag: "wx", flush: true });
 function pi(tool, input) {
@@ -53,6 +56,28 @@ function name(c, role) {
   const suffix = c.names[role];
   check(typeof suffix === "string" && /^[0-9a-f]{8}$/.test(suffix));
   return `${role === "triage" ? "Triage" : "Coordinator"}-${suffix}`;
+}
+function connected(id, other) {
+  check(uuid(id), "Choose an agent in this workspace.");
+  const { rows } = pi("introspect", {
+    query: `WITH RECURSIVE ancestors(id) AS (SELECT ? UNION ALL SELECT started_by FROM trajectories JOIN ancestors a ON trajectories.id=a.id WHERE started_by IS NOT NULL)
+    SELECT name FROM trajectories WHERE id=? AND NOT held AND retired_at IS NULL
+      AND id NOT IN (SELECT trajectory_id FROM supervisors)
+      AND NOT EXISTS (SELECT 1 FROM ancestors WHERE id=?)`,
+    params: [id, id, other],
+  });
+  const label = rows[0]?.[0];
+  check(
+    label && !/^Side-[0-9a-f-]{36}$/i.test(label),
+    "Choose an available local agent, not a stopped agent, Supervisor or a descendant of the managed teammate.",
+  );
+  return label;
+}
+function binding(c, role) {
+  const id = c?.[role];
+  if (!id) return null;
+  const label = c.connected?.[role];
+  return { id, name: label ?? name(c, role), managed: !label };
 }
 function verified(c, role, resume = false) {
   const id = c[role];
@@ -86,7 +111,7 @@ function pause(db) {
     save(db, current);
     return current;
   });
-  const names = roles.filter((role) => c[role] && verified(c, role)).map((role) => c[role]);
+  const names = roles.filter((role) => binding(c, role)?.managed && verified(c, role)).map((role) => c[role]);
   if (names.length) pi("agent_control", { action: "stop", names });
   const lock = bytes(marker);
   check(lock === null || lock === approval(c), "Unexpected .active file. Verify the team and installation.");
@@ -96,11 +121,12 @@ function pause(db) {
 }
 function team(db, c) {
   for (const role of roles) {
+    if (c.connected[role]) continue;
     if (!c[role]) {
       // Idle until explicitly mailed: even a lost spawn reply cannot leave a
       // paid worker behind. Never adopt an agent by a reusable name.
       // A retry gets a fresh name if an earlier spawn was interrupted.
-      c.names[role] = c.names[role] ? randomUUID().slice(0, 8) : c.team.slice(0, 8);
+      c.names[role] = randomUUID().slice(0, 8);
       save(db, c);
       const agent = pi("spawn", { name: name(c, role), cwd: home, message: "" });
       check(uuid(agent.id));
@@ -117,19 +143,54 @@ function team(db, c) {
       );
   }
   for (const role of roles) {
-    const result = pi("send", { to: [c[role]], message: brief(role), wake: false });
+    if (c.connected[role]) continue;
+    const result = pi("send", {
+      to: [c[role]],
+      message: `Activity Factory: ready for ${role} batches. Wait for an assignment.`,
+      wake: false,
+    });
     check(result.status === "accepted");
   }
 }
-function start(db, old, { account }) {
+function configuration(old, selected) {
+  const c = {
+    team: old?.team ?? randomUUID(),
+    names: { ...old?.names },
+    connected: {},
+    version: randomUUID(),
+    state: "interrupted",
+    grant: randomUUID(),
+    start: iso(),
+    wakes: 0,
+  };
+  for (const role of roles) {
+    const id = selected?.[role];
+    check(id === null || uuid(id), "Choose both roles.");
+    c[role] = id;
+    if (id !== old?.[role]) delete c.names[role];
+  }
+  check(!c.triage || c.triage !== c.coordinator, "Choose a different agent for each role.");
+  verifyChoices(c);
+  return c;
+}
+function verifyChoices(c) {
+  for (const role of roles) {
+    if (!c[role]) continue;
+    if (c.names[role]) verified(c, role, true);
+    else {
+      const other = role === "triage" ? "coordinator" : "triage";
+      c.connected[role] = connected(c[role], c.names[other] ? c[other] : null);
+    }
+  }
+}
+function start(db, old, { roles: selected }) {
   check(!old || old.state === "paused", "Pause the team first.");
-  check(
-    account === null || (validAccount(account) && (!old?.login || old.login === account)),
-    "Check the GitHub login. An inbox cannot change accounts.",
-  );
-  const c = configuration(old ?? { team: randomUUID(), names: {}, coordinator: null, triage: null }, account);
+  const c = configuration(old, selected);
   check(!stat(marker), "Active setup or removal. Refresh and check the installation.");
-  save(db, c);
+  atomic(db, () => {
+    if (old?.coordinator && old.coordinator !== c.coordinator) reassign(db);
+    save(db, c);
+  });
   write(marker, approval(c));
   check(
     regular(import.meta.filename) && regular(join(home, "apps", "Activity.html")),
@@ -141,69 +202,58 @@ function start(db, old, { account }) {
   c.state = "active";
   save(db, c);
   if (recovery)
-    pi("send", { to: [c.coordinator], wake: true, message: "Activity recovery: check unfinished handoffs." });
+    deliver(c, "coordinator", { to: [c.coordinator], wake: true, message: brief("coordinator", "recovery") });
 }
-function configuration({ team, names, coordinator, triage, login }, account) {
-  const start = iso();
+function version(db, c) {
+  if (c) return c.version;
+  const revision =
+    db?.prepare("SELECT 1 FROM sqlite_schema WHERE name='preferences'").get() &&
+    db.prepare("SELECT version FROM preferences").get()?.version;
+  return `new:${stat(import.meta.filename).ino}:${revision ?? ""}`;
+}
+function summary(c, db) {
+  const bindings = { triage: binding(c, "triage"), coordinator: binding(c, "coordinator") };
   return {
-    team,
-    names,
-    coordinator,
-    triage,
-    version: randomUUID(),
-    state: "interrupted",
-    grant: randomUUID(),
-    account,
-    login: login ?? account,
-    start,
-    cursor: start,
-    retry: 0,
-    success: null,
-    issue: null,
-    wakes: 0,
+    guide,
+    collectorDir,
+    collectors: list(db),
+    bindings,
+    triage: bindings.triage?.name ?? null,
+    coordinator: bindings.coordinator?.name ?? null,
+    version: version(db, c),
   };
 }
-
 function report(db, before = Number.MAX_SAFE_INTEGER, questions = false) {
   const c = load(db);
+  const base = summary(c, db);
   if (!c) {
     check(!stat(marker), "Unmatched .active file. Check the installation.");
-    return {
-      version: `new:${stat(import.meta.filename).ino}`,
-      state: "new",
-      triage: null,
-      coordinator: null,
-      account: null,
-      login: null,
-      success: null,
-      issue: null,
-      wakes: 0,
-      items: [],
-      total: 0,
-      unanswered: 0,
-    };
+    return { ...base, state: "new", issue: null, wakes: 0, items: [], total: 0, unanswered: 0, unfinished: 0 };
   }
   const mismatch = c.state === "active" && !active(c);
   check(Number.isSafeInteger(before) && before > 0);
   return {
+    ...base,
     state: mismatch ? "interrupted" : c.state,
-    issue: mismatch ? "Pause the team to reset the collector." : c.issue,
-    version: c.version,
-    triage: c.triage && name(c, "triage"),
-    coordinator: c.coordinator && name(c, "coordinator"),
-    account: c.account,
-    login: c.login,
-    success: c.success,
-    retry: c.retry,
+    issue: mismatch ? "Pause the team to reset the collector." : null,
     wakes: c.wakes,
-    ...inbox(db, c, pi, before, questions),
+    ...inbox(db, pi, before, questions),
   };
 }
 function edit(db, input) {
   const c = load(db);
-  check(input.action === "add" && active(c), "Start the team first.");
-  const at = iso();
-  insert(db, "local", { id: randomUUID(), revision: at, title: text(input.title, 300), kind: "note", at });
+  if (input.action === "configure") {
+    configure(db, input);
+    if (!c) {
+      db.exec("CREATE TABLE IF NOT EXISTS preferences(version TEXT NOT NULL) STRICT; DELETE FROM preferences");
+      db.prepare("INSERT INTO preferences VALUES(?)").run(randomUUID());
+      return;
+    }
+  } else {
+    check(input.action === "add" && active(c), "Start the team first.");
+    const at = iso();
+    insert(db, "local", { id: randomUUID(), revision: at, title: text(input.title, 300), kind: "note", at });
+  }
   c.version = randomUUID();
   save(db, c);
 }
@@ -211,10 +261,11 @@ function page(input) {
   const { action } = input;
   if (action === "start")
     check(input.consent === true && !("hours" in input), "Confirm ongoing collection in Activity Factory.");
-  const db = open(action === "start", action !== "status");
+  if (action === "guide") return { text: bytes(guide) };
+  if (action === "inspect") return { text: inspect(input.id, input.revision) };
+  const db = open(action === "start" || action === "configure", action !== "status");
   if (action === "status") return report(db, input.before, input.questions);
-  const version = load(db)?.version ?? `new:${stat(import.meta.filename).ino}`;
-  check(version === input.version, "Activity changed. Refresh before trying again.");
+  check(version(db, load(db)) === input.version, "Activity changed. Refresh before trying again.");
   if (action === "start") start(db, load(db), input);
   else if (action === "pause") pause(db);
   else atomic(db, () => edit(db, input));
@@ -222,40 +273,12 @@ function page(input) {
   return report(db);
 }
 
-// Never hold the ledger lock over provider I/O. A pause, restart or newer
-// cursor wins over an in-flight read. Failures never advance the cursor.
-function storePage(db, current, page) {
-  for (const item of page.items) insert(db, "github", item);
-  const end = Date.parse(page.through);
-  const before = Date.parse(current.cursor);
-  // Re-read two minutes for late updates, except when a dense partial
-  // window would otherwise be repeated forever.
-  const overlap = page.partial && end - before <= 120000 ? 0 : 120000;
-  current.cursor = iso(Math.max(before, end - overlap));
-  current.success = iso();
-  current.retry = Date.now() + (page.pollAfter ?? 0);
-  current.issue = page.partial ? `Catching up through ${page.through}.` : null;
+// Only managed agents may be resumed during setup. Don't write to a stopped
+// connected agent: workspace mail can release a workspace-owned hold.
+function deliver(c, role, input) {
+  if (c.connected?.[role]) connected(c[role], null);
+  return pi("send", input);
 }
-async function poll(db, c) {
-  let page, failure;
-  try {
-    check(c.cursor >= c.start && validAccount(c.account));
-    page = await github({ account: c.account, since: c.cursor });
-  } catch (error) {
-    failure = error;
-  }
-  return atomic(db, () => {
-    const current = load(db);
-    if (!active(current) || current.grant !== c.grant || current.cursor !== c.cursor) return;
-    if (failure) {
-      current.issue = failure.message;
-      current.retry = Date.now() + (failure.retryAfter ?? 0);
-    } else storePage(db, current, page);
-    save(db, current);
-    return { failed: !!failure };
-  });
-}
-
 // Reserve before sending, then retry with the same delivery key if the host
 // drops a reply. Only one outstanding review batch, even after a long gap.
 function dispatch(db, grant, size) {
@@ -267,19 +290,19 @@ function dispatch(db, grant, size) {
     const c = load(db);
     if (!active(c) || c.grant !== grant) return {};
     if (batch) {
-      const result = pi("send", {
+      const result = deliver(c, "triage", {
         to: [c.triage],
         wake: true,
         id: `triage:${batch}`,
-        message: `Activity batch ${batch} ready. Review the local queue.`,
+        message: brief("triage", batch),
       });
       check(result.status === "accepted", "Triage delivery unconfirmed.");
       c.notified = batch;
       c.wakes++;
       save(db, c);
     }
-    const routed = route(db, c, pi);
-    return { changed: !!batch || routed, issue: c.issue, success: c.success };
+    const routed = route(db, c, (input) => deliver(c, "coordinator", input));
+    return { changed: !!batch || routed };
   });
 }
 async function collect(input) {
@@ -287,9 +310,9 @@ async function collect(input) {
   const db = open(false, false);
   const c = load(db);
   if (!active(c)) return {};
-  const read = input.poll && c.account && !(c.retry > Date.now()) ? await poll(db, c) : null;
+  const read = input.poll ? await poll(db, c, input) : null;
   const result = dispatch(db, c.grant, input.batchSize);
-  return { ...result, changed: !!read || result.changed, failed: !!read?.failed };
+  return { changed: !!(read?.changed || result.changed), issue: read?.issue ?? null, failed: !!read?.issue };
 }
 
 function agent(input) {

@@ -486,7 +486,7 @@ const clear = applePi.app.sidebar({
 }, id => showQueue(id), visible => { tabs.hidden = visible })
 ```
 
-Use the schedule for external reads and a file or event trigger for local changes. [Activity Factory](apps/activity-factory/) checks GitHub more often during work hours, but routes local entries and handoffs as soon as they arrive. Its team runs until paused. [GitHub Reviews](apps/github-reviews/) uses the same preferences and clock for an incremental queue. When upgrading either app from a service, stop the old service before refreshing the library.
+Use the schedule for external reads and a file or event trigger for local changes. [Activity Factory](apps/activity-factory/) checks approved workspace collectors more often during work hours, but routes local entries and handoffs as soon as they arrive. Its team runs until paused. [GitHub Reviews](apps/github-reviews/) uses the same preferences and clock for an incremental queue. When upgrading either app from a service, stop the old service before refreshing the library.
 
 ### Go from a commit to a conversation
 
@@ -522,6 +522,8 @@ applePi.render(node, { type: "Terminal", props: { id } })
 ```
 
 Read a snapshot with `await applePi.terminal({ id })`. A write doesn’t wait for a result. Only the same app revision can drive this session through that API, and not while you have control. Closing the page leaves it running. Use `await applePi.terminal({ id, close: true })` or end it in **Terminals**.
+
+To choose an existing agent from a click in an HTML app, use `const agent = await applePi.pickAgent({ label: "Choose a reviewer" })`. It returns `{ id, name }` or `null` on cancellation. Pass `selected: agent.id` to highlight a previous choice. Picking doesn’t create, message or wake anyone. As in [Activity Factory](apps/activity-factory/), save the ID, not the reusable name, and check availability before assigning work.
 
 To attach evidence from an HTML app, use `applePi.attach(ref)` for an existing reference. When the recipient may not have the data, offer a text snapshot from a click:
 
