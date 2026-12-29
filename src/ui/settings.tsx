@@ -22,12 +22,14 @@ import {
 import { Kbd, quickBinding, openKeySheet } from "./keys.tsx";
 import { panelCommand, quickKey } from "./quick-key.ts";
 import {
+  createRef,
+  Fragment,
   memo,
+  useImperativeHandle,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -39,6 +41,7 @@ import {
   useSoundPreferences,
   type SoundId,
 } from "./notification-sounds.ts";
+import { flushSync } from "react-dom";
 import "./settings.css";
 
 const PALETTE = "apple-pi-palette";
@@ -90,7 +93,8 @@ export const toggleTheme = () => setTheme(isDark() ? "light" : "dark");
 function SavedHosts() {
   if (!showSavedHosts) return null;
   return (
-    <section aria-label="Connection">
+    <section id="saved-hosts">
+      <h3>Current host</h3>
       <span className="device-origin">{new URL(shareOrigin()).host}</span>
       <div className="device-actions">
         <button type="button" className="btn" onClick={showSavedHosts}>
@@ -116,86 +120,117 @@ function canManageDevices() {
   );
 }
 
-export function settingsSections() {
+function settingsPages() {
+  const section = <Id extends string>(id: Id, label: string) => ({ id, label });
   return [
-    { id: "settings-appearance", label: "Theme, color palette and conversation background", jump: "Theme" },
-    { id: "spell-language", label: "Spellbook language", jump: "Spells" },
-    { id: "settings-sounds", label: "Notification sounds", jump: "Sounds" },
     {
-      id: "settings-desktop",
-      label: showBackgroundAlerts ? "Background alerts" : "Desktop notifications",
-      jump: "Alerts",
+      title: "Appearance",
+      sections: [section("settings-appearance", "Theme, color palette and conversation background")],
     },
-    ...(quickKey ? [{ id: "settings-shortcut", label: "Global shortcut", jump: "Keys" }] : []),
-    ...(canManageDevices() ? [{ id: "device-settings", label: "Paired devices and QR pairing", jump: "Devices" }] : []),
+    {
+      title: quickKey ? "Spells & keys" : "Spellbook",
+      sections: [
+        section("spell-language", "Spellbook language"),
+        ...(quickKey ? [section("settings-shortcut", "Global shortcut")] : []),
+      ],
+    },
+    {
+      title: "Notifications",
+      sections: [
+        section("settings-sounds", "Notification sounds"),
+        section("settings-desktop", showBackgroundAlerts ? "Background alerts" : "Desktop notifications"),
+      ],
+    },
+    ...(showSavedHosts ? [{ title: "Hosts", sections: [section("saved-hosts", "Saved hosts")] }] : []),
+    ...(canManageDevices()
+      ? [{ title: "Devices", sections: [section("device-settings", "Paired devices and QR pairing")] }]
+      : []),
     ...(localOwner()
       ? [
-          { id: "provider-settings", label: "Model providers", jump: "Providers" },
-          { id: "reference-settings", label: "Workspace references and link patterns", jump: "References" },
-          { id: "mcp-settings", label: "MCP server connections", jump: "Connections" },
+          { title: "Model providers", sections: [section("provider-settings", "Model providers")] },
+          { title: "References", sections: [section("reference-settings", "Workspace references and link patterns")] },
+          { title: "Connections", sections: [section("mcp-settings", "MCP server connections")] },
         ]
       : []),
-  ];
+  ].map((page) => ({ ...page, id: page.sections[0]!.id }));
 }
 
-// Jump within the same scroll surface. Never hide or remount an active provider flow.
-function jumpToSetting(id: string) {
-  const section = document.getElementById(id);
-  const heading = section?.querySelector<HTMLElement>("#settings-theme-label, h3");
-  if (!section || !heading) return;
-  heading.tabIndex = -1;
-  heading.focus({ preventScroll: true });
-  section.scrollIntoView({ block: "start" });
+type Page = ReturnType<typeof settingsPages>[number];
+
+export function settingsSections() {
+  return settingsPages().flatMap(({ title, sections }) => sections.map((section) => ({ ...section, jump: title })));
 }
+
+const opener = createRef<(id?: string) => void>();
 
 export function openSettings(id?: string | MouseEvent) {
-  const dialog = document.querySelector<HTMLDialogElement>("#settings");
-  if (!dialog) return;
-  const destination = settingsSections().find((section) => section.id === id);
-  dialog.showModal();
-  dialog.querySelector(".settings-body")?.scrollTo(0, 0);
-  // Host settings mount only after the dialog's opening toggle.
-  if (destination && !document.getElementById(destination.id)) dialog.dataset.jump = destination.id;
-  else {
-    delete dialog.dataset.jump;
-    if (destination) jumpToSetting(destination.id);
-  }
+  opener.current?.(typeof id === "string" ? id : undefined);
 }
 
-function moveJumpFocus(event: KeyboardEvent<HTMLElement>) {
+function moveTab(event: KeyboardEvent<HTMLElement>) {
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-  const buttons = [...event.currentTarget.querySelectorAll("button")].filter(
-    (button) => button.getClientRects().length,
-  );
+  const buttons = [...event.currentTarget.querySelectorAll("button")];
   const at = buttons.findIndex((button) => button === event.target);
   if (at < 0) return;
-  const next = {
+  const previous = (at + buttons.length - 1) % buttons.length;
+  const next = (at + 1) % buttons.length;
+  const index = {
     Home: 0,
     End: buttons.length - 1,
-    ArrowLeft: (at + buttons.length - 1) % buttons.length,
-    ArrowRight: (at + 1) % buttons.length,
+    ArrowLeft: previous,
+    ArrowUp: previous,
+    ArrowRight: next,
+    ArrowDown: next,
   }[event.key];
-  if (next === undefined) return;
+  if (index === undefined) return;
   event.preventDefault();
   event.stopPropagation();
-  buttons[next]?.focus();
+  buttons[index]?.focus();
+  buttons[index]?.click();
 }
 
-function SettingsNavigation() {
+function SettingsNavigation({
+  pages,
+  active,
+  select,
+}: {
+  pages: Page[];
+  active: string;
+  select: (page: string) => void;
+}) {
   return (
-    <nav className="settings-jump" aria-label="Jump to setting" onKeyDown={moveJumpFocus}>
-      {settingsSections().map(({ id, jump }) => (
-        <button
-          key={id}
-          type="button"
-          className={id === "provider-settings" ? "settings-jump-provider" : undefined}
-          aria-controls={id}
-          onClick={() => jumpToSetting(id)}
-        >
-          {jump}
-        </button>
-      ))}
-    </nav>
+    <>
+      <div
+        className="settings-tabs"
+        role="tablist"
+        aria-label="Settings"
+        aria-orientation="vertical"
+        onKeyDown={moveTab}
+      >
+        {pages.map(({ id, title }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={active === id}
+            tabIndex={active === id ? 0 : -1}
+            aria-controls={`page-${id}`}
+            onClick={() => select(id)}
+          >
+            {title}
+          </button>
+        ))}
+      </div>
+      <div className="settings-picker">
+        <select aria-label="Settings section" value={active} onChange={(event) => select(event.target.value)}>
+          {pages.map(({ id, title }) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </div>
+    </>
   );
 }
 
@@ -270,63 +305,43 @@ function FrameOpacity() {
 
 function PalettePicker({ selected, choose }: { selected: PaletteId; choose: (id: PaletteId) => void }) {
   const [compare, setCompare] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   return (
     <div className="palette-picker">
-      <div className="settings-palette-head">
-        <h3>Color palette</h3>
+      <h3>Color palette</h3>
+      <div className="palette-tools">
         <button
           type="button"
-          className="btn small palette-disclosure"
-          aria-expanded={expanded}
-          aria-controls="palette-options"
-          onClick={() => setExpanded(!expanded)}
+          className="btn small"
+          aria-pressed={compare}
+          title="Preview every palette in both light and dark mode"
+          onClick={() => setCompare(!compare)}
         >
-          {expanded ? "Hide palettes" : "Change palette"}
+          Compare previews
+        </button>
+        <button type="button" className="link" disabled={selected === "apple-pi"} onClick={() => choose("apple-pi")}>
+          Reset palette
         </button>
       </div>
-      <div className="palette-current">
-        <span className="theme-swatches">
-          <PaletteSample id={selected} />
-        </span>
-        {palettes[selected].name}
-      </div>
-      <div id="palette-options">
-        <div className="palette-tools">
-          <button
-            type="button"
-            className="btn small"
-            aria-pressed={compare}
-            title="Preview every palette in both light and dark mode"
-            onClick={() => setCompare(!compare)}
-          >
-            Compare previews
-          </button>
-          <button type="button" className="link" disabled={selected === "apple-pi"} onClick={() => choose("apple-pi")}>
-            Reset palette
-          </button>
-        </div>
-        <div className="theme-gallery" role="radiogroup" aria-label="Color palette">
-          {paletteId.options.map((id) => {
-            const { name } = palettes[id];
-            return (
-              <label key={id} className="theme-choice">
-                <input type="radio" name="palette" value={id} checked={selected === id} onChange={() => choose(id)} />
-                <span className="theme-swatches">
-                  {compare ? (
-                    <>
-                      <PaletteSample id={id} mode="light" />
-                      <PaletteSample id={id} mode="dark" />
-                    </>
-                  ) : (
-                    <PaletteSample id={id} />
-                  )}
-                </span>
-                <span className="theme-name">{name}</span>
-              </label>
-            );
-          })}
-        </div>
+      <div className="theme-gallery" role="radiogroup" aria-label="Color palette">
+        {paletteId.options.map((id) => {
+          const { name } = palettes[id];
+          return (
+            <label key={id} className="theme-choice">
+              <input type="radio" name="palette" value={id} checked={selected === id} onChange={() => choose(id)} />
+              <span className="theme-swatches">
+                {compare ? (
+                  <>
+                    <PaletteSample id={id} mode="light" />
+                    <PaletteSample id={id} mode="dark" />
+                  </>
+                ) : (
+                  <PaletteSample id={id} />
+                )}
+              </span>
+              <span className="theme-name">{name}</span>
+            </label>
+          );
+        })}
       </div>
     </div>
   );
@@ -471,16 +486,45 @@ function SettingsDialog({ references }: { references: ReferenceRules | undefined
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const guard: SignInGuard = useRef(null);
-  useLayoutEffect(() => {
-    const modal = dialog.current;
-    if (!open || !modal?.open || !modal.dataset.jump) return;
-    jumpToSetting(modal.dataset.jump);
-    delete modal.dataset.jump;
-  }, [open]);
+  const pages = settingsPages();
+  const [active, select] = useState("settings-appearance");
+  useImperativeHandle(opener, () => (id) => {
+    const destination = pages.find((page) => page.sections.some((section) => section.id === id));
+    const page = destination ?? pages[0]!;
+    flushSync(() => {
+      select(page.id);
+      setOpen(true);
+      setAppearance(theme());
+      setSelected(palette());
+      setPreviewFailed(false);
+    });
+    const modal = dialog.current!;
+    modal.showModal();
+    const panel = modal.querySelector<HTMLElement>(".settings-panel:not([hidden])")!;
+    panel.scrollTop = 0;
+    const tab = modal.querySelector<HTMLElement>(".settings-tabs [aria-selected=true]");
+    tab?.scrollIntoView({ block: "nearest" });
+    if (!destination || !id) {
+      const navigation = tab?.getClientRects().length
+        ? tab
+        : modal.querySelector<HTMLElement>(".settings-picker select");
+      navigation?.focus();
+      return;
+    }
+    const heading = document.getElementById(id)?.querySelector<HTMLElement>("#settings-theme-label, h3");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "nearest" });
+    }
+  });
   function close() {
     const proceed = () => dialog.current?.close();
-    if (guard.current) guard.current({ kind: "close", proceed });
-    else proceed();
+    if (guard.current) {
+      // The confirmation belongs to the provider panel. Reveal it before asking.
+      select("provider-settings");
+      guard.current({ kind: "close", proceed });
+    } else proceed();
   }
   const background = useChatBackground();
   const [appearance, setAppearance] = useState(theme);
@@ -503,19 +547,85 @@ function SettingsDialog({ references }: { references: ReferenceRules | undefined
   async function preview() {
     setPreviewFailed(!(await previewNotificationSound(sounds.sound)));
   }
+  const controls: Record<Page["sections"][number]["id"], React.ReactNode> = {
+    "settings-appearance": (
+      <section id="settings-appearance" className="settings-appearance">
+        <label className="theme-mode">
+          <span id="settings-theme-label">Theme</span>
+          <select
+            aria-labelledby="settings-theme-label"
+            value={appearance}
+            onChange={(event) => {
+              const chosen = event.target.value as Theme;
+              setAppearance(chosen);
+              setTheme(chosen);
+            }}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        {open && document.documentElement.dataset.desktop === "macos" && <FrameOpacity />}
+        <label className="settings-toggle">
+          <input type="checkbox" checked={background} onChange={(event) => setChatBackground(event.target.checked)} />
+          Show the Nucleus agent behind conversation text
+        </label>
+        <PalettePicker selected={selected} choose={choose} />
+      </section>
+    ),
+    "spell-language": <SpellLanguagePicker />,
+    "settings-shortcut": <QuickPanelSettings />,
+    "settings-sounds": (
+      <section id="settings-sounds" className="settings-sounds">
+        <h3>Notification sounds</h3>
+        <label className="settings-toggle">
+          <input
+            type="checkbox"
+            checked={!sounds.muted}
+            onChange={(event) => setSoundPreferences({ muted: !event.target.checked })}
+          />
+          Play sounds for agent replies and messages to you
+        </label>
+        <div className="settings-sound-controls">
+          <label>
+            <span id="settings-sound-label">Sound</span>
+            <select
+              aria-labelledby="settings-sound-label"
+              value={sounds.sound}
+              onChange={(event) => {
+                setSoundPreferences({ sound: event.target.value as SoundId });
+                setPreviewFailed(false);
+              }}
+            >
+              {SOUND_OPTIONS.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="btn" type="button" onClick={preview}>
+            Preview sound
+          </button>
+        </div>
+        {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
+      </section>
+    ),
+    "settings-desktop": <AlertPreferences />,
+    "saved-hosts": <SavedHosts />,
+    "device-settings": open && <DeviceSettings />,
+    "provider-settings": open && <ProviderSettings guard={guard} />,
+    "reference-settings": open && <ReferenceSettings references={references} />,
+    "mcp-settings": open && <McpSettings />,
+  };
   return (
     <dialog
       ref={dialog}
       id="settings"
       aria-labelledby="settings-title"
-      onToggle={(event) => {
-        if (event.target !== event.currentTarget) return;
-        setOpen(event.currentTarget.open);
-        if (event.currentTarget.open) {
-          setAppearance(theme());
-          setSelected(palette());
-          setPreviewFailed(false);
-        }
+      onClose={(event) => {
+        if (event.target === event.currentTarget && !event.currentTarget.open) setOpen(false);
       }}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -526,8 +636,6 @@ function SettingsDialog({ references }: { references: ReferenceRules | undefined
     >
       <header className="settings-head">
         <h2 id="settings-title">Settings</h2>
-        <SettingsNavigation />
-
         <div className="settings-actions">
           <button type="button" className="btn" onClick={openKeySheet} aria-haspopup="dialog">
             Shortcuts
@@ -537,90 +645,22 @@ function SettingsDialog({ references }: { references: ReferenceRules | undefined
           </button>
         </div>
       </header>
-      <div className="form settings-body">
-        <div className="settings-column">
-          <SavedHosts />
-          <section id="settings-appearance" className="settings-appearance">
-            <label className="theme-mode">
-              <span id="settings-theme-label">Theme</span>
-              <select
-                aria-labelledby="settings-theme-label"
-                value={appearance}
-                onChange={(event) => {
-                  const chosen = event.target.value as Theme;
-                  setAppearance(chosen);
-                  setTheme(chosen);
-                }}
-              >
-                <option value="system">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
-            </label>
-            {open && document.documentElement.dataset.desktop === "macos" && <FrameOpacity />}
-            <label className="settings-toggle">
-              <input
-                type="checkbox"
-                checked={background}
-                onChange={(event) => setChatBackground(event.target.checked)}
-              />
-              Show the Nucleus agent behind conversation text
-            </label>
-            <PalettePicker selected={selected} choose={choose} />
-          </section>
-          <SpellLanguagePicker />
+      <SettingsNavigation pages={pages} active={active} select={select} />
+      {/* Keep drafts, scroll positions, pairing and provider callbacks alive between tabs. */}
+      {pages.map(({ id, title, sections }) => (
+        <div
+          key={id}
+          className="form settings-panel"
+          id={`page-${id}`}
+          role="tabpanel"
+          aria-label={title}
+          hidden={active !== id}
+        >
+          {sections.map((section) => (
+            <Fragment key={section.id}>{controls[section.id]}</Fragment>
+          ))}
         </div>
-        <div className="settings-column">
-          <section id="settings-sounds" className="settings-sounds">
-            <h3>Notification sounds</h3>
-            <label className="settings-toggle">
-              <input
-                type="checkbox"
-                checked={!sounds.muted}
-                onChange={(event) => setSoundPreferences({ muted: !event.target.checked })}
-              />
-              Play sounds for agent replies and messages to you
-            </label>
-            <div className="settings-sound-controls">
-              <label>
-                <span id="settings-sound-label">Sound</span>
-                <select
-                  aria-labelledby="settings-sound-label"
-                  value={sounds.sound}
-                  onChange={(event) => {
-                    setSoundPreferences({ sound: event.target.value as SoundId });
-                    setPreviewFailed(false);
-                  }}
-                >
-                  {SOUND_OPTIONS.map(({ id, label }) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="btn" type="button" onClick={preview}>
-                Preview sound
-              </button>
-            </div>
-            {previewFailed && <p role="status">Sound playback is unavailable in this browser.</p>}
-          </section>
-          <AlertPreferences />
-          {quickKey && <QuickPanelSettings />}
-          {open && (
-            <>
-              {canManageDevices() && <DeviceSettings />}
-              <ProviderSettings guard={guard} />
-              {localOwner() && (
-                <>
-                  <ReferenceSettings references={references} />
-                  <McpSettings />
-                </>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+      ))}
     </dialog>
   );
 }

@@ -191,7 +191,10 @@ function SignInExit({ guard, name }: GuardProps & { name: string }) {
       ref={dialog}
       aria-labelledby="provider-exit-title"
       aria-describedby="provider-exit-detail"
-      onClose={() => setDeparture(undefined)}
+      onClose={(event) => {
+        // A second Escape may already have opened a fresh confirmation.
+        if (!event.currentTarget.open) setDeparture(undefined);
+      }}
     >
       <div className="form">
         <h2 id="provider-exit-title">Cancel sign-in to {name}?</h2>

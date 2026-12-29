@@ -333,7 +333,7 @@ export function McpSettings() {
   return (
     <section id="mcp-settings" aria-labelledby="mcp-heading">
       <div className="mcp-head">
-        <h3 id="mcp-heading">Connections</h3>
+        <h3 id="mcp-heading">MCP servers</h3>
         <div className="mcp-actions">
           <button type="button" className="btn small" disabled={busy} onClick={() => change()}>
             {busy ? "Loading…" : "Refresh"}

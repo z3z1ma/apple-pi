@@ -36,6 +36,24 @@
   border-top: 1px solid var(--line);
   padding-top: var(--s3);
 }
+#mcp-settings ul {
+  container-type: inline-size;
+}
+/* Give a long list a common action edge. Details, errors and approvals keep the full row. */
+@container (min-width: 32rem) {
+  #mcp-settings li:not(:has(p)) {
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    gap: var(--s1) var(--s4);
+  }
+  #mcp-settings li .mcp-head {
+    justify-content: flex-start;
+  }
+  #mcp-settings li:not(:has(p)) .mcp-actions {
+    grid-area: 1 / 2 / 3;
+    align-self: center;
+    justify-content: flex-end;
+  }
+}
 #mcp-settings li:focus-visible {
   outline-offset: var(--s1);
 }
