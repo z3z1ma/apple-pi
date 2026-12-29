@@ -1,3 +1,4 @@
+import { DiscussionEntries } from "./discussion-context.tsx";
 import { type ReactNode, memo, useContext, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { InertProse } from "./inert-prose.tsx";
 import type { NetworkAgent, NetworkDirectory, NetworkPeer } from "../core/network.ts";
@@ -10,6 +11,7 @@ import { RemoteOrbit } from "./remote-orbit.tsx";
 import { setParam } from "./route.ts";
 import { Icon } from "./nucleus/controls.tsx";
 import { LiveChat } from "./live-chat.tsx";
+import { SharedCopies } from "./network-evidence.tsx";
 import { RemoteCompose } from "./remote-compose.tsx";
 import { machineName, useDirectory } from "./remote-directory.tsx";
 import { RemoteDecision } from "./remote-decision.tsx";
@@ -135,6 +137,21 @@ function Delivery({ text }: { text: string }) {
   );
 }
 
+function DeliveryCopies({ stored, address }: { stored: RemoteEntry; address: string }) {
+  if (stored.entry.type !== "custom_message") return null;
+  const details = stored.entry.details;
+  const [peer, id] = address.split("/");
+  return (
+    <>
+      {details?.advisor && (
+        <p className="fact-line">
+          With <bdi>{details.advisor}</bdi>
+        </p>
+      )}
+      <SharedCopies files={details?.sharedAttachments} to={{ peer: peer!, id: id! }} seq={stored.seq} />
+    </>
+  );
+}
 function Content({ stored, address, name }: { stored: RemoteEntry; address: string; name: string }) {
   const { entry } = stored;
   const message = entry.type === "message" ? entry.message : null;
@@ -155,6 +172,7 @@ function Content({ stored, address, name }: { stored: RemoteEntry; address: stri
           <div className="said">{assistant ? <InertProse text={text} /> : <Delivery text={text} />}</div>
         </>
       )}
+      <DeliveryCopies address={address} stored={stored} />
       {assistant &&
         message.content.map(
           (block, index) =>
@@ -327,7 +345,7 @@ function Log({ log, target, self }: { log: ReturnType<typeof useSharedRecord>; t
             if ((event.target as HTMLElement).closest(".collaborative-decision")) pause();
           }}
           onClickCapture={(event) => {
-            if ((event.target as HTMLElement).closest("summary, .collaborative-decision")) pause();
+            if ((event.target as HTMLElement).closest("summary, .collaborative-decision, .sent-attachments")) pause();
           }}
           onKeyDown={(event) => {
             if (event.key === "End" && event.target === event.currentTarget) resume();
@@ -392,27 +410,36 @@ function Conversation({ target, self, refresh }: { target: Target; self: string;
     refresh();
   }
   return (
-    <section className="remote-thread record-view conversation" style={agentStyle(undefined, agent.name, address)}>
-      <Heading {...target} refresh={reload} orbit={isOrbit} />
-      {log.error && <ConversationError error={log.error} isOrbit={isOrbit} reload={reload} />}
-      {isOrbit ? (
-        <OrbitBody log={log} host={host} />
-      ) : (
-        (log.authorized || !log.error) && <Log log={log} target={target} self={self} />
-      )}
-      {log.authorized && (
-        <LiveChat orbit={isOrbit} key={agent.visibility} peer={host} name={agent.name} id={agent.id} refresh={reload} />
-      )}
-      {log.ready && (
-        <RemoteCompose
-          to={to}
-          name={agent.name}
-          self={self}
-          writable={log.canCompose && agent.visibility === "write"}
-          refresh={reload}
-        />
-      )}
-    </section>
+    <DiscussionEntries.Provider value={log.entries}>
+      <section className="remote-thread record-view conversation" style={agentStyle(undefined, agent.name, address)}>
+        <Heading {...target} refresh={reload} orbit={isOrbit} />
+        {log.error && <ConversationError error={log.error} isOrbit={isOrbit} reload={reload} />}
+        {isOrbit ? (
+          <OrbitBody log={log} host={host} />
+        ) : (
+          (log.authorized || !log.error) && <Log log={log} target={target} self={self} />
+        )}
+        {log.authorized && (
+          <LiveChat
+            orbit={isOrbit}
+            key={agent.visibility}
+            peer={host}
+            name={agent.name}
+            id={agent.id}
+            refresh={reload}
+          />
+        )}
+        {log.ready && (
+          <RemoteCompose
+            to={to}
+            name={agent.name}
+            self={self}
+            writable={log.canCompose && agent.visibility === "write"}
+            refresh={reload}
+          />
+        )}
+      </section>
+    </DiscussionEntries.Provider>
   );
 }
 
@@ -463,6 +490,7 @@ export function RemoteThread({ address }: { address: string }) {
           to={{ peer: target.host.id, id: target.agent.id }}
           name={target.agent.name}
           self={scope}
+          contact
           writable
           refresh={refresh}
         />

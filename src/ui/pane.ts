@@ -1,3 +1,4 @@
+import { createContext } from "react";
 import { networkPeer } from "./network-scope.ts";
 // A second workspace document gives the ordinary views their own viewport, focus,
 // global shortcuts and DOM ids. Only the shell owns history and the host stream.
@@ -14,6 +15,7 @@ export type HostSnapshot = {
   signedIn: boolean | undefined;
   setSignedIn: (value: boolean) => void;
 };
+export const SharedHost = createContext<HostSnapshot | null>(null);
 type Pane = {
   viewer: import("../browser-contract.ts").BrowserSession | undefined;
   path: string;
@@ -26,6 +28,7 @@ type Pane = {
   focusTabs: () => void;
   settings: () => void;
   showPatch: (props: import("./views/app-panel.tsx").PanelProps) => (() => void) | undefined;
+  localTabs: typeof import("./workspace-buffers.ts").localTabs;
   buffers: (root: string) => BufferStore;
   paired: boolean;
   attachToCodebase: (ref: string) => boolean;

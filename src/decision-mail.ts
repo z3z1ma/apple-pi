@@ -18,6 +18,7 @@ const advice = {
 };
 export const sendParameters = Type.Object({
   ...parameters.send.properties,
+  publishAttachments: Type.Optional(Type.Boolean({ description: "Human only: share files with chat readers." })),
   request: Type.Optional(Type.String({ description: "One agent whose reply is needed." })),
   answers: Type.Optional(Type.Integer()),
   ...advice,

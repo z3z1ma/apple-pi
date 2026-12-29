@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import type { Box, CanvasRef, Diagram, Item } from "../core/canvas.ts";
 import { canvasBounds, expand, itemMap } from "../core/canvas-geometry.ts";
 import type { Collaboration } from "./canvas-presence.tsx";
+import { CanvasAdvice, type CanvasReview } from "./canvas-advice.tsx";
 import { CanvasStage, type CanvasStageHandle } from "./canvas-stage.tsx";
 import { clearMenuPoint, menuItems, onMenuKeys, showMenu, type MenuPoint } from "./context-menu.ts";
 import { useCommands } from "./canvas-editor-commands.ts";
@@ -12,6 +13,7 @@ import "./canvas-editor.css";
 type Action = "attach" | "link" | "png";
 type Props = Collaboration & {
   guest?: boolean | undefined;
+  review?: CanvasReview | undefined;
   document: Diagram;
   change: (doc: Diagram) => void;
   focus?: CanvasRef | undefined;
@@ -220,11 +222,29 @@ export function CanvasEditor(props: Props) {
     if (selected) commands.style(patch);
     else setDefaults({ ...defaults, [tool]: { ...style, ...patch } });
   }
+  function shareAction() {
+    if (!props.review) return <AttachButton {...sharing} />;
+    return (
+      <CanvasAdvice
+        key={props.review.room.id}
+        {...props.review}
+        items={items}
+        scope={scope}
+        add={(note, fail) => {
+          if (!commands.commit([...items, note], [note.id], fail)) return false;
+          setTool("select");
+          stage.current!.fit(note);
+          requestAnimationFrame(() => stage.current?.focus());
+          return true;
+        }}
+      />
+    );
+  }
   return (
     <div className="canvas-editor" {...commands.events}>
       <div className="ce-head">
         <div className="ce-board">{header}</div>
-        <AttachButton {...sharing} />
+        {shareAction()}
         <IconButton icon="more" label="Canvas actions" aria-haspopup="menu" ref={trigger} popoverTarget={menuId} />
       </div>
       <Tools {...{ tool, choose, readOnly, commands, grid, snap }} />

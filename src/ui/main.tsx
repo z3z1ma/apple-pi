@@ -75,6 +75,7 @@ import { NetworkSurface, NetworkFrame, RemoteApp } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { nextPaneFrame } from "./pane-effects.ts";
 import {
+  SharedHost,
   networkFrame,
   networkNew,
   networkSplit,
@@ -85,7 +86,6 @@ import {
   type PaneFrame,
   type HostSnapshot,
 } from "./pane.ts";
-import { SharedHost } from "./workspace-pane.tsx";
 import { Panel } from "./panel.tsx";
 import { Rail, LiveCommands } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
@@ -969,13 +969,15 @@ function resolvePlace(address: Place, state: HostState | undefined): Place {
 function App({ host }: { host: HostSnapshot }) {
   const summary = useCatchUpSummary(host.signedIn && host.connected ? host.state : undefined);
   return (
-    <RemoteDirectory enabled={Boolean(host.signedIn && host.state?.network && host.connected)}>
-      <OwnerSnapshots>
-        <CatchUpSummary.Provider value={summary}>
-          <WorkspaceApp host={host} />
-        </CatchUpSummary.Provider>
-      </OwnerSnapshots>
-    </RemoteDirectory>
+    <SharedHost.Provider value={host}>
+      <RemoteDirectory enabled={Boolean(host.signedIn && host.state?.network && host.connected)}>
+        <OwnerSnapshots>
+          <CatchUpSummary.Provider value={summary}>
+            <WorkspaceApp host={host} />
+          </CatchUpSummary.Provider>
+        </OwnerSnapshots>
+      </RemoteDirectory>
+    </SharedHost.Provider>
   );
 }
 function missingAgent(state: HostState | undefined, address: Place, retired: PlaceViewProps["retired"]) {
@@ -1310,11 +1312,7 @@ function Shell() {
   // Mount preference consumers only after a desktop launch has restored storage.
   if (host.signedIn === undefined || (host.signedIn && !host.state && !networkFrame))
     return <Startup key={attempt} signedIn={!!host.signedIn} issue={issue} retry={retry} />;
-  const app = (
-    <SharedHost.Provider value={host}>
-      <App host={host} />
-    </SharedHost.Provider>
-  );
+  const app = <App host={host} />;
   return networkFrame ? <RemoteApp host={host}>{app}</RemoteApp> : app;
 }
 

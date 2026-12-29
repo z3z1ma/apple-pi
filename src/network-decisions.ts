@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { NetworkDecision, Peer } from "./core/network.ts";
 import type { ElicitationSpec } from "./core/elicitation.ts";
-import { parseDecisions, parseContribution, publicSpec, sharedAdvice } from "./core/network-decisions.ts";
+import { readable } from "./core/network.ts";
+import { MAX_TOTAL_ATTACHMENT_BYTES } from "./core/attachments.ts";
+import { evidenceFields, snapshot, snapshots } from "./network-evidence.ts";
+import { reviewedAdvisor } from "./network-perspectives.ts";
+import { advisorName, parseDecisions, parseContribution, publicSpec, sharedAdvice } from "./core/network-decisions.ts";
 import { publicPeer } from "./network-link.ts";
 import type { Network } from "./network-transport.ts";
 import type { Store } from "./store.ts";
@@ -62,6 +66,14 @@ function cards(store: Store, scope: string, agent: string) {
 }
 type Access = { canRead: (peer: Peer, id: string) => boolean; canWrite: (peer: Peer, id: string) => boolean };
 type Advice = z.infer<typeof sharedAdvice>;
+// Browser callers select local uploaded IDs and reviewed, private responses. On
+// the wire only the approved bytes and credit cross, never local handles.
+const post = sharedAdvice.omit({ consultation: true }).extend({
+  attachments: evidenceFields.attachments,
+  advisor: advisorName.optional(),
+});
+const download = z.strictObject({ id: z.uuid(), contribution: z.int().positive(), attachment: z.uuid() });
+type Published = z.infer<typeof post>;
 const unavailable = "This shared decision is unavailable or changed. Refresh before contributing.";
 export function networkDecisions(
   store: Store,
@@ -70,37 +82,71 @@ export function networkDecisions(
   network: () => Network,
   changed: () => void,
 ) {
-  function handle(from: Peer, input: unknown) {
-    if (typeof input === "string") {
-      if (!access.canRead(from, input)) throw new Error(unavailable);
-      return cards(store, scope, input);
-    }
-    const advice = sharedAdvice.parse(input);
-    const { id, decision, revision, key, body, answer } = advice;
+  function publish(from: Peer, advice: Published) {
+    const { id, key } = advice;
     if (!access.canRead(from, id) || !access.canWrite(from, id)) throw new Error(unavailable);
     const peer = JSON.stringify(publicPeer(from));
     const digest = createHash("sha256").update(JSON.stringify(advice)).digest("hex");
-    const author = { kind: "person" as const, id: `network:${from.id}`, name: `${from.owner} · ${from.id}` };
-    const entry = store.rooms.publish(scope, peer, key, digest, () => {
-      // The decision ID is host-wide. Deny missing, unrelated and private decisions identically.
-      if (store.elicitations.owner(decision) !== id) throw new Error(unavailable);
-      return store.rooms.contribute(decision, revision, author, { body, ...(answer && { answer }) });
-    });
+    const entry = store.rooms.publish(scope, peer, key, digest, () => record(from, advice));
     changed();
     return entry;
   }
-  async function request(peer: string, body: string | Advice) {
+  function record(from: Peer, advice: Published) {
+    const { id, decision, revision, body, answer, replyTo, advisor } = advice;
+    // The conversation may also have private contributions. Check scope before
+    // the ordinary room write verifies the exact parent decision and revision.
+    if (store.elicitations.owner(decision) !== id) throw new Error(unavailable);
+    if (replyTo && !store.rooms.sharedContribution(scope, id, replyTo)) throw new Error(unavailable);
+    const author = { kind: "person" as const, id: `network:${from.id}`, name: `${from.owner} · ${from.id}` };
+    const entry = store.rooms.contribute(decision, revision, author, {
+      body,
+      ...(answer && { answer }),
+      ...(replyTo && { replyTo }),
+    });
+    return { ...entry, ...(advisor && { advisor }), ...copies(advice) };
+  }
+  function copies(advice: Published) {
+    if (!advice.attachments?.length) return {};
+    const attachments = advice.attachments.map((file) => store.putAttachment(file));
+    if (attachments.reduce((sum, item) => sum + item.size, 0) > MAX_TOTAL_ATTACHMENT_BYTES)
+      throw new Error(unavailable);
+    return { attachments };
+  }
+  function prepare(peer: Peer, input: Advice) {
+    const { consultation, attachments, ...advice } = input;
+    const { id, body, decision, revision, answer } = advice;
+    return post.parse({
+      ...advice,
+      ...(consultation && {
+        advisor: reviewedAdvisor(store, scope, peer, id, consultation, body, decision, revision, answer),
+      }),
+      ...(attachments && { attachments: snapshots(store, network().self.id, attachments) }),
+    });
+  }
+  function readCopy(from: Peer, { id, contribution, attachment }: z.infer<typeof download>) {
+    if (!access.canRead(from, id)) throw new Error(unavailable);
+    const entry = store.rooms.sharedContribution(scope, id, contribution);
+    if (!entry?.attachments?.some((file) => file.id === attachment)) throw new Error(unavailable);
+    return snapshots(store, network().self.id, [attachment])[0]!;
+  }
+  async function request(peer: string, body: string | Published | z.infer<typeof download>) {
     let result = "";
-    for await (const chunk of network().request(peer, { kind: "decisions", body }, AbortSignal.timeout(10000))) {
+    for await (const chunk of network().request(peer, { kind: "decisions", body }, AbortSignal.timeout(20000))) {
       result += chunk;
       if (result.length > limit) throw new Error("Decision response too large.");
     }
     return JSON.parse(result) as unknown;
   }
   return {
+    scope,
     receive(from: Peer, input: unknown) {
       try {
-        return handle(from, input);
+        if (typeof input === "string") {
+          if (!access.canRead(from, input)) throw new Error(unavailable);
+          return cards(store, scope, input);
+        }
+        const read = download.safeParse(input);
+        return read.success ? readCopy(from, read.data) : publish(from, post.parse(input));
       } catch {
         throw new Error(unavailable);
       }
@@ -108,8 +154,24 @@ export function networkDecisions(
     async list(peer: string, id: string) {
       return parseDecisions(await request(peer, id));
     },
+    async attachment(peer: string, id: string, contribution: number, attachment: string) {
+      return snapshot.parse(await request(peer, { id, contribution, attachment }));
+    },
     async contribute(peer: string, advice: Advice) {
-      return parseContribution(await request(peer, advice));
+      const destination = network()
+        .peers()
+        .find((p) => p.id === peer);
+      if (!destination) throw new Error(unavailable);
+      return parseContribution(await request(peer, prepare(destination, advice)));
+    },
+    reply(advice: Advice) {
+      if (!advice.replyTo || advice.consultation) throw new Error(unavailable);
+      const shared =
+        readable(store.network.access(scope, advice.id)) ||
+        store.network.exceptions(scope).some((rule) => rule.agent === advice.id && readable(rule.visibility));
+      if (!shared) throw new Error(unavailable);
+      const { self } = network();
+      return publish(self, prepare(self, advice));
     },
   };
 }

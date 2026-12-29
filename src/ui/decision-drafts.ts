@@ -1,12 +1,17 @@
 // The draft belongs to the decision, not the view. Opening the larger workspace or Needs you
 // does not discard choices already entered in the conversation. Only an explicit submit records them.
 import { useMemo, useSyncExternalStore } from "react";
+import type { Attachment } from "../core/attachments.ts";
+import type { AgentDraft } from "./ask-agents.tsx";
 import type { ElicitationAnswer, ElicitationSpec } from "../core/elicitation.ts";
 
 export interface DecisionDraft {
   answer: ElicitationAnswer;
   imported?: boolean;
   refs?: string[];
+  files?: Attachment[];
+  replyTo?: number | undefined;
+  suggestion?: AgentDraft & { original: DecisionDraft };
   rationale: string;
   feedback: Record<string, string>;
 }
@@ -16,6 +21,7 @@ const listeners = new Map<string, Set<() => void>>();
 type WriteState = {
   phase: "sending" | "unknown" | "checking" | "closed" | "review";
   message: string;
+  restored?: boolean;
 };
 const writes = new Map<string, WriteState>();
 export function decisionLocked(key: string) {
@@ -62,12 +68,20 @@ export function useDecisionDraft(key: string, spec?: ElicitationSpec) {
   );
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? base);
   const write = useSyncExternalStore(subscribe, () => writes.get(key));
-  const update = (patch: Partial<DecisionDraft>) => {
+  const replace = (next: DecisionDraft) => {
     if (decisionLocked(key)) return;
     writes.delete(key);
-    publish(key, { ...(drafts.get(key) ?? base), ...patch });
+    publish(key, next);
   };
-  return { draft, write, progress: progress(write), initialAnswer: base.answer, update, clear: () => publish(key) };
+  return {
+    draft,
+    write,
+    progress: progress(write),
+    initialAnswer: base.answer,
+    update: (patch: Partial<DecisionDraft>) => replace({ ...(drafts.get(key) ?? base), ...patch }),
+    replace,
+    clear: (next?: DecisionDraft) => publish(key, next),
+  };
 }
 
 export function decisionFeedback(draft: DecisionDraft) {

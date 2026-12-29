@@ -3,6 +3,7 @@ import type { Box, CanvasRef, Diagram } from "../core/canvas.ts";
 import { canvasBounds, expand, itemMap } from "../core/canvas-geometry.ts";
 import type { HostState } from "./api.ts";
 import type { CanvasRoomEntry, CanvasRoomAction } from "../core/canvas-room.ts";
+import { localOwner } from "./identity.ts";
 import { CanvasShare } from "./canvas-room-controls.tsx";
 import { manageCanvas, CanvasConnection } from "./canvas-room-client.ts";
 import { useDirectory } from "./remote-directory.tsx";
@@ -170,7 +171,17 @@ function useCollaboration({ session, revision }: Open) {
       leave={guest ? () => leave(session) : undefined}
     />
   );
-  return { button, presence, jump };
+  return { button, presence, jump, review: reviewSession(session) };
+}
+function reviewSession(session: CanvasSession) {
+  const { room } = session;
+  return room && localOwner() && !room.ended
+    ? {
+        room: room.entry,
+        revision: session.base.revision,
+        blocked: room.offline || session.dirty,
+      }
+    : undefined;
 }
 function leave(session: CanvasSession) {
   if (session.guest && session.dirty) {
@@ -434,6 +445,7 @@ function Board(props: Open) {
       <div className="cv-work">
         <CanvasEditor
           guest={!!session.guest}
+          review={collaboration.review}
           jump={collaboration.jump}
           presence={collaboration.presence}
           document={session.document}

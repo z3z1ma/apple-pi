@@ -72,6 +72,7 @@ import {
   clipboardFiles,
   ComposerAttachments,
   useComposerAttachments,
+  usePublication,
 } from "./composer-attachments.tsx";
 import { Workspace, viewRef, type Act as ViewAct, type Draft, type Proposal } from "./views/host.tsx";
 import { RefChip } from "./words.tsx";
@@ -927,6 +928,7 @@ export function Composer({
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state);
   const delivery = resolveDelivery(message, agents, state, anchor, pageName);
+  const publication = usePublication(message, delivery.targets, task);
   useCodebaseAudience(() => audienceLabel(message.fresh, reached, task, anchor));
   const project = composerProject(message.fresh, viewRoot);
   usePublishPromptRoot(project);
@@ -1536,6 +1538,7 @@ export function Composer({
     const params = {
       message: body,
       ...attachmentParams(sent),
+      ...publication.params,
       to: delivery.targets,
       ...(task !== null && { task, broadcast }),
     };
@@ -2618,6 +2621,8 @@ export function Composer({
           {!codebase && renderMentionButton()}
           {spawnPage && prompts}
           <AttachmentButton
+            key={publication.chat}
+            workspace={!!publication.chat}
             disabled={!live || attachments.uploading}
             add={(files) => void attachments.add(files)}
             input={input}
@@ -2851,7 +2856,7 @@ export function Composer({
         )}
         {!sending && message.deliveryCheck && (
           <p role="alert" className="composer-check">
-            Delivery not confirmed. Retrying unchanged uses the same send ID. Changes send a new message.
+            Delivery not confirmed. Retrying unchanged uses the same send ID. {publication.notice}
           </p>
         )}
         {delivery.stale.length > 0 && (
@@ -2875,6 +2880,7 @@ export function Composer({
           error={attachments.error}
           dismiss={attachments.dismiss}
         />
+        {publication.control}
         {renderDrafts()}
         {!spawnPage && renderStash()}
         {renderPasteOffer()}

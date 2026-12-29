@@ -7,7 +7,9 @@ import { useDecisionDraft } from "./decision-drafts.ts";
 import { DecisionEvidence } from "./decision-evidence.tsx";
 import { ExactAnswer } from "./decision-review.tsx";
 import { useVoicePublish } from "./decision-voice-receipt.ts";
-import { personAddress, session } from "./identity.ts";
+import { OwnerReply } from "./decision-chat.tsx";
+import { readableChat, useDirectory } from "./remote-directory.tsx";
+import { localOwner, personAddress, session } from "./identity.ts";
 
 interface Props {
   record: Elicitation;
@@ -243,8 +245,19 @@ function postData(note: ReturnType<typeof useDecisionDraft>["draft"]) {
   return { refs: note.refs ?? [], ...(Object.keys(note.answer).length ? { answer: note.answer } : {}) };
 }
 
+function useSharedChat({ entry, record }: Props) {
+  const directory = useDirectory();
+  if (!entry?.canReply || !localOwner()) return;
+  return readableChat(record.requesterId ?? undefined, directory)?.agent.id;
+}
+function workspaceAction(entry?: DecisionContribution) {
+  if (!entry) return "Add perspective";
+  return sharedAuthor(entry) ? "Add workspace note" : "Reply";
+}
 export function VoiceActions(props: Props) {
-  const [mode, edit] = useState<"post" | "invite">();
+  const id = useSharedChat(props);
+  const chat = useRef<HTMLButtonElement>(null);
+  const [mode, edit] = useState<"post" | "invite" | "chat">();
   const post = useRef<HTMLButtonElement>(null);
   const invite = useRef<HTMLButtonElement>(null);
   const [status, report] = useState("");
@@ -257,7 +270,7 @@ export function VoiceActions(props: Props) {
   };
   function close() {
     edit(undefined);
-    (mode === "invite" ? invite : post).current?.focus();
+    (mode === "invite" ? invite : mode === "chat" ? chat : post).current?.focus();
   }
   function done() {
     report(mode === "invite" ? "Invitation sent" : "Perspective posted");
@@ -266,6 +279,17 @@ export function VoiceActions(props: Props) {
   return (
     <div className="voice-actions">
       <div className="voice-tools">
+        {id && (
+          <button
+            type="button"
+            className="link"
+            ref={chat}
+            aria-expanded={mode === "chat"}
+            onClick={() => toggle("chat")}
+          >
+            Reply in chat
+          </button>
+        )}
         <button
           ref={post}
           type="button"
@@ -273,7 +297,7 @@ export function VoiceActions(props: Props) {
           aria-expanded={mode === "post"}
           onClick={() => toggle("post")}
         >
-          {entry ? (sharedAuthor(entry) ? "Add workspace note" : "Reply") : "Add perspective"}
+          {workspaceAction(entry)}
         </button>
         {available && (
           <button
@@ -288,7 +312,11 @@ export function VoiceActions(props: Props) {
         )}
         {status && <small role="status">{status}</small>}
       </div>
-      {mode && <Editor key={mode} {...props} invite={mode === "invite"} options={options} done={done} close={close} />}
+      {mode === "chat"
+        ? entry && id && <OwnerReply record={props.record} id={id} replyTo={entry.id} close={close} />
+        : mode && (
+            <Editor key={mode} {...props} invite={mode === "invite"} options={options} done={done} close={close} />
+          )}
     </div>
   );
 }

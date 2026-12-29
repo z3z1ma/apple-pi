@@ -1,3 +1,4 @@
+import { perspectiveReply } from "./network-perspectives.ts";
 import { Type, type Static } from "typebox";
 import { checkMailAudience, directWake } from "./message-routing.ts";
 import type { ToolResults } from "./core/tool-results.d.ts";
@@ -34,6 +35,7 @@ export interface RemoteSend {
   attachments?: string[];
   binding?: string;
   match?: string;
+  consultation?: string;
 }
 interface NetworkMail {
   send: (input: RemoteSend, signal?: AbortSignal) => Promise<Extract<ToolResults["send"], { to: string }>>;
@@ -91,6 +93,16 @@ function destinations(input: Input, routes: PeerRoutes, self: string) {
   if (remote) checkRemote(input, grouped);
   return { host, recipients, remote, grouped: grouped || typeof input.answers === "number" };
 }
+function checkAudience(input: Input, route: ReturnType<typeof destinations>, caller: Caller) {
+  if (input.publishAttachments && (caller.trajectory || route.remote || route.grouped || input.to?.length !== 1))
+    throw new Error("Only a human sending to one shared local chat can publish files.");
+
+  checkMailAudience(
+    caller.trajectory,
+    route.recipients.map((r) => r.target),
+    input.request !== undefined || input.answers !== undefined,
+  );
+}
 function localOnly({ grouped, remote, recipients }: ReturnType<typeof destinations>, caller: Caller) {
   return grouped || (!remote && (recipients.length < 2 || !caller.trajectory));
 }
@@ -116,7 +128,7 @@ export function peerSend(
     name: "send",
     parameters: schema,
     description:
-      "Send to agents by name, UUID or host/agent address. Reply to humans directly in chat, not with send. Ordinary peer mail is passive; wake:true for handoffs. Direct sends from Supervisor wake by default. request names one responder; reply with answers=<message ID> alone. Both wake by default. refs cite evidence; attachments copy it. Task and broadcast are local; broadcast copies are passive by default. Check individual receipts; retry unchanged with the same id." +
+      "Send to agents by name, UUID or host/agent. Reply to humans in chat. Mail is passive; wake:true for handoffs. Direct Supervisor mail, requests and answers wake by default. request names one responder; reply with answers=<message ID> alone. refs cite; attachments copy. Task and broadcast are local. Check receipts; retry unchanged with same id." +
       decisionMailHelp,
     prepareArguments(input) {
       if (input && typeof input === "object" && "host" in input && typeof input.host !== "string")
@@ -125,14 +137,12 @@ export function peerSend(
     },
     run(caller, input, signal) {
       const runLocal = (options: Input) => Promise.resolve(local.run(caller, validate(local, options), signal));
+      const perspective = perspectiveReply(store, scope, caller.trajectory, input);
+      if (perspective) return perspective;
       if (decisionTarget(input) !== undefined) return runLocal(input);
       const route = destinations(input, routes, self);
+      checkAudience(input, route, caller);
       const { host, recipients } = route;
-      checkMailAudience(
-        caller.trajectory,
-        recipients.map((r) => r.target),
-        input.request !== undefined || input.answers !== undefined,
-      );
       if (localOnly(route, caller)) return runLocal(localOptions(input, recipients, caller));
       const actor = agent(caller);
       const wake = directWake(store, actor, input);

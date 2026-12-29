@@ -21,14 +21,14 @@ async function saveDocument(blob: Blob, name: string) {
   return true;
 }
 
-export function AttachmentDownload({ attachment }: { attachment: Attachment }) {
+export function AttachmentDownload({ attachment, load }: { attachment: Attachment; load?: () => Promise<Blob> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const download = async () => {
     setBusy(true);
     setError(false);
     try {
-      const blob = await attachmentBlob(attachment.id);
+      const blob = await (load ? load() : attachmentBlob(attachment.id));
       if (await saveDocument(blob, attachment.name)) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -45,7 +45,7 @@ export function AttachmentDownload({ attachment }: { attachment: Attachment }) {
   return (
     <span className="sent-attachment-file">
       <button type="button" className="link" disabled={busy} onClick={() => void download()}>
-        {attachment.name}
+        <bdi>{attachment.name}</bdi>
       </button>
       <span className="fact-line">{bytes(attachment.size)}</span>
       {error && <span className="fail-fact">Download failed</span>}

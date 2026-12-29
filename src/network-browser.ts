@@ -4,6 +4,8 @@
 import { once } from "node:events";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { z } from "zod";
+import { postSchema } from "./network-mail.ts";
+import { decodeAttachment, sendAttachment } from "./attachments.ts";
 import { apiTarget } from "./core/app-fetch.ts";
 import { maxCanvasBody } from "./canvas-store.ts";
 import { browserMediaType } from "./browser-contract.ts";
@@ -30,12 +32,7 @@ const visibility = z.strictObject({
     .union([z.strictObject({ owner: peerIdentity.owner }), z.strictObject({ peer: z.strictObject(peerIdentity) })])
     .optional(),
 });
-const message = z.strictObject({
-  peer: target,
-  id: z.uuid(),
-  message: z.string().min(1).max(16384),
-  key: z.string().min(1).max(128),
-});
+const message = postSchema.extend({ peer: target });
 const workspace = z.strictObject({
   method: z.enum(["GET", "POST"]),
   path: z.string().max(32768),
@@ -276,15 +273,22 @@ async function resource(connection: HostNetwork | undefined, url: URL, request: 
   return readRemote(connection, url, route);
 }
 async function writeRemote(connection: HostNetwork, request: IncomingMessage, route: string) {
+  if (route === "POST /api/network/perspectives")
+    return connection.perspectives.browser(await readJson(request, 1024 * 1024));
   if (route === "POST /api/network/share") {
     const { id, visibility: access, audience } = visibility.parse(await readJson(request, 8192));
     connection.mail.share(id, access, audience);
     return {};
   }
   if (route === "POST /api/network/decisions") {
-    const { peer, ...advice } = sharedAdvice.extend({ peer: target }).parse(await readJson(request, 1024 * 1024));
+    const { peer, ...advice } = sharedAdvice
+      .extend({ peer: target.nullable() })
+      .parse(await readJson(request, 1024 * 1024));
     try {
-      const contribution = await connection.decisions.contribute(connection.mail.routes.host(peer), advice);
+      const contribution =
+        peer === null
+          ? connection.decisions.reply(advice)
+          : await connection.decisions.contribute(connection.mail.routes.host(peer), advice);
       return { contribution };
     } catch {
       return refuse(409, "Advice not confirmed. Refresh this decision or retry the same contribution.");
@@ -306,6 +310,24 @@ function readRemote(connection: HostNetwork, url: URL, route: string) {
   return refuse(404, "Unknown network route.");
 }
 
+async function readCopy(connection: HostNetwork, url: URL, response: ServerResponse) {
+  const peer = connection.mail.routes.host(target.parse(url.searchParams.get("peer")));
+  const id = z.uuid().parse(url.searchParams.get("id"));
+  const attachment = z.uuid().parse(url.searchParams.get("attachment"));
+  const seq = cursor(url, "seq"),
+    contribution = cursor(url, "contribution");
+  if ((seq === undefined) === (contribution === undefined)) return refuse(400, "Choose one publication.");
+  try {
+    const copy =
+      seq === undefined
+        ? await connection.decisions.attachment(peer, id, contribution!, attachment)
+        : await connection.mail.attachment(peer, id, seq, attachment);
+    sendAttachment(response, decodeAttachment(copy));
+  } catch {
+    return refuse(404, "Shared file unavailable. Refresh to check access.");
+  }
+}
+
 export async function networkBrowser(
   connection: HostNetwork | undefined,
   url: URL,
@@ -313,6 +335,8 @@ export async function networkBrowser(
   response: ServerResponse,
   session: BrowserSession | undefined,
 ) {
+  if (connection && url.pathname === "/api/network/attachment" && request.method === "GET")
+    return readCopy(connection, url, response);
   if (connection && url.pathname === "/api/network/owners" && request.method === "GET") {
     const network = connection.network();
     if (url.search === "?mine=1") {

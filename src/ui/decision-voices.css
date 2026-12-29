@@ -310,3 +310,58 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.advice-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  border-inline-start: 2px solid var(--ink);
+  padding-inline-start: var(--s3);
+}
+.advice-preview p {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  margin: 0;
+  max-height: 36dvh;
+  overflow: auto;
+}
+.advice-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  font-size: var(--sans);
+}
+.advice-tools > :empty {
+  display: none;
+}
+.advice-tools > .voice-tools {
+  justify-content: flex-start;
+}
+.advice-preview .voice-config {
+  font-size: var(--sans);
+}
+.advice-preview .voice-config dd {
+  margin: 0;
+}
+.advice-preview summary {
+  cursor: pointer;
+}
+.voice-entry:not([open]) :is(.voice-advisor, .voice-name bdi) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.chat-advice .act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  justify-content: space-between;
+}
+@media (pointer: coarse) {
+  .chat-advice .voice-tools button.link,
+  .chat-advice .act .send,
+  .voice-detail .voice-tools button.link {
+    min-height: 44px;
+  }
+}

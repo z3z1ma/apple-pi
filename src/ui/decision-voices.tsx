@@ -5,7 +5,7 @@ import type {
   DecisionInvitation,
   DecisionRevision,
 } from "../core/decision-room.ts";
-import type { Elicitation, ElicitationAnswer, ElicitationField } from "../core/elicitation.ts";
+import type { Elicitation, ElicitationAnswer, ElicitationField, ElicitationSpec } from "../core/elicitation.ts";
 import type { HostState } from "./api.ts";
 import { formatFieldValue, sameAnswer } from "./decision-field-model.ts";
 import { DecisionStudio } from "./decision-studio.tsx";
@@ -14,6 +14,8 @@ import { DecisionVisual } from "./decision-visual.tsx";
 import { ArchivedField } from "./decision-fields.tsx";
 import { VoiceActions } from "./decision-voice-editor.tsx";
 import { Mark, HumanMark } from "./marks.tsx";
+import { SharedCopies } from "./network-evidence.tsx";
+import type { Destination } from "./network-api.ts";
 import { RefChip } from "./ref-chip.tsx";
 import { When } from "./time.tsx";
 import { personAddress, session } from "./identity.ts";
@@ -25,7 +27,7 @@ type Props = {
   draft?: ElicitationAnswer | undefined;
   onPropose?: ((answer: ElicitationAnswer, source: string) => void) | undefined;
 };
-type ThreadProps =
+type ThreadProps = { to: Destination | undefined; reply?: ((id: number) => void) | undefined } & (
   | (Props & { archive?: false })
   | {
       archive: true;
@@ -33,7 +35,8 @@ type ThreadProps =
       draft?: ElicitationAnswer | undefined;
       state?: HostState | undefined;
       onPropose?: never;
-    };
+    }
+);
 type EntryProps = ThreadProps & { entry: DecisionContribution };
 
 function Author({ author, state }: { author: DecisionAuthor; state: Props["state"] }) {
@@ -106,8 +109,32 @@ function comparison(fields: ElicitationField[], items: DecisionContribution[]) {
 function Configuration({ entry, record, onPropose }: EntryProps) {
   const { answer, author } = entry;
   if (!answer) return null;
-  const source = author.kind === "person" ? `${author.name} (${personAddress(author.id)})` : author.name;
-  const fields = record.spec.fields.filter((field) => Object.hasOwn(answer, field.id));
+  const publisher = author.kind === "person" ? `${author.name} (${personAddress(author.id)})` : author.name;
+  const source = entry.advisor ? `${publisher} · advice from ${entry.advisor}` : publisher;
+  return (
+    <ProposalValues spec={record.spec} answer={answer}>
+      {onPropose && (
+        <button
+          className="btn small"
+          type="button"
+          onClick={() => onPropose(answer, `${source} · contribution #${entry.id}`)}
+        >
+          Review proposal
+        </button>
+      )}
+    </ProposalValues>
+  );
+}
+export function ProposalValues({
+  spec,
+  answer,
+  children,
+}: {
+  spec: ElicitationSpec;
+  answer: ElicitationAnswer;
+  children?: React.ReactNode;
+}) {
+  const fields = spec.fields.filter((field) => Object.hasOwn(answer, field.id));
   return (
     <div className="voice-config">
       <dl>
@@ -121,15 +148,7 @@ function Configuration({ entry, record, onPropose }: EntryProps) {
         ))}
       </dl>
       <div className="voice-tools">
-        {onPropose && (
-          <button
-            className="btn small"
-            type="button"
-            onClick={() => onPropose(answer, `${source} · contribution #${entry.id}`)}
-          >
-            Review proposal
-          </button>
-        )}
+        {children}
         <details>
           <summary>Exact values</summary>
           <ExactAnswer answer={answer} />
@@ -153,14 +172,30 @@ function Position({ entry, focus, record, draft }: EntryProps & { focus: Elicita
     </span>
   );
 }
+function sources(entry: DecisionContribution) {
+  return entry.refs.length + (entry.attachments?.length ?? 0);
+}
+function Sources({ entry, to }: EntryProps) {
+  return (
+    <>
+      <Evidence refs={entry.refs} />
+      {!!entry.attachments?.length && <SharedCopies files={entry.attachments} to={to} contribution={entry.id} />}
+    </>
+  );
+}
 function Byline({ entry, state }: EntryProps) {
   return (
     <span className="voice-byline">
       <Author author={entry.author} state={state} />
+      {entry.advisor && (
+        <span className="voice-advisor">
+          Agent advice · <bdi>{entry.advisor}</bdi>
+        </span>
+      )}
       <small>
         #{entry.id}
         {entry.replyTo && ` · reply to #${entry.replyTo}`}
-        {entry.refs.length > 0 && ` · ${entry.refs.length} ${entry.refs.length === 1 ? "source" : "sources"}`}
+        {sources(entry) > 0 && ` · ${sources(entry)} ${sources(entry) === 1 ? "source" : "sources"}`}
       </small>
     </span>
   );
@@ -185,9 +220,16 @@ function Detail(props: ContributionProps) {
       </div>
       {parent && <blockquote>{parent.body}</blockquote>}
       <p>{entry.body}</p>
-      <Evidence refs={entry.refs} />
+      <Sources {...props} />
       <Configuration {...props} />
       {entry.visual && <small>Presentation · {entry.visual.title}</small>}
+      {props.reply && (
+        <div className="voice-tools">
+          <button className="link" type="button" onClick={() => props.reply?.(entry.id)}>
+            Reply in chat
+          </button>
+        </div>
+      )}
       {!archive && record.status === "pending" && <VoiceActions {...props} />}
     </div>
   );
@@ -207,7 +249,7 @@ function Contribution(props: ContributionProps) {
         </summary>
         {expanded && <Detail {...props} />}
       </details>
-      {!expanded && props.showRefs && <Evidence refs={entry.refs} />}
+      {!expanded && props.showRefs && <Sources {...props} />}
     </div>
   );
 }
@@ -271,7 +313,7 @@ export function Perspectives(props: ThreadProps & { items: DecisionContribution[
   const comparisons = comparison(record.spec.fields, items);
   const current = comparisons.find((c) => c.field.id === chosen) ?? comparisons.find((c) => c.split) ?? comparisons[0];
   const byId = new Map(items.map((entry) => [entry.id, entry]));
-  const cited = items.some((entry) => entry.refs.length > 0);
+  const cited = items.some((entry) => sources(entry) > 0);
   if (!items.length) return null;
   return (
     <div className="voice-list">
@@ -351,7 +393,7 @@ function Past({ record, state, version }: { record: Elicitation; state: Props["s
           </div>
           {version.reason && <p>{version.reason}</p>}
           <Snapshot record={prior} />
-          <Perspectives items={items} record={prior} state={state} archive />
+          <Perspectives to={undefined} items={items} record={prior} state={state} archive />
           <Invitations items={invites} state={state} />
         </div>
       )}
@@ -408,7 +450,7 @@ function Room(props: Props) {
         {record.status === "pending" && <VoiceActions {...props} />}
       </div>
       <span className="voice-boundary">Advice only. Neither an invitation nor a majority counts as an answer.</span>
-      {!hidden && <Perspectives {...props} items={items} />}
+      {!hidden && <Perspectives {...props} to={undefined} items={items} />}
       <Invitations items={invites} state={state} />
       <EarlierInvite record={record} />
       {past.length > 0 && (

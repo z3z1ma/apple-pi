@@ -1,3 +1,6 @@
+import { LocalClipPicker } from "./local-clip-picker.tsx";
+import { localOwner } from "./identity.ts";
+import { readableChat, useDirectory } from "./remote-directory.tsx";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   isImageMimeType,
@@ -30,7 +33,7 @@ function dataOf(file: File): Promise<string> {
   });
 }
 
-function checkFiles(files: File[], attached: Attachment[]) {
+export function checkFiles(files: File[], attached: Attachment[]) {
   if (files.length + attached.length > MAX_ATTACHMENTS) throw new Error(`Attach up to ${MAX_ATTACHMENTS} files.`);
   if (files.some((file) => file.size > MAX_ATTACHMENT_BYTES))
     throw new Error(`Each file must be at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
@@ -290,12 +293,17 @@ export function AttachmentButton({
   disabled,
   add,
   input,
+  workspace = false,
 }: {
+  workspace?: boolean;
   disabled: boolean;
   add: (files: File[]) => void;
-  input: RefObject<HTMLTextAreaElement | null>;
+  input?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const picker = useRef<HTMLInputElement>(null);
+  const [choosing, choose] = useState(false);
+  const menu = useId();
+  const browse = () => picker.current?.click();
   return (
     <>
       <input
@@ -308,7 +316,7 @@ export function AttachmentButton({
         onChange={(event) => {
           add(Array.from(event.target.files ?? []));
           event.target.value = "";
-          input.current?.focus({ preventScroll: true });
+          input?.current?.focus({ preventScroll: true });
         }}
       />
       <button
@@ -318,7 +326,8 @@ export function AttachmentButton({
         aria-description={attachHelp}
         title={`Add attachments · ${attachHelp}`}
         disabled={disabled}
-        onClick={() => picker.current?.click()}
+        popoverTarget={workspace ? menu : undefined}
+        onClick={workspace ? undefined : browse}
       >
         <svg
           aria-hidden="true"
@@ -334,6 +343,75 @@ export function AttachmentButton({
         </svg>
         <span className="composer-tool-label">Attach</span>
       </button>
+      {workspace && (
+        <div id={menu} popover="auto" className="attachment-sources">
+          <button
+            type="button"
+            className="btn"
+            popoverTarget={menu}
+            popoverTargetAction="hide"
+            disabled={disabled}
+            onClick={browse}
+          >
+            Choose files…
+          </button>
+          <button
+            type="button"
+            className="btn"
+            popoverTarget={menu}
+            popoverTargetAction="hide"
+            disabled={disabled}
+            onClick={() => choose(true)}
+          >
+            From workspace…
+          </button>
+        </div>
+      )}
+      {workspace && choosing && <LocalClipPicker onClose={() => choose(false)} onAdd={(file) => add([file])} />}
     </>
   );
+}
+
+function retryNotice(check: Message["deliveryCheck"], publish: boolean) {
+  if (!check || publish) return;
+  try {
+    if (JSON.parse(check.payload).publishAttachments === true)
+      return "The last attempt included file sharing. Leaving sharing off sends a new message and cannot revoke copies.";
+  } catch {
+    return;
+  }
+  return;
+}
+function publicationTarget(message: Message, targets: string[], task: number | null) {
+  if (!localOwner() || message.fresh || task !== null || targets.length !== 1) return;
+  return targets[0];
+}
+// Publication belongs to this view, exact audience and batch, never to a
+// recalled / parked draft or another pane displaying the same attachments.
+export function usePublication(message: Message, targets: string[], task: number | null) {
+  const id = publicationTarget(message, targets, task);
+  const chat = readableChat(id, useDirectory());
+  const scope =
+    chat && message.attachments.length > 0
+      ? JSON.stringify([chat.self, id, chat.agent.visibility, chat.rules, message.attachments.map((file) => file.id)])
+      : undefined;
+  const [consent, allow] = useState<string>();
+  useLayoutEffect(() => allow(undefined), [scope]);
+  const publish = !!scope && scope === consent;
+  const control = scope && (
+    <label className="publish-copies">
+      <input
+        type="checkbox"
+        checked={publish}
+        onChange={(event) => allow(event.currentTarget.checked ? scope : undefined)}
+      />
+      Also share these files with current and future chat readers
+    </label>
+  );
+  return {
+    chat: chat?.agent.id,
+    control,
+    notice: retryNotice(message.deliveryCheck, publish) ?? "Changes send a new message.",
+    params: publish ? { publishAttachments: true } : {},
+  };
 }

@@ -1,6 +1,6 @@
 import { networkPeer } from "./network-scope.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { NetworkDirectory, Peer } from "../core/network.ts";
+import { readable, type NetworkDirectory, type Peer } from "../core/network.ts";
 import { mergeDirectory } from "./machine-health.ts";
 import { launchDirectory, request } from "./api.ts";
 
@@ -65,4 +65,13 @@ export function useMachineDirectory() {
   const local = useDirectory();
   const launch = useSnapshot(!!networkPeer, true);
   return networkPeer ? launch : local;
+}
+
+export function readableChat(id: string | undefined, { data, error }: ReturnType<typeof useDirectory>) {
+  if (!id || !data || error) return;
+  const agent = data.agents.find((item) => item.id === id);
+  if (!agent) return;
+  const rules = data.sharing?.rules.filter((rule) => rule.agent === id) ?? [];
+  if (!readable(agent.visibility) && !rules.some((rule) => readable(rule.visibility))) return;
+  return { agent, rules, self: data.self };
 }

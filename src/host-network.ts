@@ -1,5 +1,6 @@
 // Apple Pi requests are handled and authorized by the peers.
 // The hub cannot create agents, store messages, manage tasks or serve a workspace.
+import { networkPerspectives } from "./network-perspectives.ts";
 import { canvasRooms } from "./canvas-rooms.ts";
 import { codeRooms } from "./code-rooms.ts";
 import { z } from "zod";
@@ -77,7 +78,8 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     routes: mail.routes,
     spawned: mail.subscriber.spawned,
   });
-  const decisions = networkDecisions(store, networkScope(config, installation), mail, network, changed);
+  const scope = networkScope(config, installation);
+  const decisions = networkDecisions(store, scope, mail, network, changed);
   async function* receive(from: Peer, request: unknown, signal: AbortSignal, binary?: boolean) {
     const { kind, body } = parseEnvelope(request);
     if (kind === "directory-stream") {
@@ -113,6 +115,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     watches,
     network,
     decisions,
+    perspectives: networkPerspectives(store, scope, changed),
     start(api: OwnerRequest) {
       if (link) throw new Error("Network already started.");
       ownerApi = api;
@@ -142,7 +145,7 @@ export function hostNetwork(config: PeerConfig | undefined, hooks: Hooks) {
     send: mail.send,
     spawn: remote.spawn,
     extra: mail.extra,
-    controls: [rooms.operation, ...mail.controls, networkHealth(network, store, networkScope(config, installation))],
+    controls: [rooms.operation, ...mail.controls, networkHealth(network, store, scope)],
     watches,
     connection,
   };

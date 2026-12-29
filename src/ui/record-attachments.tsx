@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { isImageMimeType, type Attachment } from "../core/attachments.ts";
-import { attachmentMetadata } from "./api.ts";
+import { attachmentMetadata, attachmentBlob } from "./api.ts";
 import { AttachmentDownload } from "./attachment-download.tsx";
 import { useAttachmentUrl } from "./attachment-url.ts";
 import { AnnotatedImage } from "./annotations.tsx";
@@ -103,11 +103,13 @@ function AttachmentPicture({
 
 function AttachmentRecord({
   id,
+  shared,
   previews,
   reference,
   selected,
 }: {
   id: string;
+  shared: boolean;
   previews: boolean;
   reference?: string | undefined;
   selected?: string | undefined;
@@ -125,6 +127,7 @@ function AttachmentRecord({
   }, [id]);
   const attachment = loaded;
   const url = useAttachmentUrl(previews && attachment && isImageMimeType(attachment.mimeType) ? id : undefined);
+  if (shared && attachment) return <SharedPreview file={attachment} load={() => attachmentBlob(id)} />;
   return (
     <li>
       {url && attachment && (
@@ -142,11 +145,13 @@ function AttachmentRecord({
 // Delivery entries already hold the image blocks the model actually saw. Other message records carry immutable IDs.
 export function SentAttachments({
   ids,
+  shared = false,
   previews = true,
   reference,
   selected,
 }: {
   ids?: string[] | string | null | undefined;
+  shared?: boolean;
   previews?: boolean;
   reference?: string | undefined;
   selected?: string | undefined;
@@ -156,8 +161,77 @@ export function SentAttachments({
   return (
     <ul className="sent-attachments">
       {entries.map((id) => (
-        <AttachmentRecord key={id} id={id} previews={previews} reference={reference} selected={selected} />
+        <AttachmentRecord
+          shared={shared}
+          key={id}
+          id={id}
+          previews={previews}
+          reference={reference}
+          selected={selected}
+        />
       ))}
     </ul>
+  );
+}
+function previewable(file: Attachment) {
+  return isImageMimeType(file.mimeType) || file.mimeType.startsWith("text/");
+}
+export function SharedPreview({ file, load }: { file: Attachment; load: () => Promise<Blob> }) {
+  const [blob, set] = useState<Blob>();
+  const [url, image] = useState("");
+  const [text, show] = useState("");
+  const [error, fail] = useState(false);
+  useLayoutEffect(() => {
+    if (!blob) return;
+    if (isImageMimeType(file.mimeType)) {
+      const src = URL.createObjectURL(blob);
+      image(src);
+      return () => URL.revokeObjectURL(src);
+    }
+    void blob
+      .slice(0, 65536)
+      .text()
+      .then(show, () => fail(true));
+    return;
+  }, [blob, file.mimeType]);
+  const [busy, pending] = useState(false);
+  async function open() {
+    pending(true);
+    fail(false);
+    try {
+      set(await load());
+    } catch {
+      fail(true);
+    } finally {
+      pending(false);
+    }
+  }
+  return (
+    <li>
+      <div className="shared-file">
+        <AttachmentDownload attachment={file} load={load} />
+        {previewable(file) && (
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            aria-expanded={!!blob}
+            onClick={() => (blob ? set(undefined) : void open())}
+          >
+            {busy ? "Loading…" : blob ? "Hide preview" : "Preview"}
+          </button>
+        )}
+      </div>
+      {error && <p role="alert">Copy unavailable. Check your access and try again.</p>}
+      {blob && url && <Picture src={url} alt={file.name} />}
+      {blob && !isImageMimeType(file.mimeType) && (
+        <>
+          <pre className="attachment-text" tabIndex={0} dir="auto">
+            {text}
+          </pre>
+          {blob.size > 65536 && <span className="fact-line">First 64 KiB · Download for the full file</span>}
+        </>
+      )}
+    </li>
   );
 }

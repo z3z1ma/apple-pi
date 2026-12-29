@@ -1,0 +1,129 @@
+.clip-browser:not([hidden]) {
+  display: contents;
+}
+.local-clip .finder-scroll p {
+  padding: var(--s3);
+  color: var(--fg-2);
+}
+.clip-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  width: 100%;
+  padding: var(--s3) var(--s2);
+  text-align: left;
+  white-space: normal;
+  border: 0;
+  background: none;
+  overflow-wrap: anywhere;
+}
+.clip-row:hover {
+  background: var(--bg-3);
+}
+.clip-row .finder-snippet {
+  grid-column: 1;
+}
+.local-clip .finder-preview {
+  padding: 0;
+}
+.local-clip .finder-preview > p {
+  padding: var(--s4);
+}
+.local-clip .finder-preview textarea {
+  display: block;
+  resize: none;
+  width: 100%;
+  height: 100%;
+  padding: var(--s4);
+  background: none;
+  border: 0;
+  font: 400 var(--mono-l)/1.6 var(--f-mono);
+  tab-size: 4;
+}
+.local-clip .finder-meta > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.clip-image {
+  display: grid;
+  border: 0;
+  place-items: center;
+  background: white;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  cursor: zoom-in;
+}
+.clip-image img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  object-fit: contain;
+}
+.clip-image[data-zoom="true"] {
+  width: max-content;
+  height: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  cursor: zoom-out;
+}
+.clip-image[data-zoom="true"] img {
+  width: auto;
+  height: auto;
+}
+.local-clip footer {
+  flex-wrap: wrap;
+}
+.local-clip footer > div {
+  flex: 1 1 15rem;
+}
+.local-clip footer bdi {
+  font-weight: 550;
+  color: var(--fg);
+}
+.clip-sources {
+  display: flex;
+  gap: var(--s1);
+  padding-inline: var(--s4);
+  flex-wrap: wrap;
+}
+.clip-sources .btn {
+  justify-content: center;
+  flex: auto;
+}
+.clip-sources .btn:not([aria-pressed="true"]):not(:hover) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.clip-filter input {
+  flex: 1;
+  min-width: 0;
+}
+.clip-filter .agent-picker-trigger {
+  max-width: 46%;
+}
+@media (pointer: coarse), (width < 490px) {
+  .clip-sources {
+    padding-inline: var(--s2);
+  }
+  .clip-sources .btn,
+  .clip-filter .btn,
+  .clip-filter input[type="text"] {
+    min-height: 44px;
+    padding-inline: var(--s1);
+  }
+  .clip-filter input[type="text"] {
+    font-size: 16px;
+  }
+  .local-clip .clip-filter {
+    padding-block: var(--s2);
+  }
+}
+@media (width < 355px) {
+  .clip-sources .btn {
+    flex: 1 0 40%;
+  }
+}

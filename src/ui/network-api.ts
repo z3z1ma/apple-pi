@@ -1,3 +1,5 @@
+import { sharedAttachment } from "../core/network-attachments.ts";
+import { MAX_ATTACHMENTS } from "../core/attachments.ts";
 import { parseDecisions, parseContribution } from "../core/network-decisions.ts";
 import type { ElicitationAnswer } from "../core/elicitation.ts";
 import { parseOrbit } from "../core/network-orbit.ts";
@@ -29,8 +31,9 @@ function change<T>(path: string, body: object) {
 
 export const share = (id: string, visibility: Visibility | "default", audience?: Audience) =>
   change("share", { id, visibility, audience });
-export async function send(to: Destination, message: string, key: string) {
-  const result = await change("send", { ...to, message, key });
+type Publication = { attachments?: string[]; consultation?: string };
+export async function send(to: Destination, message: string, key: string, publication: Publication) {
+  const result = await change("send", { ...to, message, key, ...publication });
   const receipt = z
     .object({
       id: z.uuid(),
@@ -66,7 +69,14 @@ const row = z.object({
       type: z.literal("custom_message"),
       timestamp: stamp,
       content: z.string(),
-      details: z.object({ sender: z.string().optional(), networkOwner: z.string().optional() }).optional(),
+      details: z
+        .object({
+          sender: z.string().optional(),
+          networkOwner: z.string().optional(),
+          advisor: z.string().optional(),
+          sharedAttachments: z.array(sharedAttachment).max(MAX_ATTACHMENTS).optional(),
+        })
+        .optional(),
     }),
     z.object({
       type: z.literal("message"),
@@ -112,14 +122,23 @@ export async function decisions(to: Destination, signal: AbortSignal): Promise<N
 }
 
 export async function contribute(
-  to: Destination,
-  advice: { decision: number; revision: number; key: string; body: string; answer?: ElicitationAnswer },
+  to: { peer: string | null; id: string },
+  advice: Publication & {
+    replyTo?: number;
+    decision: number;
+    revision: number;
+    key: string;
+    body: string;
+    answer?: ElicitationAnswer;
+  },
 ) {
   const result = await change<{ contribution: unknown }>("decisions", { ...to, ...advice });
   const entry = parseContribution(result.contribution);
   if (
     entry.revision !== advice.revision ||
     entry.body !== advice.body ||
+    entry.replyTo !== advice.replyTo ||
+    (entry.attachments?.length ?? 0) !== (advice.attachments?.length ?? 0) ||
     JSON.stringify(entry.answer) !== JSON.stringify(advice.answer)
   )
     throw new Error("Unexpected contribution receipt.");

@@ -5,15 +5,13 @@ import { NetworkSurface } from "./network-window.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { session } from "./identity.ts";
 import { AppPanel, type PanelProps } from "./views/app-panel.tsx";
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { openSettings } from "./settings.tsx";
-import { buffers } from "./workspace-buffers.ts";
+import { buffers, localTabs } from "./workspace-buffers.ts";
 import * as api from "./api.ts";
 import { Workspace } from "./apps.tsx";
 import { switchProject, navigateSplit, openSide, codebaseAgent, paths, place } from "./route.ts";
-import type { HostSnapshot, PaneFrame } from "./pane.ts";
-
-export const SharedHost = createContext<HostSnapshot | null>(null);
+import { SharedHost, type PaneFrame } from "./pane.ts";
 
 type WorkspaceProps = { path: string; title: string };
 export function WorkspacePane(props: WorkspaceProps) {
@@ -85,6 +83,7 @@ function SharedPane({ path, title }: WorkspaceProps) {
       path,
       host,
       paired,
+      localTabs,
       buffers: (root: string) => buffers(root, true),
       attachToCodebase: (ref: string) => Boolean(workspace.pick(ref)),
       open: (tab: string) => {

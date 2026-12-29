@@ -1,12 +1,14 @@
-import { useId, useState } from "react";
-import { validateElicitationAnswer, type ElicitationAnswer, type ElicitationSpec } from "../core/elicitation.ts";
+import { useId, useState, useRef, type RefObject } from "react";
+import type { ElicitationAnswer, ElicitationSpec } from "../core/elicitation.ts";
 import type { NetworkDecision } from "../core/network.ts";
 import { DecisionTitle } from "./decision-card.tsx";
-import { decisionLocked, setDecisionWrite, useDecisionDraft } from "./decision-drafts.ts";
+import { useDecisionDraft } from "./decision-drafts.ts";
 import { ArchivedField } from "./decision-fields.tsx";
-import { Perspectives } from "./decision-voices.tsx";
+import { Perspectives, ProposalValues } from "./decision-voices.tsx";
 import { SuggestionFields } from "./elicitation.tsx";
-import { contribute, type Destination } from "./network-api.ts";
+import { AskAgents, type AgentDraft } from "./ask-agents.tsx";
+import { ChatPost, useChatAdvice } from "./decision-chat.tsx";
+import type { Destination } from "./network-api.ts";
 
 interface Props {
   item: NetworkDecision;
@@ -16,110 +18,163 @@ interface Props {
   refresh: () => void;
 }
 
-// A navigation, remount or failed poll cannot turn a retry into a second post.
-// Each edit makes a new immutable draft. No local answer, invite or evidence API.
-const attempts = new WeakMap<object, string>();
-function postLabel(busy: boolean, retry: boolean, selected: boolean) {
-  if (busy) return "Posting…";
-  if (retry) return "Retry post";
-  return selected ? "Post recommendation" : "Post perspective";
-}
-function AdviceEditor({
-  item,
-  scope,
-  to,
-  refresh,
+type AdviceProps = Props & { spec: ElicitationSpec; revision: number; editor: RefObject<HTMLFormElement | null> };
+function ReviewAdvice({
+  suggestion,
+  back,
+  busy,
   spec,
-  revision,
-}: { spec: ElicitationSpec; revision: number } & Props) {
-  const { draft, write, update, clear } = useDecisionDraft(scope);
-  const [error, fail] = useState("");
-  const busy = write?.phase === "sending";
-  const selected = Object.keys(draft.answer).length > 0;
-  const note = draft.rationale.trim();
-  const disabled = busy || (!selected && !note);
+}: {
+  spec: ElicitationSpec;
+  suggestion: AgentDraft;
+  back: () => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="advice-preview" tabIndex={-1}>
+      <div className="voice-tools">
+        <strong>
+          Advice from <bdi>{suggestion.advisor}</bdi>
+        </strong>
+        <button type="button" className="link" disabled={busy} onClick={back}>
+          Back to my draft
+        </button>
+      </div>
+      <p>{suggestion.body}</p>
+      {suggestion.answer && <ProposalValues spec={spec} answer={suggestion.answer} />}
+      <span className="elicit-help">
+        You’ll share the agent’s name and advice. Your draft, including its files, stays separate. Only files you add
+        here will be posted.
+      </span>
+    </div>
+  );
+}
+function AdviceEditor({ item, scope, to, refresh, spec, revision, editor }: AdviceProps) {
+  const advice = useChatAdvice({ scope, to, decision: item.id, revision, spec, refresh });
+  const { draft, update, busy, evidence } = advice;
+  const { suggestion, replyTo } = draft;
   function set(id: string, value: ElicitationAnswer[string] | undefined) {
     const answer = { ...draft.answer };
     if (value === undefined) delete answer[id];
     else answer[id] = value;
-    fail("");
     update({ answer });
   }
-  async function post() {
-    if (disabled || decisionLocked(scope)) return;
-    try {
-      validateElicitationAnswer(spec, draft.answer, true);
-    } catch (reason) {
-      fail(String(reason));
-      return;
-    }
-    const key = attempts.get(draft) ?? crypto.randomUUID();
-    attempts.set(draft, key);
-    setDecisionWrite(scope, { phase: "sending", message: "Posting…" });
-    try {
-      const result = await contribute(to, {
-        decision: item.id,
-        revision,
-        key,
-        body: note || "I recommend these choices.",
-        ...(selected && { answer: draft.answer }),
-      });
-      clear();
-      setDecisionWrite(scope, { phase: "review", message: `Posted to this chat · #${result.id}` });
-    } catch {
-      setDecisionWrite(scope, {
-        phase: "review",
-        message: "Post not confirmed. Retry unchanged to avoid a duplicate. Editing starts a new post.",
-      });
-    }
-    refresh();
+  function stage(next: AgentDraft) {
+    // A private request may have included sensitive files. Start a separate
+    // post; preserve even the original draft's retry identity on return.
+    advice.replace({ answer: {}, rationale: "", feedback: {}, replyTo, suggestion: { ...next, original: draft } });
+    requestAnimationFrame(() => focusEditor(editor));
   }
-  const retry = attempts.has(draft) && !busy;
+  const parent = item.contributions?.find((c) => c.id === replyTo);
+  const tools = !suggestion && (
+    <AskAgents
+      to={to}
+      decision={item}
+      context={draft.rationale}
+      attachments={(draft.files ?? []).map((file) => file.id)}
+      disabled={evidence.busy}
+      useLabel="Review for chat"
+      onUse={stage}
+    />
+  );
   return (
-    <form className="elicit-form" aria-busy={busy} onSubmit={(e) => e.preventDefault()}>
-      <SuggestionFields spec={spec} form={{ draft, set, disabled: busy, authority: false }} />
-      <label className="decision-rationale">
-        Perspective or constraint
-        <textarea
-          rows={2}
-          maxLength={12000}
-          placeholder="What should the owner consider?"
-          value={draft.rationale}
-          disabled={busy}
-          onChange={(e) => update({ rationale: e.target.value })}
-        />
-      </label>
-      <div className="act">
-        <span className="elicit-help">Shared with the owner and chat readers</span>
-        <button
-          type="button"
-          className="btn primary send"
-          disabled={disabled}
-          onClick={(e) => {
-            if (e.currentTarget.form?.reportValidity()) void post();
+    <form
+      ref={editor}
+      className="elicit-form chat-advice"
+      aria-busy={busy}
+      {...evidence.events}
+      onSubmit={(e) => e.preventDefault()}
+    >
+      {!suggestion && <SuggestionFields spec={spec} form={{ draft, set, disabled: busy, authority: false }} />}
+      {replyTo && (
+        <div className="voice-tools voice-revision" role="status">
+          <span>
+            Replying to <bdi>{parent?.author.name}</bdi> #{replyTo}
+          </span>
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => {
+              update({ replyTo: undefined });
+              focusEditor(editor);
+            }}
+          >
+            Remove reply
+          </button>
+        </div>
+      )}
+      {suggestion ? (
+        <ReviewAdvice
+          spec={spec}
+          suggestion={suggestion}
+          busy={evidence.busy}
+          back={() => {
+            advice.replace(suggestion.original);
+            requestAnimationFrame(() => focusEditor(editor));
           }}
-        >
-          {postLabel(busy, retry, selected)}
-        </button>
-      </div>
-      {error && (
-        <p role="alert" className="refused">
-          {error}
-        </p>
+        />
+      ) : (
+        <label className="decision-rationale">
+          Perspective or constraint
+          <textarea
+            rows={2}
+            maxLength={12000}
+            placeholder="What should the owner consider?"
+            value={draft.rationale}
+            disabled={busy}
+            onChange={(e) => update({ rationale: e.target.value })}
+          />
+        </label>
       )}
-      {write && !busy && (
-        <p role={retry ? "alert" : "status"} className="elicit-help">
-          {write.message}
-        </p>
-      )}
+      <ChatPost advice={advice} tools={tools} />
     </form>
   );
 }
+function focusEditor(editor: AdviceProps["editor"]) {
+  const target = editor.current?.querySelector<HTMLElement>(".decision-rationale textarea, .advice-preview");
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "center" });
+}
 
+function RemoteVoices({
+  scope,
+  to,
+  item,
+  editable,
+  spec,
+  editor,
+}: Props & Pick<AdviceProps, "spec" | "editor"> & { editable: boolean }) {
+  const { draft, update, write } = useDecisionDraft(scope);
+  const { contributions = [] } = item;
+  function reply(id: number) {
+    update({ replyTo: id });
+    focusEditor(editor);
+  }
+  return (
+    contributions.length > 0 && (
+      <section className="decision-voices" aria-label="Perspectives">
+        <span className="label">
+          Perspectives · {item.moreContributions ? "Latest " : ""}
+          {contributions.length}
+        </span>
+        <Perspectives
+          archive
+          items={contributions}
+          record={{ spec, answer: null }}
+          draft={editable ? (draft.suggestion ? draft.suggestion.answer : draft.answer) : undefined}
+          to={to}
+          reply={editable && write?.phase !== "sending" ? reply : undefined}
+        />
+      </section>
+    )
+  );
+}
 function Discussion(props: Props) {
-  const { item, writable, scope } = props;
-  const { spec, revision, status, contributions = [] } = item;
-  const { draft } = useDecisionDraft(scope);
+  const { item, writable } = props;
+  const { spec, revision, status } = item;
+  const editor = useRef<HTMLFormElement>(null);
+  const { draft } = useDecisionDraft(props.scope);
   if (!spec || !revision)
     return (
       <>
@@ -135,24 +190,11 @@ function Discussion(props: Props) {
   return (
     <>
       {editable ? (
-        <AdviceEditor {...props} spec={spec} revision={revision} />
+        <AdviceEditor key={draft.suggestion?.consultation} editor={editor} {...props} spec={spec} revision={revision} />
       ) : (
         spec.fields.map((field) => <ArchivedField key={field.id} field={field} />)
       )}
-      {contributions.length > 0 && (
-        <section className="decision-voices" aria-label="Perspectives">
-          <span className="label">
-            Perspectives · {item.moreContributions ? "Latest " : ""}
-            {contributions.length}
-          </span>
-          <Perspectives
-            archive
-            items={contributions}
-            record={{ spec, answer: null }}
-            draft={editable ? draft.answer : undefined}
-          />
-        </section>
-      )}
+      <RemoteVoices {...props} editor={editor} editable={editable} spec={spec} />
     </>
   );
 }
@@ -234,7 +276,16 @@ export function RemoteDecision(props: Props) {
   const pending = status === "pending";
   const [open, show] = useState(() => pending && spec?.fields.length === 1);
   const panel = useId();
-  const scope = JSON.stringify(["shared-decision", props.scope, item.type, item.id, item.createdAt, revision]);
+  const scope = JSON.stringify([
+    "shared-decision",
+    props.scope,
+    props.to.peer,
+    props.to.id,
+    item.type,
+    item.id,
+    item.createdAt,
+    revision,
+  ]);
   return (
     <article
       className="collaborative-decision"

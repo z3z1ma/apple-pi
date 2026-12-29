@@ -76,11 +76,17 @@ export const deliveryDetails = (message: Delivery) => ({
   ...(message.network_sender && message.refs ? { networkRefs: JSON.parse(message.refs) as string[] } : {}),
   sender: message.network_sender ?? message.sender,
   ...(message.chat_owner && { networkOwner: message.chat_owner }),
+  ...(message.advisor && { advisor: message.advisor }),
   ...(message.person_id ? { person_id: message.person_id, person_name: message.person_name } : {}),
   ...(message.responder_person_id ? { responder_person_id: message.responder_person_id } : {}),
   kind: message.kind,
   task: message.task_id,
-  ...(message.attachments ? { attachments: JSON.parse(message.attachments) as string[] } : {}),
+  ...(message.attachments
+    ? {
+        attachments: JSON.parse(message.attachments) as string[],
+        ...(message.published && { publishedAttachments: true as const }),
+      }
+    : {}),
 });
 export type DeliveryDetails = ReturnType<typeof deliveryDetails>;
 
@@ -147,8 +153,14 @@ export function createTasks({
     audience: Audience[],
     cites: Reference[] = [],
     notifyHuman = false,
+    publishAttachments = false,
   ) {
-    const result = store.acceptMessage(message, audience, cites);
+    const result = store.transaction(() => {
+      const receipt = store.acceptMessage(message, audience, cites);
+      // A retry must never promote a previously private attachment.
+      if (publishAttachments && receipt.accepted) store.network.publishLocal(receipt.id);
+      return receipt;
+    });
     if (result.accepted && notifyHuman) notifyPeople(message.sender_id, message.humanRecipients ?? []);
     // A recipient that cannot be activated keeps the message pending; the others still get it.
     const unreached: string[] = [];
@@ -429,7 +441,7 @@ export function createTasks({
 
   async function recordMail(
     actor: Actor,
-    { message, attachments = [], refs = [], request, answers, id }: SendOptions,
+    { message, attachments = [], refs = [], request, answers, id, publishAttachments }: SendOptions,
     { recipients, taskId, responderId, humanRecipients, notifyHuman }: ReturnType<typeof routeMessage>,
   ) {
     const attachmentIds = selectedAttachmentIds(attachments);
@@ -458,6 +470,7 @@ export function createTasks({
       recipients,
       unique,
       notifyHuman,
+      publishAttachments,
     );
     return { ...result, recipients, humanRecipients };
   }

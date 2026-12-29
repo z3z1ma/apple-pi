@@ -1,3 +1,4 @@
+import { perspectiveSchema, perspectiveStore } from "./perspective-store.ts";
 import { recentRoutes } from "./core/orbit.ts";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -26,7 +27,7 @@ CREATE TABLE IF NOT EXISTS network_claims (
   scope TEXT NOT NULL, agent TEXT NOT NULL REFERENCES trajectories(id),
   text TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(scope,agent)
 );
-${accessSchema}
+${accessSchema}${perspectiveSchema}
 CREATE TABLE IF NOT EXISTS network_attribution (
   message_id INTEGER PRIMARY KEY REFERENCES messages(id), sender TEXT NOT NULL, answers TEXT
 );
@@ -34,6 +35,11 @@ CREATE TABLE IF NOT EXISTS network_attribution (
 -- A separate fact leaves older mail and message-only contacts unambiguous.
 CREATE TABLE IF NOT EXISTS network_chat (
   message_id INTEGER PRIMARY KEY REFERENCES network_attribution(message_id), owner TEXT NOT NULL
+);
+-- Publication is opt-in per message and installation, never inferred from
+-- an upload, a sender, current sharing, or a pre-upgrade delivery.
+CREATE TABLE IF NOT EXISTS network_chat_publications (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id), scope TEXT NOT NULL, advisor TEXT
 );
 -- Reserve an immutable destination and message ID BEFORE attempting a request.
 -- No message body, bearer credential or remote transcript is replicated here.
@@ -100,8 +106,22 @@ export function networkMailStore(db: DatabaseSync) {
     },
     network: {
       delivery: deliveryStore(db),
+      perspectives: perspectiveStore(db),
       activate(scope: string) {
         activeScope = scope;
+      },
+      publishLocal(message: number) {
+        const result = db
+          .prepare(`INSERT INTO network_chat_publications (message_id,scope)
+          SELECT m.id,?1 FROM messages m JOIN deliveries d ON d.message_id=m.id
+          WHERE m.id=?2 AND m.kind='message' AND m.sender_id IS NULL AND m.task_id IS NULL
+          AND m.attachments IS NOT NULL AND d.reason='to' AND EXISTS (
+            SELECT 1 FROM network_access WHERE scope=?1 AND agent=d.trajectory_id AND visibility IN ('read','write'))`)
+          .run(activeScope ?? null, message);
+        if (!result.changes) throw new Error("Choose files and one shared local chat before publishing.");
+      },
+      publishRemote(scope: string, message: number, advisor?: string) {
+        db.prepare("INSERT INTO network_chat_publications VALUES (?,?,?)").run(message, scope, advisor ?? null);
       },
       inherit(agent: string, parent?: string | null) {
         if (!parent || !activeScope) return;

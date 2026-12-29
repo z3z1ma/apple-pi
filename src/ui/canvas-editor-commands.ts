@@ -34,23 +34,24 @@ function useHistory({ document, change, readOnly, selection, select }: Editing) 
   if (saved !== history) save(history);
   const [error, report] = useState("");
   const current = { items, selection };
-  function publish(next: Step, past: Step[], future: Step[]) {
-    if (readOnly) return;
+  function publish(next: Step, past: Step[], future: Step[], fail: (message: string) => void = report) {
+    if (readOnly) return false;
     const doc = { ...document, items: next.items };
     try {
       parseDiagram(doc);
     } catch (e) {
-      report(`Edit not applied. ${e instanceof Error ? e.message : String(e)}`);
-      return;
+      fail(`Edit not applied. ${e instanceof Error ? e.message : String(e)}`);
+      return false;
     }
     report("");
     save({ past, present: doc.items, future });
     select(next.selection);
     change(doc);
+    return true;
   }
-  function commit(next: Item[], ids = selection) {
-    if (next === items) return;
-    publish({ items: next, selection: ids }, [...history.past.slice(-79), current], []);
+  function commit(next: Item[], ids = selection, fail?: (message: string) => void) {
+    if (next === items) return false;
+    return publish({ items: next, selection: ids }, [...history.past.slice(-79), current], [], fail);
   }
   const { past, future } = history;
   const before = past.at(-1),

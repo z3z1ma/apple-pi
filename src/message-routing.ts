@@ -9,6 +9,7 @@ export const addressedDelivery = "(d.reason != 'participant' OR d.wake)";
 export interface SendOptions {
   message: string;
   attachments?: string[];
+  publishAttachments?: boolean;
   refs?: string[];
   to?: string[];
   task?: number;

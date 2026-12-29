@@ -155,8 +155,8 @@ import { Icon, outside } from "./nucleus/controls.tsx";
 import { retireAgent, retireBlockReason } from "./agent-retire.tsx";
 import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../apps/validate.ts";
-import { NetworkEvidence } from "./network-evidence.tsx";
-import { Picture, Pictures, SentAttachments } from "./record-attachments.tsx";
+import { NetworkEvidence, LocalCopies } from "./network-evidence.tsx";
+import { Picture, Pictures } from "./record-attachments.tsx";
 import "./record.css";
 
 const lineRef = (name: string, s: LineSelection) =>
@@ -1161,7 +1161,7 @@ function Delivery({
       {head && !details && <p className="delivered-head">{head}</p>}
       <Words className="said" text={rest.join("\n\n")} said={deliverySaid(details)} />
       <Pictures content={entry.content} reference={`entry:${name}/${entry.id}`} />
-      <SentAttachments ids={details?.attachments} previews={false} />
+      <LocalCopies details={details} />
     </>
   );
 }

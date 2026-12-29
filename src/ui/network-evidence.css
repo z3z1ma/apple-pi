@@ -1,0 +1,53 @@
+.shared-tools,
+.shared-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.shared-tools .link,
+.shared-file .link,
+.shared-warning {
+  color: var(--fg-2);
+  font: 400 var(--sans-s)/1.4 var(--f-sans);
+}
+.shared-tools .link,
+.shared-file .link {
+  min-height: var(--control-height);
+}
+.shared-tools .attachment-picker {
+  display: inline-flex;
+  gap: var(--s1);
+  align-items: center;
+  background: transparent;
+  border: none;
+  font: 500 var(--sans-s)/1.4 var(--f-sans);
+  color: var(--fg-2);
+  padding: var(--s1);
+}
+.shared-tools .attachment-picker:hover {
+  background: var(--bg-3);
+}
+.shared-tools .attachment-picker .composer-tool-label {
+  display: inline;
+}
+.elicit-form[data-dropping] {
+  outline: 2px dashed var(--ink);
+}
+@media (pointer: coarse) {
+  .shared-tools button,
+  .shared-file button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+.shared-file > .sent-attachment-file {
+  min-width: 0;
+  max-width: 100%;
+}
+.shared-file .sent-attachment-file .link {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -15,7 +15,7 @@ const citation = z
   .min(1)
   .max(4096)
   .regex(/^[^\p{Cc}]+$/u);
-const snapshot = z.strictObject({
+export const snapshot = z.strictObject({
   name: z.string().max(255),
   mimeType: z.string().max(127),
   data: z.string().max(Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4),
@@ -96,7 +96,7 @@ function copyAttachment(store: Store, host: string, id: string): AttachmentInput
   const { name, mimeType, bytes } = attachment;
   return { name, mimeType, data: bytes.toString("base64") };
 }
-function snapshots(store: Store, host: string, ids: string[]) {
+export function snapshots(store: Store, host: string, ids: string[]) {
   if (ids.length > MAX_ATTACHMENTS || new Set(ids).size !== ids.length)
     throw new Error("Use at most eight distinct attachments.");
   let size = 0;

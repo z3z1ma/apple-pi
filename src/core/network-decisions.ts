@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { MAX_ATTACHMENTS } from "./attachments.ts";
+import { sharedAttachment } from "./network-attachments.ts";
 import type { NetworkDecision } from "./network.ts";
 import type { DecisionContribution } from "./decision-room.ts";
 import { validateElicitationAnswer, validateElicitationSpec, type ElicitationSpec } from "./elicitation.ts";
@@ -12,6 +14,11 @@ const answer = z.record(
   z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
   z.union([z.boolean(), z.number(), z.string(), z.array(z.string()).max(100)]),
 );
+export const advisorName = z
+  .string()
+  .min(1)
+  .max(1024)
+  .regex(/^[^\p{Cc}]+$/u);
 export const sharedAdvice = z.strictObject({
   id: z.uuid(),
   decision: positive,
@@ -19,6 +26,9 @@ export const sharedAdvice = z.strictObject({
   key: z.uuidv4(),
   body,
   answer: answer.optional(),
+  replyTo: positive.optional(),
+  attachments: z.array(z.uuid()).min(1).max(MAX_ATTACHMENTS).optional(),
+  consultation: z.uuid().optional(),
 });
 const contribution = z.strictObject({
   id: positive,
@@ -31,11 +41,20 @@ const contribution = z.strictObject({
     name: z.string().min(1).max(324),
   }),
   refs: z.array(z.string()).max(0),
+  attachments: z.array(sharedAttachment).min(1).max(MAX_ATTACHMENTS).optional(),
+  advisor: advisorName.optional(),
+  replyTo: positive.optional(),
   answer: answer.optional(),
 });
 export function parseContribution(input: unknown): DecisionContribution {
-  const { answer, ...entry } = contribution.parse(input);
-  return answer ? { ...entry, answer } : entry;
+  const { answer, attachments, advisor, replyTo, ...entry } = contribution.parse(input);
+  return {
+    ...entry,
+    ...(answer && { answer }),
+    ...(attachments && { attachments }),
+    ...(advisor && { advisor }),
+    ...(replyTo && { replyTo }),
+  };
 }
 
 // Never pass a peer's HTML, workspace references or local room data to a shared card.

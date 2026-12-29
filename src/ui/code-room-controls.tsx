@@ -2,7 +2,7 @@ import type { RoomAction, RoomEntry } from "../core/code-room.ts";
 import type { NetworkDirectory } from "../core/network.ts";
 import { networkPeer } from "./network-scope.ts";
 import { ask } from "./controls.tsx";
-import { SessionAgents } from "./code-room-loop.tsx";
+import { type AgentSession, SessionAgents } from "./code-room-loop.tsx";
 import { AddFile } from "./code-room-add.tsx";
 import { Start, Machine, HostAccess } from "./code-room-share.tsx";
 import { RoomDialog } from "./room-dialog.tsx";
@@ -18,6 +18,7 @@ type Props = {
   files: string[];
   sessionPath?: string | undefined;
   sessionPeers?: string[];
+  selection: AgentSession["selection"];
   close?: () => void;
   join: (room: RoomEntry) => void;
   act: (action: RoomAction) => Promise<void>;

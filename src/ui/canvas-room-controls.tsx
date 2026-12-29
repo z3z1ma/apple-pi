@@ -124,7 +124,8 @@ function Disclosure() {
   return (
     <p>
       Participants can <strong>read and edit the entire canvas</strong>. Changes save automatically. Everyone can see
-      each other’s cursor, selection and view. Revoking access won’t erase copies.
+      each other’s cursor, selection and view. Participants can send snapshots to their own agents. Revoking access
+      won’t erase copies.
     </p>
   );
 }

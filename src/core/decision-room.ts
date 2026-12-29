@@ -28,6 +28,11 @@ export interface DecisionContribution extends RoomEntry {
   answer?: ElicitationAnswer;
   visual?: { title: string; html: string };
   replyTo?: number;
+  /** Reviewed input shared by the named participant; not an address or a grant. */
+  advisor?: string;
+  /** Local presentation hint only; never accepted from a peer. */
+  canReply?: true;
+  attachments?: import("./attachments.ts").Attachment[];
 }
 
 export interface DecisionInvitation extends RoomEntry {

@@ -1,0 +1,46 @@
+.ask-agents .discussion-context {
+  width: 100%;
+}
+.ask-agents .discussion-context p {
+  font: 400 var(--sans)/1.45 var(--f-sans);
+  margin-block: var(--s2);
+}
+.discussion-items {
+  max-height: min(30dvh, 17rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--line);
+}
+.ask-agents .discussion-items label {
+  display: grid;
+  align-items: start;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s2);
+  padding: var(--s2);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ask-agents .discussion-items input {
+  width: auto;
+  margin-top: 2px;
+}
+.discussion-items label:has(:checked) {
+  box-shadow: var(--chosen);
+  background: var(--select);
+}
+.discussion-items small {
+  color: var(--fg-2);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.discussion-items label > span > span {
+  display: block;
+  white-space: pre-wrap;
+  color: var(--fg);
+  font: 400 var(--sans)/1.5 var(--f-sans);
+}
+.discussion-items label:not(:has(:checked)) > span > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}

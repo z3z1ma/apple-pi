@@ -268,3 +268,19 @@
     min-width: 44px;
   }
 }
+.remote-thread .composer-toolbar {
+  flex-wrap: wrap;
+}
+.remote-thread .composer-tools {
+  flex: 0 1 auto;
+}
+@container composer (max-width: 36rem) {
+  .remote-thread .composer .attachment-picker .composer-tool-label {
+    display: none;
+  }
+}
+/* Leave room for both the publication notice and Send on a phone. Longer
+   batches still scroll within the draft, not the transcript. */
+.remote-thread .composer:has(.composer-attachments) {
+  max-height: 49%;
+}

@@ -1,3 +1,4 @@
+import type { ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { isImageMimeType, MAX_ATTACHMENT_BYTES, type Attachment } from "./core/attachments.ts";
 
@@ -46,11 +47,24 @@ export function decodeAttachment(input: AttachmentInput): Attachment & { bytes: 
 }
 
 // RFC 5987 filename parameter with a conservative fallback for older clients.
-export function attachmentDisposition(name: string, inline: boolean): string {
+function attachmentDisposition(name: string, inline: boolean): string {
   const fallback = name.replace(/[^\w. -]/g, "_");
   const encoded = encodeURIComponent(Buffer.from(name, "utf8").toString("utf8")).replace(
     /['()*]/g,
     (c) => `%${c.charCodeAt(0).toString(16)}`,
   );
   return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+export function sendAttachment(response: ServerResponse, attachment: Attachment & { bytes: Buffer }) {
+  const inline = isImageMimeType(attachment.mimeType);
+  response.writeHead(200, {
+    "content-type": inline ? attachment.mimeType : "application/octet-stream",
+    "content-disposition": attachmentDisposition(attachment.name, inline),
+    "content-length": attachment.size,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "sandbox; default-src 'none'",
+    "cache-control": "private, no-store",
+  });
+  response.end(attachment.bytes);
 }

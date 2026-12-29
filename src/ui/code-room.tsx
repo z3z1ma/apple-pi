@@ -280,19 +280,23 @@ function directoryFiles(current: RoomEntry | undefined, root: string, snapshot: 
   return current?.root && root !== current.root ? [] : savedFiles(root, snapshot);
 }
 function reviewSelection(client: RoomClient | undefined) {
-  if (!client?.doc || client.blocked || client.switching) return;
+  if (!client?.doc || client.blocked || client.switching || client.ended || client.error) return;
   const { anchor, head } = client.selection;
   if (anchor === head) return;
   const { buffer } = client.doc;
   const line = (end: number) => buffer.text.slice(0, end).split("\n").length;
   const start = line(Math.min(anchor, head));
   const end = line(Math.max(anchor, head) - 1);
-  return `${start === end ? `line ${start}` : `lines ${start}–${end}`} at revision ${buffer.revision}`;
+  return {
+    label: `${start === end ? `line ${start}` : `lines ${start}–${end}`} at revision ${buffer.revision}`,
+    text: buffer.text.slice(Math.min(anchor, head), Math.max(anchor, head)),
+  };
 }
 function controlsFor(client: RoomClient | undefined) {
   const view = client?.doc?.view;
   return {
     seatKey: client?.scope.tab,
+    selection: () => reviewSelection(client),
     sessionPath: view?.path,
     sessionPeers: Array.from(new Set(view?.members.map((m) => m.peer))),
     agents: client?.agents ?? [],
@@ -406,10 +410,7 @@ export function useCodeRoom(root: string, snapshot: Buffers) {
     client ? <Room key={client.scope.tab} client={client} leave={() => room.leave(client)} explore={explore} /> : null;
   return {
     seatKey: info.seatKey,
-    access:
-      data && current && !client?.ended
-        ? { root, directory: data, current, ...info, act, selection: () => reviewSelection(client) }
-        : undefined,
+    access: data && current && !client?.ended ? { root, directory: data, current, ...info, act } : undefined,
     controls: roomTools(active, client, move, controls),
     client,
     pane,

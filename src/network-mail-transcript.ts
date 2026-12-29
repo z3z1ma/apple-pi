@@ -1,4 +1,5 @@
 import { audiences, effectiveRule } from "./network-access.ts";
+import type { Attachment } from "./core/attachments.ts";
 import type { Peer } from "./core/network.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { AssistantMessage, TextContent, ToolCall } from "@earendil-works/pi-ai";
@@ -55,6 +56,28 @@ export function publicActivity(db: DatabaseSync) {
 // A fork's lineage partitions the transcript into disjoint sequence ranges. Walk
 // these in cursor order so SQLite never has to sort or buffer the entry blobs.
 export function transcriptReader(db: DatabaseSync) {
+  // Only a publication recorded with the message, in this installation,
+  // authorizes a copy. Neither SDK details nor a guessed upload ID is a grant.
+  const published = db.prepare(`SELECT p.advisor, a.id, a.name, a.mimeType, a.size
+    FROM deliveries d JOIN network_chat_publications p ON p.message_id=d.message_id
+    JOIN messages m ON m.id=d.message_id LEFT JOIN json_each(m.attachments) f
+    LEFT JOIN attachments a ON a.id=f.value
+    WHERE d.trajectory_id=? AND d.entry_id=? AND p.scope=? ORDER BY f.key`);
+  function withCopies(entry: SessionEntry, agent: string, scope: string) {
+    if (entry.type !== "custom_message") return entry;
+    const rows = published.all(agent, entry.id, scope) as unknown as (Attachment & { advisor: string | null })[];
+    if (!rows.length) return entry;
+    const files = rows.flatMap(({ id, name, mimeType, size }) => (id ? [{ id, name, mimeType, size }] : []));
+    const advisor = rows[0]!.advisor;
+    return {
+      ...entry,
+      details: {
+        ...(entry.details as object),
+        ...(files.length && { sharedAttachments: files }),
+        ...(advisor && { advisor }),
+      },
+    };
+  }
   return function* (
     id: string,
     scope: string,
@@ -85,7 +108,7 @@ export function transcriptReader(db: DatabaseSync) {
           seq: Number(row.seq),
           source: row.source as StoredEntry["source"],
           stack_version_id: owned ? Number(row.stack_version_id) : 0,
-          entry,
+          entry: owned ? entry : withCopies(entry, String(ancestor_id), scope),
         };
       }
     }

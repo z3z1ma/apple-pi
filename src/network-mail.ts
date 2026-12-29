@@ -1,3 +1,5 @@
+import { MAX_ATTACHMENTS, type Attachment } from "./core/attachments.ts";
+import { reviewedAdvisor } from "./network-perspectives.ts";
 import { parseOrbit } from "./core/network-orbit.ts";
 import { networkOrbit } from "./network-orbit.ts";
 import { liveRequest, liveSnapshot, type LiveRequest } from "./core/collaboration.ts";
@@ -10,7 +12,7 @@ import { bareName, isNameWord } from "./core/trajectory-name.ts";
 import type { Network, PeerConfig } from "./network-transport.ts";
 import { RemoteRefusal } from "./network-rpc.ts";
 import { outbox } from "./network-outbox.ts";
-import { evidenceFields, prepareEvidence, recordNetworkMessage } from "./network-evidence.ts";
+import { evidenceFields, prepareEvidence, recordNetworkMessage, snapshot, snapshots } from "./network-evidence.ts";
 import { networkScope } from "./network-mail-store.ts";
 import { readTranscript } from "./network-mail-transcript.ts";
 import type { Store, StoredEntry, Trajectory } from "./store.ts";
@@ -54,9 +56,24 @@ const request = z.strictObject({
   answers: z.uuidv4().optional(),
   wake: z.boolean(),
   ...evidenceFields,
+  publishAttachments: z.literal(true).optional(),
+  advisor: name.optional(),
 });
 type Mail = z.infer<typeof request>;
-const postSchema = z.strictObject({ peer: peerId, id: z.uuid(), message: text, key });
+export const postSchema = z.strictObject({
+  peer: peerId,
+  id: z.uuid(),
+  message: text,
+  key,
+  attachments: z.array(z.uuid()).min(1).max(MAX_ATTACHMENTS).optional(),
+  consultation: z.uuid().optional(),
+});
+const attachmentQuery = z.strictObject({
+  kind: z.literal("attachment"),
+  id: z.uuid(),
+  seq: z.int().nonnegative(),
+  attachment: z.uuid(),
+});
 const windowSchema = z.strictObject({
   kind: z.literal("transcript"),
   id: z.uuid(),
@@ -69,6 +86,7 @@ const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("orbit"), id: z.uuid() }),
   liveRequest,
   windowSchema,
+  attachmentQuery,
   request,
 ]);
 const agentsSchema = z.array(
@@ -197,7 +215,8 @@ function attributed(from: Peer, mail: Mail, sender: string, jointDraft: boolean,
     const audience = canRead
       ? "shared chat · reply normally here for everyone to read, not via send or elicit"
       : "message only · this sender cannot read replies here or receive direct mail";
-    return `From: ${origin}${draft} · ${audience} · ${provenance}\n\n${mail.message}`;
+    const advisor = mail.advisor ? ` · sharing advice from ${JSON.stringify(mail.advisor)}` : "";
+    return `From: ${origin}${draft}${advisor} · ${audience} · ${provenance}\n\n${mail.message}`;
   }
   const header = `From: ${sender} (network agent ${JSON.stringify(mail.actor.name)}, owner ${owner}) · ${provenance}`;
   const reply = mail.request ? `\nOne reply via send with answers=${JSON.stringify(mail.id)}, no to.` : "";
@@ -205,6 +224,12 @@ function attributed(from: Peer, mail: Mail, sender: string, jointDraft: boolean,
   return `${header}${reply}${answer}\n\n${mail.message}`;
 }
 
+function publication({ actor, publishAttachments, advisor, attachments }: Mail, chatOwner?: string) {
+  if (!actor && !!publishAttachments !== !!attachments?.length) throw new Refused(unavailable);
+  if (!publishAttachments && !advisor) return false;
+  if (!chatOwner) throw new Refused(unavailable);
+  return true;
+}
 function checkDisposition({ actor, request, answers }: Mail) {
   if ((request && answers) || (!actor && (request || answers))) throw new Refused("Invalid network request or answer.");
 }
@@ -243,6 +268,7 @@ function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
     // Freeze the chat audience at acceptance. Directory changes must not relabel a
     // speaker or promote a message-only note into an interrupt after delivery.
     const chatOwner = !actor && access.canRead(from, target) ? from.owner : undefined;
+    const publish = publication(mail, chatOwner);
     store.transaction(() => {
       const fact = recordNetworkMessage(
         store,
@@ -252,6 +278,7 @@ function ingress(host: Host, scope: string, access: ReturnType<typeof policy>) {
       if (answers && !store.network.answer(scope, peer, answers, source, target, fact.id))
         throw new Refused(unavailable);
       store.networkAttribute(fact.id, sender, answers, chatOwner);
+      if (publish) store.network.publishRemote(scope, fact.id, mail.advisor);
       store.network.accept({ scope, peer, id, target, actor: source, request, digest: hash }, fact.id);
       if (wake) store.taskExecution.defer(target);
     });
@@ -458,6 +485,10 @@ function outgoing({ store, network, config, changed }: Host, scope: string, subs
       answers: input.answers,
       wake: input.wake,
       ...prepareEvidence(store, config, { ...input, binding: peer, scope }),
+      ...(!input.actor && input.attachments?.length && { publishAttachments: true }),
+      ...(input.consultation && {
+        advisor: reviewedAdvisor(store, scope, JSON.parse(peer), target, input.consultation, input.message),
+      }),
     });
     queue.enqueue(id, mail);
   }
@@ -485,8 +516,19 @@ function outgoing({ store, network, config, changed }: Host, scope: string, subs
     return dispatch(id, signal);
   }
   function post(input: z.infer<typeof postSchema>) {
-    const { peer, id, message, key } = postSchema.parse(input);
-    return send({ peer, key, target: id, actor: null, message, request: false, answers: undefined, wake: true });
+    const { peer, id, message, key, attachments, consultation } = postSchema.parse(input);
+    return send({
+      peer,
+      key,
+      target: id,
+      actor: null,
+      message,
+      request: false,
+      answers: undefined,
+      wake: true,
+      ...(attachments && { attachments }),
+      ...(consultation && { consultation }),
+    });
   }
   return { send, post, lifecycle, resolveTarget };
 }
@@ -551,6 +593,15 @@ export function createNetworkMail(host: Host) {
     if (!access.canRead(from, query.id)) throw new Refused(unavailable);
     return readTranscript(store, query.id, scope, access.owns(from), query.after, query.before, from);
   }
+  function readCopy(from: Peer, { id, seq, attachment }: z.infer<typeof attachmentQuery>) {
+    if (!access.canRead(from, id)) throw new Refused(unavailable);
+    // Re-run the exact reader projection including ancestor grants and fork cut.
+    const item = readTranscript(store, id, scope, false, seq - 1, seq + 1, from)[0];
+    if (item?.seq !== seq || item.entry.type !== "custom_message") throw new Refused(unavailable);
+    const details = item.entry.details as { sharedAttachments?: Attachment[] } | undefined;
+    if (!details?.sharedAttachments?.some((file) => file.id === attachment)) throw new Refused(unavailable);
+    return snapshots(store, config.id, [attachment])[0]!;
+  }
   function handle(from: Peer, body: unknown) {
     const query = incoming.parse(body);
     switch (query.kind) {
@@ -567,6 +618,8 @@ export function createNetworkMail(host: Host) {
         return visibleId(from, query.name);
       case "send":
         return accept(from, query);
+      case "attachment":
+        return readCopy(from, query);
       case "transcript":
         return readWindow(from, query);
     }
@@ -610,15 +663,21 @@ export function createNetworkMail(host: Host) {
     const result = peer === config.id ? await receive(config, body) : await rpc(network(), peer, body, signal);
     return entriesSchema.parse(result) as unknown as StoredEntry[];
   }
-  async function orbit(peer: string, id: string) {
-    const body = { kind: "orbit", id };
-    if (peer === config.id) return parseOrbit(await receive(config, body), id);
+  async function readPeer(peer: string, body: unknown, timeout: number) {
+    if (peer === config.id) return receive(config, body);
     const net = network();
     const session = net.peers().find((p) => p.id === peer);
     if (!session) throw new Refused(unavailable);
-    const result = await rpc(net, peer, body, AbortSignal.timeout(5000));
+    const result = await rpc(net, peer, body, AbortSignal.timeout(timeout));
     if (!connected(net, session)) throw new Refused(unavailable);
-    return parseOrbit(result, id);
+    return result;
+  }
+  async function orbit(peer: string, id: string) {
+    return parseOrbit(await readPeer(peer, { kind: "orbit", id }, 5000), id);
+  }
+  async function attachment(peer: string, id: string, seq: number, attachment: string) {
+    const body = attachmentQuery.parse({ kind: "attachment", id, seq, attachment });
+    return snapshot.parse(await readPeer(peer, body, 15000));
   }
   async function collaborate(peer: Peer | null, body: LiveRequest) {
     if (!peer) return receive(config, body);
@@ -634,6 +693,7 @@ export function createNetworkMail(host: Host) {
   return {
     ...lifecycle,
     orbit,
+    attachment,
     collaborate,
     closeCollaboration: live.close,
     routes,

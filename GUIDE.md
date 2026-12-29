@@ -189,6 +189,14 @@ Everyone with read access sees the same conversation, including ordinary agent r
 
 On a shared decision, writers can recommend an option, explain a constraint or add another perspective. Only the agent’s owner can submit the answer. The shared card shows the questions and public contributions, not workspace notes, interactive HTML or the owner’s submitted values. Messages, tool calls and tool output are still visible to readers, so keep secrets out of the conversation.
 
+**Bring in your work.** Drop or paste a file, or use **From workspace** to preview a saved Canvas as a PNG, select lines from an open Codebase tab, or quote an agent reply or published Idea. Check the actual copy, including unsaved code and any sensitive text. Add it to a chat draft or a perspective on a decision. When writing to your own shared agent, use **Attach → From workspace** and check **Also share these files** if readers should get them too.
+
+Posting sends a copy, not permission to browse the source. It stays on the host of the conversation, so readers can open it even if you go offline. Current and future readers can download published files. Removing access blocks new reads, not copies already made. Each post can include up to eight files (10 MiB each, 20 MiB total).
+
+**Ask my agents** in a shared chat or decision lets you consult up to eight private local agents. Ask a question and choose context from the discussion, including other people’s contributions or shared files. A decision includes its questions and choices. Review the replies privately, then choose which advice to post. Shared advice credits the agent; if you rewrite a chat reply, it becomes your own. Your original draft and its files stay separate. The request and reply remain in local agent history, which can become visible if you share that agent later.
+
+Use **Reply in chat** on a shared perspective to continue the discussion. On your own decision, **Add workspace note** stays in your workspace. Neither action accepts the decision.
+
 ### Find a peer
 
 From an [agent shell](#cli):
@@ -283,11 +291,15 @@ Select the lines in question, choose **Discuss in π** and ask, “What depends 
 
 In a shared Codebase session, **Chat** is for the people in the session. Choosing an agent doesn’t share the session. Open the agent selector and choose **Loop … in** to review the scope of access and optionally draft a review request. Changing the selected agent doesn’t revoke access; use **Manage access** to remove it.
 
+To ask about just a few lines without granting session access, select text in the synced draft and open **Shared agent chats**. Choose **Review selection** beside a writable chat, then **Draft in chat**. The split opens with the reviewed text, not a live link. You still choose whether to send.
+
 ## Canvas
 
 Open **Canvas** from the rail or command palette. Start blank, use a template or import a canvas JSON file. Double-click to write, drag between shapes with **Connector**, and hold Space to pan. Select objects or press **C** and drag around a region. **Attach to chat** puts a PNG of that area and a link to the exact revision in a draft. Review the crop before sending: everything inside the rectangle is visible. Right-click → **Copy link** shares just the link. Open it to inspect the snapshot beside the conversation, then choose **Open live** to keep editing.
 
 On a networked host, choose **Share** on a live canvas to invite specific machines or open it to the whole network. Others join from **Canvas → Sessions**. Participants can edit the entire live board, not its history or your other canvases. Changes save on the host. **Session** shows who’s present and lets you jump to their view, change access or end sharing. Leaving the board doesn’t end a hosted session. If two edits conflict, save your version as a copy or discard your unsaved edits.
+
+In a shared board, hosts and guests can **Ask my agents** about a preview of selected objects, a rectangular crop or the whole board. Selected objects exclude overlapping neighbors; a crop includes everything visible in the rectangle. The review uses an image, not a live editing grant. Choose **Draft a note**, edit it, then **Add to canvas** to share it as an ordinary editable sticky.
 
 Ask an agent to “draw this in Canvas” or “add a cache to the selected service.” Agents can discover the JSON workflow with `apple-pi controls canvas`, preview a checkout with `apple-pi preview-canvas board.json new.png` (Google Chrome), and explicitly publish against the checked-out revision. The host rejects invalid or stale writes. Canvas is shared across the workspace: a region is not a permission boundary. The title menu lets you browse earlier versions, make an editable copy, download JSON or archive the canvas. Archiving doesn't erase history.
 

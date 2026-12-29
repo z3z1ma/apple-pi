@@ -306,3 +306,14 @@ dialog.room-controls {
 .room-shared-chats > :is(input, div) {
   margin-top: var(--s2);
 }
+.room-excerpt {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.room-excerpt .room-message-preview {
+  max-height: 25dvh;
+  overflow: auto;
+}
+.room-excerpt button {
+  justify-self: end;
+}

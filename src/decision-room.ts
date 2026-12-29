@@ -52,6 +52,10 @@ export function installDecisionRoom(db: DatabaseSync) {
       scope TEXT NOT NULL, peer TEXT NOT NULL, retry_key TEXT NOT NULL, digest TEXT NOT NULL,
       contribution INTEGER NOT NULL UNIQUE REFERENCES decision_contributions(id), PRIMARY KEY(scope,peer,retry_key)
     );
+    CREATE TABLE IF NOT EXISTS network_decision_context (
+      contribution INTEGER PRIMARY KEY REFERENCES network_decision_advice(contribution),
+      advisor TEXT, attachments TEXT CHECK(attachments IS NULL OR json_valid(attachments))
+    );
     CREATE TABLE IF NOT EXISTS decision_invitations (
       id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, revision INTEGER NOT NULL,
       created_at TEXT NOT NULL, author TEXT NOT NULL CHECK(json_valid(author)), body TEXT NOT NULL,
@@ -86,12 +90,17 @@ function entry(row: Row) {
     body: String(row.body),
   };
 }
+const contributions = `SELECT c.*,x.advisor,x.attachments,n.scope,n.digest FROM decision_contributions c
+  LEFT JOIN network_decision_advice n ON n.contribution=c.id
+  LEFT JOIN network_decision_context x ON x.contribution=c.id`;
 function contribution(row: Row): DecisionContribution {
   return {
     ...entry(row),
     refs: JSON.parse(String(row.refs)),
     ...(row.answer ? { answer: JSON.parse(String(row.answer)) } : {}),
     ...(row.visual ? { visual: JSON.parse(String(row.visual)) } : {}),
+    ...(row.advisor ? { advisor: String(row.advisor) } : {}),
+    ...(row.attachments ? { attachments: JSON.parse(String(row.attachments)) } : {}),
     ...(row.reply_to ? { replyTo: Number(row.reply_to) } : {}),
   };
 }
@@ -161,16 +170,23 @@ export function decisionRoomStore(db: DatabaseSync, transaction: <T>(work: () =>
     },
     *sharedContributions(scope: string, id: number, revision: number) {
       const rows = db
-        .prepare(`SELECT c.* FROM decision_contributions c JOIN network_decision_advice n ON n.contribution=c.id
+        .prepare(`${contributions}
         WHERE c.decision_id=? AND c.revision=? AND n.scope=? ORDER BY c.id DESC LIMIT 101`)
         .iterate(id, revision, scope);
       for (const row of rows) yield contribution(row);
     },
+    sharedContribution(scope: string, agent: string, id: number) {
+      const row = db
+        .prepare(`${contributions}
+        JOIN elicitations e ON e.id=c.decision_id AND e.revision=c.revision
+        WHERE n.scope=? AND e.requester_id=? AND c.id=?`)
+        .get(scope, agent, id);
+      return row && contribution(row);
+    },
     publish(scope: string, peer: string, key: string, digest: string, write: () => DecisionContribution) {
       return transaction(() => {
         const prior = db
-          .prepare(`SELECT c.*,n.digest FROM network_decision_advice n JOIN decision_contributions c ON n.contribution=c.id
-          WHERE n.scope=? AND n.peer=? AND n.retry_key=?`)
+          .prepare(`${contributions} WHERE n.scope=? AND n.peer=? AND n.retry_key=?`)
           .get(scope, peer, key);
         if (prior) {
           if (prior.digest !== digest) throw new Error("This key was used with different advice.");
@@ -178,10 +194,16 @@ export function decisionRoomStore(db: DatabaseSync, transaction: <T>(work: () =>
         }
         const entry = write();
         db.prepare("INSERT INTO network_decision_advice VALUES(?,?,?,?,?)").run(scope, peer, key, digest, entry.id);
+        if (entry.attachments || entry.advisor)
+          db.prepare("INSERT INTO network_decision_context VALUES(?,?,?)").run(
+            entry.id,
+            entry.advisor ?? null,
+            entry.attachments ? JSON.stringify(entry.attachments) : null,
+          );
         return entry;
       });
     },
-    get(id: number): DecisionRoom {
+    get(id: number, scope?: string): DecisionRoom {
       const revisions = db.prepare("SELECT * FROM decision_revisions WHERE decision_id=? ORDER BY revision").all(id);
       if (!revisions.length) throw new Error(`No decision ${id}.`);
       return {
@@ -193,9 +215,9 @@ export function decisionRoomStore(db: DatabaseSync, transaction: <T>(work: () =>
           ...(r.reason ? { reason: String(r.reason) } : {}),
         })),
         contributions: db
-          .prepare("SELECT * FROM decision_contributions WHERE decision_id=? ORDER BY id")
+          .prepare(`${contributions} WHERE c.decision_id=? ORDER BY c.id`)
           .all(id)
-          .map(contribution),
+          .map((row) => ({ ...contribution(row), ...(scope && row.scope === scope && { canReply: true as const }) })),
         invitations: db
           .prepare("SELECT * FROM decision_invitations WHERE decision_id=? ORDER BY id")
           .all(id)
@@ -203,9 +225,7 @@ export function decisionRoomStore(db: DatabaseSync, transaction: <T>(work: () =>
       };
     },
     after(id: number, after: number) {
-      const row = db
-        .prepare("SELECT * FROM decision_contributions WHERE decision_id=? AND id>? ORDER BY id LIMIT 1")
-        .get(id, after);
+      const row = db.prepare(`${contributions} WHERE c.decision_id=? AND c.id>? ORDER BY c.id LIMIT 1`).get(id, after);
       return row && contribution(row);
     },
     revise(id: number, revision: number, author: DecisionAuthor, spec: ElicitationSpec, reason: string) {

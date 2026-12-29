@@ -52,8 +52,8 @@ import { deleteApp, deletedApps, restoreApp } from "./apps/trash.ts";
 import { showViews } from "./apps/sources.ts";
 
 import { serveStatic } from "./server-assets.ts";
-import { attachmentDisposition } from "./attachments.ts";
-import { isImageMimeType, MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
+import { sendAttachment } from "./attachments.ts";
+import { MAX_ATTACHMENT_BYTES } from "./core/attachments.ts";
 import { acceptsJson, readJson, send, refuse } from "./server-http.ts";
 import { mentionEntries } from "./mention-entries.ts";
 import { skills } from "./skills.ts";
@@ -256,7 +256,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       try {
         const record =
           type === "elicitation"
-            ? { ...host.store.elicitations.get(n), room: host.store.rooms.get(n) }
+            ? { ...host.store.elicitations.get(n), room: host.store.rooms.get(n, host.network?.decisions.scope) }
             : host.store.consultations.get(n);
         const updates = host.store.decisions.updates(`${type}:${n}`);
         return { type, record, ...(updates.length && { updates }) };
@@ -292,16 +292,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       host.store.attachmentMetadata(id!) ?? refuse(404, "Attachment not found."),
     attachment: ({ params: [id], response }) => {
       const attachment = host.store.attachment(id!) ?? refuse(404, "Attachment not found.");
-      const inline = isImageMimeType(attachment.mimeType);
-      response.writeHead(200, {
-        "content-type": inline ? attachment.mimeType : "application/octet-stream",
-        "content-disposition": attachmentDisposition(attachment.name, inline),
-        "content-length": attachment.size,
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "sandbox; default-src 'none'",
-        "cache-control": "private, no-store",
-      });
-      response.end(attachment.bytes);
+      sendAttachment(response, attachment);
     },
     skills: async ({ caller, url }) => {
       const root = caller === null ? viewRoot(host, url) : host.acting(caller).cwd;
