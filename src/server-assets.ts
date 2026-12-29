@@ -38,7 +38,7 @@ const files: Record<string, Asset> = {
 export const staticFile = (path: string): Asset | undefined =>
   files[path] ??
   (parseIdeaPath(path) ||
-  /^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|changes|files|canvas(?:\/[^/]+)?)$/.test(
+  /^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|apps|changes|files|canvas(?:\/[^/]+)?)$/.test(
     path,
   )
     ? page

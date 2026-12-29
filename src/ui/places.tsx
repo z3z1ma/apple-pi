@@ -1,11 +1,22 @@
 import { AppSettingsButton } from "./app-workers.tsx";
 // Pins and a short preview stay in the rail; search reaches the entire directory.
 import { AppLibraryButton } from "./app-library.tsx";
-import { useState } from "react";
+import { appLibrary, type LibraryApp } from "./api.ts";
+import { localOwner } from "./identity.ts";
+import { AppBadge, AppGlyph, appTitle } from "./navigation.tsx";
+import { useEffect, useState } from "react";
 import { useDesktopRail } from "./layout.tsx";
 import { openPlace, pinPlace } from "./apps.tsx";
 import { SectionToggle, useSection } from "./rail-layout.tsx";
-import { FindView, matching, PlaceLibrary, usePlaceRows } from "./place-library.tsx";
+import {
+  FindView,
+  formatLabel,
+  ownerLabel,
+  matching,
+  PlaceLibrary,
+  usePlaceDirectory,
+  usePlaceRows,
+} from "./place-library.tsx";
 
 // A full desktop panel can hold more than the phone drawer's short preview.
 const PANEL_ROWS = 24;
@@ -32,7 +43,7 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
   const [filter, setFilter] = useState("");
   const directory = usePlaceRows(actions, () => setFilter(""));
   const { all, place, link, layer, visit } = directory;
-  const browsing = place.view === "place";
+  const browsing = ["place", "apps"].includes(place.view);
   const term = filter.trim();
   const { pins, preview, count } = visibleRows(directory, term, desktop ? PANEL_ROWS : DRAWER_ROWS);
 
@@ -115,5 +126,71 @@ export function PlacesNav({ dismiss }: { dismiss: () => void }) {
       )}
       {layer}
     </nav>
+  );
+}
+
+// Browsing must not sync the library or load an app. Only show bundled examples
+// for verified installations; a similarly named workspace file isn't a match.
+function useAppPreviews(views: ReturnType<typeof usePlaceRows>["all"]) {
+  const [apps, setApps] = useState<LibraryApp[]>([]);
+  const shared =
+    localOwner() &&
+    views
+      .filter((v) => v.agent === "workspace")
+      .map((v) => v.revision)
+      .join();
+  useEffect(() => {
+    if (!shared) return;
+    const controller = new AbortController();
+    void appLibrary(controller.signal).then(setApps, () => {
+      if (!controller.signal.aborted) setApps([]);
+    });
+    return () => controller.abort();
+  }, [shared]);
+  return (view: (typeof views)[number]) =>
+    view.agent === "workspace" &&
+    apps.find((a) => a.path === view.path && a.installedRevision === view.revision)?.preview;
+}
+
+export function AppGallery() {
+  const { pinned, recent, all, anchor } = usePlaceDirectory(openPlace);
+  const preview = useAppPreviews(all);
+  return (
+    <section className="app-gallery" aria-label="Apps">
+      <header>
+        <h1>Apps</h1>
+        <AppLibraryButton open={openPlace} />
+      </header>
+      {!all.length && <p className="fact-line">No apps in this workspace yet.</p>}
+      <div className="app-grid">
+        {[...pinned.rows, ...recent.rows].map((v) => {
+          const image = preview(v);
+          return (
+            <a key={v.path} {...anchor(v)} title={v.path} aria-keyshortcuts="Shift+Enter">
+              <span className="app-sample">
+                <AppGlyph icon={v.icon} />
+                {image && (
+                  <img
+                    src={image}
+                    alt=""
+                    loading="lazy"
+                    title="Example preview"
+                    onError={(e) => {
+                      e.currentTarget.hidden = true;
+                    }}
+                  />
+                )}
+              </span>
+              <strong>{appTitle(v)}</strong>
+              <AppBadge badge={v.badge} />
+              <small>
+                <bdi>{ownerLabel(v)}</bdi> · {formatLabel(v)}
+                {v.pinned && " · Pinned"}
+              </small>
+            </a>
+          );
+        })}
+      </div>
+    </section>
   );
 }

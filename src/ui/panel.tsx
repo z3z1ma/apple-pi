@@ -794,6 +794,8 @@ function recordTab(
       return `Observation #${target.id}`;
     case "task":
       return taskTabLabel(target.id, state);
+    case "apps":
+      return "Apps";
     case "place":
       return viewTitle(target.name);
     case "trajectory":

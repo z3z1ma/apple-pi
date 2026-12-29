@@ -64,6 +64,7 @@ import { useQuickPanel } from "./quick-panel.ts";
 import { Nucleus } from "./nucleus/index.tsx";
 
 import { GitWorkspace } from "./git-workspace.tsx";
+import { AppGallery } from "./places.tsx";
 import { InlineView, AgentPlace, openPlace, Workspace, type Act, type Draft, type Proposal } from "./apps.tsx";
 import { KeySheet, typing } from "./keys.tsx";
 import { Layout, loadLayout } from "./layout.tsx";
@@ -436,6 +437,7 @@ function renderWorkspaceRecords(place: Place, state: HostState, needs: PlaceView
   if (place.view === "ideas" || place.view === "supervisor") return ownerRecord(place, state);
   if (place.view === "timeline") return <TimelineView state={state} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
+  if (place.view === "apps") return <AppGallery />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
   return null;
 }
@@ -509,7 +511,7 @@ function defaultAddressee(
       ? null
       : owner
         ? { kind: "trajectory", name: owner }
-        : place.view !== "place" && place.view !== "codebase" && agents.length === 1
+        : !["place", "apps", "codebase"].includes(place.view) && agents.length === 1
           ? { kind: "trajectory", name: agents[0]!.name }
           : null;
 

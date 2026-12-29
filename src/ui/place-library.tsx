@@ -123,12 +123,9 @@ export function FindView({
   );
 }
 
-export function usePlaceRows({ open, pin }: Actions, close: () => void) {
+export function usePlaceDirectory(open: Actions["open"], close?: () => void) {
   const { state } = useContext(Workspace);
   const all = state?.views ?? [];
-  const trust = useLibraryTrust(state);
-  const [removing, setRemoving] = useState<{ view: Place; row: HTMLElement }>();
-  const menu = useFileMenu();
   const pinned = useRailList(
     "pinned",
     all.filter((v) => v.pinned),
@@ -143,11 +140,29 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
   const here = (v: Address) => place.view === "place" && paths.place(place.agent, place.name) === address(v);
   function visit(v: Address | undefined, split = false) {
     if (!v) return;
-    close();
+    close?.();
     if (split) openSplit(address(v));
-    else if (!here(v) || new URLSearchParams(location.search).has("browse")) open(v.agent, v.path);
+    else if (!here(v)) open(v.agent, v.path);
     else document.querySelector<HTMLElement>("#drawer:popover-open")?.hidePopover();
   }
+  function anchor(v: Place) {
+    return {
+      href: workspaceHref(address(v)),
+      onClick(event: MouseEvent<HTMLAnchorElement>) {
+        if (event.metaKey || event.ctrlKey) return;
+        event.preventDefault();
+        visit(v, event.shiftKey);
+      },
+    };
+  }
+  return { state, all, pinned, recent, place, here, visit, anchor };
+}
+
+export function usePlaceRows({ open, pin }: Actions, close: () => void) {
+  const { state, all, pinned, recent, place, here, visit, anchor } = usePlaceDirectory(open, close);
+  const trust = useLibraryTrust(state);
+  const [removing, setRemoving] = useState<{ view: Place; row: HTMLElement }>();
+  const menu = useFileMenu();
   function source(v: Place, library: boolean, saved: string | undefined) {
     return (
       <span className="place-source rail-label">
@@ -205,15 +220,10 @@ export function usePlaceRows({ open, pin }: Actions, close: () => void) {
             address(v),
             state && v.appId ? navigationDrop(workspaceKey(state), v.appId, {}) : undefined,
           )}
-          href={workspaceHref(address(v))}
+          {...anchor(v)}
           title={`${title} · ${ownerLabel(v)} · ${formatLabel(v)}\nChanged ${fullTime(v.changed)}\nCreated ${fullTime(v.created)}\n${v.path} · ${short(v.revision)}`}
           aria-current={here(v) ? "page" : undefined}
           aria-keyshortcuts="p Shift+Enter"
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey) return;
-            event.preventDefault();
-            visit(v, event.shiftKey);
-          }}
         >
           <span className="place-name rail-label">{title}</span>
           <AppGlyph className="rail-symbol" icon={v.icon} />

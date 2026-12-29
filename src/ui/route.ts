@@ -33,6 +33,7 @@ export type Place =
   | { view: "ideas"; slug?: string; revision?: number; section?: string }
   | { view: "canvas"; id?: string }
   | { view: "changes" }
+  | { view: "apps" }
   | { view: "codebase" }
   | { view: "decisions"; decision?: { type: "elicitation" | "consultation"; id: number; revision?: number } }
   | { view: "supervisor"; id?: string }
@@ -85,6 +86,7 @@ export const paths = {
   canvas: canvasPath,
   ideas: ideaPath,
   changes: "/changes",
+  apps: "/apps",
   codebase: "/files",
   decisions: "/decisions",
   decision: (type: "elicitation" | "consultation", id: number, revision?: number) =>
@@ -107,9 +109,9 @@ export const paths = {
 };
 
 export function place(path = location.pathname): Place {
-  if (path === paths.terminals) return { view: "terminals" };
-  if (path === paths.browsers) return { view: "browsers" };
-  if (path === paths.commands) return { view: "commands" };
+  for (const view of ["apps", "terminals", "browsers", "commands"] as const) {
+    if (path === paths[view]) return { view };
+  }
   const detail = matchDetail(path);
   if (detail) return detail;
   if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };

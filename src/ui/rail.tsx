@@ -2197,6 +2197,7 @@ function Navigation({
 type Navigator = "agents" | "place" | "timeline";
 function defaultNavigator(view: Place["view"]): Navigator | undefined {
   if (view === "trajectory" || view === "network") return "agents";
+  if (view === "apps") return "place";
   if (view === "timeline" || view === "place") return view;
   return undefined;
 }
@@ -2221,14 +2222,6 @@ function agentDestination(last: Place | undefined, model: RailModel, directory: 
   return peer && paths.remote(`${peer.id}/${peer.agents[0]!.id}`);
 }
 
-function appDestination(last: Place | undefined, views: HostState["views"]) {
-  const previous =
-    last?.view === "place"
-      ? views.find((v) => paths.place(v.agent, v.path) === paths.place(last.agent, last.name))
-      : undefined;
-  return previous ?? views.find((v) => v.pinned) ?? views[0];
-}
-
 // Remember selections in this window, including visits via links and Back.
 function useRailShortcuts(place: Place, model: RailModel | null, unread: number, active: boolean) {
   const state = model?.state;
@@ -2236,11 +2229,9 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number,
   const agents = useSection("agents");
   const directory = useDirectory();
   const lastAgent = useRef<Place | undefined>(undefined);
-  const lastApp = useRef<Place | undefined>(undefined);
   const current = defaultNavigator(place.view);
   useLayoutEffect(() => {
     if (current === "agents") lastAgent.current = place;
-    if (current === "place") lastApp.current = place;
   }, [current, place]);
   function createAgent() {
     const start = () => startAgentIn({ suggested });
@@ -2257,9 +2248,7 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number,
   }
   function visitApps() {
     openRail();
-    const target = appDestination(lastApp.current, state?.views ?? []);
-    if (target) goToView(`${paths.place(target.agent, target.path)}?browse=1`);
-    else document.getElementById("places-more")?.showPopover();
+    go(paths.apps);
   }
   return {
     add: (
@@ -2301,6 +2290,7 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number,
         (state.views.length > 0 || viewer()?.person.role === "owner") && {
           title: "Apps",
           current: !active && current === "place",
+          path: paths.apps,
           open: visitApps,
           icon: (
             <svg viewBox="0 0 18 18">
@@ -2409,10 +2399,7 @@ function PlacesSpine({ children }: { children: ReactNode }) {
 }
 function useNavigator(place: Place, state: HostState | undefined) {
   const offered = useAppSidebar();
-  const sidebar =
-    (place.view === "place" || place.view === "task") &&
-    new URLSearchParams(location.search).get("browse") !== "1" &&
-    offered;
+  const sidebar = (place.view === "place" || place.view === "task") && offered;
   const panel = sidebar ? "app" : directDestination(place, state) ? undefined : defaultNavigator(place.view);
   return { sidebar, panel };
 }
@@ -2473,7 +2460,9 @@ function WorkspaceRail({ state, place, needs }: RailInputs) {
   const model =
     state && tiers ? { state, tiers, tree: agentTree(state, needs, place, tiers, folds, terms, order, status) } : null;
   return (
-    <FoldUnpinnedApps.Provider value={place.view !== "place" && !state?.views.some((view) => view.pinned)}>
+    <FoldUnpinnedApps.Provider
+      value={defaultNavigator(place.view) !== "place" && !state?.views.some((view) => view.pinned)}
+    >
       <RailDrawer
         compact={compact}
         state={state}

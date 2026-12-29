@@ -23,6 +23,7 @@ export type LibraryApp = {
   id: Id;
   path: string;
   preview: string;
+  installedRevision?: string;
   support: string[];
   stopRevision: string | null;
   expected: string;
@@ -100,8 +101,10 @@ function inspectCopy(app: Bundle, item: LibraryApp, r: Receipt) {
     if (!verified(join(app.dir, name), r.generation, revision)) complete = false;
   }
   if (!item.active) item.actions.push("remove");
-  if (complete) item.status = "added";
-  else item.issue = "Missing files. Remove this copy before adding it again.";
+  if (complete) {
+    item.status = "added";
+    item.installedRevision = r.view;
+  } else item.issue = "Missing files. Remove this copy before adding it again.";
 }
 function differs(a: Pick<Release, "view" | "support">, b: Release) {
   return (
