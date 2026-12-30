@@ -115,6 +115,8 @@ const browserTypes = new Set(["micromark-extension-math", "micromark-util-types"
 const sdkTypeLayers = new Set(["browser", "pure"]);
 
 const filePackages = new Map([
+  // Inlined by build-dominion.mjs; the installed app has no package dependencies.
+  ["apps/dominion/graphics.js", ["three", "three/addons/utils/BufferGeometryUtils.js"]],
   ["src/ui/app-previews.ts", ["@graysonlang/slim-webp-enc"]],
   ["src/private-tls.ts", ["reflect-metadata", "@peculiar/x509"]],
   ["src/sql-regex.ts", ["re2js"]],

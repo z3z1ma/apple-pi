@@ -89,3 +89,5 @@ for (const options of [
   if (options.splitting) await prepareStartup(result.metafile.outputs);
   if (report) console.log(await analyzeMetafile(result.metafile));
 }
+
+await import("./build-dominion.mjs");

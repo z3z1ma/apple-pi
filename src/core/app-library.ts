@@ -157,6 +157,17 @@ export const catalog = {
     support: [],
     example: "Changes between two versions of a service rollout",
   },
+  dominion: {
+    name: "Dominion",
+    kind: "Game · Real-time strategy",
+    keywords: "RTS airship fleet sky islands agents campaigns expeditions tasks",
+    purpose: "Command an airship fleet, settle the Sunward Sea and chart real expeditions with agents.",
+    details:
+      "Requires WebGL 2. Play without agents or open Crew to connect work. Orders in the game never start agents. The campaign saves in shared app state.",
+    file: "Dominion.html",
+    support: [],
+    example: "The fleet above Solenne",
+  },
   "api-explorer": {
     name: "API Explorer",
     kind: "Developer · Workspace reads",

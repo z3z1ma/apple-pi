@@ -24,6 +24,7 @@ _Library images are examples. Browsing them doesn’t run an app or connect an a
 | Test a plan against two independent readings | [Second opinion](second-opinion/): give two agents one brief. Check the lines they cite and record what would change your mind. |
 | Find a review that needs another pass | [GitHub Reviews](github-reviews/): read the diff alongside the discussion. **Review & comment** lets an agent post findings directly. Choose comments yourself or switch to read-only if you prefer. |
 | Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
+| Command a fleet and plan expeditions | [Dominion](dominion/): settle floating islands, defend your capital and optionally draft orders for real agents. |
 | Build an app with workspace data | [API Explorer](api-explorer/): find a read, try it with parameters and copy the exact JavaScript into your app. |
 
 **Add to Apps** copies a page to `shared/apps/` and any supporting files to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. The library lists the exact shared files. Apps with supporting scripts need Node.js 26+ on the **host** PATH to run them. No CLI or account is bundled.

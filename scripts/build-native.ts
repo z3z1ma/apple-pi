@@ -4,6 +4,7 @@ import { copyFileSync, readFileSync, mkdtempSync, readdirSync, writeFileSync, rm
 import { gzipSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { catalog } from "../src/core/app-library.ts";
 import { buildRelay, relayAsset } from "../src/hub-binary.ts";
 import { createRequire } from "node:module";
 const [major, minor, patch] = process.versions.bun.split(".").map(Number);
@@ -51,8 +52,12 @@ try {
   file("names.txt", join(root, "src/names.txt"));
   file("ui/index.html", join(root, "src/ui/index.html"));
   for (const name of ["example.json", "live.json"]) file(`apps/${name}`, join(root, "src/apps", name));
-  for (const name of require(join(root, "package.json")).files)
-    if (name.startsWith("apps/")) file(name, join(root, name));
+  for (const [id, app] of Object.entries(catalog)) {
+    for (const asset of [app.file, ...app.support, "preview.webp"]) {
+      const name = `apps/${id}/${asset}`;
+      file(name, join(root, name));
+    }
+  }
   tree("prompts", join(root, "src/prompts"));
   tree("dist/ui", join(root, "dist/ui"));
   // Pi's Bun distribution detects a binary and searches for these resources.

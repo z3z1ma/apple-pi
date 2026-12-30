@@ -1,0 +1,125 @@
+#hud .airwing {
+  --size: clamp(46px, 8vh, 72px);
+  position: absolute;
+  left: var(--edge);
+  top: calc(var(--edge) + 102px);
+  display: grid;
+  gap: 12px;
+}
+#hud .airwing > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#hud .medal {
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  padding: 3px;
+  border-radius: 50%;
+  box-shadow:
+    0 2px 5px #10283899,
+    inset 0 0 0 1px #46352a;
+  background: conic-gradient(#ffe0a1 var(--hp), #522821 var(--hp));
+}
+#hud .medal svg {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #27384a;
+  border-radius: 50%;
+  overflow: hidden;
+}
+#hud .medal span {
+  position: absolute;
+  bottom: -5px;
+  border: 1px solid #e8b362;
+  box-shadow: 0 1px 2px #10283899;
+  background: var(--ink);
+  font: 600 12px var(--serif);
+  border-radius: 6px 0;
+  padding: 0 7px 1px;
+}
+#hud .medal[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px #10324b,
+    0 0 0 4px var(--light),
+    0 3px 7px #162331a6;
+}
+#hud .medal:hover {
+  filter: brightness(1.15);
+}
+#hud .medal.ashore {
+  filter: grayscale(1);
+  opacity: 0.73;
+}
+#hud .maneuver {
+  align-items: flex-start;
+  flex-direction: column;
+  background: linear-gradient(110deg, #153e4bf5, #0a1f32ed);
+  border: 1px solid var(--gold);
+  border-radius: 3px 10px 3px 3px;
+  box-shadow: var(--rim);
+  padding: 7px 12px;
+  font-size: 13px;
+}
+#hud .maneuver strong {
+  color: var(--tint);
+}
+#hud .maneuver.recharging {
+  filter: saturate(0.27);
+}
+#hud .maneuver:hover {
+  filter: brightness(1.25);
+}
+@media (max-width: 680px), (max-height: 630px) {
+  #hud .airwing {
+    --size: 44px;
+    top: 96px;
+  }
+  #hud .medal span {
+    font-size: 10px;
+  }
+  #hud .maneuver {
+    font-size: 12px;
+    padding: 5px 9px;
+  }
+  #hud .maneuver small {
+    max-width: 94px;
+    text-align: left;
+  }
+}
+@media (max-width: 680px) {
+  #hud .signals {
+    max-width: calc(100vw - 75px);
+  }
+  #hud .airwing {
+    top: 138px;
+  }
+}
+@media (max-height: 450px), (max-width: 680px) and (max-height: 560px) {
+  #hud .airwing {
+    --size: 36px;
+    top: 90px;
+    gap: 5px;
+  }
+  #hud .medal span,
+  #hud .maneuver small {
+    display: none;
+  }
+  #hud .maneuver {
+    font-size: 11px;
+    padding: 6px;
+  }
+}
+@media (max-height: 325px), (max-width: 680px) and (max-height: 430px) {
+  #hud .airwing {
+    display: flex;
+    gap: 8px;
+    left: calc(var(--chart) + 16px);
+    top: 93px;
+  }
+  #hud .maneuver {
+    position: absolute;
+    top: 40px;
+  }
+}
