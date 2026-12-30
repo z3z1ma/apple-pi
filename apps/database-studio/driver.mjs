@@ -1,26 +1,13 @@
 #!/usr/bin/env node
-// Database Studio driver: bounded, read-only access to SQLite (node:sqlite) or PostgreSQL (pg).
-//
-// Run `node driver.mjs` with one JSON request on stdin; it prints one JSON object and exits 0.
-// Request: {engine: "sqlite"|"postgres"|"sample", target?, action: "schema"|"query"|"plan",
-//           sql?, params?: [scalar], limit?: 50|250|1000}
-//   sqlite   target = absolute path of an existing SQLite file, opened read-only.
-//   postgres target = profile name; the host environment must define STUDIO_PG_<NAME>=postgresql://…
-//   sample   no target; in-memory database filled by populate(db) from ./sample.mjs.
-// Placeholders: SQLite ? / ?NNN; PostgreSQL $1, $2, …
-// Responses: {error} | {tables: [{name, schema, kind, columns: [{name, type, pk, nullable}],
-//   indexes, foreignKeys}], truncated} | {columns, rows, truncated, ms, note?}
-//
-// SQLite safety: readOnly open, defensive mode, extensions off, query_only, an authorizer that
-// permits only reads and introspection pragmas, one statement only, and a child process that is
-// killed after TIMEOUT_MS. PostgreSQL: one statement over the extended protocol inside a READ ONLY
-// transaction that is always rolled back, with statement/lock timeouts. Read-only transactions do
-// not prevent every side effect (volatile functions, nextval, dblink): use trusted profiles and a
-// least-privilege role.
+// One JSON request on stdin; one JSON response on stdout. Called on explicit user actions only.
+// {action: list|verify|install|remove, id?, confirm?} or
+// {action: schema|query|plan, engine, target?, sql?, params?: scalar[], limit?: 50|250|1000}.
+// SQLite uses the built-in module; optional JDBC queries run in a disposable JVM.
 import { spawnSync } from "node:child_process";
-import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
-import { isAbsolute } from "node:path";
+import { closeSync, openSync, readFileSync, readSync, statSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { catalog, manage, classpath } from "./drivers.mjs";
+import { isAbsolute, delimiter, join } from "node:path";
 import { constants as C, DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
@@ -307,155 +294,191 @@ function runSqliteIsolated(input) {
   }
 }
 
-// ---------------------------------------------------------------- PostgreSQL
-
-const PG_SCHEMA = `
-SELECT n.nspname, c.relname, c.relkind,
-  COALESCE((SELECT json_agg(json_build_array(a.attname, format_type(a.atttypid, a.atttypmod),
-      a.attnum = ANY(COALESCE(pk.indkey::int2[], '{}')), NOT a.attnotnull) ORDER BY a.attnum)
-    FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '[]'),
-  COALESCE((SELECT json_agg(pg_get_indexdef(i.indexrelid) ORDER BY i.indexrelid::regclass::text)
-    FROM pg_index i WHERE i.indrelid = c.oid), '[]'),
-  COALESCE((SELECT json_agg(k.conname || ': ' || pg_get_constraintdef(k.oid) ORDER BY k.conname)
-    FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f'), '[]')
-FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-LEFT JOIN pg_index pk ON pk.indrelid = c.oid AND pk.indisprimary
-WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
-  AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'
-ORDER BY n.nspname, c.relname
-LIMIT ${MAX_TABLES + 1}`;
-
-// Dates, times and JSON stay as exact server text; int8 becomes a number only when exact.
-const RAW_TEXT_TYPES = new Set([114, 3802, 1082, 1083, 1114, 1184, 1186, 1266]);
-
-function pgTypes(pg) {
-  return {
-    getTypeParser(oid, format) {
-      if (RAW_TEXT_TYPES.has(oid)) return String;
-      if (oid === 20) return (s) => (Number.isSafeInteger(Number(s)) ? Number(s) : s);
-      return pg.types.getTypeParser(oid, format);
-    },
-  };
-}
-
-function pgProfile(target) {
-  if (typeof target !== "string" || !/^[A-Za-z0-9_]{1,40}$/.test(target)) {
-    throw new UserError("target must be a profile name (letters, digits, underscore)");
-  }
-  const url = process.env[`STUDIO_PG_${target.toUpperCase()}`];
-  if (!url)
+// ---------------------------------------------------------------- JDBC
+// Never accept a JDBC URL, options, driver class, command or credentials from a page or saved profile.
+const servers = {
+  postgres: {
+    port: 5432,
+    local: true,
+    url: (addr, db, local) =>
+      `jdbc:postgresql://${addr}/${db}?sslmode=${local ? "disable" : "verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory"}&readOnlyMode=always&connectTimeout=8`,
+  },
+  mysql: {
+    port: 3306,
+    local: true,
+    url: (addr, db, local) =>
+      `jdbc:mysql://${addr}/${db}?sslMode=${local ? "DISABLED" : "VERIFY_IDENTITY"}&allowLoadLocalInfile=false&connectTimeout=8000`,
+  },
+  mariadb: {
+    port: 3306,
+    local: true,
+    url: (addr, db, local) =>
+      `jdbc:mariadb://${addr}/${db}?sslMode=${local ? "disable" : "verify-full"}&allowLocalInfile=false&connectTimeout=8000`,
+  },
+  sqlserver: {
+    port: 1433,
+    url: (addr, db) =>
+      `jdbc:sqlserver://${addr};databaseName=${db};encrypt=true;trustServerCertificate=false;loginTimeout=8`,
+  },
+  oracle: { port: 2484, url: (addr, db) => `jdbc:oracle:thin:@tcps://${addr}/${db}?ssl_server_dn_match=true` },
+  clickhouse: { port: 8443, url: (addr, db) => `jdbc:clickhouse:https://${addr}/${db}?ssl=true&sslmode=strict` },
+  trino: { port: 443, url: (addr, db) => `jdbc:trino://${addr}/${db}?SSL=true&SSLVerification=FULL` },
+  redshift: { port: 5439, url: (addr, db) => `jdbc:redshift://${addr}/${db}?ssl=true&sslmode=verify-full` },
+};
+const trials = new Set(["h2", "hsqldb", "duckdb", "derby"]);
+const profileChecks = [
+  [
+    (p) => p && typeof p === "object" && Object.keys(p).sort().join() === "db,host,local,name,port",
+    "Use only the displayed profile fields.",
+  ],
+  [
+    (p) => typeof p.name === "string" && /^[A-Z][A-Z0-9_]{0,39}$/.test(p.name),
+    "Use an uppercase profile name starting with a letter.",
+  ],
+  [
+    (p) =>
+      typeof p.host === "string" &&
+      p.host.length <= 253 &&
+      p.host.split(".").every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)),
+    "Use a lowercase DNS name or IPv4 address, not a URL.",
+  ],
+  [(p) => Number.isInteger(p.port) && p.port >= 1 && p.port <= 65535, "Invalid port."],
+  [
+    (p) => typeof p.db === "string" && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(p.db),
+    "Use a simple database, service or catalog name.",
+  ],
+  [
+    (p, spec) => p.local === false || (p.local === true && spec.local && p.host === "127.0.0.1"),
+    "Plaintext is only available on 127.0.0.1 for supported drivers.",
+  ],
+];
+function connection(engine, profile) {
+  if (trials.has(engine)) return {};
+  const spec = servers[engine];
+  if (!spec) throw new UserError("Unsupported JDBC connection.");
+  for (const [check, message] of profileChecks) if (!check(profile, spec)) throw new UserError(message);
+  const { name, host, port, db, local } = profile;
+  const addr = `${host}:${port}`;
+  const prefix = `STUDIO_DB_${name}`;
+  // Bind credentials to one operator-approved endpoint and transport, not just an editable profile name.
+  const target = `${engine}://${addr}/${db}${local ? "?local" : ""}`;
+  if (process.env[`${prefix}_TARGET`] !== target)
     throw new UserError(
-      `no PostgreSQL profile ${target}: set STUDIO_PG_${target.toUpperCase()} in the host environment`,
+      `Host binding missing or different. Set ${prefix}_TARGET to ${target} in the Apple Pi host environment.`,
     );
-  return url;
+  const user = process.env[`${prefix}_USER`];
+  const password = process.env[`${prefix}_PASSWORD`];
+  if (!user || password === undefined)
+    throw new UserError(`Set ${prefix}_USER and ${prefix}_PASSWORD on the host. Never enter credentials in the app.`);
+  return { url: spec.url(addr, db, local), user, password };
 }
 
-function loadPg() {
+function java(args, input) {
+  const dir = mkdtempSync(join(tmpdir(), "studio-"));
   try {
-    return createRequire(import.meta.url)("pg");
-  } catch {
-    throw new UserError("PostgreSQL needs the pg package resolvable from apps/database-studio (npm install pg)");
-  }
-}
-
-function pgStatement(req) {
-  checkKeyword(req.sql);
-  const sql = req.sql.trimEnd().replace(/;$/, "");
-  // EXPLAIN without ANALYZE plans but never executes. Wrapping a query caps rows server-side and
-  // rejects data-modifying statements and CTEs, which PostgreSQL allows only at top level.
-  if (req.action === "plan") return `EXPLAIN ${sql}`;
-  return `SELECT * FROM (\n${sql}\n) AS studio_query LIMIT ${req.limit + 1}`;
-}
-
-async function runPg(req) {
-  const url = pgProfile(req.target);
-  const pg = loadPg();
-  const text = req.action === "schema" ? PG_SCHEMA : pgStatement(req);
-  let client;
-  try {
-    client = new pg.Client({
-      connectionString: url,
-      application_name: "apple-pi-database-studio",
-      connectionTimeoutMillis: TIMEOUT_MS,
-      statement_timeout: TIMEOUT_MS,
-      lock_timeout: TIMEOUT_MS / 2,
-      idle_in_transaction_session_timeout: TIMEOUT_MS * 3,
-      query_timeout: TIMEOUT_MS + 2000,
-      options: "-c default_transaction_read_only=on",
-    });
-  } catch {
-    throw new UserError("invalid PostgreSQL profile; check its URL and TLS settings on the host");
-  }
-  client.on("error", () => {});
-  try {
-    try {
-      await client.connect();
-    } catch {
-      throw new UserError("PostgreSQL connection failed; check profile, network, TLS and role on the host");
-    }
-    await client.query("BEGIN READ ONLY");
-    const started = performance.now();
-    const values = req.action === "schema" ? [] : req.params;
-    // The catalog query relies on pg's JSON parsing; user results keep JSON as exact text.
-    const types = req.action === "schema" ? undefined : pgTypes(pg);
-    const result = await client.query({
-      text,
-      values,
-      rowMode: "array",
-      name: "studio-read",
-      queryMode: "extended",
-      types,
-    });
-    if (req.action === "schema") return pgSchema(result.rows);
-    return collect(
-      result.fields.map((f) => f.name),
-      result.rows,
-      req.limit,
-      started,
+    return spawnSync(
+      "java",
+      [
+        "-Xmx384m",
+        "-XX:-UsePerfData",
+        `-Duser.home=${dir}`,
+        `-Djava.io.tmpdir=${dir}`,
+        "-Dfile.encoding=UTF-8",
+        ...args,
+      ],
+      {
+        cwd: dir,
+        env: { HOME: dir, TMPDIR: dir, PATH: process.env.PATH, LANG: "en_US.UTF-8" },
+        input,
+        encoding: "utf8",
+        timeout: 20_000,
+        killSignal: "SIGKILL",
+        maxBuffer: 4 * MAX_OUTPUT,
+      },
     );
-  } catch (error) {
-    if (error instanceof UserError) throw error;
-    throw new UserError(scrub(error, url));
   } finally {
-    await client.query("ROLLBACK").catch(() => {});
-    await client.end().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
   }
 }
-
-function pgSchema(rows) {
-  const tables = rows.slice(0, MAX_TABLES).map(([schema, name, kind, cols, indexes, foreignKeys]) => ({
-    name,
-    schema,
-    kind: kind === "v" || kind === "m" ? "view" : "table",
-    columns: cols.map(([col, type, pk, nullable]) => ({ name: col, type, pk, nullable })),
-    indexes,
-    foreignKeys,
-  }));
-  return { tables, truncated: rows.length > MAX_TABLES };
+function jdkVersion() {
+  const check = java(["--list-modules"]);
+  return Number(/^jdk\.compiler@(\d+)/m.exec(check.stdout)?.[1] ?? 0);
 }
-
-function scrub(error, url) {
-  const message = String(error?.message ?? error).replaceAll(url, "<profile>");
-  const password = URL.canParse(url) ? decodeURIComponent(new URL(url).password) : "";
-  const clean = password ? message.replaceAll(password, "<redacted>") : message;
-  return error?.code === "57014" ? `query exceeded the ${TIMEOUT_MS / 1000}s statement timeout` : clean;
+function line(key, value) {
+  return `${key}\t${Buffer.from(String(value)).toString("base64")}\n`;
+}
+function param(value) {
+  if (value === null) return line("param", "n");
+  const prefix = { number: "d", string: "s", boolean: "b" }[typeof value];
+  return line("param", prefix + value);
+}
+async function runJdbc(req, entry) {
+  const credentials = connection(entry.id, req.target);
+  const paths = await classpath(entry.id);
+  if (paths.some((path) => path.includes(delimiter)))
+    throw new UserError("Driver cache path contains a classpath separator.");
+  const fields = {
+    engine: entry.id,
+    driverClass: entry.driverClass,
+    action: req.action,
+    limit: req.limit,
+    sql: req.sql ?? "",
+    ...credentials,
+  };
+  const input =
+    Object.entries(fields)
+      .map(([key, v]) => line(key, v))
+      .join("") + req.params.map(param).join("");
+  const child = java(
+    ["--class-path", paths.join(delimiter), fileURLToPath(new URL("./Studio.java", import.meta.url))],
+    input,
+  );
+  if (child.error?.code === "ETIMEDOUT")
+    throw new UserError("JDBC reached the 20s process limit. Check server activity before retrying.");
+  // JVM stderr, crash reports and driver diagnostics may contain credentials. Never forward them.
+  if (child.status === 0) {
+    try {
+      return JSON.parse(child.stdout);
+    } catch {
+      /* controlled error below */
+    }
+  }
+  throw new UserError("JDBC could not run. Check the installed driver, Studio.java and a full JDK 17+ on PATH.");
+}
+function describe(entry) {
+  const { port, local } = servers[entry.id] ?? {};
+  return { ...entry, port, local, trial: trials.has(entry.id) };
+}
+async function manager({ action, id, confirm }) {
+  if (action === "list") return { entries: (await manage(action)).map(describe), jdk: jdkVersion() };
+  const entry = catalog.find((e) => e.id === id);
+  if (!entry) throw new UserError("Unknown driver.");
+  if (action !== "verify" && confirm !== entry.artifacts.map((a) => a.sha256).join(","))
+    throw new UserError("Driver version changed. Reopen Drivers to review.");
+  return { entry: describe(await manage(action, id)) };
 }
 
 // ---------------------------------------------------------------- entry point
 
 const isScalar = (p) => p === null || ["boolean", "string"].includes(typeof p) || Number.isFinite(p);
-const hasSql = (r) => r.action === "schema" || (typeof r.sql === "string" && r.sql.trim() !== "");
+const hasSql = (r) => ["schema", "test"].includes(r.action) || (typeof r.sql === "string" && r.sql.trim() !== "");
 const CHECKS = [
   [(r) => r && typeof r === "object" && !Array.isArray(r), "request must be a JSON object"],
-  [(r) => ["sqlite", "postgres", "sample"].includes(r.engine), "engine must be sqlite, postgres or sample"],
-  [(r) => ["schema", "query", "plan"].includes(r.action), "action must be schema, query or plan"],
+  [
+    (r) => ["sqlite", "sample"].includes(r.engine) || catalog.some((e) => e.id === r.engine),
+    "Unknown database engine.",
+  ],
+  [
+    (r) => ["schema", "query", "plan"].includes(r.action) || (r.action === "test" && Object.hasOwn(servers, r.engine)),
+    "action must be schema, query, plan or server test",
+  ],
   [(r) => LIMITS.includes(r.limit), `limit must be one of ${LIMITS.join(", ")}`],
   [
     (r) => Array.isArray(r.params) && r.params.length <= MAX_PARAMS && r.params.every(isScalar),
     `params must be an array of at most ${MAX_PARAMS} scalar values`,
   ],
   [hasSql, "sql is required"],
-  [(r) => r.action === "schema" || r.sql.length <= MAX_SQL, `sql exceeds ${MAX_SQL} characters`],
+  [(r) => ["schema", "test"].includes(r.action) || r.sql.length <= MAX_SQL, `sql exceeds ${MAX_SQL} characters`],
 ];
 
 function validate(input) {
@@ -466,11 +489,14 @@ function validate(input) {
 
 async function handle(input, isChild) {
   try {
-    const req = validate(JSON.parse(input || "null"));
-    if (req.engine === "postgres") return await runPg(req);
+    const payload = JSON.parse(input || "null");
+    if (["list", "install", "remove", "verify"].includes(payload?.action)) return await manager(payload);
+    const req = validate(payload);
+    const entry = catalog.find((e) => e.id === req.engine);
+    if (entry) return await runJdbc(req, entry);
     return isChild ? await runSqlite(req) : runSqliteIsolated(input);
   } catch (error) {
-    if (error instanceof SyntaxError && !isChild) return { error: "invalid JSON request" };
+    if (error instanceof SyntaxError) return { error: "invalid JSON request" };
     return { error: error instanceof UserError ? error.message : `${error.code ?? error.name}: ${error.message}` };
   }
 }

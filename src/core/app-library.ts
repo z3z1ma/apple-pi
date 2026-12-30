@@ -2,6 +2,7 @@
 export const catalog = {
   "jira-desk": {
     name: "Jira Desk",
+    keywords: "Atlassian tickets board duplicates bulk proposals",
     kind: "Issues · Triage",
     purpose: "Search with JQL, sort the queue and give an agent the evidence behind a group of issues.",
     details:
@@ -12,6 +13,7 @@ export const catalog = {
   },
   "confluence-studio": {
     name: "Confluence Studio",
+    keywords: "Atlassian wiki Markdown pages diff publishing",
     kind: "Docs · Editorial",
     purpose: "Explore a space, revise pages and compare your edits before asking an agent to check them.",
     details:
@@ -22,6 +24,7 @@ export const catalog = {
   },
   "github-workbench": {
     name: "GitHub Workbench",
+    keywords: "pull requests PRs workflow runs CI build checks issues code diffs jobs",
     kind: "Code · Actions · Releases",
     purpose: "Follow a failed job back to the commit, inspect its patch and prepare an investigation.",
     details:
@@ -32,6 +35,7 @@ export const catalog = {
   },
   "js-profiler": {
     name: "JS Profiler",
+    keywords: "JavaScript CPU flamegraph hot paths bottom-up V8 optimization",
     kind: "JavaScript · Performance",
     purpose:
       "Find expensive calls in a V8 CPU profile. Compare two runs and ask an agent to optimize a specific frame.",
@@ -43,6 +47,7 @@ export const catalog = {
   },
   "grafana-studio": {
     name: "Grafana Studio",
+    keywords: "Prometheus Loki Tempo PromQL LogQL TraceQL alerts observability",
     kind: "Metrics · Logs · Traces",
     purpose: "Explore a dashboard and give an agent the time range and queries behind a spike.",
     details:
@@ -53,6 +58,7 @@ export const catalog = {
   },
   "incident-command": {
     name: "Incident Command",
+    keywords: "on-call outage timeline mitigation handoff response",
     kind: "Response · Collaboration",
     purpose: "Coordinate responders around a timeline, competing hypotheses and the evidence for each decision.",
     details:
@@ -63,6 +69,7 @@ export const catalog = {
   },
   "kubernetes-explorer": {
     name: "Kubernetes Explorer",
+    keywords: "k8s pods deployments rollouts manifests events",
     kind: "Clusters · Workloads",
     purpose: "Trace a workload to its pods, events and logs. Prepare a diagnosis for an agent.",
     details:
@@ -73,6 +80,7 @@ export const catalog = {
   },
   "aws-explorer": {
     name: "AWS Explorer",
+    keywords: "EC2 VPC S3 RDS ECS EKS DynamoDB Lambda SQS SNS ElastiCache autoscaling billing",
     kind: "Cloud · Inventory · Cost",
     purpose: "Explore AWS resources, follow relationships across services and investigate ownership or spend.",
     details:
@@ -83,6 +91,7 @@ export const catalog = {
   },
   "athena-explorer": {
     name: "Athena Explorer",
+    keywords: "Glue partitions S3 queries cost",
     kind: "AWS · Data lake · SQL",
     purpose: "Explore the Glue catalog, inspect Athena query history and check scan costs alongside results.",
     details:
@@ -93,12 +102,13 @@ export const catalog = {
   },
   "database-studio": {
     name: "Database Studio",
-    kind: "SQLite · PostgreSQL",
-    purpose: "Browse a schema, run SQL and inspect a query plan before asking an agent to improve it.",
+    kind: "SQL · Schemas · Drivers",
+    keywords: "MSSQL",
+    purpose: "Install a driver, browse schemas and ask an agent to improve a query using its execution plan.",
     details:
-      "Use the sample database or a trusted SQLite file. PostgreSQL needs pg and a restricted database role. Read-only transactions can’t rule out function side effects. Queries and results can remain in workspace history.",
+      "Open a trusted SQLite file or try the sample. With JDK 17+ on macOS or Linux, install JDBC drivers from Maven Central for PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, Amazon Redshift, ClickHouse or Trino. Try DuckDB, H2, HSQLDB or Apache Derby in memory. Use a restricted role: reads can have side effects. Drivers and command history survive removal.",
     file: "Database Studio.html",
-    support: ["driver.mjs", "sample.mjs"],
+    support: ["driver.mjs", "drivers.mjs", "sample.mjs", "Studio.java"],
     example: "SQL editor with schema and results",
   },
   "activity-factory": {

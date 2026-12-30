@@ -8,19 +8,55 @@ Open the app to **Ridership**, a synthetic transit report. No command, network c
 
 - Choose a connection at the top. Each connection has its own tabs, bindings and history. The page keeps these in memory only. A fresh database handle is opened per request, not a persistent transaction. Refresh schema explicitly when the database changes. **Forget** removes a connection and its tabs from this page, not the underlying data or host logs.
 - Open **Schema** (panel icon in a split) and search tables, views and columns. Expand a table; click a column to insert its quoted name. The table’s **…** shows keys and indexes. **Build…** lets you choose columns, a bound filter and a sort order, then opens the SQL without running it. On the editor toolbar **‹ ›** or **Ctrl Space** offers snippets and identifiers.
-- **Run** (Ctrl/⌘ Enter) executes the selection if there is one, otherwise the entire editor. Select just one `SELECT`, `WITH` or `VALUES` statement. **Explain** (add Shift) requests the plan, not `ANALYZE`. Bind up to 100 positional values as a JSON array, not interpolated strings. The tab keeps those values until you clear or replace them. Drag the divider or focus it and use the arrow keys.
+- **Run** (Ctrl/⌘ Enter) executes the selection if there is one, otherwise the entire editor. Select just one `SELECT`, `WITH` or `VALUES` statement. **Explain** (add Shift) requests the plan, not `ANALYZE`. Use `?` placeholders. Bind up to 100 positional values as a JSON array, not interpolated strings. The tab keeps those values until you clear or replace them. Drag the divider or focus it and use the arrow keys.
 - Inspect a row by clicking it or activating its number. Column headings sort the **returned** rows. Filter and chart those rows locally. Select by checkbox; selection survives sorting, filtering and paging. Export as CSV or JSON using the copyable preview. CSV prefixes possible formulas with an apostrophe; import untrusted text as text. JSON preserves duplicate names with column and row arrays.
 - The footer shows when your SQL or settings differ from the last result. Click it for the actual statement and bindings. **History** keeps the last 80 requests per connection, including failures. Reopening creates a tab; it doesn't execute anything.
 - **Ask agent** prepares a review of the selection or editor, a query from a schema object, a plan explanation, error diagnosis or interpretation of checked rows. Review the exact message, including any checked rows hidden by filters. Bound values and connection details aren't added separately, but the selected material itself can reveal secrets. Draft to a chosen agent or the composer, or confirm an upload as a text attachment. Review recipients before sending. The app never sends, runs paid models or executes a reply automatically.
 
 ## Connect deliberately
 
-Install from the App library. For manual installation put `Database Studio.html` in `apps/`, with `driver.mjs` and `sample.mjs` in the sibling `database-studio/` directory. Review the scripts too: trusting the page doesn't pin them. They run as the app owner with host access. Schema, results and errors can remain in command logs visible to the workspace. Use trusted data and SQL only. Don't paste passwords or tokens into the app.
+Install from the App library. For a manual install, put `Database Studio.html` in `apps/` and `driver.mjs`, `drivers.mjs`, `sample.mjs` and `Studio.java` in `database-studio/` **beside** `apps/`. Review all four helpers too: trusting the page doesn't pin them. The helpers and installed drivers run as the app owner with host access, not in a sandbox. Schema, results and errors can remain in command logs visible to the workspace. Only use trusted data, servers and SQL. Don't paste credentials into the app, even in SQL or parameters.
 
-**SQLite:** enter an absolute path to an existing, trusted file on the host. It opens read-only with `query_only`, defensive mode, no extension loading, an authorizer and a ten-second process limit. SQLite readers can create WAL sidecar files. Bind with `?` or `?NNN`.
+**SQLite:** choose the connection at top left and enter the absolute path to an existing file on the host. It opens read-only with `query_only`, defensive mode, extension loading off, an authorizer and a ten-second process limit. SQLite readers can create WAL sidecar files. `?NNN` placeholders also work here.
 
-**PostgreSQL:** optional. The operator must install `pg` 8.x where `driver.mjs` can resolve it and configure a trusted PostgreSQL URL in a host environment variable such as `STUDIO_PG_REPORTS`. In the app enter only `REPORTS`. Host environment variables can be available to other workspace processes. Use TLS and a dedicated role with minimal privileges. Bind with `$1`, `$2`, etc. Review each server execution. A read-only transaction, extended protocol, rollback and statement timeout do not prevent every side effect of server functions or extensions. A row limit doesn't bound server work or cost.
+### Install a driver and try a second engine
+
+1. Optional JDBC drivers require a full JDK 17+ (`java` on the host PATH) and a private cache on macOS or Linux. No JDBC driver is bundled. **Drivers** checks the JDK and local files. In a narrow pane use the connection menu → **Manage drivers…**.
+2. Choose **H2**, review the license, file size, Maven Central URL and pinned SHA-256, then **Install**. Installation downloads only the listed files over HTTPS. **Verify** checks the files; the helper checks them again before use. A matching hash identifies the reviewed pin, not publisher trust. Check the distribution terms for your use. DuckDB includes native code.
+3. **Open trial** reads a small in-memory transit schema and opens a join. Review **Run → Run statement** to execute it. Try **Chart** or **Explain**. H2, HSQLDB, DuckDB and Apache Derby run real engines on this synthetic database, rebuilt per request. These four modes do not open user database files or servers.
+4. **Drivers → name → Remove…** deletes only that pin set. This can interrupt another page. Drivers under `~/.cache/apple-pi/database-studio/` are shared by that OS account, not tied to a workspace. They **survive app removal**. Remove them before uninstalling or upgrading if unwanted. Remove partial or damaged sets before reinstalling. Old versions, interrupted staging directories or unexpected files require operator review. No background update or cleanup runs.
+
+### Server profiles
+
+Choose a server in **Drivers**. Install it, then choose **New profile…**. Enter an alias (for example `REPORTS`), DNS name or IPv4 address, port and database. The app shows the exact required host binding. No user-supplied JDBC URLs or driver options. For PostgreSQL at `db.example.org` the operator would set these variables in the Apple Pi host's launch environment:
+
+```text
+STUDIO_DB_REPORTS_TARGET=postgres://db.example.org:5432/analytics
+STUDIO_DB_REPORTS_USER=<dedicated read-only role>
+STUDIO_DB_REPORTS_PASSWORD=<provided by the host operator>
+```
+
+Never use real credentials in workspace messages, files or shared shell commands. Only configure this on a trusted host: **other workspace processes can access its environment**. Restart the host if needed. The helper requires an exact match of engine, host, port, database and transport before passing credentials to Java over stdin. It requests TLS with server verification by default. PostgreSQL, MySQL and MariaDB also offer explicit plaintext for `127.0.0.1` only, with `?local` appended to the binding. Use this only on a trusted loopback instance. No SSH tunnels, custom trust stores, SSO or cloud credential discovery are configured by the app.
+
+- **Save…** is optional. Alias and endpoint become shared workspace app state. Reopen through **Server profiles…** to review, replace or delete. Deleting doesn't erase prior revisions or close existing tabs. No SQL or credentials are stored in a profile.
+- **Test & read schema** authenticates and reads metadata. **Test without schema** avoids a large catalog and lets you refresh later. For ClickHouse and Trino this test runs `SELECT 1` because login can be deferred. Choose **Open workbench** after success. Opening an already open target keeps its tabs.
+- Require a dedicated, least-privileged, server-enforced read-only role. **Review each execution**: `SELECT` can invoke functions with side effects. Driver read-only settings can be hints, and a client timeout or closing the page doesn't guarantee server cancellation. Even metadata, plans and limited results may incur charges.
+
+| Driver | Connection and plan details |
+| --- | --- |
+| PostgreSQL | Read-only transaction; 10s statement and 5s lock timeouts. JDBC `?`, not `$1`. |
+| MySQL, MariaDB | Read-only transaction; backtick identifiers. |
+| SQL Server | TLS and database name; read-only is a hint. No read-only plan in this app. |
+| Oracle | TCPS and service name; current schema only. No plan here. |
+| Amazon Redshift | Database user and password, not an IAM profile. Enforce permissions on the server. |
+| ClickHouse | HTTPS and database name. No transaction; require a server `readonly` policy. |
+| Trino | HTTPS and catalog name. Transaction support depends on the connector. |
+| Embedded trials | Derby has no plan here. HSQLDB explains typed placeholders without their bound values. Trial SQL supports a restricted set of functions. |
+
+**Verification scope:** SQLite, all four in-memory trials and a disposable PostgreSQL server were exercised. PostgreSQL 14.23 on loopback with SCRAM and JDK 21 passed the installed app flow, including driver installation, profile, metadata, bound join and plan. All twelve JDBC drivers were installed, integrity-checked and loaded on JDK 17 and 26. The other seven server connections and remote TLS configurations were **not** tested against live services. Check compatibility with your server and authentication policy before relying on them.
 
 ## Limits
 
-Read-only workbench, not a migration or data-editing tool. SQL is limited to 100,000 characters. The driver lists up to 2,000 schema objects. Choose 50, 250 or 1,000 returned rows; paging and exports work within this snapshot. Statements can be expensive even with small outputs. Binary values become size markers; large integers are text, text cells can be clipped at 10,000 characters, and a response budget stops large results. Inspect footer notices before relying on an export. The bundled snapshots come from `sample.mjs` and the three starter queries; query plans can vary by runtime.
+This is a query workbench, not an editor for database records or migrations. SQL is limited to 100,000 characters. JDBC removes comments and rejects some dialect-specific constructs, such as backslash escapes, dollar quoting and administrative keywords. Prefer ordinary quotes and bound values. Errors use sanitized SQLState hints rather than raw JDBC messages. Each JDBC request starts a fresh JVM with a 20s process limit. Schema discovery lists up to 2,000 objects; JDBC may return partial metadata after eight seconds or omit keys and indexes the driver doesn't report.
+
+Choose 50, 250 or 1,000 returned rows. Paging, charts and exports work within this snapshot. Select at most 512 JDBC columns. Binary values become size markers, large integers and some decimals are text, text cells can be clipped at 10,000 characters, and a response budget stops large results. Inspect footer notices before relying on an export. The opening snapshots come from `sample.mjs` and the three starter queries; plans can vary by runtime.

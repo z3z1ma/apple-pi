@@ -25,7 +25,7 @@
     "examples/**/*.{ts,mjs}",
     "apps/**/*.{ts,mjs}"
   ],
-  "ignoreBinaries": ["rustc", "shellcheck", "Xvfb", "gcx", "apple-pi", "kubectl"],
+  "ignoreBinaries": ["rustc", "shellcheck", "Xvfb", "gcx", "apple-pi", "kubectl", "java"],
   "rules": {
     "cycles": "error"
   }

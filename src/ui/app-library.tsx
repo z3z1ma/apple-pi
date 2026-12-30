@@ -19,8 +19,10 @@ function status(app: LibraryApp) {
   return "";
 }
 function matches(app: LibraryApp, query: string) {
-  const { name, kind, purpose, details } = catalog[app.id];
-  const text = `${name} ${kind} ${purpose} ${details}`.toLowerCase();
+  const entry = catalog[app.id];
+  const { name, kind, purpose, details } = entry;
+  const keywords = "keywords" in entry ? entry.keywords : "";
+  const text = `${name} ${kind} ${purpose} ${details} ${keywords}`.toLowerCase();
   return query
     .trim()
     .toLowerCase()

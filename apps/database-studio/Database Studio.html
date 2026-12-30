@@ -137,6 +137,7 @@
     margin: 0;
   }
   h1 {
+    flex: none;
     font-weight: 640;
     letter-spacing: -0.035em;
     font-size: 17px;
@@ -256,6 +257,8 @@
     border-color: currentColor;
   }
   #lock {
+    flex: none;
+    flex-wrap: nowrap;
     color: var(--muted);
     gap: 5px;
     font-size: 12px;
@@ -848,6 +851,32 @@
     color: var(--muted);
     border-radius: 3px;
   }
+  .driverRow {
+    padding: 9px 6px;
+    border-bottom: 1px solid var(--rule);
+    gap: 12px;
+  }
+  .wrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    line-height: 1.5;
+  }
+  #catalog h3 {
+    margin: 14px 0 4px;
+    font-weight: 500;
+  }
+  #catalog h3:first-child {
+    margin-top: 0;
+  }
+  .verified {
+    color: var(--teal);
+  }
+  .address {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(100px, 33%);
+    gap: 10px;
+  }
   #schemaToggle {
     display: none;
   }
@@ -872,6 +901,7 @@
     min-height: 36px;
   }
   @media (max-width: 960px) {
+    #lock span,
     #status,
     .opt {
       display: none;
@@ -896,9 +926,6 @@
     }
     h1 {
       font-size: 16px;
-    }
-    #lock span {
-      display: none;
     }
     .mark {
       display: none;
@@ -1002,6 +1029,9 @@
     .tab .name svg {
       display: none;
     }
+    #drivers {
+      display: none;
+    }
     #history {
       margin-left: auto;
     }
@@ -1071,7 +1101,10 @@
     <span data-i="db"></span><span id="source" class="ell"></span><span data-i="down"></span>
   </button>
   <span class="flex" id="lock"><span data-i="lock"></span><span>Read only</span></span>
-  <button class="bare end" id="history" title="Query history" aria-label="Query history">
+  <button class="bare end" id="drivers" title="Check host drivers and Java" aria-label="Database drivers">
+    <span data-i="plug"></span><span class="wide">Drivers</span>
+  </button>
+  <button class="bare" id="history" title="Query history" aria-label="Query history">
     <span data-i="history"></span><span class="compact">History</span>
   </button>
   <button id="ask" title="Prepare an agent draft"><span data-i="agent"></span>Ask agent</button>
@@ -1186,6 +1219,7 @@
     down: "M6 9l6 6 6-6",
     right: "M9 6l6 6-6 6",
     left: "M15 6l-6 6 6 6",
+    plug: "M8 3v6m8-6v6M5 9h14v3a7 7 0 0 1-14 0ZM12 19v3",
     history: "M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l4 2",
     agent: "M4 18c-5-8 1-15 8-15a9 9 0 0 1 0 18c-2 0-3 0-5-1l-5 1z M8 12h.1M12 12h.1M16 12h.1",
     lock: "M6 10h12a1 1 0 0 1 1 1v9H5v-9a1 1 0 0 1 1-1M8 10V7a4 4 0 0 1 8 0v3M12 14v2",
@@ -1245,10 +1279,27 @@
     const dlg = applePi.modal({ title, body, footer: actions.length ? footer : null });
     return { body, footer, dlg, close: () => dlg.close(), get: (id) => body.querySelector("#" + id) };
   }
-  const quote = (v) => '"' + v.replaceAll('"', '""') + '"';
-  const qualified = (t) => quote(t.schema) + "." + quote(t.name);
-  const dialect = (s) => (s.engine === "postgres" ? "PostgreSQL" : "SQLite");
-  const label = (s) => (s.engine === "sample" ? "Sample · Northline" : dialect(s) + " · " + s.target);
+  function quote(v) {
+    const c = ["mysql", "mariadb"].includes(source.engine) ? "`" : source.engine === "sqlserver" ? "]" : '"';
+    return (c === "]" ? "[" : c) + v.replaceAll(c, c + c) + c;
+  }
+  const qualified = (t) => (t.schema ? quote(t.schema) + "." : "") + quote(t.name);
+  const dialect = (s) => s.info?.name || "SQLite";
+  const label = (s) =>
+    s.engine === "sample"
+      ? "Sample · Northline"
+      : dialect(s) +
+        " · " +
+        (s.info
+          ? s.info.trial
+            ? "In-memory trial"
+            : `${s.target.name} · ${s.target.host}:${s.target.port}/${s.target.db} · ${s.target.local ? "local plaintext" : "TLS"}`
+          : s.target);
+  function limited(parts) {
+    if (source.engine === "sqlserver") parts[0] = parts[0].replace(/^SELECT /, "SELECT TOP (100) ");
+    else parts.push(["oracle", "derby"].includes(source.engine) ? "FETCH FIRST 100 ROWS ONLY" : "LIMIT 100");
+    return parts.join("\n") + ";";
+  }
   // The opening snapshot is the schema, rows and plans from the bundled SQLite sample (timings omitted).
   const sampleData = {
     schema: {
@@ -1537,7 +1588,10 @@ ORDER BY inspected, vehicle_id;`,
       source = s;
       $("target").className = s.engine === "sample" ? "sample" : "";
       $("source").textContent = s.engine === "sqlite" ? `SQLite · ${s.target.split(/[\\/]/).at(-1)}` : label(s);
-      $("target").title = label(s) + " · Read only · Choose connection";
+      const access = s.info ? "Review SQL" : "Read only";
+      $("lock").querySelector("span").textContent = access;
+      setBusy(busy);
+      $("target").title = label(s) + " · " + access + " · Choose connection";
       $("target").setAttribute("aria-label", $("target").title);
       $("find").value = s.search;
       renderTree();
@@ -1636,54 +1690,113 @@ ORDER BY inspected, vehicle_id;`,
   }
   $("new").onclick = () => newTab();
   $("tabMenu").onclick = tabMenu;
+  const privacy = "Schema, results and errors can remain in workspace command logs. Only use data that belongs here.";
+  const trialSQL = `SELECT r.name, r.mode, COUNT(*) AS trips,
+       SUM(t.riders) AS riders
+FROM routes r JOIN trips t ON r.id = t.route_id
+GROUP BY r.name, r.mode
+ORDER BY riders DESC;`;
+  const reviewJdbc = (s) =>
+    s.info.trial
+      ? "A new in-memory transit sample is built each time. This driver runs on the host, not in a sandbox. Use only trusted SQL."
+      : "Requires a dedicated read-only role. The driver cannot guarantee read-only execution. Functions can have side effects and server work may cost money.";
+  function details(s) {
+    if (s.info) return reviewJdbc(s);
+    if (s === sample)
+      return "The opening results and plans are bundled snapshots. Run and Explain rebuild the fictional network in memory on the Apple Pi host.";
+    return "Node.js 26+ opens this trusted host file read-only on each request. SQLite may create WAL sidecar files.";
+  }
   $("access").onclick = () =>
     dialog(
       "Execution and privacy",
-      `<h3>${esc(label(source))}</h3>
-  <p>${source === sample ? "On open you see bundled results and plans from a fictional transit network. Run and Explain rebuild it in memory on the Apple Pi host." : source.engine === "postgres" ? "PostgreSQL uses the named server profile, with a fresh read-only transaction per request. Use trusted SQL only: functions can have side effects." : "The driver opens this host file read-only on each request. SQLite may create WAL sidecar files."}</p>
-  <p>Run and Explain pass the selection (or whole editor) and all bindings to the app owner’s Node.js 26+ driver. Schema refresh also runs the driver. Returned data and errors can remain in workspace command logs. Don’t use secrets.</p>
-  <p>Tabs and history are held by this page only. Ask agent prepares a message, not a model run. Review it before sending.</p>`,
+      `<h3>${esc(label(source))}</h3><p>${details(source)}</p>
+  <p>Run and Explain pass the selection (or whole editor) and all bindings to the app owner’s Node.js driver. Schema refresh also runs the driver. ${privacy} Don’t use secrets.</p>
+  <p>Tabs and history are held by this page only. Saved profiles are workspace records. Drivers are cached on the host. Ask agent prepares a message, not a model run. Review it before sending.</p>`,
     );
+  const noPlan = () => ["derby", "sqlserver", "oracle"].includes(source.engine);
   function setBusy(value) {
     busy = value;
-    for (const id of ["run", "explain", "refresh", "target"]) $(id).disabled = value;
+    for (const id of ["run", "refresh", "target", "drivers"]) $(id).disabled = value;
+    $("explain").disabled = value || noPlan();
+    $("explain").title = noPlan()
+      ? "Read-only plans unavailable for this driver"
+      : "Get query plan · Ctrl/⌘ Shift Enter";
   }
-  async function driver(s, request) {
-    const input = { engine: s.engine, target: s.target, ...request };
+  async function runHost(input) {
     const response = await applePi.run("node database-studio/driver.mjs", [], input);
     if (response?.error) throw Error(response.error);
-    if (request.action === "schema" ? !Array.isArray(response?.tables) : !Array.isArray(response?.rows))
+    return response;
+  }
+  async function driver(s, request) {
+    const response = await runHost({ engine: s.engine, target: s.target, ...request });
+    if (["schema", "test"].includes(request.action) ? !Array.isArray(response?.tables) : !Array.isArray(response?.rows))
       throw Error("Unexpected driver output. Check the bundled scripts and Node.js 26+ on the host.");
     return response;
   }
+  function openSession(s, schema) {
+    const existing = sessions.find(
+      (x) => x.engine === s.engine && JSON.stringify(x.target) === JSON.stringify(s.target),
+    );
+    if (existing) {
+      if (schema.skipped) {
+        activate(existing);
+        return;
+      }
+      Object.assign(existing, { skipped: false }, schema);
+      existing.expanded.clear();
+      existing.table = null;
+      existing.search = "";
+      activate(existing);
+      $("find").value = "";
+      renderTree();
+      return;
+    }
+    Object.assign(s, schema);
+    s.active = s.info?.trial ? makeTab("Ridership", trialSQL) : makeTab();
+    s.tabs.push(s.active);
+    sessions.push(s);
+    activate(s);
+  }
+  // Dismissing a request does not imply that the host cancelled it. Never navigate on a late result.
+  async function working(d, message, work, done) {
+    if (busy) return;
+    const controls = [...d.dlg.querySelectorAll("input,select,button:not(:disabled)")].filter(
+      (el) => !el.closest(".pi-modal-head"),
+    );
+    const status = make("p", "quiet grow", message);
+    status.setAttribute("role", "status");
+    const error = d.get("error");
+    error.textContent = "";
+    d.footer.prepend(status);
+    setBusy(true);
+    for (const el of controls) el.disabled = true;
+    try {
+      let result;
+      try {
+        result = await work();
+      } finally {
+        for (const el of controls) el.disabled = false;
+        status.remove();
+        setBusy(false);
+      }
+      if (d.dlg.open) done(result);
+    } catch (e) {
+      error.textContent =
+        e.status === 409 ? "Profiles changed elsewhere. Reopen Profiles to review the latest list." : e.message;
+      error.scrollIntoView({ block: "nearest" });
+    }
+  }
+  const errorSlot = '<p class="bad" role="alert" id="error"></p>';
   function connection(refresh = false) {
     if (busy) return;
     const d = dialog(
       refresh ? "Refresh schema" : "Connections",
-      `<div id="connections" class="stack"></div><div id="fields" class="stack"></div><div id="help" class="stack"></div><p class="quiet">Schema, rows and errors can remain in host command logs accessible to the workspace. Only use databases whose data belongs here. No automatic refresh or saved credentials.</p><p class="bad" role="alert" id="error"></p>`,
-      [
-        button("Cancel", () => d.close()),
-        button(refresh ? "Read schema" : "Connect & read schema", connect, "primary"),
-      ],
-    );
-    const submit = d.footer.lastChild;
-    const path = make("input");
-    path.autocomplete = "off";
-    path.spellcheck = false;
-    const engine = field(
-      "Engine",
-      [
-        ["sqlite", "SQLite file"],
-        ["postgres", "PostgreSQL profile"],
-      ],
-      refresh ? source.engine : "sqlite",
-      () => {
-        path.value = "";
-        details();
-      },
+      `<div id="connections" class="stack"></div><div id="fields" class="stack"></div><p>${details(refresh ? source : { engine: "sqlite" })}</p><p class="quiet">${privacy}</p>${errorSlot}`,
+      [button("Cancel", () => d.close()), button(refresh ? "Read schema" : "Open SQLite file", connect, "primary")],
     );
     if (refresh) {
       d.get("connections").textContent = label(source);
+      d.get("fields").hidden = true;
     } else {
       const list = make("div", "options");
       for (const s of sessions) {
@@ -1699,16 +1812,27 @@ ORDER BY inspected, vehicle_id;`,
         row.title = label(s);
         row.innerHTML =
           icon("db") +
-          `<span style="white-space:normal;overflow-wrap:anywhere;text-align:left">${esc(label(s))}</span><span class="end micro" style="flex:none">${s.tabs.length} tab${s.tabs.length === 1 ? "" : "s"}</span>`;
+          `<span class="wrap">${esc(label(s))}</span><span class="end micro" style="flex:none">${amount(s.tabs.length, "tab")}</span>`;
         list.append(row);
       }
-      d.get("connections").append(make("h3", "", "In this page · switch without running SQL"), list);
+      const links = make("div", "flex");
+      links.append(
+        button("Server profiles…", () => {
+          d.close();
+          drivers(true);
+        }),
+        button("Manage drivers…", () => {
+          d.close();
+          drivers();
+        }),
+      );
+      d.get("connections").append(make("h3", "", "In this page · switch without running SQL"), list, links);
       if (source !== sample)
-        d.get("connections").append(
-          button("Forget current connection…", () => {
+        links.append(
+          button("Forget current…", () => {
             const ask = dialog(
               "Forget this connection?",
-              `<p>${esc(label(source))}</p><p>Discard all its tabs, results and history in this page. Host command logs are not erased.</p>`,
+              `<p>${esc(label(source))}</p><p>Discard all its tabs, results and history in this page. Saved profiles and host logs are not erased.</p>`,
               [
                 button(
                   "Forget & return to sample",
@@ -1724,69 +1848,323 @@ ORDER BY inspected, vehicle_id;`,
             );
           }),
         );
-      d.get("fields").append(make("h3", "", "New connection"), engine, path);
+      d.get("fields").innerHTML =
+        '<label class="binding">Existing SQLite file<input id="path" aria-label="SQLite file path" placeholder="/absolute/path/to/database.sqlite" autocomplete="off" spellcheck="false"></label>';
     }
-    function details() {
-      const key = refresh ? source.engine : engine.value;
-      path.placeholder = key === "sqlite" ? "/absolute/path/to/database.sqlite" : "REPORTS";
-      path.setAttribute("aria-label", key === "sqlite" ? "SQLite file path" : "PostgreSQL profile name");
-      d.get("help").innerHTML =
-        key === "postgres"
-          ? '<p>Enter a profile name only, never a password or URL. The host needs <code>pg</code> and a trusted <code>STUDIO_PG_REPORTS</code> connection URL for REPORTS.</p><p class="warn">A read-only transaction cannot prevent all side effects of functions or extensions. Use a restricted role, verified server and trusted SQL.</p>'
-          : key === "sqlite"
-            ? "<p>Use an existing, trusted file on the Apple Pi host. Node.js 26+ opens a fresh read-only connection each time. SQLite may create WAL sidecar files.</p>"
-            : "<p>Rebuild the sample in memory using the local Node.js driver. This doesn’t change your results.</p>";
-    }
-    async function connect() {
-      if (busy) return;
-      const target = path.value.trim();
-      const key = engine.value;
-      const reject = (msg) => {
-        d.get("error").textContent = msg;
-        if (msg) d.get("error").scrollIntoView({ block: "nearest" });
-      };
-      if (!refresh && (!target || (key === "postgres" && !/^[A-Za-z0-9_]{1,40}$/.test(target))))
-        return reject("Enter a file path or a profile name (letters, digits and underscores only).");
-      const s = refresh ? source : session(key, target, {});
-      if (!refresh && sessions.some((x) => x.engine === key && x.target === target))
-        return reject("Already open. Switch to it above.");
-      reject("");
-      setBusy(true);
-      submit.disabled = path.disabled = engine.disabled = true;
-      for (const b of d.get("connections").querySelectorAll("button")) b.disabled = true;
-      d.footer.firstChild.textContent = "Dismiss";
-      submit.textContent = "Reading schema…";
-      try {
-        const schema = await driver(s, { action: "schema" });
-        if (!d.dlg.open) return;
-        Object.assign(s, schema);
-        s.expanded.clear();
-        s.table = null;
-        s.search = "";
-        d.close();
-        if (refresh) {
-          $("find").value = "";
-          renderTree();
-          return;
-        }
-        s.tabs.push(makeTab());
-        s.active = s.tabs[0];
-        sessions.push(s);
-        activate(s);
-      } catch (e) {
-        reject(e.message);
-      } finally {
-        setBusy(false);
-        submit.disabled = path.disabled = engine.disabled = false;
-        for (const b of d.get("connections").querySelectorAll("button")) b.disabled = false;
-        d.footer.firstChild.textContent = "Cancel";
-        submit.textContent = refresh ? "Read schema" : "Connect & read schema";
+    function connect() {
+      const s = refresh ? source : session("sqlite", d.get("path").value.trim(), {});
+      if (!refresh && !s.target) {
+        d.get("error").textContent = "Enter an absolute path.";
+        return;
       }
+      working(
+        d,
+        "Reading schema…",
+        () => driver(s, { action: "schema" }),
+        (schema) => {
+          d.close();
+          openSession(s, schema);
+        },
+      );
     }
-    details();
   }
   $("target").onclick = () => connection();
   $("refresh").onclick = () => connection(true);
+  $("drivers").onclick = () => drivers();
+
+  // Driver management and profile editing are opt-in. No automatic downloads or connections.
+  const endpoint = (engine, p) => `${engine}://${p.host}:${p.port}/${p.db}${p.local ? "?local" : ""}`;
+  const size = (n) => (n / 1e6).toFixed(1) + " MB";
+  function drivers(showProfiles = false) {
+    if (busy) return;
+    const d = dialog(
+      "Database drivers",
+      `<p>Checking pinned files and the Java runtime on the host. No downloads or database connections.</p>${errorSlot}`,
+      [button("Done", () => d.close())],
+    );
+    function screen(title, body, ...buttons) {
+      d.dlg.querySelector("h2").textContent = title;
+      d.body.innerHTML = body + errorSlot;
+      d.footer.replaceChildren(...buttons);
+      d.body.parentElement.scrollTop = 0;
+      d.footer.firstChild?.focus({ preventScroll: true });
+    }
+    const back = () => button("All drivers", library);
+    let entries, jdk;
+    function list() {
+      working(
+        d,
+        "Checking host…",
+        () => runHost({ action: "list" }),
+        (data) => {
+          if (!Array.isArray(data?.entries)) throw Error("Check the installed driver.mjs and drivers.mjs helpers.");
+          ({ entries, jdk } = data);
+          if (showProfiles) {
+            showProfiles = false;
+            profiles();
+          } else library();
+        },
+      );
+    }
+    function library() {
+      const ready = entries.filter((e) => e.status === "ready").length;
+      screen(
+        "Database drivers",
+        `<div class="flex"><h3>SQLite · built in</h3><span class="quiet end">${ready} of ${entries.length} JDBC installed</span></div>
+      <p class="${jdk >= 17 ? "quiet" : "warn"}">${jdk >= 17 ? `JDK ${jdk} on host` : "JDBC needs a full JDK 17+ on the host PATH"}. Review files before downloading. Trials rebuild a local sample; server profiles require a read-only role.</p>
+      <input type="search" id="driverFilter" placeholder="Find a driver" aria-label="Find a driver"><div id="catalog"></div>`,
+        button("Recheck host", list),
+        button("Server profiles…", () => profiles()),
+        button("Done", () => d.close(), "primary"),
+      );
+      function draw() {
+        const results = d.get("catalog");
+        results.replaceChildren();
+        const term = d.get("driverFilter").value.trim().toLowerCase();
+        for (const trial of [true, false]) {
+          const group = entries.filter((e) => e.trial === trial && `${e.name} ${e.id}`.toLowerCase().includes(term));
+          if (!group.length) continue;
+          results.append(make("h3", "quiet", trial ? "In-memory trials" : "Servers"));
+          for (const e of group) {
+            const row = button("", () => detail(e), "row driverRow");
+            row.dataset.engine = e.id;
+            const state = e.status === "absent" ? size(e.bytes) : e.status === "ready" ? "Verified" : e.status;
+            row.innerHTML = `<span class="grow wrap">${esc(e.name)} <span class="micro">${esc(e.version)}</span></span><span class="${e.status === "ready" ? "verified" : e.status === "absent" ? "quiet" : "warn"}">${esc(state)}</span>${icon("right")}`;
+            results.append(row);
+          }
+        }
+        if (!results.childElementCount) results.append(make("p", "quiet", "No matching driver."));
+      }
+      d.get("driverFilter").oninput = draw;
+      draw();
+    }
+    function detail(e, notice = "") {
+      const ready = e.status === "ready";
+      const action = e.status === "absent" ? "install" : "remove";
+      const controls = [back()];
+      if (e.status !== "absent") controls.push(button("Verify", () => manage(e, "verify")));
+      if (action === "remove") controls.push(button("Remove…", () => remove(e)));
+      if (ready)
+        controls.push(
+          button(e.trial ? "Open trial" : "New profile…", () => (e.trial ? test(e, null) : profiles(e)), "primary"),
+        );
+      if (action === "install")
+        controls.push(button("Install " + size(e.bytes), () => manage(e, "install"), "primary"));
+      screen(
+        e.name + " · " + e.version,
+        `${notice ? `<p class="verified" role="status">${esc(notice)}</p>` : ""}<h3>${esc(e.name)} · ${esc(e.status)}</h3>
+      <p>${e.trial ? "Open an in-memory transit database with routes and trips. Open trial reads schema; you decide when to run SQL. No database file needed." : "Connect using a named profile, with credentials configured on the host. Opening a profile reads schema only after you confirm."}</p>
+      <p class="warn">${jdk < e.java ? `Install JDK ${e.java}+ before connecting. ` : ""}Only install trusted code. ${e.id === "duckdb" ? "This includes native libraries. " : ""}Drivers run with host access on connection. ${privacy}</p>
+      <p>Install downloads pinned files from Maven Central into <code>~/.cache/apple-pi/database-studio/</code>. Shared by apps on this OS account, even after uninstall. Each use verifies SHA-256.</p>
+      <p><b>License</b> · ${esc(e.license)}. Check the distribution terms before installing.</p>
+      <h3>Files · ${e.bytes.toLocaleString()} bytes</h3>${e.artifacts.map((a) => `<pre>${esc(a.url)}\n${a.bytes.toLocaleString()} bytes\nSHA-256 ${esc(a.sha256)}</pre>`).join("")}`,
+        ...controls,
+      );
+    }
+    function remove(e) {
+      screen(
+        "Remove " + e.name + "?",
+        `<p>Delete the ${esc(e.version)} pin set (${size(e.bytes)}) from the shared host cache for this OS account. Other pages may depend on it. Don’t remove a driver in use.</p><p>Saved profiles, open tabs, older versions, host logs and databases are not deleted.</p>`,
+        button("Cancel", () => detail(e)),
+        button("Remove driver", () => manage(e, "remove"), "primary"),
+      );
+    }
+    function manage(e, action) {
+      const confirm = e.artifacts.map((a) => a.sha256).join(",");
+      working(
+        d,
+        { install: "Downloading and verifying…", remove: "Removing…", verify: "Verifying…" }[action],
+        () => runHost({ action, id: e.id, confirm }),
+        ({ entry }) => {
+          Object.assign(e, entry);
+          detail(
+            e,
+            action === "install"
+              ? "Installed and verified."
+              : action === "remove"
+                ? "Driver removed."
+                : `Integrity check: ${e.status}.`,
+          );
+        },
+      );
+    }
+    function profiles(chosen) {
+      screen("Server profiles", "<p>Reading shared profiles. No database connection.</p>", back());
+      const load = async () => {
+        try {
+          return await applePi.app.state.read("profiles");
+        } catch {
+          return { unavailable: true };
+        }
+      };
+      working(d, "Reading profiles…", load, ({ value = [], revision, unavailable }) => {
+        const serverEntries = entries.filter((e) => !e.trial);
+        function browse() {
+          screen(
+            "Server profiles",
+            `<p>Profiles store non-secret endpoints in workspace app state. Credentials stay on the host. Select a profile to review before connecting.</p>${unavailable ? '<p class="warn">Saved profiles unavailable. You can still connect for this session.</p>' : ""}
+          <div id="saved"></div><label class="binding" id="newProfile">New profile</label><button id="configure"></button>`,
+            back(),
+            button("Done", () => d.close()),
+          );
+          for (const item of value) {
+            const e = serverEntries.find((x) => x.id === item?.engine);
+            if (!e || !item.target) continue;
+            const p = item.target;
+            const row = button("", () => edit(e, p), "row driverRow");
+            row.innerHTML = `<span class="grow wrap">${esc(p.name)} · ${esc(e.name)}<br><span class="micro">${esc(endpoint(e.id, p))}</span></span>${icon("right")}`;
+            d.get("saved").append(row);
+          }
+          const pick = field(
+            "Server driver",
+            serverEntries.map((e) => [e.id, e.name + " · " + e.status]),
+            serverEntries.find((e) => e.status === "ready")?.id || serverEntries[0].id,
+            update,
+          );
+          d.get("newProfile").append(pick);
+          function update() {
+            const e = serverEntries.find((x) => x.id === pick.value);
+            d.get("configure").textContent = e.status === "ready" ? "Configure profile…" : "Review driver…";
+            d.get("configure").onclick = () => (e.status === "ready" ? edit(e) : detail(e));
+          }
+          update();
+        }
+        function edit(e, saved) {
+          const controls = [button("Profiles", browse)];
+          if (saved && value.some((x) => x.target?.name === saved.name))
+            controls.push(button("Delete…", () => confirmProfile(e, saved, true)));
+          if (!unavailable) controls.push(button("Save…", () => apply(true)));
+          if (e.status === "ready") controls.push(button("Test & read schema", () => apply(false), "primary"));
+          else controls.push(button("Review driver…", () => detail(e), "primary"));
+          screen(
+            e.name + " profile",
+            `<p>Use only a trusted server. Never enter credentials here. ${privacy}</p>
+            <label class="binding">Profile name · also the credential alias<input id="alias" autocomplete="off" placeholder="REPORTS" maxlength="40"></label>
+            <div class="address"><label class="binding">Host<input id="host" autocomplete="off" placeholder="db.example.org" maxlength="253"></label><label class="binding">Port<input id="port" type="number" min="1" max="65535"></label></div>
+            <label class="binding">${e.id === "trino" ? "Catalog" : e.id === "oracle" ? "Service name" : "Database"}<input id="db" autocomplete="off" maxlength="128" placeholder="analytics"></label>
+            <div id="localOption" hidden><label class="flex"><input type="checkbox" id="local">Plaintext on 127.0.0.1 only</label></div>
+            <p id="transport" class="quiet"></p><h3>Required host environment</h3><pre id="env"></pre>
+            <p>Configure these variables on the Apple Pi host before connecting. Other workspace processes may have access. Only the exact target shown can use this alias.</p><p class="warn">${reviewJdbc({ info: e })}</p>${e.status === "ready" ? `<button id="skip">Test without schema${["clickhouse", "trino"].includes(e.id) ? " · SELECT 1" : ""}</button>` : ""}`,
+            ...controls,
+          );
+          const get = d.get;
+          get("alias").value = saved?.name ?? "";
+          get("host").value = saved?.host ?? "";
+          get("db").value = saved?.db ?? "";
+          get("port").value = saved?.port ?? e.port;
+          get("local").checked = saved?.local === true;
+          function read() {
+            const host = get("host").value.trim().toLowerCase();
+            return {
+              name: get("alias").value.trim().toUpperCase(),
+              host,
+              port: Number(get("port").value),
+              db: get("db").value.trim(),
+              local: !!e.local && host === "127.0.0.1" && get("local").checked,
+            };
+          }
+          function validate(p) {
+            if (!/^[A-Z][A-Z0-9_]{0,39}$/.test(p.name))
+              return "Use a profile name starting with a letter: A–Z, 0–9 and underscores.";
+            if (
+              p.host.length > 253 ||
+              !p.host.split(".").every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))
+            )
+              return "Enter a DNS name or IPv4 address. No URL, options or credentials.";
+            if (!Number.isInteger(p.port) || p.port < 1 || p.port > 65535) return "Use a port from 1 to 65535.";
+            if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(p.db))
+              return "Choose a simple database, service or catalog name. No URLs, spaces or credentials.";
+          }
+          function describe() {
+            const p = read();
+            get("error").textContent = "";
+            get("localOption").hidden = !e.local || p.host !== "127.0.0.1";
+            if (get("localOption").hidden) get("local").checked = false;
+            get("transport").textContent = p.local
+              ? "Plaintext · only use a trusted local instance."
+              : "TLS · driver certificate verification required.";
+            const prefix = `STUDIO_DB_${p.name}`;
+            get("env").textContent =
+              validate(p) || `${prefix}_TARGET=${endpoint(e.id, p)}\n${prefix}_USER\n${prefix}_PASSWORD`;
+          }
+          if (get("skip")) get("skip").onclick = () => apply(false, true);
+          function apply(save, skip = false) {
+            const p = read(),
+              error = validate(p);
+            if (error) {
+              get("error").textContent = error;
+              get("error").scrollIntoView({ block: "nearest" });
+              return;
+            }
+            if (save) confirmProfile(e, p, false);
+            else test(e, p, () => edit(e, p), skip);
+          }
+          for (const id of ["alias", "host", "port", "db", "local"]) get(id).oninput = describe;
+          describe();
+        }
+        function confirmProfile(e, p, remove) {
+          const next = value.filter((x) => x.target?.name !== p.name);
+          const previous = value.find((x) => x.target?.name === p.name);
+          if (!remove) next.push({ engine: e.id, target: p });
+          const action = remove ? "Delete" : previous ? "Replace" : "Save";
+          const ask = dialog(
+            action + " profile?",
+            `<p>${action} <b>${esc(p.name)}</b> in workspace app state, visible to the workspace. Prior revisions remain in history. This does not change credentials, open tabs or database data.</p>${previous && !remove ? `<p>Replaces ${esc(endpoint(previous.engine, previous.target))}</p>` : ""}<pre>${esc(endpoint(e.id, p))}</pre>${errorSlot}`,
+            [
+              button("Cancel", () => ask.close()),
+              button(
+                action + " profile",
+                () => {
+                  working(
+                    ask,
+                    "Updating…",
+                    () => applePi.app.state.set("profiles", next, revision),
+                    () => {
+                      ask.close();
+                      if (d.dlg.open) profiles();
+                    },
+                  );
+                },
+                "primary",
+              ),
+            ],
+          );
+        }
+        if (chosen) edit(chosen);
+        else browse();
+      });
+    }
+    function test(e, target, again, skip = false) {
+      const s = session(e.id, target, { info: e });
+      working(
+        d,
+        skip ? "Testing connection…" : "Reading schema…",
+        () => driver(s, { action: skip ? "test" : "schema" }),
+        (schema) => {
+          schema.skipped = skip;
+          if (e.trial) {
+            d.close();
+            openSession(s, schema);
+            return;
+          }
+          screen(
+            "Connection successful",
+            `<h3>${esc(label(s))}</h3><p>${skip ? "Skipped schema. You can refresh it in the workbench." : amount(schema.tables.length, "object", schema.truncated) + " visible."} Open the workbench or return to edit. Each request will reconnect.</p>`,
+            button("Edit", again),
+            button(
+              "Open workbench",
+              () => {
+                d.close();
+                openSession(s, schema);
+              },
+              "primary",
+            ),
+          );
+        },
+      );
+    }
+    list();
+  }
   const rail = $("rail"),
     side = $("sideDialog");
   $("schemaToggle").onclick = () => {
@@ -1810,12 +2188,22 @@ ORDER BY inspected, vehicle_id;`,
       const match = (t.schema + "." + t.name).toLowerCase().includes(term);
       const columns = match ? t.columns : t.columns.filter((c) => c.name.toLowerCase().includes(term));
       if (!match && !columns.length) continue;
-      const key = (source.engine === "postgres" ? t.schema + " · " : "") + t.kind + "s";
+      const key = (source.info && t.schema ? t.schema + " · " : "") + t.kind + "s";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push({ t, columns, match });
     }
     if (!groups.size)
-      tree.append(make("p", "report quiet", term ? "No matching tables or columns." : "No visible tables or views."));
+      tree.append(
+        make(
+          "p",
+          "report quiet",
+          term
+            ? "No matching tables or columns."
+            : source.skipped
+              ? "Schema not loaded. Use refresh to read it."
+              : "No visible tables or views.",
+        ),
+      );
     for (const [key, list] of groups) {
       tree.append(make("p", "label", `${key}  ${list.length}`));
       for (const { t, columns, match } of list) {
@@ -1926,13 +2314,9 @@ ORDER BY inspected, vehicle_id;`,
       const predicate = where.value !== "";
       const bind = predicate && !op.value.endsWith("NULL");
       const parts = ["SELECT " + (fields.length ? fields.join(", ") : "*"), "FROM " + qualified(t)];
-      if (predicate)
-        parts.push(
-          `WHERE ${cols[where.value]} ${op.value}${bind ? (source.engine === "postgres" ? " $1" : " ?") : ""}`,
-        );
+      if (predicate) parts.push(`WHERE ${cols[where.value]} ${op.value}${bind ? " ?" : ""}`);
       if (order.value !== "") parts.push("ORDER BY " + cols[order.value] + " " + direction.value);
-      parts.push("LIMIT 100;");
-      return { sql: parts.join("\n"), params: bind ? [value.value] : [] };
+      return { sql: limited(parts), params: bind ? [value.value] : [] };
     }
     function render() {
       const { sql, params } = generate();
@@ -1962,12 +2346,12 @@ ORDER BY inspected, vehicle_id;`,
           d.close();
           insertText(q);
         }),
-        button("Count rows", () => start(`SELECT COUNT(*) AS rows\nFROM ${q};`)),
+        button("Count rows", () => start(`SELECT COUNT(*) AS row_count\nFROM ${q};`)),
         button("Build…", () => {
           d.close();
           buildSelect(t);
         }),
-        button("New SELECT", () => start(`SELECT *\nFROM ${q}\nLIMIT 100;`), "primary"),
+        button("New SELECT", () => start(limited(["SELECT *", "FROM " + q])), "primary"),
       ],
     );
   }
@@ -2052,10 +2436,10 @@ ORDER BY inspected, vehicle_id;`,
     );
     const entries = [
       ["SELECT rows", "SELECT *\nFROM "],
-      ["Count rows", "SELECT COUNT(*) AS rows\nFROM "],
+      ["Count rows", "SELECT COUNT(*) AS row_count\nFROM "],
       ["Common table expression", "WITH base AS (\n  SELECT 1 AS id\n)\nSELECT * FROM base;"],
-      ["Group & rank", "GROUP BY 1\nORDER BY 2 DESC\nLIMIT 10"],
-      ["Parameter", source.engine === "postgres" ? "$1" : "?"],
+      ["Group & rank", "GROUP BY 1\nORDER BY 2 DESC"],
+      ["Parameter", "?"],
     ];
     for (const t of source.tables) {
       entries.push([qualified(t), qualified(t)]);
@@ -2091,7 +2475,7 @@ ORDER BY inspected, vehicle_id;`,
   $("params").onclick = () => {
     const d = dialog(
       "Bound parameters",
-      `<p>Use ${source.engine === "postgres" ? "<code>$1</code>, <code>$2</code>" : "one <code>?</code> per value"} in your SQL. Enter values in order as a JSON array. No string substitution.</p>
+      `<p>Use one <code>?</code> per value in your SQL. Enter values in order as a JSON array. No string substitution.</p>
  <label class="binding">Values<textarea class="dialogArea" id="values" spellcheck="false" placeholder='[10, "active", null]'></textarea></label><p class="quiet">No secrets. Values stay in this tab and its query history. Results or database errors may contain them.</p><p class="bad" id="error" role="alert"></p>`,
       [
         button("Clear", () => {
@@ -2162,7 +2546,7 @@ ORDER BY inspected, vehicle_id;`,
   });
   // Every result owns the statement, bindings and cap at submission, even if the editor changes mid-run.
   function execute(action) {
-    if (busy) return;
+    if (busy || (action === "plan" && noPlan())) return;
     const { sql, partial } = selection();
     const request = { action, sql, params: tab.params, limit: tab.limit };
     const duplicate =
@@ -2173,11 +2557,11 @@ ORDER BY inspected, vehicle_id;`,
           s.engine === "sqlite" &&
           s.target.split(/[\\/]/).at(-1) === source.target.split(/[\\/]/).at(-1),
       );
-    if (source.engine !== "postgres" && !duplicate) return submit(request, partial);
+    if (!source.info && !duplicate) return submit(request, partial);
     const d = dialog(
       action === "plan" ? "Review EXPLAIN" : "Review query",
-      `<h3>${esc(label(source))} · ${partial ? "selection" : "whole editor"}</h3><pre>${esc(sql)}</pre><pre>Parameters: ${esc(JSON.stringify(request.params))}</pre>
- <p class="warn">${duplicate ? "Another open database has this filename. Check the full path before running." : "Use only trusted SQL. PostgreSQL functions can have side effects even with a read-only transaction."} Results and errors may remain in workspace logs.</p>`,
+      `<h3>${esc(label(source))} · ${partial ? "selection" : "whole editor"}</h3><pre>${esc(sql)}</pre><pre>Parameters: ${esc(JSON.stringify(request.params))} · Cap: ${request.limit}</pre>
+ <p class="warn">${duplicate ? "Another open database has this filename. Check the full path before running." : reviewJdbc(source)} Results and errors may remain in workspace logs.</p>`,
       [
         button("Cancel", () => d.close()),
         button(
@@ -2392,10 +2776,10 @@ ORDER BY inspected, vehicle_id;`,
     summary(r, amount(r.rows.length, "plan row", r.truncated));
     const report = make("div", "report stack");
     report.append(
-      make("h3", "", dialect(source) + " · " + (source.engine === "postgres" ? "EXPLAIN" : "EXPLAIN QUERY PLAN")),
+      make("h3", "", dialect(source) + " · " + (source.info ? "EXPLAIN" : "EXPLAIN QUERY PLAN")),
       make("p", "quiet", "No ANALYZE. Check the statement below before comparing plans."),
     );
-    if (source.engine === "postgres") report.append(make("pre", "", r.rows.map((row) => row[0]).join("\n")));
+    if (source.info) report.append(make("pre", "", [r.columns, ...r.rows].map((row) => row.join(" · ")).join("\n")));
     else
       for (const [id, parent, , text] of r.rows) {
         const line = make("div", "flex");
