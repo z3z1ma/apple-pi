@@ -1,5 +1,106 @@
 // Editorial copy and the exact files we ship. Settings and setup belong to the apps.
 export const catalog = {
+  "jira-desk": {
+    name: "Jira Desk",
+    kind: "Issues · Triage",
+    purpose: "Search with JQL, sort the queue and give an agent the evidence behind a group of issues.",
+    details:
+      "Try the sample or read Jira Cloud through an authorized Atlassian MCP connection. Review proposed edits before handing them off. The desk doesn’t write to Jira.",
+    file: "Jira Desk.html",
+    support: ["jira.mjs"],
+    example: "Issue queue and selected ticket",
+  },
+  "confluence-studio": {
+    name: "Confluence Studio",
+    kind: "Docs · Editorial",
+    purpose: "Explore a space, revise pages and compare your edits before asking an agent to check them.",
+    details:
+      "Start with the sample. Live pages require Atlassian MCP. Publish a new page or review copy after checking its destination and content. Originals aren’t overwritten.",
+    file: "Confluence Studio.html",
+    support: ["confluence.mjs"],
+    example: "Confluence page and editorial tools",
+  },
+  "github-workbench": {
+    name: "GitHub Workbench",
+    kind: "Code · Actions · Releases",
+    purpose: "Follow a failed job back to the commit, inspect its patch and prepare an investigation.",
+    details:
+      "Try the sample repository or read GitHub.com with an authenticated gh CLI. Repository details can appear in workspace history and agent requests.",
+    file: "GitHub Workbench.html",
+    support: ["github.mjs"],
+    example: "Repository and build evidence",
+  },
+  "js-profiler": {
+    name: "JS Profiler",
+    kind: "JavaScript · Performance",
+    purpose:
+      "Find expensive calls in a V8 CPU profile. Compare two runs and ask an agent to optimize a specific frame.",
+    details:
+      "Try the sample or open local .cpuprofile files from Node.js or Chrome. Inspect the flame chart, icicle and call graph. Check paths and source details before sharing.",
+    file: "JS Profiler.html",
+    support: [],
+    example: "A CPU profile and selected call frame",
+  },
+  "grafana-studio": {
+    name: "Grafana Studio",
+    kind: "Metrics · Logs · Traces",
+    purpose: "Explore a dashboard and give an agent the time range and queries behind a spike.",
+    details:
+      "Try the sample or select an authenticated Grafana gcx CLI context. Choose data sources you have permission to query. Logs and traces may contain private data.",
+    file: "Grafana Studio.html",
+    support: ["gcx.mjs"],
+    example: "Grafana signals over a selected time range",
+  },
+  "incident-command": {
+    name: "Incident Command",
+    kind: "Response · Collaboration",
+    purpose: "Coordinate responders around a timeline, competing hypotheses and the evidence for each decision.",
+    details:
+      "Practice locally or share a room with other host owners. Names are self-reported. Review the evidence before starting a paid agent. The room doesn’t page people or apply mitigations.",
+    file: "Incident Command.html",
+    support: [],
+    example: "Incident timeline and investigation board",
+  },
+  "kubernetes-explorer": {
+    name: "Kubernetes Explorer",
+    kind: "Clusters · Workloads",
+    purpose: "Trace a workload to its pods, events and logs. Prepare a diagnosis for an agent.",
+    details:
+      "Try the sample or choose a kubectl context and namespace. Use a trusted kubeconfig and authentication plugins. Review log excerpts before sharing them.",
+    file: "Kubernetes Explorer.html",
+    support: ["read.mjs"],
+    example: "Workload and pod details in a namespace",
+  },
+  "aws-explorer": {
+    name: "AWS Explorer",
+    kind: "Cloud · Inventory · Cost",
+    purpose: "Explore AWS resources, follow relationships across services and investigate ownership or spend.",
+    details:
+      "Try the sample or use an authenticated AWS CLI v2 profile. Inventory reads may reveal network details and tags. Optional Cost Explorer requests can incur charges.",
+    file: "AWS Explorer.html",
+    support: ["inventory.mjs"],
+    example: "AWS resources and relationships",
+  },
+  "athena-explorer": {
+    name: "Athena Explorer",
+    kind: "AWS · Data lake · SQL",
+    purpose: "Explore the Glue catalog, inspect Athena query history and check scan costs alongside results.",
+    details:
+      "Try the sample or connect with AWS CLI v2 on macOS or Linux. You’ll need access to the workgroup, Glue and S3. Live SQL can change or delete data and incur charges.",
+    file: "Athena Explorer.html",
+    support: ["aws.mjs"],
+    example: "Athena catalog, SQL and query results",
+  },
+  "database-studio": {
+    name: "Database Studio",
+    kind: "SQLite · PostgreSQL",
+    purpose: "Browse a schema, run SQL and inspect a query plan before asking an agent to improve it.",
+    details:
+      "Use the sample database or a trusted SQLite file. PostgreSQL needs pg and a restricted database role. Read-only transactions can’t rule out function side effects. Queries and results can remain in workspace history.",
+    file: "Database Studio.html",
+    support: ["driver.mjs", "sample.mjs"],
+    example: "SQL editor with schema and results",
+  },
   "activity-factory": {
     name: "Activity Factory",
     kind: "Inbox · Agents · Worker",
@@ -56,3 +157,6 @@ export const catalog = {
     example: "A decision history query, its JavaScript and the returned records",
   },
 } as const;
+
+// Only public examples from the bundle. Never a capture of an installed app.
+export const exampleImage = (id: string) => `/app-examples/${id}.webp`;

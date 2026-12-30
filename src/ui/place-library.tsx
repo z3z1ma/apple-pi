@@ -3,6 +3,7 @@ import { appTitle, AppGlyph, AppBadge } from "./navigation.tsx";
 import { workspaceKey, navigationDrop } from "./navigation-model.ts";
 // The rail and the title switcher browse the same host listing, without opening any files.
 import { useContext, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { FindView, modified, move } from "./app-search.tsx";
 import { AppLibraryButton } from "./app-library.tsx";
 import { session } from "./identity.ts";
 import { useLibraryTrust } from "./view-trust.ts";
@@ -21,7 +22,7 @@ type Place = HostState["views"][number];
 type Address = Pick<Place, "agent" | "path">;
 type Actions = { open: (agent: string, path: string) => void; pin: (view: Place) => void };
 const old = (view: Place) => (!view.pinned && Date.now() - Date.parse(view.changed) > 7 * 864e5) || undefined;
-const modified = (event: KeyboardEvent) => event.metaKey || event.ctrlKey || event.altKey;
+
 const address = (view: Address) => paths.place(view.agent, view.path);
 export const ownerLabel = (view: Place) => (view.agent === "workspace" ? "Shared" : view.agent);
 export const formatLabel = (view: Place) => (/\.html$/i.test(view.path) ? "HTML" : "JSON");
@@ -36,23 +37,6 @@ export function matching(rows: Place[], query: string) {
   });
 }
 
-// Keep anchors and their sibling controls native. Move real focus, not the current page.
-function move(event: KeyboardEvent, step: string) {
-  const list = event.currentTarget.closest<HTMLElement>("[data-view-list]")!;
-  const rows = Array.from(list.querySelectorAll<HTMLAnchorElement>("a.place"));
-  const focused = (event.target as HTMLElement).closest(".place-row")?.querySelector("a");
-  const index = focused ? rows.indexOf(focused) : -1;
-  const search = list.querySelector<HTMLInputElement>(".places-find input");
-  if (step === "ArrowUp" && index === 0 && search) return search.focus();
-  const next = {
-    Home: 0,
-    End: -1,
-    ArrowDown: Math.min(index + 1, rows.length - 1),
-    ArrowUp: index < 0 ? -1 : index - 1,
-  }[step];
-  if (next !== undefined) rows.at(next)?.focus();
-}
-
 function rowKey(event: KeyboardEvent, onPin: () => void) {
   if (modified(event)) return;
   if (!["p", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
@@ -61,66 +45,6 @@ function rowKey(event: KeyboardEvent, onPin: () => void) {
   if (event.key === "p") {
     if (!event.repeat) onPin();
   } else move(event, event.key);
-}
-
-export function FindView({
-  query,
-  openFirst,
-  change,
-  count,
-  total,
-  library = false,
-}: {
-  query: string;
-  openFirst: (split: boolean) => void;
-  change: (query: string) => void;
-  count: number;
-  total: number;
-  library?: boolean;
-}) {
-  const field = useRef<HTMLInputElement>(null);
-  function keys(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || modified(event)) return;
-    if (event.key === "Escape" && query) change("");
-    else if (event.key === "ArrowDown" || event.key === "ArrowUp") move(event, event.key);
-    else if (event.key === "Enter") openFirst(event.shiftKey);
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-  return (
-    <div className="places-find">
-      <input
-        type="text"
-        autoFocus={library && !matchMedia("(pointer: coarse)").matches}
-        ref={field}
-        placeholder={library ? "Name, agent, format or revision" : "Find an app"}
-        aria-label={library ? "Search apps" : "Find an app"}
-        autoComplete="off"
-        spellCheck={false}
-        value={query}
-        onChange={(event) => change(event.currentTarget.value)}
-        onKeyDown={keys}
-      />
-      {query && (
-        <button
-          className="places-clear"
-          aria-label="Clear search"
-          onClick={() => {
-            change("");
-            field.current?.focus();
-          }}
-        >
-          ×
-        </button>
-      )}
-      {(library || query) && (
-        <span className="count" role="status">
-          {count} of {total}
-        </span>
-      )}
-    </div>
-  );
 }
 
 export function usePlaceDirectory(open: Actions["open"], close?: () => void) {

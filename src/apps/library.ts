@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { catalog } from "../core/app-library.ts";
+import { catalog, exampleImage } from "../core/app-library.ts";
 import type { Host } from "../host.ts";
 import { resourceFile } from "../layout.ts";
 import { refuse } from "../server-http.ts";
@@ -137,7 +137,7 @@ function listing(host: Host, id: Id, app?: Bundle) {
     path: "",
     support: [],
     stopRevision: null,
-    preview: "",
+    preview: exampleImage(id),
     expected: "",
     issue: null,
     status: "incomplete",
@@ -149,7 +149,6 @@ function listing(host: Host, id: Id, app?: Bundle) {
     actions: [],
   };
   try {
-    item.preview = `data:image/webp;base64,${asset(id, "preview.webp").toString("base64")}`;
     inspect(host, app ?? bundle(host, id), item);
   } catch (error) {
     item.issue = (error as Error).message;

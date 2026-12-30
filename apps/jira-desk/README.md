@@ -1,0 +1,29 @@
+# Jira Desk
+
+Work through a Jira Cloud search as a queue or a status board. Inspect a report, compare likely duplicates, sketch a batch of changes and review exactly what an agent would receive. **The desk never writes to Jira.** Nothing connects, runs a command or starts an agent on opening the page.
+
+## Try it offline
+
+1. Open **Jira Desk** from the App library. The 16 `RAIL` issues are fictional. Open `RAIL-482`, read **Discussion**, then choose **Duplicates**. Compare the top candidate’s symptoms and preview the agent brief. Sample mode offers no send or start action.
+2. Use the bookmark beside **JQL** to insert **Unassigned bugs**, then **Run**. You can save a query by name for this page session. Sample mode implements the limited syntax listed in the query library; it is not a Jira validator.
+3. Check two rows, or Shift-click a checkbox to extend the range. Try **Filters** and **Board**. Hidden checked issues remain selected; the bulk bar counts them. The top checkbox affects visible rows only. A successful new search clears filters and selections.
+4. **Propose** a status, priority, assignee, additional labels or comment. Check the per-issue differences and save the proposal. Dragging a board card to another column opens the same proposal editor for that card; it does not move it in Jira. Touch and keyboard users can open the issue and choose **Propose**.
+
+`/` focuses the local filter, `J` / `K` move through the queue and `X` toggles the current issue. `Esc` closes a dialog or returns to the list. In JQL, Enter runs the search and Shift + Enter inserts a line. `?` shows help.
+
+## Read Jira Cloud
+
+- Install from the library and review **both** `Jira Desk.html` and `jira.mjs` before trusting. The page calls `node jira-desk/jira.mjs` from the home holding `apps/`. The helper is not pinned by trusting the HTML revision. No worker or service is needed.
+- Use a host with Node.js 26+ on PATH and an approved, enabled Atlassian MCP connection available to the **app owner** (the workspace for a shared install). Configure and authorize it in Apple Pi’s MCP settings. For Atlassian’s hosted server use `https://mcp.atlassian.com/v2/mcp`. A project-only connection must be available in the owner’s project. Only use accounts and sites you’re authorized to access. Never paste credentials in the desk.
+- Open **Sample data → Find accessible sites**. The server name defaults to `atlassian`; change it before discovery if needed. Discovery reads resources only. Choose a `*.atlassian.net` site, review the JQL and page size, then **Run in Jira**. The account must be able to browse the project and see each issue. Discovery alone does not establish Jira or comment access. The source button shows the site and lets you change sites or return to sample data.
+- The helper passes JSON on stdin to `apple-pi mcp call`. Its three operations are `getAccessibleAtlassianResources`, `searchJiraIssuesUsingJql` and `getJiraIssue`. It expects JSON content with standard Jira issue fields. If a read fails, check MCP approval, sign-in, the site, permissions and JQL. Reduce the page size or narrow the query for very large results. Failed searches don’t replace the last working queue.
+- **Load more** uses the search’s next-page token, not unsubmitted edits. Filters, sort, board columns and duplicate suggestions operate on loaded results only. The board groups by status, not by a Jira board’s custom configuration. Duplicate ranking compares title words, labels and components locally; it does not determine whether reports are duplicates.
+- **Read details from Jira** explicitly retrieves description, environment and the comment page included with that issue. Rich text is flattened; attachments and remote embeds aren’t fetched. The desk keeps up to 30 comments from the returned page, 5,000 characters per comment, 40,000 for description and 3,000 for environment; truncation is marked. **Source** shows the query, read time and normalized evidence. **URL** selects the Jira address for copying into your own browser.
+
+## Review and hand off
+
+- **Proposals** holds page-local suggestions, not valid transitions or verified account identities. Check them against Jira before acting there. Reconnect to the original site to hand a proposal to an agent. The desk flags drafts whose original issues are absent or have a different update time. No background refresh runs. Reloading clears snapshots, proposals, saved queries, connections and the in-page list of started agents.
+- In a live result, choose **Duplicates**, **Reproduce** or **Implement**, or check multiple issues and choose **Agents**. A saved proposal can also go to an agent for risk review. Check the exact message, source, keys, timestamps and fields. Comments and reporter/assignee fields are optional; names may also appear in text or proposed changes. Reduce scope if the brief exceeds 60,000 bytes.
+- **Draft to agent** opens the roster and offers the message to the composer. Only you send it. **Start agent** requires explicit confirmation for the displayed message and starts one independent agent immediately. Review or stop it in Apple Pi’s roster; closing the page does not stop it. If a start is unconfirmed, check the roster before retrying.
+- The default implementation request is a read-only plan. To request local edits, specify an absolute repository path and permitted changes. This path is **draft only**; check the target and agent again before sending. The desk does not verify paths or enforce a sandbox. Agents retain their normal permissions.
+- Use a workspace where these records belong. Read outputs and errors may remain in host command history. Messages, code and agent activity can be visible to others and sent to a model provider at cost. Returning to sample, closing the app or removing it does not erase history, terminate agents or disconnect MCP.

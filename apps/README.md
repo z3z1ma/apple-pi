@@ -1,24 +1,36 @@
 # App library
 
-Open **Apps → App library** as a host owner. Try **Activity Factory** to see how an inbox can turn into a working team.
+Open **Apps → App library** as a host owner. Search by name or by what you want to do. Try `SQL`, `GitHub` or `logs`. Use ↑ and ↓ to move through matches, then **Enter** for details. **Add to Apps** installs a shared copy; **Open** takes you to source review.
 
-![Activity Factory in the App library showing how a review request became a question for a person](../media/library.png)
+![The App library with JS Profiler selected, showing two recordings and the selected call path](../media/library.png)
 
-_Activity Factory sample preview in the App library. No agents are running for the sample._
+_JS Profiler compares two recordings of a synthetic Apple Pi canvas workload. Browsing these examples doesn’t run the apps._
 
 ## Choose a starting point
 
 | If you want to… | Try this |
 | --- | --- |
+| Sort an issue queue and investigate related tickets | [Jira Desk](jira-desk/): search with JQL, compare issues and review a batch of proposed changes. |
+| Check documentation against its sources | [Confluence Studio](confluence-studio/): explore a space, edit locally and ask an agent to check a revision before publication. |
+| Explain a failing build | [GitHub Workbench](github-workbench/): trace an Actions run back to the code, inspect a change and prepare an investigation. |
+| Find out where JavaScript spends time | [JS Profiler](js-profiler/): open V8 CPU profiles, zoom into a flame chart or call graph and compare two runs. |
+| Investigate a spike | [Grafana Studio](grafana-studio/): compare signals over the same time range and send the relevant queries to an agent. |
+| Coordinate a response | [Incident Command](incident-command/): keep hypotheses, evidence and decisions on one timeline. Rehearse with the sample before sharing a room. |
+| Diagnose a rollout | [Kubernetes Explorer](kubernetes-explorer/): follow a workload to pods, events and logs in a specific context and namespace. |
+| Trace AWS resources and ownership | [AWS Explorer](aws-explorer/): explore relationships, coverage and optional cost data. |
+| Query a data lake | [Athena Explorer](athena-explorer/): inspect Glue tables, workgroup history, query results and scan costs. |
+| Understand a database | [Database Studio](database-studio/): browse schemas, run SQL, inspect plans and discuss a result with an agent. |
 | Catch the important changes without reading every update | [Activity Factory](activity-factory/): follow one sample from Triage to Coordinator. Add local notes or ask an agent to [write a workspace collector](activity-factory/COLLECTORS.md). Questions arrive in **Decisions**. |
 | Test a plan against two independent readings | [Second opinion](second-opinion/): give two agents one brief. Check the lines they cite and record what would change your mind. |
 | Find a review that needs another pass | [GitHub Reviews](github-reviews/): read the diff alongside the discussion. **Review & comment** lets an agent post findings directly. Choose comments yourself or switch to read-only if you prefer. |
 | Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
 | Build an app with workspace data | [API Explorer](api-explorer/): find a read, try it with parameters and copy the exact JavaScript into your app. |
 
-**Add to Apps** copies a page to `shared/apps/` and any supporting files to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. Activity Factory needs Node.js 26+ on the host PATH. The other four apps are single HTML files. GitHub Reviews uses Node.js and the host's authenticated `gh` for sync and live details, not for the demo.
+**Add to Apps** copies a page to `shared/apps/` and any supporting files to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. The library lists the exact shared files. Apps with supporting scripts need Node.js 26+ on the **host** PATH to run them. No CLI or account is bundled.
 
-Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges. Closing a page doesn't stop workers, agents or services.
+Start with a sample before connecting a live source. Jira and Confluence use the host’s Atlassian MCP connection. GitHub uses `gh`, Grafana uses `gcx`, Kubernetes uses `kubectl` and both AWS apps use AWS CLI v2. Check each app’s guide above for permissions, platform limits and setup. Use restricted profiles and roles. Live reads can leave private data in command history; Athena runs the SQL your role allows, including writes. Queries and Cost Explorer requests can incur AWS charges. Review the target, content and cost before publishing, running queries or sharing evidence with agents.
+
+Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges, even when the evidence comes from a sample. Closing a page doesn't stop workers, agents or services.
 
 **Add to navigation** gives the app its own destination. Pinning only changes its place in Apps. Open **More → App settings → Background worker** to review the background code and enable an exact revision.
 
@@ -51,6 +63,6 @@ const inbox = await applePi.run("node activity-factory/setup.mjs", [], { action:
 
 The command starts in the home containing `apps/`. The object arrives as JSON on stdin. Write the result to stdout. The full `apple-pi` CLI is on PATH with the app owner's identity. [Activity Factory's setup](activity-factory/setup.mjs) uses it to create or connect the two agents. `setup.mjs` is a naming convention, not an automatic installer.
 
-For a bundled entry, add the files to `apps/<id>/` here, the [catalog](../src/core/app-library.ts) and `files` in [package.json](../package.json). Use a stable page filename, simple lowercase script names and a `preview.webp` captured with sample data. Keep credentials and live data out of the bundle.
+For a bundled entry, add the files to `apps/<id>/` here, the [catalog](../src/core/app-library.ts) and `files` in [package.json](../package.json). Use a stable page filename, simple lowercase script names and a `preview.webp` captured with sample data. The preview is served as a public UI asset. Keep credentials and live data out of the bundle.
 
 For scheduled or event-driven work, use [an inline worker](../GUIDE.md#work-while-the-page-is-closed). For a continuously running service, show the scope and cost before starting. Claim `<id>/.active` exclusively before starting work, recheck that setup is still installed and release the file only after stopping. Library updates and removal claim the same file. A shared service can use its exact executable bytes as the marker for emergency stop. Provide a recovery path that doesn't require trusting a broken page.

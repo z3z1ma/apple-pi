@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, 
 import { catalog } from "../core/app-library.ts";
 import { changeApp, type AppChange, type LibraryApp } from "./api.ts";
 import { localOwner } from "./identity.ts";
+import { FindView, modified, move } from "./app-search.tsx";
 import { Live } from "./time.tsx";
 import "./app-library.css";
 
@@ -17,9 +18,27 @@ function status(app: LibraryApp) {
   if (app.status === "added") return "Added";
   return "";
 }
-function Shelf({ apps, selected, choose }: { apps: LibraryApp[]; selected: Id; choose: (id: Id) => void }) {
+function matches(app: LibraryApp, query: string) {
+  const { name, kind, purpose, details } = catalog[app.id];
+  const text = `${name} ${kind} ${purpose} ${details}`.toLowerCase();
+  return query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+function Shelf({ apps, selected, choose }: { apps: LibraryApp[]; selected: Id | undefined; choose: (id: Id) => void }) {
   return (
-    <nav aria-label="Ways to work" className="app-shelf">
+    <nav
+      aria-label="Ways to work"
+      className="app-shelf"
+      onKeyDown={(event) => {
+        if (modified(event) || !["Home", "End", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        move(event, event.key);
+      }}
+    >
+      {!apps.length && <p className="fact-line">No matching apps.</p>}
       {apps.map((app) => {
         const entry = catalog[app.id];
         return (
@@ -29,7 +48,7 @@ function Shelf({ apps, selected, choose }: { apps: LibraryApp[]; selected: Id; c
             aria-current={selected === app.id || undefined}
             onClick={() => choose(app.id)}
           >
-            {app.preview ? <img src={app.preview} alt="" /> : <span />}
+            <img src={app.preview} alt="" loading="lazy" />
             <span>
               <strong>{entry.name}</strong>
               <span>{entry.kind}</span>
@@ -95,7 +114,7 @@ function About({ app }: { app: LibraryApp }) {
           {entry.stop}
         </details>
       )}
-      {app.preview && <img className="app-preview" src={app.preview} alt={`Example: ${entry.example}`} />}
+      <img className="app-preview" src={app.preview} alt={`Example: ${entry.example}`} />
       <p>{entry.details}</p>
       <SharedFiles app={app} file={entry.file} />
     </div>
@@ -277,7 +296,14 @@ function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
   const { apps, busy, error, load } = useApps();
   const [selected, choose] = useState<Id>();
   const [showing, show] = useState(false);
-  const app = apps.find((a) => a.id === selected) ?? apps[0];
+  const [query, search] = useState("");
+  const filtered = apps.filter((a) => matches(a, query));
+  const app = filtered.find((a) => a.id === selected) ?? filtered[0];
+  function select(id: Id) {
+    choose(id);
+    show(true);
+  }
+
   const disabled = busy || !live;
   const message = loadMessage(live, busy, error);
   return (
@@ -298,20 +324,32 @@ function LibraryDialog({ close, open }: { close: () => void; open: Open }) {
           {message}
         </p>
       )}
-      {app && (
+      {!!apps.length && (
         <div className="app-body">
-          <Shelf
-            apps={apps}
-            selected={app.id}
-            choose={(id) => {
-              choose(id);
-              show(true);
-            }}
-          />
-          <section key={app.id} className="app-details">
-            <About app={app} />
-            <Actions key={app.expected} {...{ app, open, disabled }} change={load} />
-          </section>
+          <div className="app-index" data-view-list="">
+            <FindView
+              library
+              placeholder="Find an app or tool"
+              query={query}
+              count={filtered.length}
+              total={apps.length}
+              change={(value) => {
+                search(value);
+                choose(undefined);
+                show(false);
+              }}
+              openFirst={() => {
+                if (filtered[0]) select(filtered[0].id);
+              }}
+            />
+            <Shelf key={query} apps={filtered} selected={app?.id} choose={select} />
+          </div>
+          {app && (
+            <section key={app.id} className="app-details">
+              <About app={app} />
+              <Actions key={app.expected} {...{ app, open, disabled }} change={load} />
+            </section>
+          )}
         </div>
       )}
     </AppShelfDialog>

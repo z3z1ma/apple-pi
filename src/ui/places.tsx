@@ -1,6 +1,7 @@
 import { useSavedPreviews } from "./app-previews.ts";
 import { AppSettingsButton } from "./app-workers.tsx";
 // Pins and a short preview stay in the rail; search reaches the entire directory.
+import { FindView } from "./app-search.tsx";
 import { AppLibraryButton } from "./app-library.tsx";
 import { appLibrary, type LibraryApp } from "./api.ts";
 import { localOwner } from "./identity.ts";
@@ -9,15 +10,7 @@ import { useEffect, useState } from "react";
 import { useDesktopRail } from "./layout.tsx";
 import { openPlace, pinPlace } from "./apps.tsx";
 import { SectionToggle, useSection } from "./rail-layout.tsx";
-import {
-  FindView,
-  formatLabel,
-  ownerLabel,
-  matching,
-  PlaceLibrary,
-  usePlaceDirectory,
-  usePlaceRows,
-} from "./place-library.tsx";
+import { formatLabel, ownerLabel, matching, PlaceLibrary, usePlaceDirectory, usePlaceRows } from "./place-library.tsx";
 
 // A full desktop panel can hold more than the phone drawer's short preview.
 const PANEL_ROWS = 24;

@@ -1,4 +1,5 @@
 // Public UI assets and isolated frame documents. The caller has already checked the request origin.
+import { catalog, exampleImage } from "./core/app-library.ts";
 import { parseIdeaPath } from "./core/idea-path.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -34,6 +35,11 @@ const files: Record<string, Asset> = {
   "/frame.js": ui("frame.js", "text/javascript"),
   "/frame.css": ui("frame.css", "text/css"),
 };
+// Revalidate bundled examples independently instead of resending every image
+// with each library listing, installation and refresh.
+for (const id of Object.keys(catalog))
+  files[exampleImage(id)] = [resourceFile(`apps/${id}/preview.webp`), "image/webp"];
+
 // Each view of the workspace has its own address, and every one of them is the same page.
 export const staticFile = (path: string): Asset | undefined =>
   files[path] ??
