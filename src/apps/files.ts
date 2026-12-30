@@ -1,3 +1,4 @@
+import { catalog } from "../core/app-library.ts";
 import type { AppMetadata } from "../core/page-api.d.ts";
 import { appMetadata } from "./metadata.ts";
 import { currentSession } from "../people.ts";
@@ -233,6 +234,24 @@ function observeVersion(
   }
 }
 
+// Library artwork belongs to the installed release, not to a filename. This
+// lets a new shell improve a mark without changing trust or stopping workers.
+const bundled = new Map<string, string>(Object.entries(catalog).map(([id, entry]) => [entry.file, id]));
+function presentation(store: Store, owner: string | Task, path: string, bytes: Buffer, revision: string) {
+  const metadata = appMetadata(owner, path, bytes, revision);
+  const id = owner === WORKSPACE && bundled.get(basename(path));
+  if (!id) return metadata;
+  try {
+    const row = store.appHistory
+      .database()
+      .prepare("SELECT json_extract(receipt,'$.view') AS revision FROM app_installs WHERE id=?")
+      .get(id);
+    if (row?.revision === revision) metadata.icon = id;
+  } catch {
+    // A missing or unreadable receipt must not hide the app.
+  }
+  return metadata;
+}
 function homeFile(
   store: Store,
   owner: string | Task,
@@ -252,7 +271,7 @@ function homeFile(
       const revision = revisionOf(bytes);
       if (folder === "apps") observeVersion(store, path, owner, before, bytes, revision);
       return {
-        ...(folder === "apps" ? appMetadata(owner, path, bytes, revision) : {}),
+        ...(folder === "apps" ? presentation(store, owner, path, bytes, revision) : {}),
         folder,
         path,
         revision,

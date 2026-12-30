@@ -177,6 +177,9 @@
     stroke-width: 1.35;
     color: var(--fg-3);
   }
+  &:is(:hover, [aria-current="page"]) .rail-symbol {
+    color: var(--fg);
+  }
   & .place-name {
     grid-area: 1 / 2;
   }

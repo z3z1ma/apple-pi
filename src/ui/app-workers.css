@@ -58,7 +58,6 @@
   white-space: nowrap;
 }
 .worker-body .app-shelf button {
-  grid-template-columns: minmax(0, 1fr);
   padding-block: var(--s3);
 }
 .worker-body .app-shelf strong {

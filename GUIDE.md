@@ -428,6 +428,16 @@ The page uses `applePi.sql` to read task data and `applePi.render` to draw a nat
 
 The running host writes its component reference and examples to `reference/views.md` and `reference/views/` in the profile. Validate JSON with `apple-pi check-view file.json` (`--inline` for a reply block). Use `apple-pi preview-view file.json new-directory` for an offline preview. HTML is shown as written; check it in a browser. See the [Studio example](examples/studio/) for a larger dashboard.
 
+### Give an app a mark
+
+An HTML app can supply its own monochrome icon in the sidebar, navigation and command palette. Use a named icon such as `<meta name="apple-pi-icon" content="activity">`, or draw a filled SVG path on a 24 × 24 canvas:
+
+```html
+<meta name="apple-pi-icon" content="path:M12 1 23 12 12 23 1 12Z M12 7 17 12 12 17 7 12Z">
+```
+
+Use only path data after `path:` (up to 4,096 characters, decimal coordinates). Overlapping shapes cut holes using the even-odd rule. The host supplies the color. No SVG markup, images, external requests or app execution are needed. **More → Edit** can override a navigation icon independently of the app.
+
 ### Work while the page is closed
 
 A page is interactive. A worker wakes for a job and exits. A [service](#services) stays running. To try a worker, add this to the top of `Blockers.html`:

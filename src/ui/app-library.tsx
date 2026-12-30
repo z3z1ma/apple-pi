@@ -1,4 +1,5 @@
 import { type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { AppGlyph } from "./navigation.tsx";
 import { catalog } from "../core/app-library.ts";
 import { changeApp, type AppChange, type LibraryApp } from "./api.ts";
 import { localOwner } from "./identity.ts";
@@ -50,7 +51,7 @@ function Shelf({ apps, selected, choose }: { apps: LibraryApp[]; selected: Id | 
             aria-current={selected === app.id || undefined}
             onClick={() => choose(app.id)}
           >
-            <img src={app.preview} alt="" loading="lazy" />
+            <AppGlyph icon={app.id} />
             <span>
               <strong>{entry.name}</strong>
               <span>{entry.kind}</span>

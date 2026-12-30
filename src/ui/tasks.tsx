@@ -779,7 +779,7 @@ export function TaskView({
   if (open)
     return (
       <Workspace.Provider value={here}>
-        <AppSidebarHost value={appTitle(open)}>
+        <AppSidebarHost value={{ title: appTitle(open), icon: open.icon }}>
           <AppView
             app={open}
             key={open.path}

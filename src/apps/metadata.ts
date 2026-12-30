@@ -1,3 +1,4 @@
+import { iconPath } from "../core/app-icon.ts";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
@@ -87,12 +88,15 @@ function worker(nodes: Element[], settings: AppMetadata["settings"]) {
     return { worker: { manual: false, startup: false, error: (error as Error).message.slice(0, 512) }, code };
   }
 }
+function validIcon(content: string) {
+  return /^[a-z][a-z0-9-]{0,47}$/.test(content) || !!iconPath(content);
+}
 function presentation(node: Element, metadata: AppMetadata) {
   const name = attribute(node, "name");
   const content = attribute(node, "content")?.trim();
   if (!content || /[\p{Cc}\p{Bidi_Control}]/u.test(content)) return;
   if (name === "apple-pi-title" && content.length <= 128) metadata.title ??= content;
-  if (name === "apple-pi-icon" && /^[a-z][a-z0-9-]{0,47}$/.test(content)) metadata.icon ??= content;
+  if (name === "apple-pi-icon" && validIcon(content)) metadata.icon ??= content;
 }
 // Honor HTML parsing (including raw script text, comments and inert templates),
 // never execute the page to discover capabilities or metadata.

@@ -17,7 +17,7 @@ import { workerTimeoutLabel } from "../core/worker-timeout.ts";
 import { appWorker, type App, type HostState, type TaskInfo } from "./api.ts";
 import { AppShelfDialog } from "./app-library.tsx";
 import { localOwner } from "./identity.ts";
-import { appTitle } from "./navigation.tsx";
+import { AppGlyph, appTitle } from "./navigation.tsx";
 import { Live } from "./time.tsx";
 import { short } from "./views/file-facts.ts";
 import { AppSettingsHost, useLive, Workspace } from "./views/host.tsx";
@@ -27,6 +27,7 @@ type Place = HostState["views"][number];
 type Entry = WorkerTarget & {
   title: string;
   owner: string;
+  icon?: string | undefined;
   settings?: AppSettingsSpec;
   spec?: WorkerSpec;
   active?: WorkerInfo;
@@ -50,6 +51,7 @@ function entries(state: HostState, { app, task }: Origin) {
         revision,
         owner,
         title: appTitle(view),
+        icon: view.icon,
         ...(task ? { task } : {}),
       });
   }
@@ -413,6 +415,7 @@ function Settings({ rows, app, close }: { rows: Entry[]; app: Origin["app"]; clo
                   show(true);
                 }}
               >
+                <AppGlyph icon={r.icon} />
                 <span>
                   <strong>
                     <bdi>{r.title}</bdi>

@@ -1,3 +1,5 @@
+import { iconPath } from "../core/app-icon.ts";
+import { libraryMark } from "./app-marks.ts";
 import { useContext, useMemo, type ReactNode } from "react";
 import { navigationIcons } from "../core/desktop-preferences.ts";
 import type { AppBadge as Badge, AppMetadata } from "../core/page-api.d.ts";
@@ -30,6 +32,15 @@ const glyphs: Record<(typeof navigationIcons)[number], string> = {
   folder: "M2 3h5l2 2h7v10H2z",
 };
 export function AppGlyph({ icon, className }: { icon: string | undefined; className?: string }) {
+  const custom = iconPath(icon);
+  // Let the browser check SVG path grammar before drawing an authored mark.
+  const mark = custom && CSS.supports("clip-path", `path("${custom}")`) ? custom : libraryMark(icon);
+  if (mark)
+    return (
+      <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+        <path d={mark} fill="currentColor" fillRule="evenodd" stroke="none" />
+      </svg>
+    );
   const name = navigationIcons.find((value) => value === icon) ?? "app";
   return (
     <svg className={className} viewBox="0 0 18 18" aria-hidden="true">
@@ -116,6 +127,7 @@ export type DestinationSpec = {
   open?: () => void;
   description?: string | undefined;
   app?: Shortcut;
+  defaultIcon?: string | undefined;
   origin?: string;
 };
 function activeDestination(id: string, url: string, params: URLSearchParams) {
@@ -148,6 +160,7 @@ export function useAppDestinations(
     destinations.set(id, {
       title: app.label || appTitle(view),
       origin: `${appTitle(view)} · ${origin}`,
+      defaultIcon: view.icon,
       icon: <AppGlyph icon={app.icon ?? view.icon} />,
       badge: <AppBadge badge={view.badge} />,
       description: view.badge?.label,

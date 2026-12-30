@@ -162,7 +162,7 @@ export function HtmlFrame(props: FrameProps) {
 
 function ActiveFrame({ html, title, view, name }: FrameProps & { name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const sidebarTitle = useContext(AppSidebarHost);
+  const sidebarIdentity = useContext(AppSidebarHost);
   const settings = useContext(AppSettingsHost);
   const workspace = useContext(Workspace);
   const panel = useFramePanel(view?.path, workspace.captureAttachment);
@@ -195,7 +195,7 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
   useEffect(() => {
     const sendFonts = frameFonts();
     const themed = watchFrameTheme(sendTheme);
-    const sidebar = sidebarTitle ? connectSidebar(sidebarTitle, tell, frame.current!) : undefined;
+    const sidebar = sidebarIdentity ? connectSidebar(sidebarIdentity, tell, frame.current!) : undefined;
     let revision: number | undefined;
     let preferences = workspace.state?.appSettingsRevision;
     const unwatch = api.onHostEvent((event) => {

@@ -1483,7 +1483,7 @@ export function AgentPlace({
   return (
     <>
       {browser}
-      <AppSidebarHost value={onClose ? null : appTitle(view)}>
+      <AppSidebarHost value={onClose ? null : { title: appTitle(view), icon: view.icon }}>
         <AppView
           app={view}
           key={view.path}

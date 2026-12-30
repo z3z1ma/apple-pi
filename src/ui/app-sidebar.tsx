@@ -1,3 +1,4 @@
+import { AppGlyph } from "./navigation.tsx";
 import { createContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { revealMain } from "./route.ts";
 import { useDesktopRail, RailToggle } from "./layout.tsx";
@@ -7,9 +8,9 @@ import "./app-sidebar.css";
 
 // Only the main, named app page has a slot. A preview or the same app in a
 // second pane cannot publish to it, even when it knows the path and revision.
-export const AppSidebarHost = createContext<string | null>(null);
-type Sidebar = {
-  title: string;
+type Identity = { title: string; icon: string | undefined };
+export const AppSidebarHost = createContext<Identity | null>(null);
+type Sidebar = Identity & {
   header: Element | null;
   list: AppSidebar;
   select: (id: string) => void;
@@ -25,7 +26,7 @@ export function useAppSidebar() {
   return useSyncExternalStore(subscribe, () => current);
 }
 
-export function connectSidebar(title: string, tell: (message: unknown) => void, frame: HTMLIFrameElement) {
+export function connectSidebar(identity: Identity, tell: (message: unknown) => void, frame: HTMLIFrameElement) {
   const header = frame.closest(".view-page")?.querySelector(":scope > .view-line") ?? null;
   let mine: Sidebar | undefined;
   const visibility = (visible: boolean) => tell({ type: "apple-pi:sidebar-visible", visible });
@@ -33,7 +34,13 @@ export function connectSidebar(title: string, tell: (message: unknown) => void, 
     const list = spec && readSidebar(spec);
     if (spec !== null && (!list || !Number.isSafeInteger(generation))) return;
     if (list?.sections.length) {
-      mine = { title, header, list, visibility, select: (id) => tell({ type: "apple-pi:select", generation, id }) };
+      mine = {
+        ...identity,
+        header,
+        list,
+        visibility,
+        select: (id) => tell({ type: "apple-pi:select", generation, id }),
+      };
     } else {
       if (!mine || current !== mine) return;
       mine = undefined;
@@ -79,6 +86,7 @@ export function SidebarList({ sidebar }: { sidebar: Sidebar }) {
   return (
     <nav ref={menu} className="app-sidebar" aria-label={title}>
       <h2 className="sec-h places-heading">
+        {sidebar.icon && <AppGlyph icon={sidebar.icon} className="sidebar-mark" />}
         <bdi title={title}>{title}</bdi>
         {desktop && <RailToggle compact={false} />}
       </h2>

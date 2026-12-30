@@ -115,7 +115,7 @@
 }
 .app-shelf button {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr);
   gap: var(--s3);
   align-items: center;
   width: 100%;
@@ -146,7 +146,17 @@
   letter-spacing: -0.015em;
   font-weight: 580;
 }
-.app-shelf img,
+.app-shelf button > svg {
+  width: 22px;
+  height: 22px;
+  color: var(--fg-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+}
+.app-shelf button[aria-current] > svg {
+  color: var(--fg);
+}
 .app-preview {
   display: block;
   width: 100%;
@@ -227,9 +237,6 @@
   .app-index .places-find,
   .app-shelf {
     border-right: none;
-  }
-  .app-shelf button {
-    grid-template-columns: 88px minmax(0, 1fr);
   }
   .app-library > header,
   .app-details footer {

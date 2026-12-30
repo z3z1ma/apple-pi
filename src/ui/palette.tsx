@@ -1,3 +1,4 @@
+import { AppGlyph } from "./navigation.tsx";
 import { appResumeLabel } from "./views/app-memory.ts";
 import { useTaskViews } from "./task-views.ts";
 import { useDesktopTabs } from "./desktop-driver.ts";
@@ -84,6 +85,7 @@ type Line = {
   key?: Binding | undefined;
   ended?: boolean;
   mark?: string | undefined;
+  appIcon?: string | undefined;
   ring?: Ring;
   needs?: boolean;
   stop?: boolean;
@@ -577,6 +579,7 @@ function appLines(state: HostState | undefined, views: TaskView[], split: boolea
         id: `view:${v.path}`,
         group: "Go" as const,
         label: viewTitle(v.path),
+        appIcon: v.icon,
         sub: appResumeLabel(state, v),
         hint: `task ${v.task}`,
         ended: task?.status === "closed",
@@ -588,6 +591,7 @@ function appLines(state: HostState | undefined, views: TaskView[], split: boolea
       id: `view:${v.path}`,
       group: "Go" as const,
       label: viewTitle(v.path),
+      appIcon: v.icon,
       sub: appResumeLabel(state, v),
       hint: v.agent,
       run: () => (split ? openSplit(paths.place(v.agent, v.path)) : openPlace(v.agent, v.path)),
@@ -1074,6 +1078,11 @@ function highlight(text: string, query: string) {
     </>
   );
 }
+function lineGlyph(line: Line) {
+  if (line.appIcon) return <AppGlyph icon={line.appIcon} />;
+  const Icon = line.task ? TasksGlyph : placeGlyphs.get(line.id);
+  return Icon && <Icon />;
+}
 function LineContent({
   line,
   state,
@@ -1085,14 +1094,13 @@ function LineContent({
   mode: Mode;
   query: string;
 }) {
-  const Icon = line.task ? TasksGlyph : placeGlyphs.get(line.id);
   return (
     <>
       {mode !== "search" &&
         (line.mark ? (
           <Mark state={state} name={line.mark} size="xs" ring={line.ring ?? null} needs={line.needs ?? false} />
         ) : (
-          <span className={`glyph${line.needs ? " needs" : ""}`}>{Icon && <Icon />}</span>
+          <span className={`glyph${line.needs ? " needs" : ""}`}>{lineGlyph(line)}</span>
         ))}
       {line.found ? (
         <span className="what found">

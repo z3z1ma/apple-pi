@@ -38,6 +38,17 @@ function EditShortcut({ space, id, d, close }: { space: string; id: string; d: D
         />
       </label>
       <div className="shortcut-icons" role="group" aria-label="Icon">
+        {d.defaultIcon && !navigationIcons.some((name) => name === d.defaultIcon) && (
+          <button
+            type="button"
+            title="App icon"
+            aria-label="App icon"
+            aria-pressed={icon === undefined}
+            onClick={() => setIcon(undefined)}
+          >
+            <AppGlyph icon={d.defaultIcon} />
+          </button>
+        )}
         {navigationIcons.map((name) => (
           <button
             key={name}

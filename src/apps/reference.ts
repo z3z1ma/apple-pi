@@ -205,7 +205,7 @@ A single file can keep working when no page is open. The host derives an opaque 
       });
     </script>
 
-Optional presentation hints, not authority. A person chooses Add to navigation, label and icon. Icons: ${navigationIcons.join(", ")}. A badge needs a short accessible label; add count (nonnegative integer), progress (0–1), or status (active or error). Pass null to setBadge to clear. It never requests a decision. Use elicit for that.
+Optional presentation hints, not authority. A person chooses Add to navigation, label and icon. Icons: ${navigationIcons.join(", ")}. Prefer a distinctive app mark: <meta name="apple-pi-icon" content="path:M12 1 23 12 12 23 1 12Z M12 7 17 12 12 17 7 12Z">. Supply one SVG path (24 × 24, filled with currentColor, even-odd holes, decimal coordinates, ≤4096 characters); never markup or an image URL. A badge needs a short accessible label; add count (nonnegative integer), progress (0–1), or status (active or error). Pass null to setBadge to clear. It never requests a decision. Use elicit for that.
 
 - applePi.app.state.get(key) → value or undefined. read(key) → {value?,revision}, revision null if absent. set(key,value,expected?) → revision. remove(key,expected?) deletes. JSON null is a value. expected is the revision or null for absence. A mismatch throws with status 409; re-read, don't blindly repeat side effects.
 - transaction([{key,value,expected?},{key,remove:true,expected?},{key,expected}]) commits all mutations or none; a guard alone just checks. Returns revisions in order (null for absence). Up to 128 unique keys; 1–200 characters each, @badge reserved. Max 4 MiB JSON request. Identical writes coalesce. Read history via state_events and state_current (scope app:<appId>); only that app writes through the API.
