@@ -659,6 +659,18 @@ function activeHost(state: HostState | undefined) {
 function idleHost(state: HostState | undefined, working: boolean) {
   return !working && state?.commands.length === 0;
 }
+const draftPlaces = new Set([
+  "changes",
+  "tasks",
+  "task",
+  "timeline",
+  "place",
+  "catchUp",
+  "observation",
+  "direction",
+  "ideas",
+]);
+
 export function HostBar({
   bell,
   state,
@@ -734,9 +746,7 @@ export function HostBar({
             <Kbd of={KEYS.anywhere.palette} />
           </button>
           <span className="bar-rest" />
-          {(["changes", "tasks", "task", "timeline", "place", "catchUp", "observation", "ideas"] as string[]).includes(
-            place.view,
-          ) && (
+          {draftPlaces.has(place.view) && (
             <button
               className="cell draft-switch"
               aria-label="Toggle message draft"

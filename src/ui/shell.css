@@ -57,7 +57,14 @@
   min-width: 0;
 }
 
-.main:is([data-place="changes"], [data-place="codebase"], [data-place="canvas"], [data-place="ideas"]) > .view {
+.main:is(
+    [data-place="changes"],
+    [data-place="codebase"],
+    [data-place="canvas"],
+    [data-place="ideas"],
+    [data-place="direction"]
+  )
+  > .view {
   display: flex;
   flex-direction: column;
   container-type: inline-size;

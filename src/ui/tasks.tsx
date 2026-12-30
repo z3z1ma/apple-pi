@@ -27,6 +27,7 @@ import { matches, moveTask, recentFamilies, taskWords, TaskNavigator, taskTree }
 import { TaskEditor } from "./task-editor.tsx";
 import { movedAt, useTaskViews } from "./task-views.ts";
 import { paneGeneration } from "./pane.ts";
+import { DirectionLinks, OutcomeDirection } from "./direction-links.tsx";
 import { listIdeas } from "./idea-api.ts";
 import { localOwner, session } from "./identity.ts";
 import { TaskDecisions } from "./task-decisions.tsx";
@@ -365,7 +366,12 @@ function TaskDetail({ task }: { task: TaskInfo }) {
             </div>
           )}
         </dl>
-        {open && localOwner() && <TaskIdeas key={task.id} id={task.id} />}
+        {open && localOwner() && (
+          <>
+            <TaskIdeas key={task.id} id={task.id} />
+            <DirectionLinks key={`direction:${task.id}`} task={task.id} />
+          </>
+        )}
       </div>
     </>
   );
@@ -502,6 +508,7 @@ function OutcomeRecords({ latest, owner }: { latest: TaskCompletion; owner: bool
             {record.detail && <TaskOutcome note={record.detail} />}
             {typeof record.result === "string" && <TaskOutcome note={record.result} />}
             <RecordedResult record={record} />
+            {localOwner() && <OutcomeDirection record={record} />}
           </li>
         ))}
       </ol>
@@ -574,6 +581,7 @@ function Result({ task, summary }: { task: TaskInfo; summary: TaskSummary }) {
       </header>
       <ResultBody record={record} />
       <EvidenceRefs refs={record.refs} />
+      {localOwner() && <OutcomeDirection record={record} />}
       {hostOwner() && <OutcomeHistory latest={record} closed />}
     </section>
   );

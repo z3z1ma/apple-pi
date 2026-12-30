@@ -19,6 +19,7 @@ import { focusSplitWriting, WorkspacePane } from "./workspace-pane.tsx";
 import {
   canvasTarget,
   ideaLabel,
+  directionLabel,
   chooseSplit,
   closeSide,
   go,
@@ -50,19 +51,20 @@ const previewOf = (message: any, body = bodyOf(message)) =>
 // Only the reserved sections of the dispatched leading system message are historical workspace rules.
 function WorkspaceRules({ first }: { first: Message | undefined }) {
   const sections = first?.role === "system" ? first.sections : undefined;
-  const files = ["AGENTS.md", "INVARIANTS.md"];
+  const layers = ["AGENTS.md", "INVARIANTS.md", "direction"];
   return (
     <section className="stack-rules">
       <span className="label">Workspace at dispatch</span>
-      {files.map((file) => {
-        const value = sections?.[`apple-pi:ambient:${file}`];
+      {layers.map((layer) => {
+        const value = sections?.[`apple-pi:ambient:${layer}`];
+        const label = layer === "direction" ? "Direction" : layer;
         return typeof value === "string" ? (
-          <details key={file}>
-            <summary>{file}</summary>
+          <details key={layer}>
+            <summary>{label}</summary>
             <pre>{value}</pre>
           </details>
-        ) : (
-          <p key={file}>{file} · not in stack</p>
+        ) : layer === "INVARIANTS.md" ? null : (
+          <p key={layer}>{label} · not in stack</p>
         );
       })}
     </section>
@@ -773,6 +775,8 @@ function canvasTabLabel(path: string, id?: string) {
 function routeTab(path: string, state?: HostState, directory?: NetworkDirectory) {
   const target = readPlace(path.split("?")[0]);
   switch (target.view) {
+    case "direction":
+      return directionLabel(target.address) ?? "Direction";
     case "ideas":
       return ideaLabel(target);
     case "canvas":
@@ -785,7 +789,7 @@ function routeTab(path: string, state?: HostState, directory?: NetworkDirectory)
 }
 
 function recordTab(
-  target: Exclude<Place, { view: "ideas" | "canvas" | "tasks" }>,
+  target: Exclude<Place, { view: "direction" | "ideas" | "canvas" | "tasks" }>,
   state?: HostState,
   directory?: NetworkDirectory,
 ) {

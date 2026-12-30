@@ -12,7 +12,16 @@ import * as api from "./api.ts";
 import { validateApp, viewBlocks } from "../apps/validate.ts";
 import { RefChip, WebLink, isRef, Saying } from "./ref-chip.tsx";
 export { RefChip, RefName } from "./ref-chip.tsx";
-import { ideaLabel, ideaReference, paths, canvasReferencePath, openSplit, workspaceHref } from "./route.ts";
+import {
+  directionLabel,
+  directionReference,
+  ideaLabel,
+  ideaReference,
+  paths,
+  canvasReferencePath,
+  openSplit,
+  workspaceHref,
+} from "./route.ts";
 import { RefFace } from "./ref-face.tsx";
 import { InlineViewNumber } from "./reading-place.ts";
 import { InlineRenderer, type Said } from "./render-context.ts";
@@ -90,6 +99,9 @@ function rehypeTypingCaret() {
 }
 
 function workspaceLink(href: string) {
+  const direction = href.includes("/direction") && directionReference(href);
+  if (direction)
+    return { path: paths.direction(direction.address), label: directionLabel(direction.address) ?? "Direction" };
   const idea = href.includes("/ideas") && ideaReference(href);
   if (idea) return { path: paths.ideas(idea.slug, idea.revision, idea.section), label: ideaLabel(idea) };
   const canvas = href.includes("/canvas/") && canvasReferencePath(href);

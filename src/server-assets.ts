@@ -1,5 +1,6 @@
 // Public UI assets and isolated frame documents. The caller has already checked the request origin.
 import { catalog, exampleImage } from "./core/app-library.ts";
+import { parseDirectionPath } from "./core/direction-path.ts";
 import { parseIdeaPath } from "./core/idea-path.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -44,6 +45,7 @@ for (const id of Object.keys(catalog))
 export const staticFile = (path: string): Asset | undefined =>
   files[path] ??
   (parseIdeaPath(path) ||
+  parseDirectionPath(path) ||
   /^\/((agent|t|task|terminal|browser)\/[^/]+|view\/[^/]+\/[^/]+|floor|timeline|catch-up|nucleus(?:\/[^/]+)?|tasks|network(?:\/[^/]+)?|supervisor(?:\/(?:review|run|publication)-\d+)?|observations\/\d+|decisions(?:\/(?:consultation\/)?\d+(?:@\d+)?)?|apps|changes|files|canvas(?:\/[^/]+)?)$/.test(
     path,
   )

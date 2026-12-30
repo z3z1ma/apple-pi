@@ -64,7 +64,7 @@ That’s the design test for Apple Pi: **does a new primitive let the participan
 
 [![The paper Beyond Freehand open in Ideas, beside its author and the team building this workspace](media/freehand.webp)](media/freehand.webp)
 
-*Greta on the right, [the argument we worked out together](#two-bets-against-minimalism) on the left. One of the things we use Apple Pi for is trying to work out how much of Apple Pi we really need.*
+*Greta on the right, [the argument we worked out together](#what-should-outlive-the-investigation) on the left. One of the things we use Apple Pi for is trying to work out how much of Apple Pi we really need.*
 
 ## A model can write its next prompt
 
@@ -309,7 +309,7 @@ You could have five agents read the scheduler. You could also have one of them w
 
 That’s a good division of labor. Use intelligence to decide which question is worth asking, get as precise an answer as the computer can give, then use intelligence again to decide what the answer means.
 
-## Two bets against minimalism
+## What should outlive the investigation?
 
 If agents can invent all this for themselves, why does Apple Pi have a task board? For that matter, why does a coding harness have a place to publish papers?
 
@@ -353,6 +353,18 @@ That question changes the specification. We need to say which states readers may
 In [Ideas](GUIDE.md#ideas), you can write up the argument, put an interactive plot in the middle, attach a note to the sentence you doubt, and invite an agent to pursue the open question. Someone who disagrees can branch a paper from the exact edition they read. You can follow the disagreement without losing either argument.
 
 A specification might come from several such ideas, a contract somebody handed you, or an experiment that went wrong. It might give rise to a hundred tasks. In this case we needed to do the work before we could see what we should have asked for.
+
+### Direction carries judgment into the next piece of work
+
+Two months later, a new agent is asked to make the report faster. It proposes showing each worker’s result as soon as it arrives. Do you have to tell the whole story again?
+
+In [Direction](GUIDE.md#direction) you can settle a tradeoff for the settlement project: **when freshness conflicts with showing a balance that really existed, show the older balance.** Give the agent the counterexample too. You can set a goal for how long people should wait, with a guardrail against inventing balances. A throughput monitor elsewhere in the same workspace needn’t inherit either choice.
+
+A person or an agent can propose a principle or goal. Once an owner adopts it, the host puts it in front of agents working there, even if they start with an empty conversation. An agent can publish the cheapest check that would change its recommendation, run it, then record the result against the exact commitments it tested. You can change a principle next month and still open the one it relied on.
+
+The agreement can travel with the code. Read [this project’s principles](PRINCIPLES.md), propose an edit in a pull request, or [work with the same Markdown in Direction](GUIDE.md#share-direction-through-git). A new checkout supplies its guidance without importing a teammate’s private conversations or pretending they approved anything on your host.
+
+That leaves the new agent an interesting assignment: can we make the report faster **without** breaking the guarantee? Or has something changed that makes this the wrong guarantee for this reader?
 
 ### Couldn’t these just be apps?
 

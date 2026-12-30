@@ -6,6 +6,7 @@ import { installCitations } from "./work-citations.ts";
 import { checkAttachments, requireExpected } from "./revision-guards.ts";
 import { contextAccounting, contextAccountingSchema } from "./context-accounting.ts";
 import { contextRecoveries, recoverySchema } from "./context-recoveries.ts";
+import { directionLedger } from "./direction-ledger.ts";
 import { ideaReader } from "./idea-read.ts";
 import { installTaskSummaries, taskSummaryReader } from "./task-summary-read.ts";
 import { installSystemStates, systemStates } from "./session-system.ts";
@@ -56,6 +57,7 @@ import {
 import { reportProjectionsSchema } from "./report-projections.ts";
 import { coordinationProjectionsSchema, completionViews } from "./coordination-projections.ts";
 import { baseDirectories, baseDirectorySchema } from "./base-directory.ts";
+import { installDirectionScope } from "./direction-scope.ts";
 import { taskWorkspaceSchema } from "./task-namespace.ts";
 import { createTaskAccounting, taskAccountingSchema, taskReadingViews } from "./task-accounting.ts";
 import { taskExecutionSchema, taskExecutionStore } from "./task-execution.ts";
@@ -1136,6 +1138,7 @@ function openDatabase(path: string) {
       CREATE INDEX IF NOT EXISTS score_messages ON messages (created_at)
         WHERE kind='message' AND (sender_id IS NULL OR (is_request AND responder_id IS NULL));`);
     installTaskSummaries(db);
+    installDirectionScope(db);
     installRecordHeaders(db);
     installSystemStates(db);
     installDecisionHistory(db);
@@ -1867,6 +1870,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
     bases,
     ...taskCompletion,
     ...stateStore(db, transaction),
+    direction: directionLedger(db),
     ideas: ideaReader(db),
     ...claims,
     coordination: diagnostics,
@@ -2334,6 +2338,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
         created_by: string | null;
         source_entry_id?: string | null;
         workspace?: string | null;
+        origin: string;
       },
       defaultRoot: string,
     ) {
@@ -2348,6 +2353,7 @@ export function openStore(path: string, writer?: DatabaseSync) {
         );
         const dir = task.dir ?? join(defaultRoot, String(id));
         db.prepare("UPDATE tasks SET dir = ? WHERE id = ?").run(dir, id);
+        db.prepare("INSERT INTO direction_task_roots (task_id, root) VALUES (?, ?)").run(id, task.origin);
         if (task.workspace !== undefined && task.workspace !== null)
           db.prepare("INSERT INTO task_workspaces (task_id, path) VALUES (?, ?)").run(id, task.workspace);
         return { id, dir };

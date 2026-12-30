@@ -4,13 +4,13 @@ import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 
 const AMBIENT_LIMIT = 4096;
-const files = ["AGENTS.md", "INVARIANTS.md"] as const;
-type Layer = { file: (typeof files)[number]; path: string } & (
+// INVARIANTS.md survives only in historical snapshots and the reserved keys below.
+type Layer = { file: "AGENTS.md" | "INVARIANTS.md"; path: string } & (
   | { status: "accepted"; bytes: number; sha256: string; text: string }
   | { status: "missing" }
   | { status: "rejected"; reason: string }
 );
-export type AmbientSnapshot = Array<(Layer & { section?: string }) | { file: "mcp"; section: string }>;
+export type AmbientSnapshot = Array<(Layer & { section?: string }) | { file: "mcp" | "direction"; section: string }>;
 
 type LayerIdentity = Pick<Layer, "file" | "path">;
 
@@ -54,7 +54,8 @@ function readLayer(fd: number, base: LayerIdentity): Layer {
 }
 
 // A bounded read of regular files only. No partial text from an invalid revision enters the prompt.
-function observe(root: string, file: Layer["file"]): Layer {
+function observe(root: string): Layer {
+  const file = "AGENTS.md" as const;
   const path = join(root, file);
   const base = { file, path };
   let fd: number | undefined;
@@ -73,23 +74,22 @@ function observe(root: string, file: Layer["file"]): Layer {
 // Store the exact rendered section alongside its observed source, so future wording changes do
 // not change the reconstructed request or invalidate its hash.
 export function readAmbient(root: string): AmbientSnapshot {
-  return files.map((file) => {
-    const layer = observe(root, file);
-    if (layer.status === "missing") return layer;
-    const authority =
-      layer.file === "AGENTS.md"
-        ? "human foundational context; takes precedence over INVARIANTS.md"
-        : "collaborative context; subordinate to AGENTS.md";
-    const body =
-      layer.status === "accepted"
-        ? layer.text
-        : `Host: rejected ${layer.path}: ${layer.reason}. No contents from this file were included.`;
-    return { ...layer, section: `# Workspace ${layer.file} (${authority})\n\n${body}` };
-  });
+  const layer = observe(root);
+  if (layer.status === "missing") return [layer];
+  const body =
+    layer.status === "accepted"
+      ? layer.text
+      : `Host: rejected ${layer.path}: ${layer.reason}. No contents from this file were included.`;
+  return [{ ...layer, section: `# Workspace ${layer.file} (project instructions)\n\n${body}` }];
 }
 
 const sectionKey = (file: AmbientSnapshot[number]["file"]) => `apple-pi:ambient:${file}`;
-const keys = new Set([...files.map(sectionKey), sectionKey("mcp")]);
+const keys = new Set([
+  sectionKey("AGENTS.md"),
+  sectionKey("INVARIANTS.md"),
+  sectionKey("mcp"),
+  sectionKey("direction"),
+]);
 
 // Reserved sections are host-owned, not part of context.json. Strip any prior versions from
 // all editable system messages before injecting the current observations into the leading one.

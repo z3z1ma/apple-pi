@@ -173,6 +173,16 @@ export const taskFields: Record<(typeof actions)[number], Fields> = {
   ready: none,
   results: none,
 };
+const publication = ["slug", "scope", "body", "expected"];
+export const directionFields = {
+  list: { required: [], optional: ["scope", "kind", "status", "query", "limit", "offset", "task", "input"] },
+  read: { required: ["ref"], optional: [] },
+  propose: { required: [...publication, "base"], optional: ["change"] },
+  investigate: { required: publication, optional: ["change"] },
+} satisfies Record<string, Fields>;
+export function directionFieldError(input: Record<string, unknown>, action: keyof typeof directionFields) {
+  return fields(input, directionFields[action]);
+}
 export const ideaFields = {
   list: { required: [], optional: ["task", "query", "archived", "sort", "offset", "limit"] },
   archive: { required: ["slug", "expected", "archiveRevision"], optional: [] },

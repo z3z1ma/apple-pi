@@ -106,6 +106,7 @@ import {
   SupervisorGlyph,
   GitGlyph,
   CanvasGlyph,
+  DirectionGlyph,
   IdeasGlyph,
   HumanMark,
   Mark,
@@ -2106,6 +2107,12 @@ function Navigation({
         </svg>
       ),
       badge: state && <TaskBadge state={state} />,
+    },
+    direction: localOwner() && {
+      title: "Direction",
+      path: paths.direction(),
+      current: place.view === "direction",
+      icon: <DirectionGlyph />,
     },
     decisions: {
       title: "Decisions",

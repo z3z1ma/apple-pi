@@ -4,6 +4,7 @@ import { decisionTarget as noticeTarget } from "./decision-people.ts";
 import { recordDecisionUpdate } from "./decision-updates.ts";
 import { currentPerson } from "./people.ts";
 import { validateTaskBudget } from "./task-accounting.ts";
+import { directionScope } from "./direction-scope.ts";
 import { configuredWorkspace } from "./task-namespace.ts";
 import type { ExplicitTaskOutcome } from "./core/task-outcome.ts";
 import { validateAttachmentSelection } from "./core/attachments.ts";
@@ -308,6 +309,7 @@ export function createTasks({
         created_by: actor?.id ?? null,
         source_entry_id: entryId,
         workspace: workspacePath,
+        origin: directionScope(cwd),
       },
       tasksRoot,
     );

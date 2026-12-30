@@ -1,6 +1,9 @@
 import { createAppState } from "./apps/state.ts";
 import { createWorkers, type Workers } from "./apps/workers.ts";
 import type { WorkerFetch } from "./apps/worker-fetch.ts";
+import { directionShare } from "./direction-share.ts";
+import { projectContext } from "./direction-project.ts";
+import { directionOperation, directionReview } from "./direction-operation.ts";
 import { ideaOperation } from "./idea-operation.ts";
 import { stateOperation } from "./state-operation.ts";
 import { claimOperation } from "./claim-operation.ts";
@@ -884,6 +887,8 @@ export async function createHost({
           const model = `${ctx.model!.provider}/${ctx.model!.id}`;
           prepareInputs(live, model, ctx.model!.contextWindow);
           const ambient = readAmbient(live.trajectory.cwd);
+          const direction = projectContext(store, live.trajectory.cwd, live.trajectory.id, emitState);
+          if (direction) ambient.push({ file: "direction", section: direction });
           const index = mcpIndex(mcp.servers(live.trajectory.cwd));
           if (index) ambient.push({ file: "mcp", section: index });
           const { version, through, tokens, raw, baseline, reading, messages, sha256, publish } = contexts.prepare(
@@ -1147,6 +1152,7 @@ export async function createHost({
     network.send,
     stateOperation(store, emitState),
     ideaOperation(store, emitState),
+    directionOperation(store, emitState),
     claimOperation(store, emitState),
     ...tasks.operations,
     elicitationOperation(
@@ -1381,7 +1387,8 @@ export async function createHost({
     return [
       `You are ${trajectory.name}, a trajectory in an Apple Pi workspace on host ${identity.hostname}, shared with other trajectories and a human.`,
       `The host loops over your editable stack, tool results, mail and facts. You decide how to work. Prefer select to polling. Wake peers for actionable handoffs, not acknowledgments.`,
-      `Each inference reads ${join(trajectory.cwd, "AGENTS.md")} (human rules; change only with human approval) then INVARIANTS.md beside it (agents may edit). First wins conflicts. Both are optional shared files, not authenticated authorship. Keep each under 4096 UTF-8 bytes, not logs. Edits don't wake anyone.`,
+      `Each inference reads ${join(trajectory.cwd, "AGENTS.md")} if present. Change it only with human approval. Limit: 4096 UTF-8 bytes. Don't use it as a log. Edits don't wake anyone. Project Markdown, including AGENTS.md, is not authenticated human approval.`,
+      `Use Direction to exercise independent judgment. Before consequential choices, apply relevant principles, goals and prior research. When they settle a tradeoff, act within your authority without asking again. Choose your means, test the cheapest assumption that could change the choice and verify outcomes and guardrails. Scale investigation and records to the stakes. Preserve contrary evidence and propose revisions rather than redefining success. Bring people unresolved judgment calls. Proposals and verdicts are not authority. See ${hostFile} (§ Direction).`,
       `The host writes ${context} every inference and never trims it. At breaks weigh cache loss against carrying excess context. Checkpoint memory, commitments, open requests and evidence, or edit the stack directly. Accepted edits plus subsequent events become your next input; the host reports adoption or rejection. For vision put {"type":"image","data":"<base64>","mimeType":"image/png"} in a user message there. Edit model.json beside it for model and effort; see ${modelsFile}.`,
       `Use the latest Host line for time, elapsed, context, usage, deadlines and Bash budget. Don't echo maintenance reminders. For full-text SQL join entry_text to entries by rowid with entry_text MATCH ?. Discover workspace shorthand via introspect: SELECT rules FROM reference_rules. Verify a reference with SELECT work_object(?).`,
       `Human mail: "From: person:<id> (name)", legacy "From: human" or plain text. Agents: "From: <name>". Facts: "Host:". Reply to humans in chat with ordinary assistant text. Network humans (also host/human) have no local authority. Use send for agents, elicit for local decisions or notices. Wait with select({events:[{elicitation:{id}}]}). See ${decisionsFile} for typed questions, interactive HTML and contributions. Preserve dissent; only a submitted human answer authorizes a decision.${store.people[0]?.id === "solo" ? "" : ` People: ${store.people.map((p) => `person:${p.id} (${p.name})`).join(", ")}.`}`,
@@ -2402,6 +2409,8 @@ export async function createHost({
         return { text: `Verified ${t.cwd} for ${t.name}.`, cwd: t.cwd, name: t.name, ...agentAddress(t.id) };
       },
     }),
+    directionReview(store, emitState),
+    directionShare(store, emitState),
     elicitationAnswerOperation(store, emitState),
     ...decisionControls(store, emitState, (from, to) => notify("need", from, to)),
     defineOperation({

@@ -5,11 +5,12 @@ import { readIdea } from "./idea-api.ts";
 import { useArchive } from "./idea-archive.tsx";
 import { Library } from "./idea-library.tsx";
 import { IdeaEditor } from "./idea-editor.tsx";
+import { DirectionLinks } from "./direction-links.tsx";
 import { IdeaInquiry } from "./idea-inquiry.tsx";
 import { PaperDiscussion, IdeaPaper, IdeaNotes } from "./idea-paper.tsx";
 import { Copy } from "./controls.tsx";
 import { Workspace } from "./views/host.tsx";
-import { InspectIdeaState } from "./reference-inspection.tsx";
+import { InspectState } from "./reference-inspection.tsx";
 import { go, ideaLink, openSplit, paths, type Place } from "./route.ts";
 import { RefChip } from "./words.tsx";
 import "./ideas.css";
@@ -228,6 +229,7 @@ function Margin({
       )}
       <IdeaNotes edition={e} notes={notes} refresh={refresh} />
       <Sources edition={e} />
+      <DirectionLinks input={e.ref} />
       <div className="ideas-margin-actions">
         <button className="link" onClick={() => write({ parent: e.ref })}>
           Write a companion paper
@@ -236,7 +238,7 @@ function Margin({
           <button type="button" className="link" onClick={refresh} aria-label="Refresh notes and editions">
             Refresh
           </button>
-          <InspectIdeaState address={e.ref} />
+          <InspectState address={e.ref} />
         </div>
       </div>
     </aside>
@@ -381,7 +383,7 @@ function Reader({ place, state, write }: { write: Write } & Props) {
             ← Ideas
           </button>
           {issue}
-          <InspectIdeaState address={ref} />
+          <InspectState address={ref} />
         </section>
       </div>
     );

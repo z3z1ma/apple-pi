@@ -26,7 +26,8 @@ function initial(): Layout {
     order: {},
     folded: [],
   }).order[preferenceId("navigation")];
-  const middle = nativePlaces.slice(2, -1);
+  // Legacy lists predate Direction. Let layout insert it next to Tasks.
+  const middle = nativePlaces.slice(2, -1).filter((id) => !saved || id !== "direction");
   if (saved) {
     const rank = new Map(saved.map((id, i) => [id, i]));
     middle.sort((a, b) => (rank.get(preferenceId(a)) ?? rank.size) - (rank.get(preferenceId(b)) ?? rank.size));
@@ -36,6 +37,9 @@ function initial(): Layout {
 function layout(raw: string | null, space: string) {
   const all = decodePreference(raw, navigationPreference, {});
   const current = all[space] ?? initial();
+  // Add the new native destination beside Tasks without resetting a customized order.
+  if (current.order.includes("tasks") && !current.order.includes("direction"))
+    current.order.splice(current.order.indexOf("tasks") + 1, 0, "direction");
   const ids = [...nativePlaces, ...Object.keys(current.apps)];
   const known = new Set<string>(ids);
   current.order = [...new Set([...current.order.filter((id) => known.has(id)), ...ids])];

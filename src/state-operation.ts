@@ -2,7 +2,8 @@ import { expandReferences } from "./references.ts";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { expectedPins, maxReferenceLength, stateScopeSchema } from "./core/revision.ts";
-import { validStateKey } from "./core/state-ref.ts";
+import { parseDirectionRef } from "./core/direction-path.ts";
+import { validStateKey, stateRef } from "./core/state-ref.ts";
 import { defineOperation, type Caller } from "./operations.ts";
 import type { Store } from "./store.ts";
 
@@ -93,9 +94,12 @@ function entries(input: Input) {
 export function stateOperation(store: Store, changed: () => void) {
   function write(caller: Caller, scope: string, input: Input) {
     if (scope.startsWith("app:")) throw new Error("Only that app can write its state. Use applePi.app.state.");
+    const writes = entries(input);
+    if (scope === "workspace" && writes.some((m) => m.value !== undefined && parseDirectionRef(stateRef(scope, m.key))))
+      throw new Error("Use direction for proposals and investigations. Only an owner can put direction into effect.");
     const result = store.transactState(
       scope,
-      entries(input).map((entry) =>
+      writes.map((entry) =>
         entry.refs ? { ...entry, refs: expandReferences(entry.refs, store.referenceRules().rules) } : entry,
       ),
       {

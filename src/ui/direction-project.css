@@ -1,0 +1,49 @@
+.dir-warnings {
+  padding-bottom: var(--s3);
+}
+.dir-warnings summary {
+  color: var(--attn);
+  cursor: pointer;
+}
+.dir-results .dir-warnings {
+  padding: var(--s3);
+}
+.dir-warnings p {
+  margin-top: var(--s2);
+}
+.dir-article .dir-locality {
+  margin-bottom: var(--s2);
+  gap: var(--s1) var(--s3);
+}
+.dir-locality code {
+  font: 400 var(--mono)/1.5 var(--f-mono);
+}
+dialog.dir-file {
+  width: min(45rem, calc(100vw - var(--s5)));
+  text-align: left;
+}
+.dir-preview {
+  padding-inline: var(--dialog-pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+  line-height: 1.5;
+}
+.dir-preview > * + * {
+  margin-top: var(--s3);
+}
+.dir-preview > strong {
+  display: block;
+}
+.dir-preview pre {
+  font: 400 var(--mono)/1.6 var(--f-mono);
+  white-space: pre-wrap;
+  margin: var(--s1) 0 0;
+  background: var(--bg-2);
+  padding: var(--s3);
+}
+
+@media (pointer: coarse) {
+  .dir-file .row .btn {
+    min-height: var(--control-height);
+  }
+}

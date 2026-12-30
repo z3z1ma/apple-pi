@@ -12,14 +12,16 @@ export function RegisterFilter({
 }: {
   placeholder?: string;
   maxLength?: number;
-  place: "tasks" | "catchUp" | "ideas";
+  place: "tasks" | "catchUp" | "ideas" | "direction";
   value: string;
   update: (value: string) => void;
   openFirst: () => void;
   focusResult: (index: 0 | -1) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
+  const selectQuery = place === "ideas" || place === "direction";
   const [label, clear] = {
+    direction: ["Search direction", "Clear direction search"],
     ideas: ["Search ideas", "Clear idea search"],
     tasks: ["Filter tasks", "Clear task filter"],
     catchUp: ["Find in this feed", "Clear reply filter"],
@@ -34,9 +36,9 @@ export function RegisterFilter({
         return;
       event.preventDefault();
       field.current.focus();
-      if (place === "ideas") field.current.select();
+      if (selectQuery) field.current.select();
     }
-    // The agent rail also binds f. On the reply and Ideas indexes, handle it before the rail.
+    // The agent rail also binds f. On indexes with their own search field, handle it before the rail.
     const capture = place !== "tasks";
     addEventListener("keydown", onKey, capture);
     return () => removeEventListener("keydown", onKey, capture);
@@ -62,7 +64,7 @@ export function RegisterFilter({
           if (event.key === "Escape") {
             event.preventDefault();
             update("");
-            if (place !== "ideas" || !value) event.currentTarget.blur();
+            if (!selectQuery || !value) event.currentTarget.blur();
           }
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();

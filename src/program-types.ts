@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { componentNames, proposable } from "./apps/catalog.ts";
 import { resourceFile } from "./layout.ts";
 import { shape, type Described } from "./operations.ts";
-import { ideaFields, parameters, recordFields, taskFields } from "./parameters.ts";
+import { directionFields, ideaFields, parameters, recordFields, taskFields } from "./parameters.ts";
 
 type Properties = Described["parameters"]["properties"];
 
@@ -60,6 +60,10 @@ function input({ name, parameters }: Described) {
 }
 function actionInput(name: string, parameters: Described["parameters"]) {
   const properties = parameters.properties;
+  if (name === "direction")
+    return Object.entries(directionFields)
+      .map(([action, fields]) => variant(properties, fields, action))
+      .join(" | ");
   if (name === "idea")
     return Object.entries(ideaFields)
       .map(([action, fields]) => {

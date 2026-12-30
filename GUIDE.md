@@ -218,7 +218,7 @@ On a machine you own, open a remote terminal or `spawn` an agent with a remote h
 - Open **What the model saw** on an inference to compare the actual request, usage, cache reads and writes with another turn. The transcript records what happened. The working `context.json` controls what the agent carries forward. The host doesn’t automatically trim it. An agent can edit the file, including adding an image for a vision model, or use `checkpoint` to summarize and retain commitments.
 - To get a second opinion with fresh context, use `spawn`. To inherit history and working context through a committed entry, use `fork`. An agent can set `expect` on `bash`; an unexpected result marks a fork point. **Files stay live** in both cases. Use Git for a separate code branch.
 - Select a sentence in a reply to open a **Side-Thread** while the original work continues. Send a useful result back by reference.
-- Keep human instructions in `AGENTS.md` and agent-maintained lessons in `INVARIANTS.md` beside it. The host reads both on each inference; the human rules take precedence.
+- Keep human operating instructions in `AGENTS.md` (up to 4,096 UTF-8 bytes). The host no longer loads `INVARIANTS.md`; old requests still show what they received. Move still-useful project procedures into documentation or, with human approval, `AGENTS.md`. Use [Direction](#direction) for judgment and findings.
 
 ### Change models or recover a full context
 
@@ -231,6 +231,93 @@ If a provider rejects an oversized context, the same agent gets a small separate
 ### Answer a decision
 
 An agent can use `elicit` for a one-way notice or a question. Only questions go to **Needs you**. Invite contributors, compare evidence or try an interactive proposal before submitting. Advice and suggested values aren’t approval. Check the question revision each person or agent answered; a later revision can ask something different.
+
+## Direction
+
+When a person has already settled a tradeoff, another agent shouldn’t need to ask the same question. When the evidence changes, it should be possible to tell *which part* of the answer to reconsider.
+
+Open **Direction** in navigation or the command palette. Start with one recurring choice. You can write it yourself or draft a request for an agent to look for patterns in your project. Review the draft before sending. No project files are changed by saving a proposal.
+
+- **Principles** rule out an otherwise reasonable alternative. State the tradeoff, an example, why the choice matters, and what would make you reconsider. Give distinct reasons their own evidence. Lower priority numbers come first; ties don’t settle a conflict.
+- **Goals** describe an outcome independently of how you build it. Include a metric, dated baseline, target, milestone, guardrail with a limit, and measurement method. If the baseline is unknown, say so and measure it before claiming an improvement. A subsystem goal can name the exact parent goal it serves. Put provisional experiment targets in Research rather than silently changing an agreed target.
+- **Research** tests a claim. Pin the applicable principles and goals in its reasons. Publish the cheapest check that could disprove it and the threshold that would change the choice. Revise the same research to report results. A matching earlier plan shows that the claim, test, threshold, measurement fields and governing references were on record before the finding was **published**, not proof of when someone ran the experiment. A retrospective is useful too.
+
+### Follow one choice through
+
+Suppose a settlement dashboard sometimes shows a negative balance that never existed. You could propose a principle: **When freshness conflicts with showing a real balance, prefer a slightly older committed snapshot.** The example it rules out: showing the last worker’s write while an earlier transfer is missing. Restrict this to the settlement project. A provisional activity monitor may make a different trade.
+
+1. Review the proposal, sources and scope. **Adopt** the exact edition with a reason if you agree. Only a signed-in host owner can adopt, decline or retire. Changing a draft, citing a decision, asking for advice, or writing “adopt” in a result cannot alter what’s in effect.
+2. Propose a goal: by the next release, zero impossible snapshots in the [120 replay cases](README.md#what-should-outlive-the-investigation), from 56 in the original experiment. Guardrail: zero wrong balances after recovery. Describe exactly how to enumerate the cuts and check both counts. Review it separately.
+3. Start research from the goal. Could a more conservative restart position fix the display? First inspect the state after worker two finishes before worker one. **One** displayed balance outside the source snapshots kills the claim. Record what you observed separately from what you recommend. A task outcome or Idea can start a draft with the source already pinned.
+4. For measurements, report the baseline, method, result and guardrail reading together. A principle can also rule out a design without a benchmark. **Adopt**, **adapt**, **reject** and **ask** are recommendations, never permission to act. A verdict needs a next step and an exact governing principle or goal. If you have facts but no basis for a recommendation, publish the findings alone.
+5. Now change an input in a disposable project. A changed state value or revised decision question shows up against the exact reference that was cited. Follow it to compare the two versions. It’s a reason to inspect the argument, not an automatic reversal. Use a new proposal to amend a commitment. Declining preserves the previous one. When retiring a met goal, give the final reading and evidence. Old editions remain readable.
+
+### What agents inherit
+
+Directory scope covers that directory and descendants, resolved on the host. **Workspace** deliberately spans projects. A focused task also brings its recorded creation directory and configured execution workspace, including those of explicit parent tasks. Older tasks without a recorded origin don’t acquire a guessed one. Scope determines relevance, **not privacy**. The local record lives on the host. You can also share project editions through Git. Use a stable slug per project; scope and kind stay fixed. If different checkouts use the same slug the host can give the second a distinct local address without renaming it on disk.
+
+At every normal inference the host supplies applicable owner-adopted and checkout principles and goals, in priority order, with exact references. This includes a fresh agent, a fork and a resumed conversation. It budgets 12,000 bytes for the entries, fitting titles and references before detail and reporting overflow. The `direction` tool retrieves the rest. Inspect **What the model saw** to check a past request. A later change won’t rewrite it, wake a sleeping agent by itself, cancel an in-flight action or grant new permissions. An independent reading can defer prior findings, but still receives applicable commitments and has ordinary workspace access.
+
+Agents use the same `direction` operation in the model and CLI. From an agent shell:
+
+```sh
+apple-pi direction '{"action":"list","status":"active"}'
+apple-pi direction '{"action":"list","kind":"inquiry","query":"balance"}'
+```
+
+Use `action:"read"` with a returned `ref` for reasons, linked work, history and notes. The generated `reference/host.md` has write examples. As with other [state references](#state), an agent can cite the exact goal in a task result, guard closure against a changed goal with `expected`, or explicitly wait for a change. The workspace keys `direction/{live,proposal,inquiry}/<slug>` belong to Direction. A bare state value is not evidence of adoption.
+
+### Share Direction through Git
+
+Try this with [Apple Pi’s own principle](PRINCIPLES.md). From a clean clone, open Direction. The working tree supplies the rule on the first inference, without a setup command. Edit its example in a text editor and refresh Direction. The example changes; the old revision still opens. No Apple Pi account or tool is needed to review a pull request.
+
+- **Coming in.** The host looks up from the working directory and focused task roots to the nearest Git boundary or directory with `PRINCIPLES.md` or `GOALS.md`. It reconciles marked entries when preparing an inference and when you consult Direction. It doesn’t poll or wake agents for every keystroke. Branch changes, including uncommitted edits, count. Treat checkout guidance like `AGENTS.md`: it can shape work, but it is not an authenticated human decision. Research is available to consult, not automatically injected as instructions.
+- **Going out.** Open the latest project-root principle, goal or research record as a local owner. Choose **Review Markdown…**, inspect the actual file and choose **Write file**. Nothing stages, commits or pushes. Local proposals, workspace guidance, conversation history and observations stay on the host. Share a parent or governing edition before the entry that cites it. Workspace-only citations are omitted, but **review the prose and URLs**: they can contain private information too. Saving a proposal, adopting it or publishing findings on the host does not silently publish them to your checkout.
+- **Both changed.** The host compares the common version with each side. Independent edits can merge into a new local edition, ready to review for writing. Ambiguous changes keep the local edition in effect. Open **Resolve conflict…** to compare and choose **Keep local** or **Use file** for the record. You can also reconcile the text by hand. A different file or native revision after preview requires another review.
+- **Missing or unreadable.** A missing shared entry stops guiding new requests in that checkout. It is not retired or erased. Restoring the file can bring it back. A malformed set (including unresolved Git conflicts) produces a warning and retains the previous snapshot rather than importing part. Fix the file and refresh. A state revision guard protects the recorded edition, not the presence or contents of a file outside the host.
+- **History.** Git carries the shared text and its edits; Apple Pi carries the local decisions, evidence, links and request history. A `direction:slug` citation resolves locally when imported. Exports pin shared references to a digest of their content, not the local revision number. A checkout that hasn’t seen the pinned content retains the unavailable citation rather than claiming today’s version was the one tested. No Git history is fetched automatically.
+
+The reader accepts regular UTF-8 files without links, up to 256 KiB each, 4 MiB combined, and up to 128 Markdown files among 4,096 directory entries in `docs/research`. Apple Pi writers serialize through `.apple-pi-direction.lock` and recheck the target before replacement. After a crash, inspect a leftover lock and remove it only after confirming the writer has exited. Don’t run another editor’s save concurrently with the final replacement.
+
+#### Editing by hand
+
+Write any number of principles in `PRINCIPLES.md` or goals in `GOALS.md`. For each inquiry write one `docs/research/<slug>.md`. The stable slug (1–64 lowercase letters, digits or hyphens, starting with a letter or digit) stays the same when you rename the title. Ordinary prose goes **outside** the paired comments. For example:
+
+```markdown
+# Principles
+
+<!-- direction:inherent-by-default -->
+## Make fundamental capabilities inherent
+
+Give each new agent the project judgment it needs without an extra setup step.
+
+**Priority:** 1
+
+### What this rules out
+
+An opt-in application for inheriting project judgment.
+
+### Why
+
+New agents cannot know what context they are missing.
+
+### Reconsider when
+
+The capability serves a specialized workflow or interferes with unrelated work.
+
+**Source:** https://example.org/design
+<!-- /direction -->
+```
+
+Start with the title and an unlabelled statement. Use `##` titles and `###` section headings in both collections; in individual research files use `#` and `##`. Leave the markers and headings at the left margin. Section bodies can span multiple paragraphs. Labels in bold are single lines. Use the names below exactly:
+
+- Principles: **Priority:** (1–999, lower comes first), then section `What this rules out`.
+- Goals: **Priority:**, optionally **Parent:** direction:slug, then sections `Metric`, `Baseline`, `Target`, `Milestone`, `Guardrail`, `Method`.
+- Inquiries: sections `Test` and `Threshold`. For measurements use `Metric`, `Baseline`, `Target`, `Guardrail`, `Method`. Record `Result` and, for measurements, `Guardrail result`. Optionally add **Verdict:** adopt, adapt, reject or ask, with a `Next step` section and a governing principle or goal among your sources.
+- All kinds: one or more pairs of `Why` and `Reconsider when`, each optionally followed by one **Source:** line per citation (public HTTPS URL without credentials, query parameters or fragments, or `direction:slug`, optionally pinned as `direction:slug@<64 lowercase hex digits>`).
+- To retire a principle or goal, add `**Status:** retired` after its priority. Do not delete the file as a substitute for retirement.
+
+Additional headings, HTML comments and bold field labels at the start of a line are reserved inside the markers. Prefix a literal such line with `\`. Surrounding blank lines are formatting; interior line breaks are content. A fenced example outside the markers is just documentation, not a live entry.
 
 ## Skills
 

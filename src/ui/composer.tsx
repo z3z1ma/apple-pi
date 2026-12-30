@@ -91,7 +91,7 @@ import {
   usePublishPromptRoot,
 } from "./prompts.ts";
 import { offerUndo } from "./presentation-undo.tsx";
-import { go, paths, ideaReference, codebaseAgent, setParam, place, revealMain } from "./route.ts";
+import { go, paths, directionReference, ideaReference, codebaseAgent, setParam, place, revealMain } from "./route.ts";
 import { EFFORTS } from "./model-efforts.ts";
 import { FEW } from "./record-facts.ts";
 import { ideaRef } from "../core/ideas.ts";
@@ -273,6 +273,8 @@ function referenceColumn(text: string, rules?: readonly ReferenceRule[]) {
 
 // Keep live and section links as prose: a whole-edition pin would change their meaning.
 function linkedEdition(text: string) {
+  const direction = directionReference(text);
+  if (direction?.address?.includes("@")) return direction.address;
   const idea = ideaReference(text);
   return idea?.slug && idea.revision && !idea.section ? ideaRef(idea.slug, idea.revision) : null;
 }
@@ -406,7 +408,7 @@ function Recorded({ text, state }: { text: string; state?: HostState | undefined
   );
 }
 
-type AgentLocation = { cwd?: string; suggested?: string };
+type AgentLocation = { cwd?: string; suggested?: string; brief?: string };
 let newAgent: ((location: AgentLocation) => void) | null = null;
 let newAgentPending: AgentLocation | null = null;
 let focusFor: string | null = null;
@@ -728,8 +730,21 @@ export function prepareChatDraft(agent: api.TrajectoryInfo | undefined, root: st
     },
   };
 }
-function openLaunch(cwd: string | undefined, fallback: string) {
+// A suggested brief is for a fresh agent only. Never fold a launch draft, its audience or a pending upload into it.
+function draftNewAgent(cwd: string, text: string) {
+  const store = draftStore(LAUNCH);
+  const { message, uploading, sending } = store.snapshot();
+  const draft = draftFor(LAUNCH, cwd, message);
+  if (uploading || sending || !draft.fresh || !untouchedLaunch(draft, draft.fresh)) {
+    api.showRefusal("Your new-agent draft is in use. Stash or finish it before drafting another request.");
+    return;
+  }
+  store.save({ ...draft, text, fresh: { ...draft.fresh, cwd, suggested: false } });
+  setParam("compose", "new");
+}
+function openLaunch(cwd: string | undefined, fallback: string, brief?: string) {
   const root = cwd ?? fallback;
+  if (brief) return draftNewAgent(root, brief);
   const draft = draftFor(LAUNCH, root);
   const fresh = draft.fresh;
   if (fresh && untouchedLaunch(draft, fresh)) {
@@ -1252,13 +1267,13 @@ export function Composer({
     };
   });
 
-  function openNewAgent({ cwd, suggested }: AgentLocation) {
+  function openNewAgent({ cwd, suggested, brief }: AgentLocation) {
     if (anchor) return void api.showRefusal(`Unanchor from ${anchor.name} before starting a new agent.`);
     if (sending) return;
     if (codebase && codebaseAgent() !== "new") return openProjectLaunch(context, cwd);
     if (!codebase && !networkNew()) {
       if (launching) return focusDraft(input.current);
-      return openLaunch(cwd, suggested ?? viewRoot);
+      return openLaunch(cwd, suggested ?? viewRoot, brief);
     }
     configureInlineAgent(cwd, suggested);
   }

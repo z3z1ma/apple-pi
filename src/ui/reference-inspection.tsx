@@ -1,10 +1,12 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ContextType, type ReactNode } from "react";
+import { parseDirectionRef } from "../core/direction-path.ts";
 import { parseIdeaRef } from "../core/ideas.ts";
 import { parseStateRef } from "../core/state-ref.ts";
 import { introspect, showRefusal, taskCompletions } from "./api.ts";
 import { Copy } from "./controls.tsx";
 import { localOwner } from "./identity.ts";
-import { completionRef, inspectable, RefName, EvidenceRefs } from "./ref-chip.tsx";
+import { completionRef } from "./route.ts";
+import { inspectable, RefName, EvidenceRefs } from "./ref-chip.tsx";
 import { useTaskRead } from "./task-read.ts";
 import { fullTime } from "./time.tsx";
 import { Workspace } from "./views/host.tsx";
@@ -23,7 +25,7 @@ export function ReferenceWorkspace({ value, children }: { value: ContextType<typ
     return () => removeEventListener("paneactivate", close);
   }, []);
   function open(ref: string, from?: string) {
-    if (!inspectable(ref) || parseIdeaRef(ref)) {
+    if (!inspectable(ref) || parseIdeaRef(ref) || parseDirectionRef(ref)) {
       if (address) close();
       return value.open(ref, from);
     }
@@ -47,9 +49,9 @@ export function ReferenceWorkspace({ value, children }: { value: ContextType<typ
   );
 }
 
-export function InspectIdeaState({ address }: { address: string }) {
+export function InspectState({ address }: { address: string }) {
   const inspect = useContext(Inspect);
-  if (!localOwner() || !parseIdeaRef(address)) return null;
+  if (!localOwner() || !parseStateRef(address)) return null;
   return (
     <button type="button" className="link" onClick={() => inspect(address)}>
       Inspect state

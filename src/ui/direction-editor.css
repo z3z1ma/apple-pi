@@ -1,0 +1,162 @@
+.direction-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  --edit-pad: clamp(var(--s3), 4cqi, var(--s6));
+}
+.direction-editor form {
+  flex: 1;
+  overflow: auto;
+  scroll-padding: var(--s4);
+}
+.direction-editor fieldset {
+  min-width: 0;
+  max-width: 48rem;
+  margin: auto;
+  border: 0;
+  padding: var(--edit-pad);
+}
+.direction-editor .form {
+  gap: var(--s4);
+}
+.direction-editor .form label {
+  color: var(--fg-2);
+  gap: var(--s2);
+}
+.direction-editor :is(small, .direction-edit-origin) {
+  color: var(--fg-3);
+  font: 400 var(--sans-s)/1.5 var(--f-sans);
+}
+.direction-editor :is(code, input, textarea[name^="refs-"]) {
+  font-family: var(--f-mono);
+  font-size: var(--mono);
+}
+.direction-edit-line,
+.direction-kinds {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.direction-editor > .direction-edit-line {
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line);
+  justify-content: flex-end;
+}
+.direction-editor > .direction-edit-line:last-child {
+  border-bottom: none;
+  border-top: 1px solid var(--line);
+}
+.direction-edit-line :is(strong, .link, h2) {
+  margin-right: auto;
+  font-weight: 550;
+}
+.direction-edit-line select {
+  max-width: min(15rem, 42%);
+}
+.direction-editor .link {
+  justify-self: start;
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.direction-editor textarea {
+  background: var(--bg);
+  border-radius: var(--control-radius);
+  border: 1px solid var(--line-2);
+  field-sizing: content;
+  resize: vertical;
+  width: 100%;
+  min-height: calc(2lh + var(--s4));
+  line-height: 1.5;
+  padding: var(--s2);
+  min-width: 0;
+}
+.direction-editor textarea:hover {
+  border-color: var(--fg-3);
+}
+.direction-editor textarea[name="statement"] {
+  min-height: calc(3lh + var(--s4));
+  font-size: var(--sans-l);
+}
+.direction-editor textarea.direction-edit-title {
+  font: 580 clamp(var(--display), 4cqi, 32px)/1.2 var(--f-sans);
+  letter-spacing: -0.035em;
+  resize: none;
+  border: none;
+  min-height: calc(1lh + var(--s4));
+  margin: calc(-1 * var(--s2));
+  width: calc(100% + var(--s4));
+}
+.direction-editor textarea[name^="refs-"] {
+  min-height: calc(1lh + var(--s4));
+}
+.direction-editor .direction-reason {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s4);
+  gap: var(--s3);
+}
+.direction-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+  align-items: start;
+}
+.direction-editor [role="alert"] {
+  padding: var(--s2) var(--s4);
+  color: var(--attn);
+  white-space: pre-wrap;
+  max-height: 25%;
+  overflow: auto;
+}
+@container (width < 36rem) {
+  .direction-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .direction-editor > .direction-edit-line small {
+    display: none;
+  }
+  .direction-editor > .direction-edit-line {
+    padding-inline: var(--s3);
+  }
+}
+@media (pointer: coarse) {
+  .direction-editor :is(input, select, button, textarea) {
+    min-height: 44px;
+  }
+  .direction-editor :is(input, textarea[name], select) {
+    font-size: 16px;
+  }
+}
+.direction-findings h2 + small {
+  margin-top: calc(-1 * var(--s3));
+}
+.direction-editor details summary {
+  padding-block: var(--s2);
+  color: var(--fg-2);
+  font-weight: 500;
+}
+.direction-editor details[open] summary {
+  margin-bottom: var(--s2);
+}
+.direction-editor input[name="priority"] {
+  max-width: 10ch;
+}
+@media (pointer: coarse) {
+  .direction-editor textarea.direction-edit-title {
+    font-size: var(--display);
+  }
+  .direction-editor details summary {
+    min-height: 44px;
+  }
+}
+.direction-editor .direction-parent {
+  gap: var(--s2);
+}
+.direction-pick {
+  max-width: 100%;
+  min-width: 0;
+  justify-self: start;
+}

@@ -328,6 +328,102 @@ type IdeaResults = {
   };
   publish: { applied: boolean; edition: IdeaEdition | null; ref?: string };
 };
+export type DirectionReason = { why: string; revisit: string; refs?: string[] };
+export type DirectionBody = {
+  kind: "principle" | "goal" | "inquiry";
+  title: string;
+  statement: string;
+  reasons: DirectionReason[];
+  priority?: number;
+  example?: string;
+  metric?: string;
+  milestone?: string;
+  parent?: string;
+  threshold?: string;
+  verdict?: "adopt" | "adapt" | "reject" | "ask";
+  guardrailResult?: string;
+  baseline?: string;
+  target?: string;
+  guardrail?: string;
+  method?: string;
+  test?: string;
+  result?: string;
+  next?: string;
+};
+export type DirectionProject = {
+  path: string;
+  status: "synced" | "local" | "missing" | "conflict";
+  conflicts: string[];
+};
+export type DirectionShare = {
+  text: string;
+  path: string;
+  before: string | null;
+  after: string;
+  conflicts: string[];
+  expected: string;
+  applied: boolean;
+  ref: string;
+  omitted: number;
+};
+export interface DirectionEdition extends DirectionBody {
+  project?: DirectionProject;
+  origin?: string;
+  slug: string;
+  scope: string;
+  ref: string;
+  revision: number;
+  author: string;
+  created_at: string;
+  status: "active" | "retired" | "pending" | "declined" | "adopted" | "superseded" | "inquiry";
+  plan?: string;
+  change?: string;
+  proposal?: string;
+  base?: string;
+  review?: { by: string; reason: string; at: string };
+  refs: string[];
+  changes: { input: string; current: string | null }[];
+}
+export type DirectionWrite = { text: string; applied: boolean; ref?: string; conflicts: string[] };
+export type DirectionList = {
+  warnings: string[];
+  text: string;
+  cwd: string;
+  entries: DirectionEdition[];
+  total: number;
+  nextOffset: number | null;
+};
+export type DirectionRead = {
+  warnings: string[];
+  text: string;
+  edition: DirectionEdition;
+  head: string;
+  history: DirectionEdition[];
+  related: DirectionEdition[];
+  notes: IdeaNote[];
+};
+export type DirectionPublish = {
+  action: "propose" | "investigate";
+  slug: string;
+  scope: string;
+  expected: number | null;
+  body: DirectionBody;
+  change?: string;
+  base?: string | null;
+};
+export type DirectionReview = {
+  action: "adopt" | "decline" | "retire";
+  ref: string;
+  reason: string;
+  seen?: DirectionEdition["changes"];
+};
+type DirectionResults = {
+  list: DirectionList;
+  read: DirectionRead;
+  propose: DirectionWrite;
+  investigate: DirectionWrite;
+};
+
 /** Successful shared tool calls with full JSON results, not model previews. */
 export interface ToolResults {
   peers: { text: string } & ({ hosts: PeerHost[]; online: boolean } | { claim: PeerClaim | null });
@@ -336,6 +432,7 @@ export interface ToolResults {
   send: { text: string } & SendResult;
   introspect: { text: string; columns: string[]; rows: SqlCell[][] };
   select: { text: string; reason: SelectReason };
+  direction: DirectionResults[keyof DirectionResults];
   idea: { text: string } & IdeaResults[keyof IdeaResults];
   state: { text: string } & StateResult;
   lock: { text: string } & LockResult;
@@ -437,6 +534,8 @@ export interface ControlResults {
     text: string;
     budget: { usd?: number; responses?: number; max_concurrent_runs?: number; max_active_commands?: number };
   } & Target;
+  direction_review: DirectionWrite;
+  direction_share: DirectionShare;
   elicitation_answer: { text: string; ref: string; elicitation: Decision };
   decision_contribute: { text: string; contribution: DecisionEntry & { refs: string[]; answer?: DecisionAnswer } };
   decision_invite: { text: string; invitation: DecisionEntry & { to: DecisionAuthor } };
@@ -491,6 +590,9 @@ type LockFor<I, R = ToolResults["lock"]> = I extends { transfer_to: string }
 type ByField<I, K extends string, R, Match> =
   I extends Record<K, string> ? Extract<R, Match> : K extends keyof I ? R : Exclude<R, Match>;
 type SpecificResults<I> = {
+  direction: I extends { action: infer A extends keyof DirectionResults }
+    ? DirectionResults[A]
+    : ToolResults["direction"];
   idea: I extends { action: infer A extends keyof IdeaResults }
     ? { text: string } & IdeaResults[A]
     : ToolResults["idea"];

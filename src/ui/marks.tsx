@@ -151,6 +151,15 @@ export function SupervisorGlyph() {
   );
 }
 
+export function DirectionGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.75" />
+      <path d="M11.5 4.5 9.25 9.25 4.5 11.5 6.75 6.75Z" />
+    </svg>
+  );
+}
+
 export function IdeasGlyph() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">

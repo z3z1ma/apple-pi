@@ -22,12 +22,10 @@ import { isImage, fileName } from "./views/file-facts.ts";
 import { humanAuthor } from "./identity.ts";
 import type { Said } from "./render-context.ts";
 import { Citation } from "./citation.tsx";
-import { referencePath } from "./route.ts";
+import { completionRef, directionLabel, referencePath } from "./route.ts";
 import { RefFace } from "./ref-face.tsx";
 
 export const Saying = createContext<Said | null>(null);
-// A completion ID is a decimal cursor. Never round-trip it through Number.
-export const completionRef = /^task:([1-9]\d*)@([1-9]\d*)$/;
 export const inspectable = (value: string) => !!parseStateRef(value) || completionRef.test(value);
 const portable = (value: string) =>
   /^(?:run:|task:(?:\d+@|[^/]+\/)|observation:[^/]+\/|entry:[^/]+\/[^/]+\/|file:[^/]+\/.+@sha256:)/.test(value);
@@ -219,6 +217,8 @@ function label(parsed: Parsed, owner: Awaited<ReturnType<typeof ownerOf>> | unde
   return stateLabel(value) ?? simpleLabel(value);
 }
 function stateLabel(value: string) {
+  const direction = directionLabel(value);
+  if (direction) return direction;
   const idea = parseIdeaRef(value);
   if (idea) return `Idea · ${compact(idea.slug, 54)} · ${idea.revision ? `r${idea.revision}` : "latest"}`;
   const state = parseStateRef(value);

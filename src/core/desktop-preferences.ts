@@ -81,6 +81,7 @@ export const nativePlaces = [
   "nucleus",
   "agents",
   "tasks",
+  "direction",
   "time",
   "catchUp",
   "decisions",

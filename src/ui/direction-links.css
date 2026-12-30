@@ -1,0 +1,46 @@
+.direction-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  margin-block-start: var(--s2);
+}
+.direction-links .link {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  min-height: var(--control-height);
+}
+.direction-links .link:has(bdi) {
+  text-decoration: none;
+}
+.direction-links .link:hover bdi,
+.task-detail .direction-links bdi {
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+}
+.direction-links span {
+  display: block;
+  color: var(--fg-3);
+  font: 400 var(--mono-s)/1.5 var(--f-mono);
+}
+.direction-drafts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+}
+.direction-outcome {
+  color: var(--fg-2);
+}
+.direction-outcome summary,
+.direction-drafts .link {
+  min-height: var(--control-height);
+  line-height: var(--control-height);
+}
+@media (pointer: coarse) {
+  .direction-links .link,
+  .direction-outcome summary,
+  .direction-drafts .link {
+    min-height: 44px;
+  }
+}

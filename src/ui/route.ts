@@ -1,3 +1,4 @@
+import { parseDirectionPath, parseDirectionRef, directionPath } from "../core/direction-path.ts";
 import { parseIdeaPath } from "../core/idea-path.ts";
 import { ideaRef, ideaSlug, parseIdeaRef } from "../core/ideas.ts";
 import { canvasIdPattern, canvasRegion, type Box, type CanvasRef } from "../core/canvas.ts";
@@ -30,6 +31,7 @@ export type Place =
   | { view: "timeline" }
   | { view: "tasks" }
   | { view: "network"; address: string }
+  | { view: "direction"; address?: string }
   | { view: "ideas"; slug?: string; revision?: number; section?: string }
   | { view: "canvas"; id?: string }
   | { view: "changes" }
@@ -85,6 +87,9 @@ export const paths = {
   remote: (address: string, path?: string) => `/network/${enc(address)}${path ? `?remote=${enc(path)}` : ""}`,
   canvas: canvasPath,
   ideas: ideaPath,
+  direction: directionPath,
+  directionDraft: (kind: "proposal" | "inquiry", input: string) =>
+    `${directionPath()}?${new URLSearchParams({ draft: kind, input })}`,
   changes: "/changes",
   apps: "/apps",
   codebase: "/files",
@@ -115,7 +120,7 @@ export function place(path = location.pathname): Place {
   const detail = matchDetail(path);
   if (detail) return detail;
   if (path === paths.home || path === paths.nucleus()) return { view: "nucleus" };
-  return parseIdeaPath(path) ?? decisionPlace(path) ?? sharedPlace(path);
+  return parseIdeaPath(path) ?? parseDirectionPath(path) ?? decisionPlace(path) ?? sharedPlace(path);
 }
 
 function ideaPath(slug?: string, revision?: number, section?: string) {
@@ -134,12 +139,40 @@ export function ideaLink(slug: string, revision?: number, section?: string) {
   return shareOrigin() + workspaceHref(ideaPath(slug, revision, section));
 }
 
-export function ideaReference(value: string): Extract<Place, { view: "ideas" }> | null {
+// A completion ID is a decimal cursor. Never round-trip it through Number.
+export const completionRef = /^task:([1-9]\d*)@([1-9]\d*)$/;
+
+function draftSource(input: string) {
+  const completion = completionRef.exec(input);
+  if (completion) return Number.isSafeInteger(Number(completion[1]));
+  return parseIdeaRef(input)?.revision ?? parseDirectionRef(input)?.revision;
+}
+
+export function directionDraft(params: URLSearchParams) {
+  const [kind, extra] = params.getAll("draft");
+  const [input, more] = params.getAll("input");
+  if (extra !== undefined || more !== undefined || !input || (kind !== "proposal" && kind !== "inquiry")) return;
+  if (!draftSource(input)) return;
+  return { kind, input } as const;
+}
+
+export function directionLabel(address?: string) {
+  const record = address && parseDirectionRef(address);
+  if (!record) return null;
+  const lane = record.lane === "inquiry" ? "Research" : record.lane === "proposal" ? "Proposal" : "Direction";
+  return `${lane}${record.revision ? ` @${record.revision}` : " · latest"} · ${record.slug}`;
+}
+
+export const directionReference = (value: string) => localReference(value, "/direction", parseDirectionPath);
+export const ideaReference = (value: string): Extract<Place, { view: "ideas" }> | null =>
+  localReference(value, "/ideas", parseIdeaPath);
+
+function localReference<T>(value: string, prefix: string, parse: (path: string) => T | null) {
   if (networkPeer) return null;
   // Match the complete copied or relative URL; never normalize malformed paths,
   // strip a panel or reinterpret a different workspace's revision locally.
   for (const origin of ["", location.origin, shareOrigin()]) {
-    if (value.startsWith(`${origin}/ideas`)) return parseIdeaPath(value.slice(origin.length));
+    if (value.startsWith(`${origin}${prefix}`)) return parse(value.slice(origin.length));
   }
   return null;
 }
@@ -230,6 +263,7 @@ export function canvasReferencePath(value: string) {
 
 // Only unqualified local addresses may open a local record.
 export function referencePath(ref: string): string | undefined {
+  if (parseDirectionRef(ref)) return paths.direction(ref);
   const idea = parseIdeaRef(ref);
   if (idea) return paths.ideas(idea.slug, idea.revision);
   const record = /^(run|observation|task):([1-9]\d*)$/.exec(ref);
