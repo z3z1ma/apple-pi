@@ -10,6 +10,8 @@
   },
   "files": [
     "bin/",
+    "apps/doom/",
+    "scripts/build-doom.mjs",
     "apps/dominion/Dominion.html",
     "apps/dominion/preview.webp",
     "apps/dominion/index.html",

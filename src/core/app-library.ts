@@ -157,6 +157,18 @@ export const catalog = {
     support: [],
     example: "Changes between two versions of a service rollout",
   },
+  doom: {
+    name: "Doom",
+    kind: "Game · First-person shooter",
+    keywords: "FPS retro doomgeneric Freedoom Phase 1 WAD",
+    purpose:
+      "Play the Doom engine with Freedoom: Phase 1. Start in the first level or choose an episode from the menu.",
+    details:
+      "Game data included. Reads two bundled data files, with no downloads or host commands. Saves last until the page closes.",
+    file: "Doom.html",
+    support: ["phase1-0.b64", "phase1-1.b64"],
+    example: "Freedoom: Phase 1 running in doomgeneric",
+  },
   dominion: {
     name: "Dominion",
     kind: "Game · Real-time strategy",

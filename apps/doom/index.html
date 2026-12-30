@@ -1,0 +1,432 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Doom</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="apple-pi-icon" content="path:M2 3h20v12l-6 6v-7h2V8H6v6h2v7l-6-6zM8 10h8v2l-4 4-4-4z" />
+<!-- Doom browser adapter, GPL-2.0-or-later. See licenses and base64 source files below. -->
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    height: 100dvh;
+    background: #0c0c0e;
+    color: #eee9df;
+    display: flex;
+    flex-direction: column;
+    font: 14px/1.4 system-ui;
+    user-select: none;
+  }
+  main {
+    min-height: 120px;
+    flex: 1;
+    display: grid;
+    place-items: center;
+    position: relative;
+    container-type: size;
+    background: black;
+  }
+  canvas {
+    width: min(100cqw, 133.333cqh);
+    height: min(75cqw, 100cqh);
+    image-rendering: pixelated;
+    outline: none;
+    touch-action: none;
+  }
+  canvas:focus-visible {
+    outline: 2px solid #ffb66a;
+    outline-offset: -2px;
+  }
+  button {
+    font: inherit;
+    cursor: pointer;
+    color: inherit;
+    background: #252427;
+    border: 1px solid #474549;
+    border-radius: 5px;
+    min-height: 36px;
+    padding: 5px 12px;
+    touch-action: none;
+  }
+  button:focus-visible {
+    outline: 2px solid #ffb66a;
+    outline-offset: 2px;
+  }
+  button:hover {
+    background: #3a383c;
+  }
+  button:active,
+  button.held {
+    background: #ffb66a;
+    color: #18130f;
+  }
+  footer,
+  nav {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 8px;
+  }
+  footer {
+    border-top: 1px solid #363437;
+  }
+  strong {
+    color: #ffb66a;
+    font: bold 14px monospace;
+    letter-spacing: 0.06em;
+  }
+  small {
+    font-size: 14px;
+    color: #ccc8c3;
+  }
+  #notice {
+    position: absolute;
+    max-width: 90%;
+    text-align: center;
+    background: #141416ee;
+    padding: 16px;
+    overflow-wrap: anywhere;
+  }
+  #notice button {
+    background: #ffb66a;
+    color: black;
+    font-weight: 600;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  nav {
+    display: none;
+    justify-content: space-between;
+    touch-action: none;
+  }
+  nav div {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    flex: 1;
+    max-width: 240px;
+  }
+  nav button {
+    padding: 0 2px;
+    min-height: 44px;
+  }
+  @media (max-width: 850px) {
+    small {
+      width: 100%;
+      text-align: center;
+      order: 3;
+    }
+  }
+  @media (pointer: coarse) {
+    nav {
+      display: flex;
+    }
+    main {
+      align-items: center;
+    }
+    small {
+      display: none;
+    }
+    footer button {
+      min-height: 44px;
+    }
+  }
+  @media (max-height: 500px) {
+    footer strong,
+    small {
+      display: none;
+    }
+    footer {
+      padding: 4px;
+    }
+    nav {
+      padding: 4px;
+    }
+  }
+</style>
+<main>
+  <canvas
+    width="320"
+    height="200"
+    tabindex="0"
+    aria-label="Freedoom: Phase 1. Arrow keys to move and turn, F to fire, Space to use, Escape for menu."
+  ></canvas>
+  <div id="notice" role="status"><span>Loading Freedoom: Phase 1…</span> <button hidden>Resume</button></div>
+</main>
+<nav aria-label="Touch controls">
+  <div>
+    <button data-key="160">Slide ‹</button><button data-key="173">▲</button><button data-key="161">Slide ›</button>
+    <button data-key="172">◀</button><button data-key="175">▼</button><button data-key="174">▶</button>
+  </div>
+  <div>
+    <button data-key="27">Esc</button><button data-key="9">Map</button><button data-key="13">Enter</button>
+    <button data-key="182">Run</button><button data-key="162">Use</button><button data-key="163">Fire</button>
+  </div>
+</nav>
+<footer>
+  <strong>FREEDOOM / PHASE 1</strong
+  ><small>WASD move · ← → turn · F fire · Space use · Shift run · 1–7 weapons · M map · Esc menu</small>
+  <button id="audio">Mute</button><button id="pause" disabled>Pause</button>
+</footer>
+<!-- licenses -->
+<!-- source -->
+<script>
+  /* engine */
+</script>
+<script>
+  (() => {
+    const canvas = document.querySelector("canvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const image = ctx.createImageData(320, 200);
+    const notice = document.querySelector("#notice");
+    const resume = notice.querySelector("button");
+    const pause = document.querySelector("#pause");
+    const mute = document.querySelector("#audio");
+    let game,
+      pixels,
+      frame,
+      last,
+      audio,
+      muted = false;
+    const seen = new Set();
+    const events = [],
+      held = new Map(),
+      channels = new Map(),
+      samples = new Map();
+
+    // DMX sound lumps are unsigned mono PCM with an eight-byte header.
+    function loadSounds(bytes) {
+      const wad = new DataView(bytes.buffer);
+      const names = new TextDecoder();
+      let offset = wad.getUint32(8, true);
+      for (let i = 0; i < wad.getUint32(4, true); i++, offset += 16) {
+        const name = names.decode(bytes.subarray(offset + 8, offset + 16)).split("\0")[0];
+        if (!name.startsWith("DS")) continue;
+        const p = wad.getUint32(offset, true),
+          size = wad.getUint32(offset + 4, true);
+        if (size < 9 || wad.getUint16(p, true) !== 3) continue;
+        samples.set(name, { rate: wad.getUint16(p + 2, true), pcm: bytes.slice(p + 8, p + size) });
+      }
+    }
+    function unlock() {
+      if (!muted && window.AudioContext) {
+        audio ??= new AudioContext();
+        if (audio.state === "suspended") audio.resume();
+      }
+    }
+    function stop(channel) {
+      channels.get(channel)?.stop();
+      channels.delete(channel);
+    }
+    function play(name, channel, volume, sep) {
+      const sample = samples.get("DS" + name.toUpperCase());
+      if (!sample || muted || !audio) return;
+      if (!sample.buffer) {
+        sample.buffer = audio.createBuffer(1, sample.pcm.length, sample.rate);
+        const out = sample.buffer.getChannelData(0);
+        for (let i = 0; i < out.length; i++) out[i] = (sample.pcm[i] - 128) / 128;
+      }
+      stop(channel);
+      const source = audio.createBufferSource(),
+        gain = audio.createGain(),
+        pan = audio.createStereoPanner();
+      source.buffer = sample.buffer;
+      gain.gain.value = volume / 255;
+      pan.pan.value = Math.max(-1, Math.min(1, (sep - 128) / 128));
+      source.connect(gain).connect(pan).connect(audio.destination);
+      channels.set(channel, source);
+      source.onended = () => {
+        if (channels.get(channel) === source) channels.delete(channel);
+      };
+      source.start();
+    }
+    function draw() {
+      const data = image.data;
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = pixels[i + 2];
+        data[i + 1] = pixels[i + 1];
+        data[i + 2] = pixels[i];
+        data[i + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+    }
+    function loop(now) {
+      try {
+        let count = 0;
+        while (now - last >= 1000 / 35 && count < 4) {
+          seen.clear();
+          game._tick();
+          last += 1000 / 35;
+          count++;
+        }
+        if (count === 4) last = now;
+        if (count) draw();
+        frame = requestAnimationFrame(loop);
+      } catch (error) {
+        failed(error);
+      }
+    }
+    // A press and release between frames must still last one game tic.
+    function nextKey() {
+      const key = Math.abs(events[0]);
+      if (!key || seen.has(key)) return 0;
+      seen.add(key);
+      return events.shift();
+    }
+    function release(id) {
+      const key = held.get(id);
+      held.delete(id);
+      if (key && ![...held.values()].includes(key)) events.push(-key);
+    }
+    function press(id, key) {
+      if (!frame || held.has(id)) return;
+      if (![...held.values()].includes(key)) events.push(key);
+      held.set(id, key);
+    }
+    function suspend() {
+      if (!frame) return;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      for (const id of held.keys()) release(id);
+      for (const b of document.querySelectorAll(".held")) b.classList.remove("held");
+      for (const channel of channels.keys()) stop(channel);
+      pause.disabled = true;
+      notice.hidden = false;
+      resume.hidden = false;
+      resume.textContent = "Resume";
+      notice.querySelector("span").textContent = "";
+    }
+    function run() {
+      if (frame || !game) return;
+      notice.hidden = true;
+      pause.disabled = false;
+      pause.textContent = "Pause";
+      canvas.focus({ preventScroll: true });
+      last = performance.now();
+      frame = requestAnimationFrame(loop);
+    }
+    function failed(error) {
+      suspend();
+      game = null;
+      pause.disabled = true;
+      notice.hidden = false;
+      resume.hidden = false;
+      notice.querySelector("span").textContent =
+        error.status === 0 ? "Game ended." : `Cannot run Freedoom: ${error.message ?? error}`;
+      resume.textContent = "Restart";
+    }
+    resume.onclick = () => (game ? run() : boot());
+    pause.onclick = () => {
+      suspend();
+      resume.focus();
+    };
+    mute.onclick = () => {
+      muted = !muted;
+      mute.textContent = muted ? "Sound on" : "Mute";
+      if (muted) for (const channel of channels.keys()) stop(channel);
+      else unlock();
+      if (frame) canvas.focus();
+    };
+    window.addEventListener("blur", suspend);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) suspend();
+    });
+    const keys = {
+      ArrowLeft: 172,
+      ArrowRight: 174,
+      ArrowUp: 173,
+      ArrowDown: 175,
+      KeyW: 173,
+      KeyS: 175,
+      KeyA: 160,
+      KeyD: 161,
+      Space: 162,
+      KeyF: 163,
+      ControlLeft: 163,
+      ControlRight: 163,
+      ShiftLeft: 182,
+      ShiftRight: 182,
+      KeyM: 9,
+      Escape: 27,
+      Enter: 13,
+      Backspace: 127,
+    };
+    canvas.onkeydown = (e) => {
+      if (e.metaKey || e.altKey || e.code === "Tab") return;
+      if (!frame) {
+        if (e.code === "Enter" || e.code === "Space") {
+          e.preventDefault();
+          run();
+        }
+        return;
+      }
+      const ascii = /^[a-z0-9= -]$/i.test(e.key) ? e.key.toLowerCase().charCodeAt(0) : 0;
+      const key = game._inMenu() && ascii ? ascii : (keys[e.code] ?? ascii);
+      if (!key) return;
+      e.preventDefault();
+      unlock();
+      press(e.code, key);
+    };
+    window.addEventListener("keyup", (e) => release(e.code));
+    canvas.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      unlock();
+      canvas.focus();
+      canvas.setPointerCapture(e.pointerId);
+      press(e.pointerId, 163);
+    };
+    for (const button of document.querySelectorAll("[data-key]")) {
+      button.onpointerdown = (e) => {
+        e.preventDefault();
+        unlock();
+        button.setPointerCapture(e.pointerId);
+        button.classList.add("held");
+        press(e.pointerId, Number(button.dataset.key));
+      };
+    }
+    document.addEventListener("lostpointercapture", (e) => {
+      release(e.pointerId);
+      e.target.classList.remove("held");
+    });
+    async function boot() {
+      resume.hidden = true;
+      notice.querySelector("span").textContent = "Loading Freedoom: Phase 1…";
+      events.length = 0;
+      samples.clear();
+      try {
+        const parts = await Promise.all([0, 1].map((n) => applePi.file(`doom/phase1-${n}.b64`)));
+        const binary = atob(parts.join(""));
+        const compressed = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) compressed[i] = binary.charCodeAt(i);
+        const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+        const wad = new Uint8Array(await new Response(stream).arrayBuffer());
+        const hash = await crypto.subtle.digest("SHA-256", wad);
+        if (
+          Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("") !==
+          "7323bcc168c5a45ff10749b339960e98314740a734c30d4b9f3337001f9e703d"
+        )
+          throw Error("Unexpected Phase 1 data");
+        loadSounds(wad);
+        game = await createEngine({
+          nextKey,
+          play,
+          playing: (channel) => Number(channels.has(channel)),
+          stop,
+          print: () => {},
+        });
+        game.FS.writeFile("doom.wad", wad);
+        const start = game._start();
+        pixels = game.HEAPU8.subarray(start, start + image.data.length);
+        draw();
+        run();
+      } catch (error) {
+        failed(error);
+      }
+    }
+    boot();
+  })();
+</script>

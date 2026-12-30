@@ -64,16 +64,17 @@ function Shelf({ apps, selected, choose }: { apps: LibraryApp[]; selected: Id | 
   );
 }
 function SharedFiles({ app, file }: { app: LibraryApp; file: string }) {
+  const scripts = app.support.some((name) => name.endsWith(".mjs"));
   return (
     <details>
-      <summary>Shared files{app.support.length ? " · Node.js 26+" : ""}</summary>
+      <summary>Shared files{scripts ? " · Node.js 26+" : ""}</summary>
       <code>apps/{file}</code>
       {app.support.map((name) => (
         <code key={name}>
           {app.id}/{name}
         </code>
       ))}
-      {!!app.support.length && <p>Scripts run with host access. Review local changes before running.</p>}
+      {scripts && <p>Scripts run with host access. Review local changes before running.</p>}
     </details>
   );
 }

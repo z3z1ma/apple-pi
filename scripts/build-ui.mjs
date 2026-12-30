@@ -91,3 +91,4 @@ for (const options of [
 }
 
 await import("./build-dominion.mjs");
+await import("./build-doom.mjs");

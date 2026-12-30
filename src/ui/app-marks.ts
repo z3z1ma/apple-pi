@@ -27,6 +27,7 @@ const marks = {
   "second-opinion": "M1 2h16v11H9l-5 4v-4H1zm18 5h4v12h-3v4l-5-4H7l5-4h7z",
   "github-reviews":
     "M5 1a4 4 0 0 0-1.5 7.7v6.6a4 4 0 1 0 3 0V8.7A4 4 0 0 0 5 1zm0 2.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 1 1 0-3zm0 14a1.5 1.5 0 1 1 0 3 1.5 1.5 0 1 1 0-3zm5-12L15 1v3h2q5 0 5 5v2h-3V9q0-2-2-2h-2v3zm0 12 2-2 3.5 3.5 6-7 2 2-8 9z",
+  doom: "M2 3h20v12l-6 6v-7h2V8H6v6h2v7l-6-6zM8 10h8v2l-4 4-4-4z",
   dominion: "M12 1l3 5-3 5-3-5zM0 5l8 3 4 6 4-6 8-3-2 5-5 2-5 7-5-7-5-2zM3 13l4 1 5 7 5-7 4-1-2 4-7 6-7-6z",
   "data-diff": "M1 2h10v20H1zm12 0h10v20H13zM3 11v2h6v-2zm12 0v2h2v2h2v-2h2v-2h-2V9h-2v2z",
   "api-explorer":
