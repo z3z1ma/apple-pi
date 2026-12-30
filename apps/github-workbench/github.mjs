@@ -1,5 +1,5 @@
 // Read-only GitHub REST helper for the GitHub Workbench app. Reads one JSON request on stdin and prints one compact JSON
-// object: {at, viewer, ...fields, warnings} or {error}. Every request is `gh api --hostname github.com --method GET` with
+// object: {at, viewer, ...fields, warnings} or {error}. Every network request is `gh api --hostname github.com --method GET` with
 // an argv array (no shell) and a path built only from validated, percent-encoded components (no gh {placeholders}).
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -446,7 +446,34 @@ async function release(req) {
   return { release: releaseOut(DETAIL_BODY, 100)(body) };
 }
 
-const OPS = { snapshot, run, checks, file, commit, pull, issue, compare, release };
+// Never forward a raw remote, git diagnostics or any credentials to the page.
+function project(cwd) {
+  if (typeof cwd !== "string" || !cwd || cwd.includes("\0")) return null;
+  return new Promise((resolve) => {
+    execFile(
+      "git",
+      ["config", "--local", "--no-includes", "--get", "remote.origin.url"],
+      { cwd, timeout: 3000, maxBuffer: 4096, encoding: "utf8" },
+      (error, out) => {
+        const match =
+          !error &&
+          /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/\s]+)\/([^/\s]+?)\/?$/i.exec(
+            out.trim(),
+          );
+        const name = match && match[2].replace(/\.git$/i, "");
+        resolve(match && OWNER.test(match[1]) && NAME.test(name) ? `${match[1]}/${name}` : null);
+      },
+    ).stdin?.end();
+  });
+}
+
+async function repositories() {
+  const list = await gh("user/repos?sort=pushed&direction=desc&per_page=100");
+  if (!Array.isArray(list)) throw new Fail("Unexpected GitHub repository list.");
+  return { repositories: list.map((r) => pick(r, ["full_name", "private"])) };
+}
+
+const OPS = { repositories, snapshot, run, checks, file, commit, pull, issue, compare, release };
 
 // The signed-in account: a snapshot reports it; every detail request must name the snapshot's viewer login, so a
 // switched gh account fails instead of mixing data from two identities.
@@ -500,9 +527,9 @@ function readRequest() {
 }
 
 function validRequest(req) {
-  if (req.op === "viewer") return { op: "viewer" };
+  if (req.op === "viewer") return { op: "viewer", cwd: req.cwd };
   if (typeof req.op !== "string" || !Object.hasOwn(OPS, req.op)) throw new Fail("Unknown op.");
-  repoPath(req.repo);
+  if (req.op !== "repositories") repoPath(req.repo);
   if (typeof req.viewer !== "string" || !OWNER.test(req.viewer))
     throw new Fail("Check the GitHub account before reading.");
   return req;
@@ -513,8 +540,8 @@ async function main() {
   const warnings = [];
   try {
     const req = readRequest();
-    const who = await viewer(req);
-    const fields = req.op === "viewer" ? {} : await OPS[req.op](req, warnings);
+    const [who, local] = await Promise.all([viewer(req), project(req.cwd && req.op === "viewer" ? req.cwd : null)]);
+    const fields = req.op === "viewer" ? { project: local } : await OPS[req.op](req, warnings);
     return fit({ at, viewer: who, ...fields, warnings });
   } catch (error) {
     if (error instanceof Fail) return JSON.stringify({ error: error.message });

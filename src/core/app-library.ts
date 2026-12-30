@@ -2,9 +2,9 @@
 export const catalog = {
   "jira-desk": {
     name: "Jira Desk",
-    keywords: "Atlassian tickets board duplicates bulk proposals",
+    keywords: "Atlassian JQL tickets board duplicates bulk proposals",
     kind: "Issues · Triage",
-    purpose: "Search with JQL, sort the queue and give an agent the evidence behind a group of issues.",
+    purpose: "Open your Jira queue, compare reports and prepare changes or an agent brief.",
     details:
       "Try the sample or read Jira Cloud through an authorized Atlassian MCP connection. Review proposed edits before handing them off. The desk doesn’t write to Jira.",
     file: "Jira Desk.html",
@@ -15,9 +15,9 @@ export const catalog = {
     name: "Confluence Studio",
     keywords: "Atlassian wiki Markdown pages diff publishing",
     kind: "Docs · Editorial",
-    purpose: "Explore a space, revise pages and compare your edits before asking an agent to check them.",
+    purpose: "Find a page, revise it locally and compare your edits before asking an agent to check them.",
     details:
-      "Start with the sample. Live pages require Atlassian MCP. Publish a new page or review copy after checking its destination and content. Originals aren’t overwritten.",
+      "Browse recent pages, open a link or try the sample. Live reads use Atlassian MCP. Export Markdown or publish a new copy if the server and space support it.",
     file: "Confluence Studio.html",
     support: ["confluence.mjs"],
     example: "Confluence page and editorial tools",
@@ -28,7 +28,7 @@ export const catalog = {
     kind: "Code · Actions · Releases",
     purpose: "Follow a failed job back to the commit, inspect its patch and prepare an investigation.",
     details:
-      "Try the sample repository or read GitHub.com with an authenticated gh CLI. Repository details can appear in workspace history and agent requests.",
+      "Use the current checkout, choose a recent repository or try the sample. GitHub.com reads use gh and can leave private data in workspace history.",
     file: "GitHub Workbench.html",
     support: ["github.mjs"],
     example: "Repository and build evidence",
@@ -40,7 +40,7 @@ export const catalog = {
     purpose:
       "Find expensive calls in a V8 CPU profile. Compare two runs and ask an agent to optimize a specific frame.",
     details:
-      "Try the sample or open local .cpuprofile files from Node.js or Chrome. Inspect the flame chart, icicle and call graph. Check paths and source details before sharing.",
+      "Drop one or two .cpuprofile files from Node.js or Chrome, or try the sample. Inspect the flame chart, icicle and call graph. Check paths before sharing.",
     file: "JS Profiler.html",
     support: [],
     example: "A CPU profile and selected call frame",
@@ -51,16 +51,16 @@ export const catalog = {
     kind: "Metrics · Logs · Traces",
     purpose: "Explore a dashboard and give an agent the time range and queries behind a spike.",
     details:
-      "Try the sample or select an authenticated Grafana gcx CLI context. Choose data sources you have permission to query. Logs and traces may contain private data.",
+      "Browse dashboards with the current gcx context or try the sample. Only query permitted sources. Logs and traces may contain private data.",
     file: "Grafana Studio.html",
     support: ["gcx.mjs"],
     example: "Grafana signals over a selected time range",
   },
   "incident-command": {
     name: "Incident Command",
-    keywords: "on-call outage timeline mitigation handoff response",
+    keywords: "on-call outage timeline mitigation handoff response hypotheses Alertmanager PagerDuty CloudWatch",
     kind: "Response · Collaboration",
-    purpose: "Coordinate responders around a timeline, competing hypotheses and the evidence for each decision.",
+    purpose: "Paste an alert, assign checks and hand off a timeline with evidence for each decision.",
     details:
       "Practice locally or share a room with other host owners. Names are self-reported. Review the evidence before starting a paid agent. The room doesn’t page people or apply mitigations.",
     file: "Incident Command.html",
@@ -69,11 +69,11 @@ export const catalog = {
   },
   "kubernetes-explorer": {
     name: "Kubernetes Explorer",
-    keywords: "k8s pods deployments rollouts manifests events",
+    keywords: "kubectl k8s pods deployments rollouts manifests events",
     kind: "Clusters · Workloads",
     purpose: "Trace a workload to its pods, events and logs. Prepare a diagnosis for an agent.",
     details:
-      "Try the sample or choose a kubectl context and namespace. Use a trusted kubeconfig and authentication plugins. Review log excerpts before sharing them.",
+      "Inspect a rollout in your current namespace or choose another context. Use a trusted kubeconfig and authentication plugins. Review log excerpts before sharing them.",
     file: "Kubernetes Explorer.html",
     support: ["read.mjs"],
     example: "Workload and pod details in a namespace",
@@ -84,7 +84,7 @@ export const catalog = {
     kind: "Cloud · Inventory · Cost",
     purpose: "Explore AWS resources, follow relationships across services and investigate ownership or spend.",
     details:
-      "Try the sample or use an authenticated AWS CLI v2 profile. Inventory reads may reveal network details and tags. Optional Cost Explorer requests can incur charges.",
+      "Choose an AWS CLI v2 profile and service or try the sample. Inventory reads may reveal network details and tags. Optional Cost Explorer requests can incur charges.",
     file: "AWS Explorer.html",
     support: ["inventory.mjs"],
     example: "AWS resources and relationships",
@@ -93,9 +93,9 @@ export const catalog = {
     name: "Athena Explorer",
     keywords: "Glue partitions S3 queries cost",
     kind: "AWS · Data lake · SQL",
-    purpose: "Explore the Glue catalog, inspect Athena query history and check scan costs alongside results.",
+    purpose: "Pick a Glue table to build SQL, inspect query history and check scan costs alongside results.",
     details:
-      "Try the sample or connect with AWS CLI v2 on macOS or Linux. You’ll need access to the workgroup, Glue and S3. Live SQL can change or delete data and incur charges.",
+      "Choose an AWS CLI v2 profile on macOS or Linux, or try the sample. Check workgroup, Glue and result access. Live SQL can change or delete data and incur charges.",
     file: "Athena Explorer.html",
     support: ["aws.mjs"],
     example: "Athena catalog, SQL and query results",
@@ -104,7 +104,7 @@ export const catalog = {
     name: "Database Studio",
     kind: "SQL · Schemas · Drivers",
     keywords: "MSSQL",
-    purpose: "Install a driver, browse schemas and ask an agent to improve a query using its execution plan.",
+    purpose: "Open a project SQLite file, browse tables and ask an agent to diagnose a failure or explain a plan.",
     details:
       "Open a trusted SQLite file or try the sample. With JDK 17+ on macOS or Linux, install JDBC drivers from Maven Central for PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, Amazon Redshift, ClickHouse or Trino. Try DuckDB, H2, HSQLDB or Apache Derby in memory. Use a restricted role: reads can have side effects. Drivers and command history survive removal.",
     file: "Database Studio.html",

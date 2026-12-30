@@ -1,28 +1,49 @@
 # Incident Command
 
-A shared incident log for people working in the same Apple Pi installation. Put impact, the next update and outstanding work next to the evidence. Keep proposed changes separate from what actually happened.
+Start an incident from an alert, assign checks, and give the next shift a brief with owners, deadlines and evidence. No service, model or monitoring integration is required. Open **Apps → App library → Incident Command**, add the page and review its source as a host owner.
 
-![Incident Command with synthetic checkout errors and rollback in progress](preview.webp)
+![Incident Command showing the triage field and a local practice incident](preview.webp)
 
-## Try the room
+## Start or join
 
-Open **Apps → App library → Incident Command** as a host owner. Add the page and review its source. No service, credentials, model or background worker is needed to use the room.
+- **Have an alert?** Paste redacted text in **Start triage**. A local review opens on paste. You can also type a title and press Enter or **Review**. Shift+Enter adds a line. For a blank start choose **Elevated errors**, **High latency** or **Service unavailable**.
+- **Joining an incident?** Open **Shared rooms** to read this installation’s rooms. Pick a title to enter, or **Handoff** beside it to go straight to the shift brief. Neither action posts anything. Opening the app itself does not load shared rooms.
+- **Practicing?** The checkout incident below the starter is a separate sample, fixed at 14:25 UTC. Select the trace with the pointer or arrow keys; click or press Enter for its source. Inspect **Verifying #12** for rollback criteria. From **#15**, follow the link to hypothesis **#3**. Try **Sample handoff** or **Reset**.
 
-The first screen is a local exercise. Its clock is fixed at 14:25 UTC; all edits disappear when the page reloads. Nothing is copied into a shared room. Try this sequence:
+### What the review records
 
-1. Move along the red trace or use the arrow keys. Click a measurement or press Enter to inspect its source. Open **Verifying #12** to see the mitigation and what would undo it.
-2. Open **#15** and follow the link to hypothesis **#3**. Add challenging evidence, or revise the theory after testing. The previous version stays in **All**.
-3. Look in **Responders**. Inspect the illustrative Safety review and adapt it into a note. **Ask responder** in the sample only previews a request.
-4. Open **Handoff** to prepare a shift change. From a specific entry, choose **Handoff through #…** to reconstruct what the room had recorded up to that point. **Rooms → Reset local sample** starts over.
+Plain text uses the first line for the title and the rest for impact. For JSON, try this synthetic alert:
 
-## Run a shared incident
+```json
+{
+  "alerts": [{
+    "labels": { "alertname": "GatewayLatency", "service": "checkout", "severity": "SEV 2" },
+    "annotations": { "summary": "Checkout latency rising", "description": "p95 over 2 seconds" },
+    "status": "firing"
+  }]
+}
+```
 
-- **Rooms → New shared room** starts an empty incident. Set your display name, impact, severity, commander and next update. Use UTC for every time field. **Update room** records phase changes, ownership transfers, new deadlines and the reason for the change. Marking a room resolved does not close assignments or stop agents.
-- Other authorized owner sessions open the same installed page, choose **Rooms → Load shared rooms**, enter a name and open the incident. The new-entry strip shows the latest change without replacing the timeline under your pointer. Choose **Show latest** to jump to new work, or **Refresh** to keep the current filter. There is no offline write queue. A draft isn't saved until the app confirms the change.
-- **+ Entry** adds a fact, hypothesis, assignment, decision, mitigation or communication. Link exact entries to preserve context. Record a rationale for decisions, rollback criteria for mitigations, and where a message was sent before marking it **Reported sent**. These are records, **not** approvals, pages, deploys or external posts. Names are supplied by participants, not verified identities. Communicate with the people you assign outside the app.
-- **All** shows the append history, newest first. Category views show current versions; searching also finds historical versions. Select a row to inspect links, review its provenance or revise the item. Add a linked note to correct an observation. On small screens **Desk ↓** jumps to on-call roles and outstanding work.
-- Set one impact measure, including its unit. The label locks once recorded. **+ Reading** accepts 1–180 nonnegative measurements, oldest first, with a source, end time and whole-minute interval. This is manual evidence, not a monitoring connection. The plot uses the last submitted value at each measurement time, breaks across gaps, and marks the last mitigation entry within the time range. Coincidence is not proof of causation.
-- **Handoff** prepares an editable text snapshot. Review and redact the whole thing, including internal references. **Preview attachment** asks Apple Pi to attach it to the current composer. Only you send the message.
+Supported shapes include Alertmanager or Grafana webhook alerts, PagerDuty Events v2 `payload`, incident objects or `event.data`, and CloudWatch alarm notifications with `AlarmName`. Use the inner notification, not a transport envelope. For a group or array of 1–50 alerts, choose one. Paste up to 120,000 characters. Only mapped fields enter the review, not the raw JSON. Check all text, including the source and shortened fields: **this is not a secret filter**.
+
+Check severity, impact, the default 15-minute update and who’s in command. Only explicit SEV 1–4 labels or titles are mapped; otherwise SEV 2 is suggested. A notification is not proof of customer impact or recovery. The incident starts in Investigating unless you change it. A generated operator name lets you start immediately; change it to a recognizable display name if useful. An empty commander field uses that name. Names are unverified.
+
+- **Keep local** keeps an editable room only in the current page. Use **New incident** to switch back to a local room. Reloading or closing loses it. It never syncs into shared history. Agent requests here are previews only.
+- **Create shared room** records the reviewed fields in workspace history. Others with workspace access may see them. No message, page, command or agent request is sent. The shared display name is reused while the page stays open; change it in **Shared rooms** when entering a room.
+
+## Run the shift
+
+- **Check impact**, **Check changes** and **Check recovery** open editable assignments linked to the current room entry, with you as owner and 15 minutes to check. They do not perform checks. Choose a participant or **Other name…**, set a deadline, then **Add to timeline**. Notify assignees separately. **Draft update** prepares internal text from the current incident, not a public post.
+- **Update room** records changes to command, impact, severity, phase or the next update. Role, deadline and measure changes suggest a reason. Explain the evidence for an escalation, recovery or other material change. Times are UTC. Resolving a room does not close assignments or stop agents.
+- **+ Entry** adds a note, reading, hypothesis, evidence, assignment, decision, mitigation or communication. Link exact entries. Include rationale for decisions, rollback criteria for mitigations and a receipt for **Reported sent**. These are records, not approvals, deploys or external sends.
+- **All** shows history newest first. Category views show current versions; searching also finds historical versions. Select a row to inspect links, revise it or add a linked correction. On small screens **Desk ↓** jumps to roles and open work. A new-entry strip announces changes without replacing the timeline. **Show latest** jumps to new work; **Refresh** preserves the filter.
+- Set one impact measure with its unit when creating or updating the room. The label locks on save. **+ Reading** accepts 1–180 nonnegative numbers, oldest first, a source, end time and whole-minute interval. The plot uses the last submitted value per measurement time, breaks across gaps and marks the last mitigation entry in range. Coincidence is not proof of causation.
+
+## Hand off
+
+**Handoff** opens an editable shift brief: impact, next update, current work including rollback plans, active tests, latest decision, communications and recent observations. **Detailed log** adds context and may include internal references. These are summaries, not complete exports. **Handoff through #…** on an entry uses only history through that number.
+
+Each format keeps separate edits until closed. New activity flags an older snapshot without replacing your edits. Review and redact the selected version before **Copy text**. If automatic copy is blocked, use the system Copy command on the selected text. In shared rooms **Preview attachment** asks Apple Pi to attach it to the current composer. Only you send. Changing the brief does not transfer command: use **Update room** for that.
 
 ## Request an agent review
 

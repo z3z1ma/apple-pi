@@ -778,9 +778,7 @@
     #reading {
       padding-inline: 18px;
     }
-    .byline {
-      margin-bottom: 72px;
-    }
+
     .prose {
       font-size: 15px;
     }
@@ -803,7 +801,120 @@
       padding-inline: 4px;
     }
   }
+  header #projects {
+    max-width: 40vw;
+  }
+  #lookup {
+    flex: none;
+    border-bottom: 1px solid var(--line);
+    padding: var(--s2) var(--s4);
+    background: var(--bg-2);
+  }
+
+  #lookup .fine {
+    margin-top: var(--s1);
+    color: var(--fg-2);
+  }
+  #lookup .field {
+    flex: 1 1 16rem;
+  }
+  #term {
+    width: 100%;
+    min-height: var(--control-height);
+  }
+  #pickSite {
+    flex: 0 1 10rem;
+    max-width: 16%;
+    justify-content: flex-end;
+  }
+  #pickSite span {
+    min-width: 4ch;
+  }
+  #results {
+    padding: var(--s4) var(--gap) var(--s6);
+  }
+  #matches {
+    max-width: 56rem;
+    margin: auto;
+  }
+  #matches h2 {
+    font-size: var(--sans-l);
+    margin: 0;
+  }
+  #matches .rowpick strong {
+    font-size: var(--sans-l);
+  }
+  #matches .rowpick {
+    padding: var(--s3);
+  }
+  #matches .rowpick .summary {
+    color: var(--fg-2);
+    font-weight: 400;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  #matches .top {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: var(--s3);
+  }
+  #matches select {
+    max-width: min(100%, 20rem);
+  }
+  #matches .more {
+    margin-top: var(--s3);
+  }
+  #matches .bad {
+    white-space: pre-wrap;
+  }
+  @media (max-width: 700px) {
+    #lookup {
+      padding: var(--s2) var(--s3);
+    }
+    #lookup .field {
+      flex-basis: 100%;
+    }
+    #lookup .row {
+      gap: var(--s1);
+    }
+    #lookup button {
+      padding-inline: var(--s2);
+    }
+    #lookup .fine {
+      font-size: var(--sans-s);
+    }
+    #pickSite {
+      max-width: min(40%, calc(100% - 13rem));
+      margin-inline-start: auto;
+    }
+    #results {
+      padding: var(--s3);
+    }
+  }
+  @media (max-width: 460px) {
+    header:has(#return:not([hidden])) strong {
+      display: none;
+    }
+    #recent .long {
+      display: none;
+    }
+    #pickSite {
+      max-width: 38%;
+    }
+  }
+  @media (max-height: 520px) {
+    #lookup {
+      max-height: 36dvh;
+      overflow: auto;
+    }
+  }
   @media (pointer: coarse) {
+    #term {
+      min-height: 40px;
+    }
+
     button,
     .treeRow button,
     .note button:not(.index),
@@ -840,15 +951,41 @@
     <path stroke="currentColor" stroke-width="1.5" d="M19 11l4-1m-4 6 4-1" />
   </svg>
   <strong>Confluence<span class="long"> Studio</span></strong
-  ><span id="origin" class="mode"></span> <span class="grow"></span><button id="projects" class="flat"></button
-  ><button id="connect"></button>
+  ><span id="origin" class="mode"></span> <span class="grow"></span> <button id="return" hidden></button
+  ><button id="saved" class="flat">Open saved</button>
+  <button id="projects" class="flat"></button>
 </header>
+<section id="lookup" aria-label="Find a Confluence page">
+  <div class="row wrap">
+    <div class="row field">
+      <input
+        type="search"
+        id="term"
+        placeholder="Search or paste a page URL"
+        aria-label="Search Confluence or paste a page URL"
+        aria-describedby="scope"
+        maxlength="2048"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button id="submit" class="pi-primary">Search</button>
+    </div>
+    <button id="recent" aria-label="Recently updated">
+      <span>Recent<span class="long">ly updated</span></span></button
+    ><button id="mine" title="Pages I created">My pages</button>
+    <button id="pickSite" class="flat"></button>
+  </div>
+  <div id="scope" class="fine">
+    Uses the host’s Atlassian account. Private searches and pages can appear in shared command history.
+  </div>
+</section>
+<section id="results" class="scroll" aria-label="Search results" hidden><div id="matches"></div></section>
 <div id="work">
   <aside id="left" aria-label="Page browser">
     <div id="browser">
       <button id="space" class="flat"></button>
       <div class="row" id="find">
-        <input type="search" id="query" placeholder="Find a page" aria-label="Find a page" />
+        <input type="search" id="query" placeholder="Filter loaded pages" aria-label="Filter loaded pages" />
       </div>
       <div id="tree" class="scroll"></div>
       <div class="ends"><button id="newPage" class="flat"></button><button id="save" class="push flat"></button></div>
@@ -864,7 +1001,7 @@
     </nav>
     <div id="reading" class="scroll" tabindex="-1"></div>
     <div id="writing" hidden class="scroll">
-      <input id="heading" aria-label="Page title" maxlength="250" />
+      <input id="heading" aria-label="Page title" placeholder="Untitled" maxlength="250" />
       <div class="row wrap" id="format"></div>
       <textarea id="source" aria-label="Markdown source" spellcheck="true"></textarea>
       <div class="row wrap fine">
@@ -1203,11 +1340,11 @@ The operations lead will compare the final four weekends with the first four bef
     if (mode === "edit") wordCount();
   };
   function header() {
-    $("origin").textContent = book.sample ? "Sample" : book.space.key;
+    $("origin").textContent = book.sample ? "Sample" : book.space.id ? book.space.key : "Snapshot";
     $("origin").title = book.sample ? "Fictional pages · no connection" : book.site.url;
     $("projects").innerHTML =
       `${icon("project")}<span id="projectLabel" class="clip">${esc(book.name)} &nbsp;/</span><span class="${stageList().length ? "signal" : ""}">${stageList().length ? `${stageList().length} staged` : "Projects"}</span>`;
-    $("connect").innerHTML = book.sample ? "Connect…" : "Spaces…";
+    searchHeader();
     $("save").innerHTML = icon("save") + (dirty.has(book.id) ? "Save…" : revisions.has(book.id) ? "Saved" : "Save…");
     $("save").title = "Save this project to the workspace";
     $("space").innerHTML =
@@ -1241,11 +1378,14 @@ The operations lead will compare the final four weekends with the first four bef
     const members = book.members.map(byId).filter(Boolean);
     let html = "";
     if (query) {
-      const found = book.pages.filter((p) => `${p.title}\n${p.text || ""}`.toLowerCase().includes(query));
+      const titleMatch = (p) => p.title.toLowerCase().includes(query);
+      const found = book.pages
+        .filter((p) => titleMatch(p) || p.text?.toLowerCase().includes(query))
+        .sort((a, b) => Number(titleMatch(b)) - Number(titleMatch(a)));
       html =
         `<div class="group">${found.length} in this session</div>` +
         found.map((p) => row(p)).join("") +
-        (!book.sample ? `<div class="pad">${action("search", "Search Confluence…")}</div>` : "");
+        (!book.sample ? `<div class="pad">${action("search", "Search Confluence")}</div>` : "");
     } else {
       html =
         `<div class="group">${icon("project")}<span class="clip">${esc(book.name)}</span><span class="push small">${members.length}</span></div>` +
@@ -1255,19 +1395,25 @@ The operations lead will compare the final four weekends with the first four bef
         .filter((p) => !p.parentId || !byId(p.parentId))
         .map((p) => subtree(p, 0))
         .join("");
-      if (!book.sample)
+      if (!book.sample && book.space.id && book.caps?.spaces)
         html += `<div class="pad">${action("browse", book.next ? "Load more pages" : "Refresh page list", "flat link")}</div>`;
     }
     $("tree").innerHTML = html;
   }
   $("query").oninput = tree;
   $("query").onkeydown = (e) => {
-    if (e.key === "Enter" && !e.isComposing) $("tree").querySelector("button")?.focus();
+    if (e.key === "Enter" && !e.isComposing && $("query").value.trim()) $("tree").querySelector(".leaf")?.click();
   };
   $("tree").onclick = (e) => {
     const key = e.target.closest("button")?.dataset.action;
     if (!key) return;
-    if (key === "search") return search();
+    if (key === "search") {
+      closeDrawer("browser");
+      $("term").value = $("query").value;
+      $("term").oninput();
+      submit(book.space.id ? book.space.key : undefined);
+      return;
+    }
     if (key === "browse") return browse();
     const [act, i] = key.split("-"),
       p = book.pages[i];
@@ -1282,6 +1428,7 @@ The operations lead will compare the final four weekends with the first four bef
     choose(p);
   };
   function choose(p) {
+    backToPage();
     $("toast").hidden = true;
     $("notes").scrollTop = 0;
     selection = undefined;
@@ -1294,12 +1441,16 @@ The operations lead will compare the final four weekends with the first four bef
     render();
     $("reading").focus({ preventScroll: true });
   }
-  function switchBook(next) {
+  function switchBook(next, target) {
     book = next;
     if (!sessions.includes(next)) sessions.unshift(next);
     $("query").value = "";
     collapsed.clear();
-    choose(book.members.map(byId).find((p) => p?.text !== undefined) || book.pages.find((p) => p.text !== undefined));
+    choose(
+      target ||
+        book.members.map(byId).find((p) => p?.text !== undefined) ||
+        book.pages.find((p) => p.text !== undefined),
+    );
   }
   // All page content is untrusted. No HTML, foreign styles, pictures, embeds or executable links from the source.
   function inline(raw, p) {
@@ -1490,7 +1641,7 @@ The operations lead will compare the final four weekends with the first four bef
         )}</span>${esc(p.author)}<span>·</span>`
       : "";
     const label = book.sample && p.id === "pilot" && p.v === 7 ? "21 Aug" : p.at || "";
-    view.innerHTML = `<article><div class="crumb">${esc(book.space.name)}${parent ? " &nbsp;/&nbsp; " + esc(parent.title) : ""}</div>
+    view.innerHTML = `<article><div class="crumb">${esc(book.space.name)}${!book.space.id && p.spaceKey ? " / " + esc(p.spaceKey) : ""}${parent ? " &nbsp;/&nbsp; " + esc(parent.title) : ""}</div>
     <h1>${esc(p.title || "Untitled")}</h1><div class="row wrap byline">${attribution}${esc(label)} ${label ? "<span>·</span>" : ""}${version(p)} ${changed(p) ? '<span class="attention">Draft</span>' : ""}
     ${!member(p) ? action("add", "+ Add to project", "flat link") : ""}${p.remote ? action("latest", "Check latest…", "flat link") : ""}</div>
     ${mode === "diff" ? `<div class="row wrap"><label for="compare">Compare draft with</label><select id="compare">${[baseOf(p), ...p.history].map((s, i) => `<option value="${i - 1}" ${baseline === i - 1 ? "selected" : ""}>${esc(s.label)}${s.at ? " · " + esc(s.at) : ""}</option>`).join("")}</select></div><hr>${changes(p, p.history[baseline])}` : `<div class="prose">${prose(p.text, p) || '<p class="muted">Empty page. Choose Edit to start writing.</p>'}</div>`}</article>`;
@@ -1503,7 +1654,10 @@ The operations lead will compare the final four weekends with the first four bef
     view.scrollTop = scroll;
   }
   function stageControl() {
-    $("stage").textContent = current?.staged ? "Unstage" : "Stage";
+    $("stage").textContent = current?.staged ? "Unstage" : canStage() ? "Stage" : "Markdown";
+    $("stage").title = canStage()
+      ? "Review changes before staging"
+      : "View or copy Markdown · no publication from this project";
     $("stage").className = current?.staged ? "" : "pi-primary";
   }
   function setMode(next) {
@@ -1764,6 +1918,16 @@ The operations lead will compare the final four weekends with the first four bef
     if (cmd === "result") checkEditor();
   };
   function newPage() {
+    if (!canStage()) {
+      const p = page(uid(), "", "", null, 0, "");
+      book.pages.push(p);
+      include(p);
+      touch();
+      choose(p);
+      setMode("edit");
+      $("heading").focus();
+      return;
+    }
     const parents = book.pages.filter((p) => p.remote || book.sample);
     const d = popup(
       "New page",
@@ -1812,13 +1976,7 @@ The operations lead will compare the final four weekends with the first four bef
       d.close();
       askEditor();
     });
-    d.bind("copy", () => {
-      const box = popup(
-        "Markdown snapshot",
-        `<textarea rows="12" readonly>${esc(p.text)}</textarea><p>Use ⌘C / Ctrl+C to copy the selection.</p>`,
-      );
-      box.querySelector("textarea").select();
-    });
+    d.bind("copy", () => markdown(p));
     d.bind("attach", async () => {
       await applePi.attach({
         name: "confluence-draft.txt",
@@ -1843,6 +2001,18 @@ The operations lead will compare the final four weekends with the first four bef
     });
   }
   $("extras").onclick = pageMenu;
+  function markdown(p) {
+    const d = popup(
+      "Markdown snapshot",
+      `<textarea rows="12" readonly></textarea><p>Use ⌘C / Ctrl+C to copy the selection.</p>${!canStage() ? '<p class="fine">Local edits only. Publishing needs a compatible server and a specific space.</p>' : ""}`,
+    );
+    const box = d.querySelector("textarea");
+    box.value = p.text;
+    box.select();
+  }
+  function canStage() {
+    return book.sample || (book.space.id && book.caps?.create && book.caps.createFormats.includes("markdown"));
+  }
   function stagePage() {
     const p = current;
     if (p.staged) {
@@ -1852,6 +2022,7 @@ The operations lead will compare the final four weekends with the first four bef
       tell("Removed from the publication queue.");
       return;
     }
+    if (!canStage()) return markdown(p);
     if (!changed(p)) return tell("No changes to stage. Edit the page or accept a suggestion first.");
     if (!p.title.trim() || !p.text.trim()) return tell("Add a title and a body before staging.", true);
     const count = active(p).length;
@@ -1878,7 +2049,12 @@ The operations lead will compare the final four weekends with the first four bef
       book.name,
       `<div class="row wrap fine">${book.sample ? "Sample" : esc(book.site.url)} · ${esc(book.space.name)} · ${revisions.has(book.id) && !dirty.has(book.id) ? "Saved to workspace" : "In this tab · save to keep changes"}</div>
     <div class="row wrap">${action("save", "Save project…")}${action("new", "New page")}${action("fork", "New project…")}</div>
-    <h3>Publication queue · ${staged.length}</h3>${!staged.length ? '<p class="muted">Choose Stage on an edited page to review it here.</p>' : staged.map((p, i) => `<div class="row wrap"><span class="grow">${esc(p.title)}</span>${action(`unstage${i}`, "Unstage", "flat")}${action(`publish${i}`, book.sample ? "Simulate publish…" : "Review publication…", "pi-primary")}</div>`).join("")}
+    ${
+      !canStage() && !staged.length
+        ? '<p class="fine">Local edits only. Use Markdown to copy a draft.</p>'
+        : `<h3>Publication queue · ${staged.length}</h3>${!staged.length ? '<p class="muted">Choose Stage on an edited page to review it here.</p>' : staged.map((p, i) => `<div class="row wrap"><span class="grow">${esc(p.title)}</span>${action(`unstage${i}`, "Unstage", "flat")}${action(`publish${i}`, book.sample ? "Simulate publish…" : canStage() ? "Review publication…" : "Markdown", "pi-primary")}</div>`).join("")}
+    `
+    }
     <h3>Project pages · ${members.length}</h3><div>${members.map((p, i) => action(`open${i}`, `<span>${esc(p.title)}</span><span class="fine">${version(p)} · ${p.staged ? "Staged" : changed(p) ? "Draft" : "Source"}${p.receipt ? " · " + esc(p.receipt) : ""}</span>`, "rowpick")).join("") || "No pages yet."}</div>
     <h3>Projects in this tab</h3><div>${sessions.map((s, i) => action(`session${i}`, `<strong>${esc(s.name)}</strong><span class="fine">${s.sample ? "Sample" : esc(s.space.name)} · ${s.members.length} pages${dirty.has(s.id) ? " · Unsaved changes" : ""}</span>`, "rowpick", `aria-current="${s === book}"`)).join("")}</div>
     <div class="row wrap">${action("load", "Open saved project…")}${action("example", "Fresh sample", "flat")}</div>`,
@@ -1951,14 +2127,17 @@ The operations lead will compare the final four weekends with the first four bef
       });
       d.bind(`publish${i}`, () => {
         d.close();
-        publication(p);
+        if (canStage()) publication(p);
+        else markdown(p);
       });
     });
   }
   $("projects").onclick = projects;
   $("space").onclick = () => {
     closeDrawer("browser");
-    book.sample ? projects() : connect();
+    if (book.sample) projects();
+    else if (book.caps?.spaces) spaces(book.site, book.caps);
+    else findPages({ site: book.site.cloudId });
   };
   const state = () => applePi.app.state;
   function save() {
@@ -1971,7 +2150,7 @@ The operations lead will compare the final four weekends with the first four bef
       d.hold(b, "Saving…", async () => {
         const name = d.querySelector("input").value.trim();
         if (!name) throw Error("Enter a project name.");
-        const record = { ...book, name, pages: book.members.map(byId), next: null };
+        const record = { ...book, caps: undefined, name, pages: book.members.map(byId), next: null };
         if (new TextEncoder().encode(JSON.stringify(record)).length > 3800000)
           throw Error("Project too large for a single save. Split it or export individual drafts.");
         const index = await state().read("projects");
@@ -2004,6 +2183,7 @@ The operations lead will compare the final four weekends with the first four bef
     );
   }
   $("save").onclick = save;
+  $("saved").onclick = load;
   async function load() {
     const d = popup("Saved projects", '<p>Reading workspace index…</p><div class="list"></div>');
     try {
@@ -2036,6 +2216,7 @@ The operations lead will compare the final four weekends with the first four bef
             dirty.delete(r.id);
             revisions.set(r.id, revision);
             d.close();
+            delete value.caps; // Capabilities are live, not part of a saved snapshot.
             switchBook(value);
           }),
         ),
@@ -2056,35 +2237,195 @@ The operations lead will compare the final four weekends with the first four bef
     }
     return r;
   }
-  function connect() {
-    const d = popup(
-      "Connect to Confluence",
-      `<p>Use the host’s signed-in <code>atlassian</code> MCP server to list available sites. Requires Node.js 26+, Confluence read access and the bundled helper.</p>
-    <p class="warn">Use a trusted workspace. Site names, search terms, pages and command results can appear in host history accessible to other people and agents. No agent starts and no page is published by connecting.</p>
-    <details><summary>Connection setup</summary><p>Configure the Atlassian MCP endpoint <code>https://mcp.atlassian.com/v2/mcp</code> under the name <code>atlassian</code> in the host. Authorize access there, not in this app. Check the installed helper before trusting the page.</p></details><div id="sites"></div>`,
-      action("list", "List sites", "pi-primary"),
-    );
-    d.bind("list", (b) =>
-      d.hold(b, "Reading sites…", async () => {
-        const caps = await mcp({ op: "capabilities" }),
-          { sites } = await mcp({ op: "sites" });
-        if (!sites.length) throw Error("No accessible Confluence sites. Check your Atlassian permissions.");
-        const target = d.querySelector("#sites");
-        target.innerHTML = sites
-          .map((s, i) =>
-            action(i, `<strong>${esc(s.name || s.cloudId)}</strong><span class="fine">${esc(s.url)}</span>`, "rowpick"),
-          )
-          .join("");
-        sites.forEach((s, i) =>
-          d.bind(i, () => {
-            d.close();
-            spaces(s, caps);
-          }),
-        );
-      }),
+  // Search is a temporary surface, not a new project. Keep both the reader and
+  // the last result list (including scroll position) intact while switching.
+  let lastList, request;
+  const siteLabel = (s) => (URL.canParse(s.url) ? new URL(s.url).host : s.name || s.cloudId);
+  const scopeSite = () => ($("results").hidden ? book.site : request ? request.site : lastList?.site);
+  function searchHeader() {
+    const viewing = !$("results").hidden;
+    $("work").hidden = viewing;
+    $("origin").hidden = $("saved").hidden = $("projects").hidden = viewing;
+    $("return").hidden = !viewing && !lastList;
+    $("return").textContent = viewing ? "← Back to page" : "← Results";
+    const site = scopeSite();
+    $("pickSite").innerHTML = `<span class="clip">${esc(site ? siteLabel(site) : "Sites")}</span>${icon("down")}`;
+    $("pickSite").title = site ? `Choose another site · ${site.url}` : "Choose a site";
+  }
+  function backToPage() {
+    request = null;
+    $("results").hidden = true;
+    searchHeader();
+  }
+  $("return").onclick = () => {
+    if (!$("results").hidden) {
+      backToPage();
+      $("term").focus();
+    } else if (lastList) showList(lastList, true);
+  };
+  const isLink = (text) => /^(?:[a-z][\w+.-]*:\/\/|https?:|www\.)/i.test(text);
+  const term = $("term");
+  term.oninput = () => {
+    $("submit").textContent = isLink(term.value.trim()) ? "Open link" : "Search";
+    term.setCustomValidity("");
+  };
+  term.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") submit();
+    if (e.key === "ArrowDown" && !$("results").hidden) {
+      e.preventDefault();
+      $("matches").querySelector(".rowpick")?.focus();
+    }
+  };
+  function submit(spaceKey) {
+    const query = term.value.trim();
+    if (!isLink(query)) return findPages({ query, spaceKey });
+    // Strip share parameters before the host records the command.
+    if (!URL.canParse(query)) return badLink();
+    const url = new URL(query);
+    if (url.protocol !== "https:" || url.username || url.password) return badLink();
+    const id = url.searchParams.get("pageId");
+    url.hash = url.search = "";
+    if (url.pathname.endsWith("/viewpage.action") && /^\d+$/.test(id)) url.searchParams.set("pageId", id);
+    return findPages({ url: url.href });
+  }
+  function badLink() {
+    term.setCustomValidity("Paste a full HTTPS Confluence page link without credentials.");
+    term.reportValidity();
+  }
+  $("submit").onclick = () => submit();
+  $("recent").onclick = () => findPages({});
+  $("mine").onclick = () => findPages({ mine: true });
+  $("pickSite").onclick = () => findPages({ chooseSite: true });
+  function showSites({ sites, caps }, options) {
+    if (!sites.length) throw Error("No Confluence sites returned. Check the host’s Atlassian account and permissions.");
+    if (!caps.search && !caps.spaces) throw Error("This connection can’t browse sites. Paste a page URL instead.");
+    const hint = !caps.search
+      ? "Browse spaces to find a page"
+      : options.chooseSite
+        ? "Read recently updated pages"
+        : searchTitle(options);
+    $("matches").innerHTML =
+      `<div class="top"><h2>Choose a Confluence site</h2><div class="fine">${esc(hint)}</div></div>${sites.map((site, i) => `<div class="row">${action(`site-${i}`, `<strong>${esc(siteLabel(site))}</strong>`, "rowpick", caps.search ? "" : "disabled")}${caps.spaces ? action(`spaces-${i}`, "Spaces…") : ""}</div>`).join("")}`;
+    sites.forEach((site, i) => {
+      $("matches").querySelector(`[data-action="site-${i}"]`).onclick = () =>
+        findPages({ ...options, site: site.cloudId, chooseSite: false });
+      const b = $("matches").querySelector(`[data-action="spaces-${i}"]`);
+      if (b) b.onclick = () => spaces(site, caps);
+    });
+    if (document.activeElement !== term) $("matches").querySelector("button:enabled")?.focus();
+  }
+  const searchTitle = (options) =>
+    options.mine ? "Pages I created" : options.query ? `Results for “${options.query}”` : "Recently updated";
+  async function findPages(options, more = false) {
+    const scoped = options.site || scopeSite()?.cloudId;
+    const ticket = (request = { site: options.chooseSite || options.url ? null : scopeSite(), term: term.value });
+    if (lastList && !$("results").hidden && $("matches").querySelector("#pageRows"))
+      lastList.top = $("results").scrollTop;
+    $("results").hidden = false;
+    $("toast").hidden = true;
+    searchHeader();
+    const status = options.url ? "Reading page…" : options.chooseSite ? "Reading sites…" : "Finding pages…";
+    if (more && $("more")) {
+      $("more").disabled = true;
+      $("more").textContent = status;
+    } else {
+      $("matches").innerHTML = `<p role="status">${status}</p>`;
+      $("results").scrollTop = 0;
+    }
+    try {
+      const data = await mcp(
+        options.chooseSite ? { op: "sites" } : { op: "find", site: scoped, limit: 25, ...options },
+      );
+      if (request !== ticket) return;
+      if (book.site && data.site?.cloudId === book.site.cloudId) {
+        book.caps = data.caps;
+        stageControl();
+        tree();
+      }
+      if (!data.site) return showSites(data, options);
+      if (data.page) {
+        if (term.value !== ticket.term) return backToPage();
+        if (isLink(term.value.trim())) {
+          term.value = "";
+          term.oninput();
+        }
+        return adopt(snapshotPage(data), data.site, data.caps);
+      }
+      if (!data.caps.search) {
+        backToPage();
+        return spaces(data.site, data.caps);
+      }
+      const prev = more ? lastList : null;
+      const rows = [...(prev?.rows || []), ...data.results];
+      const spaceKeys = new Set(lastList?.site.cloudId === data.site.cloudId ? lastList.spaceKeys : []);
+      if (options.spaceKey) spaceKeys.add(options.spaceKey);
+      for (const row of rows) if (row.spaceKey) spaceKeys.add(row.spaceKey);
+      const list = {
+        site: data.site,
+        caps: data.caps,
+        options: { ...options, site: data.site.cloudId, cursor: undefined },
+        spaceKeys,
+        rows,
+        next: data.next,
+        top: prev?.top || 0,
+      };
+      if (term.value === ticket.term && !options.query && !more) {
+        term.value = "";
+        term.oninput();
+      }
+      showList(list, false, prev?.rows.length);
+    } catch (e) {
+      if (request !== ticket) return;
+      $("matches").innerHTML =
+        `<h2>Couldn’t ${options.url ? "open this page" : "find pages"}</h2><p class="bad" role="alert">${esc(e.info?.message || e.message)}</p>
+        <div class="row wrap">${action("retry", "Try again")}${action("sites", "Choose site…")}${lastList ? action("restore", "Previous results") : ""}</div>
+        <details><summary>Connection setup</summary><p>Authorize the <code>atlassian</code> MCP server on the host. Use Node.js 26+ and the installed Confluence Studio helper. Never enter a token here.</p></details>`;
+      $("matches").querySelector('[data-action="retry"]').onclick = () => findPages(options, more);
+      $("matches").querySelector('[data-action="sites"]').onclick = $("pickSite").onclick;
+      if (lastList) $("matches").querySelector('[data-action="restore"]').onclick = () => showList(lastList, true);
+    }
+  }
+  function resultRow(r, i) {
+    const date = new Date(r.lastModified);
+    const when = r.lastModified && !isNaN(date) ? date.toLocaleDateString() : "";
+    const meta = [r.spaceName || r.spaceKey, when, `#${r.id}`].filter(Boolean).join(" · ");
+    return action(
+      `read-${i}`,
+      `<strong>${esc(r.title)}</strong><span class="fine">${esc(meta)}</span>${r.excerpt ? `<span class="summary">${esc(r.excerpt)}</span>` : ""}`,
+      "rowpick",
     );
   }
-  $("connect").onclick = connect;
+  function showList(list, restored, firstNew) {
+    request = null;
+    lastList = list;
+    $("toast").hidden = true;
+    $("results").hidden = false;
+    searchHeader();
+    const { site, caps, rows, options, spaceKeys, next } = list;
+    $("matches").innerHTML =
+      `<div class="top row wrap"><div class="grow"><h2>${esc(searchTitle(options))}</h2><span class="fine">${esc(siteLabel(site))} · ${rows.length} loaded</span></div>
+      ${spaceKeys.size ? `<select id="area" aria-label="Search within a space from these results"><option value="">All spaces</option>${[...spaceKeys].map((key) => `<option ${key === options.spaceKey ? "selected" : ""}>${esc(key)}</option>`).join("")}</select>` : ""}
+      ${caps.spaces ? action("browseSpaces", "Browse spaces…") : ""}</div>
+      <div id="pageRows">${rows.map(resultRow).join("") || "<p>No matching pages. Try another search or Recently updated.</p>"}</div>
+      ${next ? '<button id="more" class="more">Load more</button>' : ""}`;
+    if ($("area")) $("area").onchange = () => findPages({ ...options, spaceKey: $("area").value });
+    if (caps.spaces) $("matches").querySelector('[data-action="browseSpaces"]').onclick = () => spaces(site, caps);
+    if ($("more")) $("more").onclick = () => findPages({ ...options, cursor: next }, true);
+    $("pageRows").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      list.selected = Number(b.dataset.action.split("-")[1]);
+      list.top = $("results").scrollTop;
+      openLive(rows[list.selected], site, caps);
+    };
+    if (list.selected !== undefined) $("pageRows").children[list.selected]?.setAttribute("aria-current", "true");
+    $("results").scrollTop = list.top;
+    const i = restored ? list.selected : firstNew;
+    const target = $("pageRows").children[i ?? 0];
+    if (document.activeElement !== term || restored) target?.focus({ preventScroll: true });
+    if (firstNew) target?.scrollIntoView({ block: "nearest" });
+  }
   function spaces(site, caps) {
     const d = popup(
       "Choose a space",
@@ -2168,46 +2509,6 @@ The operations lead will compare the final four weekends with the first four bef
       d.report(e);
     }
   }
-  function search() {
-    const query = $("query").value.trim(),
-      d = popup(
-        "Search Confluence",
-        `<p>${esc(book.space.name)} · ${esc(query)}</p><div class="list"></div>`,
-        action("more", "Load results"),
-      );
-    let next,
-      rows = [];
-    d.bind("more", (b) =>
-      d.hold(b, "Searching…", async () => {
-        const data = await mcp({
-          op: "search",
-          site: book.site.cloudId,
-          spaceKey: book.space.key,
-          query,
-          limit: 25,
-          cursor: next,
-        });
-        rows.push(...data.results);
-        next = data.next;
-        b.hidden = !next;
-        d.querySelector(".list").innerHTML =
-          rows
-            .map((r, i) =>
-              action(i, `<strong>${esc(r.title)}</strong><span class="fine">${esc(r.excerpt)}</span>`, "rowpick"),
-            )
-            .join("") || "No matching Confluence pages.";
-        rows.forEach((r, i) =>
-          d.bind(i, () => {
-            const p = byId(r.id);
-            d.close();
-            if (p?.text !== undefined) return choose(p);
-            openLive(p || r);
-          }),
-        );
-      }),
-    );
-    d.querySelector('[data-action="more"]').click();
-  }
   // Prefer the server’s Markdown conversion; ADF-only readers see a text projection.
   function adfText(node) {
     const children = (node.content || []).map(adfText).join("");
@@ -2245,10 +2546,7 @@ The operations lead will compare the final four weekends with the first four bef
         return `[${node.type}]` + children;
     }
   }
-  async function fetchPage(entry) {
-    const { page: meta, body } = await mcp({ op: "read", site: book.site.cloudId, pageId: entry.id });
-    if (meta.id !== entry.id || String(meta.spaceId) !== book.space.id)
-      throw Error("The returned page or space does not match. Nothing imported.");
+  function snapshotPage({ page: meta, body }) {
     const adf = body.format === "adf" ? body.value : undefined;
     const p = page(
       meta.id,
@@ -2263,19 +2561,55 @@ The operations lead will compare the final four weekends with the first four bef
       remote: true,
       adf: !!adf,
       url: meta.url,
+      spaceId: meta.spaceId,
+      spaceKey: meta.spaceKey,
       at: meta.version.createdAt ? new Date(meta.version.createdAt).toLocaleDateString() : "",
     };
   }
-  async function openLive(entry) {
+  async function fetchPage(entry, site = book.site) {
+    const data = await mcp({ op: "read", site: site.cloudId, pageId: entry.id });
+    if (data.page.id !== entry.id) throw Error("The returned page does not match. Nothing imported.");
+    return snapshotPage(data);
+  }
+  // A site-wide search has no publication destination. Never infer one from
+  // the first result, and never replace an existing draft on a repeat read.
+  function projectFor(site, spaceId) {
+    if (book.site?.cloudId === site.cloudId && (!book.space.id || book.space.id === spaceId)) return book;
+    return sessions.find((s) => s.site?.cloudId === site.cloudId && !s.space.id);
+  }
+  function adopt(p, site, caps) {
+    const project = projectFor(site, p.spaceId) || {
+      id: uid(),
+      sample: false,
+      name: `${siteLabel(site).split(".")[0]} edits`,
+      site,
+      space: { id: null, key: siteLabel(site).slice(0, 2).toUpperCase(), name: siteLabel(site) },
+      pages: [],
+      members: [],
+    };
+    project.caps = caps;
+    const i = project.pages.findIndex((row) => row.id === p.id);
+    if (i < 0) project.pages.push(p);
+    else if (project.pages[i].text === undefined) project.pages[i] = p;
+    else return openCopy(project, project.pages[i]);
+    switchBook(project, p);
+  }
+  function openCopy(project, p) {
+    switchBook(project, p);
+    tell("Opened the copy in this tab. Use Check latest to compare with Confluence.");
+  }
+  async function openLive(entry, site = book.site, caps = book.caps) {
+    const project = $("results").hidden ? book : projectFor(site, entry.spaceId);
+    const loaded = project?.pages.find((p) => p.id === entry.id && p.text !== undefined);
+    if (loaded) return openCopy(project, loaded);
     const d = popup("Read page", `<p>Opening ${esc(entry.title)}…</p>`);
     try {
-      const p = await fetchPage(entry);
+      const p = await fetchPage(entry, site);
       if (!d.open) return;
-      const i = book.pages.findIndex((r) => r.id === p.id);
-      if (i >= 0) book.pages[i] = p;
-      else book.pages.push(p);
+      if ($("results").hidden && book.space.id && book.space.id !== p.spaceId)
+        throw Error("The returned space does not match. Nothing imported.");
       d.close();
-      choose(p);
+      adopt(p, site, caps);
     } catch (e) {
       d.report(e);
     }
@@ -2289,6 +2623,7 @@ The operations lead will compare the final four weekends with the first four bef
       );
     try {
       const fresh = await fetchPage(p);
+      if (book.space.id && fresh.spaceId !== book.space.id) throw Error("Page space changed. Nothing imported.");
       if (!d.open) return;
       const same = p.v === fresh.v && p.base === fresh.base && p.baseTitle === fresh.title;
       d.querySelector("p").textContent = same
@@ -2334,7 +2669,7 @@ The operations lead will compare the final four weekends with the first four bef
       copy = p.remote;
     const title = copy ? `${p.title} — review copy` : p.title;
     const destination = `Create a new page · ${p.parentId ? "parent " + (byId(p.parentId)?.title || "") + " #" + p.parentId : "no parent specified"}`;
-    const allowed = sample || (book.caps.create && book.caps.createFormats.includes("markdown"));
+    const allowed = canStage();
     const d = popup(
       sample ? "Simulate publication" : "Create a Confluence page?",
       `
@@ -2483,9 +2818,9 @@ The operations lead will compare the final four weekends with the first four bef
       `<label>Editorial task<select id="lens">${Object.keys(lenses)
         .map((k) => `<option>${k}</option>`)
         .join("")}</select></label>
-    <label>Select the exact passage to revise<textarea id="passage" rows="5" readonly>${esc(p.text)}</textarea></label><p class="fine" id="targetCount"></p>
+    <label>Select the exact passage to revise<textarea id="passage" rows="5" readonly>${esc(p.text)}</textarea></label><div class="row wrap"><span class="fine grow" id="targetCount"></span>${p.text.length && p.text.length <= 3000 ? action("whole", "Select full draft", "flat link") : ""}</div>
     <label>Evidence · published snapshot<select id="refPage">${sources.map((s, i) => `<option value="${i}">${esc(s.baseTitle)} · ${version(s)}</option>`).join("")}</select></label>
-    <label>Source excerpt<textarea readonly rows="5" id="evidence"></textarea></label><p class="fine">Select a smaller excerpt to limit what is shared. Only the selection goes to the editor.</p>
+    <label>Source excerpt<textarea readonly rows="5" id="evidence"></textarea></label><p class="fine" id="evidenceCount"></p>
     <label>Additional instruction (optional)<input id="intent" maxlength="600" placeholder="Keep the wording suitable for passengers"></label>`,
       action("preview", "Review request", "pi-primary"),
     );
@@ -2494,13 +2829,20 @@ The operations lead will compare the final four weekends with the first four bef
     field.value = p.text;
     field.focus();
     if (sel) field.setSelectionRange(sel.at, sel.at + sel.from.length);
+    d.bind("whole", () => field.select());
     field.onselect = () => {
       $("targetCount").textContent = `${field.selectionEnd - field.selectionStart} characters selected · up to 3,000`;
     };
     field.onselect();
+    evidence.onselect = () => {
+      $("evidenceCount").textContent =
+        `${evidence.selectionEnd - evidence.selectionStart} of ${evidence.value.length} characters selected · limit 12,000. Only this selection goes to the editor.`;
+    };
     $("refPage").onchange = () => {
       evidence.value = sources[$("refPage").value].base;
-      evidence.select();
+      evidence.setSelectionRange(0, Math.min(evidence.value.length, 12000));
+      evidence.scrollTop = 0;
+      evidence.onselect();
       field.focus();
     };
     $("refPage").onchange();
@@ -2514,7 +2856,7 @@ The operations lead will compare the final four weekends with the first four bef
       if (!quote.trim() || quote.length > 12000 || !src.base.includes(quote))
         throw Error("Select a source excerpt of 1–12,000 characters.");
       const packet = {
-        space: book.sample ? "Fictional sample" : book.space.key,
+        space: book.sample ? "Fictional sample" : p.spaceKey || (book.space.id ? book.space.key : "Site-wide project"),
         lens: $("lens").value,
         instruction: $("intent").value,
         target: { page: p.title, id: p.id, base: version(p), offset: at, from },
@@ -2649,14 +2991,17 @@ The operations lead will compare the final four weekends with the first four bef
   }
   document.addEventListener("keydown", (e) => {
     if (document.querySelector("dialog[open]") || e.isComposing) return;
+    if (e.key === "Escape" && !$("results").hidden && !e.target.matches("input[type=search]:not(:placeholder-shown)")) {
+      backToPage();
+      $("term").focus();
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      save();
+      if ($("results").hidden) save();
     }
     if (e.key === "/" && !e.target.closest("input,textarea,select")) {
       e.preventDefault();
-      if ($("browserOpen").offsetWidth) $("browserOpen").click();
-      $("query").focus();
+      $("term").select();
     }
   });
   render();

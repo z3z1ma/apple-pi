@@ -1,23 +1,30 @@
 # Kubernetes Explorer
 
-Follow a rollout from a controller to its pods, check what changed and prepare a diagnosis without changing the cluster. The page opens on a **synthetic sample**. It never auto-connects, polls, starts an agent or sends a message.
+Find a stalled rollout, see what changed and read the failing container’s logs without changing the cluster. The page opens on a **synthetic sample**. It never auto-connects, polls, starts an agent or sends a message.
 
 ![Sample checkout deployment with one failing pod in revision 43](preview.webp)
 
-## Try the sample
+## Read a cluster
 
-1. Open **checkout-api → Rollout**. Compare revisions 42 and 43: the image changed, and the memory limit fell from 512 MiB to 256 MiB.
-2. Return to **Topology**, choose the red pod and check its last exit and events. In **Logs**, choose **Previous → Show sample logs**. Search for `memory`, check a line and choose **Diagnose 1 line**. Review the evidence and close the dialog to keep everything in the page.
-3. **Back** or **Escape** returns through linked resources. Use `/` to focus the list, ↑/↓ and Enter to open a row. Search names, kinds, labels (`app=checkout-api`), nodes, health or event text. The warning button limits the list to resources needing attention. In a narrow pane, use the category above the title to reopen the list.
-4. Choose the context name to explore `west-prod / observability` or `east-staging / storefront`. These are offline examples too.
+1. Choose **List contexts**. This reads local kubeconfig context names and their namespace defaults on the host. No cluster request yet.
+2. Check the context and choose **Read _namespace_**. The current context appears first. Each context offers its configured namespace, or `default` if unset. Only the named scope is read. For a different namespace, choose **List namespaces** under that context, then choose a result. This optional list requires cluster-wide permission. **Enter name** also works without that permission.
 
-## Connect once
+**Refresh** re-reads the same scope. **Switch** or the scope name reopens the picker. It offers the six most recent successful scopes in this page alongside the defaults. A reload starts in the sample, with no saved history; **List contexts** checks kubeconfig afresh. Closing a read dialog discards its result but may not stop the command.
+
+## Follow a failure
+
+Try this in the sample or in a snapshot. The explorer puts failures ahead of warnings and surfaces problems in owned pods even when the controller still reports ready. The first choice is a starting point, not a diagnosis. Use the warning count to narrow the list.
+
+- **Topology** shows the first changed fields between two retained Deployment revisions and highlights a pod needing attention. In the sample, checkout-api went from image tag `2.8.2` to `2.8.3`, memory limit `512Mi` to `256Mi`; the crashing container’s last exit was `OOMKilled` (137). Open **Revision 42 → 43** for the full comparison, or the pod name for its conditions and events.
+- **Read previous logs** goes straight to the last 200 lines of the indicated container’s previous instance. The shortcut uses the previous instance for a waiting container with a restart or recorded termination, and offers current logs for running or terminated containers. To choose differently, open a pod’s **Logs** tab. **Warnings & errors** filters by common keywords, not parsed severity. Check a line and choose **Diagnose 1 line** to review a draft; close to keep it in the page.
+- **Back** or **Escape** returns through linked resources. Use `/` to search, ↑/↓ and Enter to open a row. Workload search includes pods. Search names, labels (`app=checkout-api`), nodes, termination reasons such as `OOMKilled`, health or event text. In a narrow pane, use the category above the title to reopen the list.
+- In the sample, choose the context name for other offline examples. From a snapshot, use **Switch → Offline samples**.
+
+## Host requirements
 
 Install through the App library. To install manually, put `Kubernetes Explorer.html` in `shared/apps/` and `read.mjs` in `shared/kubernetes-explorer/`. Review both files before trusting the page. Trusting the page does not pin the helper. The host needs Node.js (tested with 26) and `kubectl` on PATH, with a trusted, already authenticated kubeconfig. No setup script, worker, extra packages or pasted tokens.
 
-**Connect → List kubeconfig contexts** reads local context names. Choose a context explicitly. Type one namespace or choose **List namespaces**, then **Read snapshot**. Use **Switch** to change scope; the refresh icon re-reads the displayed scope. Closing a read dialog discards the result, but may not stop a command already running. A reload starts over in the sample.
-
-- Runs `node kubernetes-explorer/read.mjs` as the app owner via `applePi.run`. The helper uses fixed `kubectl` arguments, not a shell. Every cluster command specifies the selected context and, except for namespace discovery, the namespace. No `use-context`, apply, delete, exec, port forwarding or cluster writes. **Trust the binaries, auth plugins, configuration and workspace:** kubectl may execute plugins or update local caches. Stdin is closed. Sign in outside the app if necessary. Verify the context still points at the intended cluster; names are rechecked but the kubeconfig is not pinned.
+- Runs `node kubernetes-explorer/read.mjs` as the app owner via `applePi.run`. The helper uses fixed `kubectl` arguments, not a shell. `kubectl config view` projects just context names, the current context and namespace defaults. Every cluster command specifies the selected context and, except for namespace discovery, the namespace. No `use-context`, apply, delete, exec, port forwarding or cluster writes. **Trust the binaries, auth plugins, configuration and workspace:** kubectl may execute plugins or update local caches. Stdin is closed. Sign in outside the app if necessary. Verify the context still points at the intended cluster; names are rechecked but the kubeconfig is not pinned.
 - Supports context names starting with an ASCII letter, digit or underscore followed by printable non-space ASCII (up to 253 characters total). Uses the host's configured kubeconfig, not the browser's.
 - Permit API discovery and namespaced `list` for the resources you want: `deployments`, `replicasets`, `statefulsets`, `daemonsets` in `apps/v1`; `jobs`, `cronjobs` in `batch/v1`; `pods`, `services`, `events` in core `v1`. Listing `namespaces` needs optional cluster-wide `list`. Logs require `get` for `pods` and `pods/log`. Use a read-only identity. No Secrets or ConfigMaps are queried.
 

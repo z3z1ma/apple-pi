@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const fields = [
   "summary",
+  "description",
   "status",
   "issuetype",
   "priority",
@@ -64,12 +65,27 @@ function payloads(texts) {
   if (objects.length && objects.every((item) => item?.url)) return [objects];
   return objects;
 }
+function siteOrigin(value) {
+  const url = URL.parse(value);
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    !/^[a-z0-9-]+\.atlassian\.net$/i.test(url.hostname)
+  )
+    return null;
+  return url.origin;
+}
 function site(row) {
-  const url = URL.parse(row?.url);
-  if (!url || url.protocol !== "https:" || !/^[a-z0-9-]+\.atlassian\.net$/i.test(url.hostname)) return null;
-  const id = row.id ?? row.cloudId;
+  // Resource access is not an authorization boolean. The search itself tests read permissions.
+  if (Array.isArray(row?.products) && row.products.length && !row.products.some((p) => p?.id === "jira")) return null;
+  const origin = siteOrigin(row?.url);
+  if (!origin) return null;
+  const id = row.cloudId ?? row.id;
   if (typeof id !== "string" || !/^[\w-]{1,128}$/.test(id)) return null;
-  return { id, origin: url.origin };
+  return { id, origin };
 }
 function sites(server) {
   const result = decode(
@@ -81,7 +97,7 @@ function sites(server) {
     const value = site(row);
     if (value) unique.set(value.id, value);
   }
-  if (!unique.size) throw Error("No supported *.atlassian.net sites. Check your Jira Cloud access.");
+  if (!unique.size) throw Error("No supported Jira sites on *.atlassian.net. Check your Jira Cloud access.");
   return { sites: [...unique.values()] };
 }
 function embedded(a) {
@@ -110,7 +126,7 @@ function text(value) {
   return typeof value === "string" ? value : "";
 }
 function name(value) {
-  return text(value?.name);
+  return text(value?.name) || text(value);
 }
 function named(values) {
   return (values ?? []).map(name).filter(Boolean);
@@ -140,7 +156,6 @@ function details(fields) {
     ?.slice(-30)
     .map((c) => ({ author: text(c.author?.displayName), at: text(c.created), body: excerpt(c.body, 5000) }));
   return {
-    description: "description" in fields ? excerpt(fields.description, 40000) : null,
     environment: excerpt(fields.environment, 3000),
     comments: comments ?? null,
     total: fields.comment?.total ?? null,
@@ -148,7 +163,7 @@ function details(fields) {
 }
 function user(fields) {
   if (fields.assignee === null) return "Unassigned";
-  return text(fields.assignee?.displayName) || "Unknown";
+  return text(fields.assignee?.displayName) || text(fields.assignee) || "Unknown";
 }
 function issue(row) {
   const f = row.fields;
@@ -157,13 +172,14 @@ function issue(row) {
   return {
     key,
     title: f.summary,
+    description: "description" in f ? excerpt(f.description, 40000) : null,
     project: name(f.project),
     type: name(f.issuetype),
     status: name(f.status),
     category: text(f.status?.statusCategory?.key),
     priority: name(f.priority),
     owner: user(f),
-    reporter: text(f.reporter?.displayName),
+    reporter: text(f.reporter?.displayName) || text(f.reporter),
     labels: f.labels?.map(text) ?? null,
     components: named(f.components),
     versions: named(f.fixVersions),
@@ -178,7 +194,8 @@ function search(server, cloudId, input) {
   const jql = requireText(input.jql, /^[\s\S]{1,8192}$/, "JQL (1–8192 characters)");
   const maxResults = input.size;
   if (![10, 25, 50].includes(maxResults)) throw Error("Invalid page size.");
-  const params = { cloudId, jql, fields, maxResults };
+  // Explicit fields alone do not override compact mode’s output filter (notably links).
+  const params = { cloudId, jql, fields, maxResults, view: "full" };
   if (input.token) params.nextPageToken = requireText(input.token, /^[\s\S]{1,16384}$/, "page token");
   const data = decode(cli(server, "searchJiraIssuesUsingJql", params), (x) => Array.isArray(x?.issues));
   const token = text(data.nextPageToken);
@@ -195,7 +212,8 @@ function get(server, cloudId, input) {
   const reply = cli(server, "getJiraIssue", {
     cloudId,
     issueIdOrKey,
-    fields: [...fields, "description", "environment", "comment"],
+    view: "full",
+    fields: [...fields, "environment", "comment"],
   });
   const data = decode(reply, (x) => x?.fields && x.key);
   if (data.key !== issueIdOrKey) throw Error("Jira returned a different issue key. Refresh your search.");

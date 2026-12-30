@@ -189,6 +189,16 @@
     padding: 10px var(--s4);
     border-bottom: 1px solid var(--line);
   }
+  .scope-row {
+    padding: var(--s3) 0;
+    border-top: 1px solid var(--line);
+  }
+  .scope-row .row {
+    column-gap: var(--s3);
+  }
+  .pi-modal-footer [role="status"] {
+    flex: 1;
+  }
   #scope {
     justify-content: start;
     text-align: left;
@@ -197,6 +207,11 @@
     max-width: 65%;
     font-weight: 600;
     font-size: var(--sans-l);
+  }
+  #scope .context {
+    /* ARN and managed-cluster names tend to differ at the end. Keep the suffix visible. */
+    direction: rtl;
+    text-align: left;
   }
   #scope .ns {
     font-weight: 450;
@@ -538,6 +553,22 @@
   .metric strong {
     font: 500 19px var(--f-mono);
   }
+  .signal {
+    margin-bottom: var(--s3);
+    line-height: 1.5;
+  }
+  .signal code {
+    font-size: var(--mono-s);
+  }
+  .signal .grow {
+    flex-basis: 210px;
+  }
+  .signal .link {
+    min-height: 22px;
+  }
+  .delta {
+    column-gap: var(--s4);
+  }
   .compare {
     display: grid;
     grid-template-columns: minmax(74px, 1fr) 1.5fr 1.5fr;
@@ -624,13 +655,13 @@
       display: none;
     }
     .canvas.three {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+      grid-template-columns: minmax(100px, 1fr) minmax(0, 1.7fr);
       column-gap: 18px;
     }
     .service .end {
       margin-left: 0;
     }
-    .path .ancestors {
+    .path .ancestors :not(:first-child) {
       display: none;
     }
   }
@@ -755,6 +786,11 @@
     }
   }
   @media (max-width: 420px) {
+    #scope .context {
+      /* ARN and managed-cluster names tend to differ at the end. Keep the suffix visible. */
+      direction: rtl;
+      text-align: left;
+    }
     #scope .ns {
       flex-basis: 100%;
     }
@@ -784,8 +820,9 @@
     .log label {
       padding-block: 10px;
     }
+    .signal .link,
     .event button {
-      min-height: 32px;
+      min-height: 36px;
     }
   }
   @media (forced-colors: active) {
@@ -1119,18 +1156,15 @@
     parents = new Map();
     for (const [key, list] of byOwner) if (objects.has(key)) for (const o of list) parents.set(o, objects.get(key));
     eventIndex = Map.groupBy(entries("Event"), (o) => o.involvedObject?.uid);
-    groups = {
-      Workloads: workKinds.flatMap((k) => entries(k).sort(order)),
-      Pods: entries("Pod").sort(order),
-      Services: entries("Service").sort(order),
-      Events: entries("Event").sort(byTime),
-    };
+    groups = indexGroups();
     if (!refresh) {
       category = Object.keys(groups).find((k) => groups[k].length) || "Workloads";
+      if (groups.Workloads.length && groups.Pods.length && urgency(groups.Pods[0]) > urgency(groups.Workloads[0]))
+        category = "Pods";
       clearFilter();
     }
     const available = filtered();
-    current = objects.get(last) || (!last ? available.find(problem) || available[0] : null);
+    current = objects.get(last) || (!last ? available.find(needsAttention) || available[0] : null);
     tab = current && last && tabsFor(current).includes(oldTab) ? oldTab : tabsFor(current)[0];
     drawBar();
     drawList();
@@ -1175,17 +1209,28 @@
   const restarts = (o) => statuses(o).reduce((n, c) => n + (c.restartCount || 0), 0);
   const display = (n) => n ?? "—";
   const ratio = (o) => counts(o).slice(0, 2).map(display).join("/");
+  function containerRank(c) {
+    const waiting = c.state?.waiting;
+    if (waiting && /BackOff|Error|Invalid|ErrImage/.test(waiting.reason)) return 4;
+    if (c.state?.terminated?.exitCode) return 3;
+    if (waiting) return 2;
+    if (c.state?.running && !c.ready) return 1;
+    return 0;
+  }
+  function affectedContainer(p) {
+    return statuses(p)
+      .filter((c) => containerRank(c))
+      .sort((a, b) => containerRank(b) - containerRank(a))[0];
+  }
   function podHealth(o) {
     const status = o.status || {},
       phase = status.phase;
     if (phase === "Succeeded") return ["ok", "Succeeded"];
     if (phase === "Failed") return ["bad", status.reason || "Failed"];
     if (o.metadata.deletionTimestamp) return ["warn", "Terminating"];
-    const waiting = statuses(o).find((c) => c.state?.waiting)?.state.waiting;
-    if (waiting) {
-      const reason = waiting.reason || "Waiting";
-      return [/BackOff|Error|Invalid|ErrImage/.test(reason) ? "bad" : "warn", reason];
-    }
+    const c = affectedContainer(o);
+    if (c?.state?.waiting) return [containerRank(c) === 4 ? "bad" : "warn", c.state.waiting.reason || "Waiting"];
+    if (c?.state?.terminated) return ["bad", c.state.terminated.reason || `Exit ${c.state.terminated.exitCode}`];
     if (phase === "Pending") return ["warn", "Pending"];
     const ready = status.conditions?.find((c) => c.type === "Ready")?.status;
     if (ready === "True") return ["ok", phase || "Ready"];
@@ -1246,17 +1291,24 @@
   function drawBar() {
     put(
       $("#bar"),
-      html`${wheel()}<button class="plain" id="scope" data-do="scope" title="Change context or namespace">
-          <span class="cut">${snap.context}</span><span class="quiet divider">/</span
-          ><span class="cut ns">${snap.namespace}</span>${icon("down", 14)}</button
+      html`${wheel()}<button
+          class="plain"
+          id="scope"
+          data-do="scope"
+          title="${snap.sample ? "Offline samples" : `${snap.context} / ${snap.namespace} · List local kubeconfig contexts`}"
+        >
+          <span class="cut context"><bdi dir="ltr">${snap.context}</bdi></span
+          ><span class="quiet divider">/</span><span class="cut ns">${snap.namespace}</span>${icon("down", 14)}</button
         ><span class="chip ${snap.sample ? "blue" : "sub"}">${snap.sample ? "Sample" : "Read-only"}</span
         ><span id="clock" title="Snapshot · ${snap.capturedAt}"
           >${iso(snap.capturedAt).replace("T", " · ").replace("Z", " UTC")}</span
         >${snap.sample ? "" : action("refresh", icon("refresh"), "", "plain", html`aria-label="Refresh snapshot" title="Refresh snapshot"`)}<button
           id="source"
+          class="${snap.sample ? "pi-primary" : ""}"
           data-do="source"
+          title="List contexts and namespace defaults from the host kubeconfig · no cluster access"
         >
-          ${snap.sample ? "Connect" : "Switch"}
+          ${snap.sample ? "List contexts" : "Switch"}
         </button>`,
     );
     put(
@@ -1289,11 +1341,17 @@
     $("#query").value = "";
     $("#attention").setAttribute("aria-pressed", "false");
   }
+  function resourcesForSearch() {
+    return category === "Workloads" && $("#query").value.trim()
+      ? [...groups.Workloads, ...groups.Pods]
+      : groups[category];
+  }
   function filtered() {
     const q = $("#query").value.toLowerCase().trim(),
       only = $("#attention").getAttribute("aria-pressed") === "true";
-    return groups[category].filter((o) => {
-      if (only && !problem(o)) return false;
+    const candidates = resourcesForSearch();
+    return candidates.filter((o) => {
+      if (only && !needsAttention(o)) return false;
       return (
         !q ||
         [
@@ -1304,6 +1362,7 @@
           o.involvedObject?.name,
           o.spec?.nodeName,
           health(o)[1],
+          ...statuses(o).flatMap((c) => [c.name, c.state?.terminated?.reason, c.lastState?.terminated?.reason]),
           ...Object.entries(o.metadata.labels || {}).map(([k, v]) => `${k}=${v}`),
         ]
           .join(" ")
@@ -1313,8 +1372,9 @@
     });
   }
   function listItem(o) {
-    const extra = html`aria-current="${current === o}" title="${name(o)} · ${health(o)[1]}"`;
-    const [cls, label] = health(o);
+    const pod = affected.get(o);
+    const [cls, label] = pod && severity(pod) > severity(o) ? [health(pod)[0], `Pod · ${health(pod)[1]}`] : health(o);
+    const extra = html`aria-current="${current === o}" title="${name(o)} · ${label}"`;
     if (category === "Events")
       return action(
         "select",
@@ -1327,12 +1387,12 @@
         "item",
         extra,
       );
-    const count = category === "Workloads" && o.kind !== "CronJob" && o.kind !== "Job";
+    const count = ["Deployment", "ReplicaSet", "StatefulSet", "DaemonSet"].includes(o.kind);
     return action(
       "select",
       html`<span class="${cls}"><i class="dot" aria-hidden="true"></i></span
         ><span class="name"
-          >${name(o)}${count && health(o)[0] === "ok" ? "" : html`<span class="quiet ${cls}" style="display:block">${label}</span>`}</span
+          >${name(o)}${count && cls === "ok" ? "" : html`<span class="quiet ${cls}" style="display:block">${label}</span>`}</span
         >${count ? html`${bars(o)}<span class="mono" aria-label="Ready ${ratio(o)}">${ratio(o)}</span>` : ""}`,
       uid(o),
       "item",
@@ -1344,8 +1404,12 @@
       out = [];
     let group = "";
     const button = $("#attention");
+    $("#query").placeholder = category === "Workloads" ? "Find workloads or pods" : `Find ${category.toLowerCase()}`;
     button.hidden = category === "Services";
-    put(button, html`${icon("Event", 14, "warn")} ${reported(category, groups[category].filter(problem).length)}`);
+    put(
+      button,
+      html`${icon("Event", 14, "warn")} ${reported(category, resourcesForSearch().filter(needsAttention).length)}`,
+    );
     button.title = "Only warnings and resources needing attention";
     button.setAttribute("aria-label", button.title);
     const totals = Map.groupBy(results, (o) => o.kind);
@@ -1418,7 +1482,7 @@
             </div>
             <div class="summary">${summary(o)}</div>
           </div>
-          ${action("diagnose", html`${icon("ask")} Diagnose`, "", "pi-primary")}
+          ${action("diagnose", html`${icon("ask")} Diagnose`, "", "")}
         </div>
         <nav id="tabs" aria-label="Inspector">
           ${tabs.map((k) => action("tab", html`${k}${k === "Events" ? html`<small>${reported("Events", events(o).length)}</small>` : ""}`, k, "", html`aria-current="${tab === k}"`))}
@@ -1489,7 +1553,30 @@
       </div>`;
     });
   }
-  const priority = (a, b) => Number(problem(b)) - Number(problem(a)) || newest(a, b) || order(a, b);
+  // Prefer the owner of a broken rollout even during a surge, when the old replicas still satisfy readiness.
+  // Keep controller status and pod health separate. Completed run history isn't a CronJob's current health.
+  let affected;
+  const severity = (o) => ({ bad: 2, warn: 1 })[health(o)[0]] || 0;
+  const urgency = (o) => Math.max(severity(o), affected.has(o) ? severity(affected.get(o)) : 0);
+  const needsAttention = (o) => urgency(o) > 0;
+  const priority = (a, b) => urgency(b) - urgency(a) || newest(a, b) || order(a, b);
+  function indexGroups() {
+    affected = new Map();
+    const pods = entries("Pod").sort((a, b) => severity(b) - severity(a) || order(a, b));
+    for (const p of pods.filter(problem).sort(priority)) {
+      for (const owner of ownerPath(p)) if (owner.kind !== "CronJob" && !affected.has(owner)) affected.set(owner, p);
+    }
+    const work = workKinds
+      .map((k) => entries(k).sort((a, b) => urgency(b) - urgency(a) || severity(b) - severity(a) || order(a, b)))
+      .filter((xs) => xs.length);
+    work.sort((a, b) => urgency(b[0]) - urgency(a[0]));
+    return {
+      Workloads: work.flat(),
+      Pods: pods,
+      Services: entries("Service").sort(order),
+      Events: entries("Event").sort(byTime),
+    };
+  }
   function podLabel(p) {
     const n = name(p),
       owner = parents.get(p);
@@ -1528,7 +1615,10 @@
           : "No controlled resources returned for this UID.",
       );
     const branches = tier
-      ? first.toSorted((a, b) => Number(children(b).length > 0) - Number(children(a).length > 0) || newest(a, b))
+      ? first.toSorted(
+          (a, b) =>
+            urgency(b) - urgency(a) || Number(children(b).length > 0) - Number(children(a).length > 0) || newest(a, b),
+        )
       : [o];
     const leaves = tier ? branches.flatMap(children) : first;
     const nodes = [];
@@ -1609,17 +1699,21 @@
               ><span class="quiet end">selects ${pods.filter((p) => matches(s, p)).length}/${pods.length} pods</span>
             </div>`,
         );
-    return html`${graph(o)}${linked}${heading("Recent events", list.length > 2 ? action("tab", `All ${list.length} events`, "Events", "link") : "")}${eventList(list.slice(0, 2))}`;
+    return html`${changes(o)}${failureRow(affected.get(o))}${graph(o)}${linked}${heading("Recent events", list.length > 2 ? action("tab", `All ${list.length} events`, "Events", "link") : "")}${eventList(list.slice(0, 2))}`;
   }
   const templateContainers = (o) => o?.spec?.template?.spec?.containers || [];
-  function compare(a, b) {
+  function retainedSets(o) {
+    return children(o)
+      .filter((r) => r.kind === "ReplicaSet")
+      .toSorted((a, b) => Number(revision(b) || 0) - Number(revision(a) || 0) || newest(a, b));
+  }
+  function fields(a, b) {
     const one = templateContainers(a),
-      two = templateContainers(b);
-    const rows = [];
+      two = templateContainers(b),
+      rows = [];
     for (const n of new Set([...one, ...two].map((c) => c.name))) {
       const old = one.find((c) => c.name === n),
         recent = two.find((c) => c.name === n);
-      rows.push(html`<div class="sub block">Container · ${n}</div>`);
       for (const [label, val] of [
         ["Image", (c) => c?.image],
         ["CPU request", (c) => c?.resources?.requests?.cpu],
@@ -1629,39 +1723,65 @@
       ]) {
         const l = val(old),
           r = val(recent);
-        if (!l && !r) continue;
-        rows.push(
-          html`<div class="compare line">
-            <span class="quiet">${label}</span><code>${display(l)}</code
-            ><code class="${l === r ? "" : "change"}">${display(r)}</code>
-          </div>`,
-        );
+        if (l != null || r != null) rows.push({ n, label, l, r });
       }
     }
     return rows;
   }
+  function compare(a, b) {
+    return [...Map.groupBy(fields(a, b), (f) => f.n)].map(
+      ([n, rows]) =>
+        html`<div class="sub block">Container · ${n}</div>
+          ${rows.map(
+            ({ label, l, r }) =>
+              html`<div class="compare line">
+                <span class="quiet">${label}</span><code>${display(l)}</code
+                ><code class="${l === r ? "" : "change"}">${display(r)}</code>
+              </div>`,
+          )} `,
+    );
+  }
+  function delta({ label, l, r }) {
+    // Shorten tags only when the image repository is identical. Keep different repositories and digests explicit.
+    const prefix = label === "Image" && l?.match(/^([^@]+:)[^/:@]+$/)?.[1];
+    if (prefix && r?.startsWith(prefix) && !/[:/@]/.test(r.slice(prefix.length))) {
+      label = "Image tag";
+      l = l.slice(prefix.length);
+      r = r.slice(prefix.length);
+    }
+    return html`<span class="row compact"
+      ><span class="sub">${label}</span><code>${display(l)} → ${display(r)}</code></span
+    >`;
+  }
+  function changes(o) {
+    if (o.kind !== "Deployment") return "";
+    const [latest, previous] = retainedSets(o);
+    if (!previous) return "";
+    const changed = fields(previous, latest).filter((f) => f.l !== f.r);
+    if (!changed.length) return "";
+    const from = revision(previous),
+      to = revision(latest);
+    const pod = affected.get(o),
+      target = pod && affectedContainer(pod)?.name;
+    const first = changed.find((f) => f.n === target)?.n || changed[0].n,
+      summary = changed.filter((f) => f.n === first).slice(0, 2);
+    return html`<div class="row signal delta">
+      ${action("tab", from && to ? `Revision ${from} → ${to}` : "Compare templates", "Rollout", "link")}
+      ${first !== name(o) ? html`<strong>${first}</strong>` : ""}
+      ${summary.map(delta)}${summary.length < changed.length ? action("tab", `+${changed.length - summary.length} more`, "Rollout", "link") : ""}
+    </div>`;
+  }
   function rollout(o) {
     const [ready, want, updated, available] = counts(o),
-      sets = children(o)
-        .filter((r) => r.kind === "ReplicaSet")
-        .toSorted((a, b) => Number(revision(b) || 0) - Number(revision(a) || 0) || newest(a, b));
+      sets = retainedSets(o);
     const strategy = o.spec?.strategy || o.spec?.updateStrategy || {},
       step = strategy.rollingUpdate || {};
     const latest = sets[0],
       previous = sets[1];
-    return html`<div class="row">
+    return html`${failureRow(affected.get(o))}
+      <div class="row">
         ${Object.entries({ Desired: want, Ready: ready, Updated: updated, Available: available }).map(([k, n]) => html`<div class="metric"><span class="quiet">${k}</span><strong>${display(n)}</strong></div>`)}
       </div>
-      <div class="block">
-        ${facts([
-          ["Strategy", strategy.type],
-          ["Max surge", step.maxSurge],
-          ["Max unavailable", step.maxUnavailable],
-          ["Current revision", o.status?.currentRevision],
-          ["Update revision", o.status?.updateRevision],
-        ])}
-      </div>
-      ${heading("Conditions")}${conditions(o)}
       ${
         previous
           ? html`${heading("ReplicaSet templates")}
@@ -1672,6 +1792,16 @@
               ${compare(previous, latest)}`
           : ""
       }
+      <div class="block">
+        ${facts([
+          ["Strategy", strategy.type],
+          ["Max surge", step.maxSurge],
+          ["Max unavailable", step.maxUnavailable],
+          ["Current revision", o.status?.currentRevision],
+          ["Update revision", o.status?.updateRevision],
+        ])}
+      </div>
+      ${heading("Conditions")}${conditions(o)}
       ${sets.length ? html`${heading("Owned ReplicaSets")}${sets.map((r) => html`<div class="row line">${jump(r)}${badge(r)}<small>${ratio(r)} ready</small><small class="end">${elapsed(r.metadata.creationTimestamp)}</small></div>`)}` : html`${heading("Current pod template")}${templateContainers(o).map((c) => html`<div class="row line">${c.name}<code>${c.image}</code></div>`)}`}`;
   }
   function conditions(o) {
@@ -1690,9 +1820,42 @@
         )
       : notice("No conditions reported.");
   }
+  const previousInstance = (c) => !!(c?.state?.waiting && (c.lastState?.terminated || c.restartCount));
+  function failureRow(p) {
+    if (!p || !problem(p)) return "";
+    const c = affectedContainer(p);
+    const exit = c?.state?.terminated || c?.lastState?.terminated;
+    const previous = previousInstance(c);
+    const readable =
+      c && (previous || c.state?.terminated || c.state?.running) && containers(p).some((v) => v.name === c.name);
+    const warning = events(p).find((e) => e.type === "Warning");
+    const parent = parents.get(p),
+      rev = parent && revision(parent);
+    return html`<div class="row signal">
+      <div class="grow">
+        <div class="row">
+          ${p === current ? "" : html`${jump(p)}${badge(p)}`}
+          ${rev ? html`<span class="quiet">Revision ${rev}</span>` : ""}
+        </div>
+        <div class="row">
+          ${c ? html`<span><span class="quiet">Container</span> ${c.name}</span>` : ""}
+          ${exit ? html`<span>${c.state?.terminated ? "Exit" : "Last exit"} · <strong class="bad">${exit.reason || "Terminated"} (${display(exit.exitCode)})</strong></span>` : warning ? html`<span class="warn">${warning.reason}</span>` : ""}
+          ${p !== current && c?.restartCount ? html`<span class="sub">${c.restartCount} restarts</span>` : ""}
+        </div>
+      </div>
+      ${
+        readable
+          ? html`<div class="stack compact">
+              ${action("incidentLogs", html`${icon("terminal", 14)} ${previous ? "Read previous logs" : "Read current logs"}`, uid(p), "", html`title="${name(p)} / ${c.name} · last 200 lines${snap.sample ? " · sample only" : ""}"`)}
+              ${snap.sample ? "" : html`<span class="quiet">Sensitive · retained by host</span>`}
+            </div>`
+          : ""
+      }
+    </div>`;
+  }
   function podPanel(o) {
     const list = events(o);
-    return html`${facts([
+    return html`${failureRow(o)}${facts([
       ["Node", o.spec?.nodeName || "Not reported"],
       ["Phase", o.status?.phase],
       ["Created", iso(o.metadata.creationTimestamp)],
@@ -1770,16 +1933,20 @@
       capturedAt: sampleTime,
     };
   }
+  const flagged = (text) => /\b(warn(?:ing)?|err(?:or)?|fatal|panic|exception|oomkilled|failed)\b/i.test(text);
   function logPanel(o) {
-    const loaded = podOfLog();
+    const loaded = podOfLog(),
+      flaggedCount = loaded && log.lines.filter(flagged).length;
+    const target = containerName || affectedContainer(o)?.name || containers(o)[0]?.name;
+    const previous = loaded ? log.previous : previousInstance(statuses(o).find((c) => c.name === target));
     return html`<div class="stack">
         <div class="row">
           <select id="container" aria-label="Container">
-            ${containers(o).map((c) => html`<option ${c.name === containerName ? html`selected` : ""}>${c.name}</option>`)}
+            ${containers(o).map((c) => html`<option ${c.name === target ? html`selected` : ""}>${c.name}</option>`)}
           </select>
           <select id="instance" aria-label="Container instance">
             <option>Current</option>
-            <option ${loaded && log.previous ? html`selected` : ""}>Previous</option>
+            <option ${previous ? html`selected` : ""}>Previous</option>
           </select>
           <select id="tail" aria-label="Log lines">
             ${[50, 200, 500].map((n) => html`<option value="${n}" ${n === (loaded ? log.tail : 200) ? html`selected` : ""}>Last ${n}</option>`)}
@@ -1804,17 +1971,19 @@
                   id="logFilter"
                   aria-label="Filter log lines"
                   placeholder="Find in logs"
-                /><small id="matches"></small>${action("excerpt", "Diagnose selection", "", "")}
+                /><small id="matches"></small
+                >${flaggedCount ? action("flagged", `Warnings & errors · ${flaggedCount}`, "", "", html`aria-pressed="false" title="Filter by common warning and failure keywords"`) : ""}${action("excerpt", "Diagnose selection", "", "")}
               </div>
               <div class="log" id="lines"></div>`
           : ""
       }`;
   }
   function drawLines() {
-    const q = $("#logFilter").value.toLowerCase();
+    const q = $("#logFilter").value.toLowerCase(),
+      flaggedOnly = $("[data-do=flagged]")?.getAttribute("aria-pressed") === "true";
     let count = 0;
     const rows = log.lines.flatMap((text, i) => {
-      if (!text.toLowerCase().includes(q)) return [];
+      if (!text.toLowerCase().includes(q) || (flaggedOnly && !flagged(text))) return [];
       count++;
       return [
         html`<label
@@ -1852,6 +2021,10 @@
     };
     const panel = $("#panel");
     button.disabled = true;
+    if ($("#lines")) {
+      $("#lines").inert = true;
+      $(".toolbar").inert = true;
+    }
     panel.querySelectorAll("select").forEach((el) => (el.disabled = true));
     $("#logError").textContent = "Reading logs…";
     try {
@@ -1862,11 +2035,16 @@
       containerName = container;
       selection.clear();
       drawPanel();
-      $('[data-do="logs"]').focus();
+      if (document.activeElement === document.body || document.activeElement === $("#tabs [aria-current=true]"))
+        $('[data-do="logs"]').focus();
     } catch (e) {
       if (!button.isConnected) return;
-      $("#logError").textContent = e.message + (podOfLog() ? " Showing the previous read below." : "");
+      $("#logError").textContent = e.message + (podOfLog() ? ". Showing the previous read below." : "");
       button.disabled = false;
+      if ($("#lines")) {
+        $("#lines").inert = false;
+        $(".toolbar").inert = false;
+      }
       panel.querySelectorAll("select").forEach((el) => (el.disabled = false));
     }
   }
@@ -1996,7 +2174,7 @@
           </select>
           <label class="row"><input type="checkbox" id="include" />Include event messages</label>
         </div>
-        ${excerpt ? html`<div class="warn">${selection.size} selected log lines included, even if filtered out.</div>` : ""}
+        ${excerpt ? html`<div class="warn">${selection.size} selected log ${selection.size === 1 ? "line" : "lines"} included, even if filtered out.</div>` : ""}
         <p class="quiet">
           Review and redact before drafting. Names, messages and logs can be sensitive. Only you send the draft. Sending
           can share data with the workspace and a paid model.
@@ -2050,154 +2228,245 @@
     if (result.error) throw new Error(result.error);
     return result;
   }
-  function connect(mode) {
+  // Recents live only in this page. Scope names don't belong in shared app state.
+  let recent = [];
+  const sameScope = (a, b) => a.context === b.context && a.namespace === b.namespace;
+  function samples() {
     const body = document.createElement("div");
-    const modal = applePi.modal({ title: "Context & namespace", body });
-    const page = html`<div class="stack">
-      <p class="quiet">
-        Showing ${snap.sample ? "sample" : "snapshot"} · ${snap.context} / ${snap.namespace} · ${iso(snap.capturedAt)}
-      </p>
-      <strong>Offline samples</strong>
-      <div class="row">${scopes.map(([c, n], i) => action("sample", `${c} / ${n}`, i, ""))}</div>
-      <h2>Read a cluster</h2>
-      <p>
-        Uses the host owner’s Node.js, kubectl and kubeconfig. Use trusted configuration only: authentication plugins
-        may run. This never switches the current context.
-      </p>
-      <p class="quiet">
-        Lists workloads, pods, services and events in one namespace. Host command output is retained and may include
-        private names, IPs, labels and messages. No Secrets or ConfigMaps. Log reads are separate.
-      </p>
-      <div class="row">
-        ${action("contexts", "List kubeconfig contexts", "", "")}<span class="quiet">Local names only</span>
-      </div>
-      <label
-        >Context<select style="width:100%" id="context">
-          <option value="">Choose a context</option>
-          ${!snap.sample ? html`<option selected>${snap.context}</option>` : ""}
-        </select></label
-      >
-      <label for="namespace">Namespace</label>
-      <div class="row">
-        <input
-          class="grow"
-          id="namespace"
-          aria-label="Namespace"
-          placeholder="Type a namespace"
-          value="${snap.sample ? "" : snap.namespace}"
-          list="known"
-        /><datalist id="known"></datalist>${action("namespaces", "List namespaces", "", "")}
-      </div>
-      <div id="knownList"></div>
-      <p class="quiet">
-        Listing namespaces is optional and requires cluster-wide permission. Closing during a read ignores its result
-        but may not stop the host command.
-      </p>
-      <div class="row spread">
-        <small>Snapshot · no polling</small>${action("snapshot", "Read snapshot", "", "pi-primary")}
-      </div>
-      <p id="status" role="status"></p>
-    </div>`;
-    put(body, page);
-    const status = $("#status"),
-      ctx = $("#context"),
-      ns = $("#namespace");
-    if (mode === "scope" && !snap.sample) ns.focus();
-    ctx.onchange = () => {
-      ns.value = "";
-      $("#known").replaceChildren();
-      $("#knownList").replaceChildren();
-      status.textContent = "";
-    };
-    const sync = () => {
-      body.querySelector("[data-do=namespaces]").disabled = !ctx.value;
-      body.querySelector("[data-do=snapshot]").disabled = !ctx.value || !ns.value.trim();
-    };
-    ctx.addEventListener("change", sync);
-    ns.oninput = () => {
-      const picker = body.querySelector("#chooseNS");
-      if (picker) picker.value = ns.value;
-      sync();
-    };
-    sync();
-    async function read(action) {
-      const context = ctx.value,
-        namespace = ns.value.trim();
-      const controls = [...body.querySelectorAll("button,select,input")];
-      controls.forEach((el) => (el.disabled = true));
-      status.className = "sub";
-      status.textContent =
-        action === "contexts"
-          ? "Reading local context names…"
-          : `Reading ${action} · ${context}${action === "snapshot" ? " / " + namespace : ""}…`;
-      status.scrollIntoView({ block: "nearest" });
-      try {
-        const result = await host(
-          action === "contexts"
-            ? { action }
-            : action === "namespaces"
-              ? { action, context }
-              : { action, context, namespace },
-        );
-        if (!modal.open) return;
-        if (action === "contexts") {
-          put(
-            ctx,
-            html`<option value="">Choose a context</option>
-              ${result.contexts.map((c) => html`<option>${c}</option>`)}`,
-          );
-          ctx.onchange();
-          status.textContent = result.contexts.length
-            ? `${result.contexts.length} contexts. Choose one above.`
-            : "No supported context names. Check the host kubeconfig.";
-          ctx.focus();
-        } else if (action === "namespaces") {
-          put(
-            $("#known"),
-            result.namespaces.map((n) => html`<option>${n}</option>`),
-          );
-          put(
-            $("#knownList"),
-            html`<select id="chooseNS" aria-label="Available namespaces">
-              <option value="">Choose namespace</option>
-              ${result.namespaces.map((n) => html`<option>${n}</option>`)}
-            </select>`,
-          );
-          $("#chooseNS").onchange = () => {
-            ns.value = $("#chooseNS").value;
-            sync();
-          };
-          status.textContent = `${result.namespaces.length} namespaces returned.`;
-        } else {
-          if (result.context !== context || result.namespace !== namespace || !Array.isArray(result.items))
-            throw new Error("Snapshot scope mismatch. Discarded result.");
-          const refresh = !snap.sample && snap.context === context && snap.namespace === namespace;
-          modal.close();
-          load(result, refresh);
-        }
-      } catch (e) {
-        status.className = "bad";
-        status.textContent = `${e.message}. Current snapshot unchanged.`;
-      } finally {
-        controls.forEach((el) => (el.disabled = false));
-        sync();
-      }
-    }
+    const modal = applePi.modal({ title: "Offline samples", body });
+    put(body, html`<div class="stack">${scopes.map(([c, n], i) => action("sample", `${c} / ${n}`, i, ""))}</div>`);
     body.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.dataset.do === "sample") {
-        modal.close();
-        load(example(scopes[Number(b.dataset.value)]));
-        return;
-      }
-      read(b.dataset.do);
+      modal.close();
+      load(example(scopes[Number(b.dataset.value)]));
     };
-    if (mode === "refresh") read("snapshot");
+  }
+  function connect(refreshing = false) {
+    const body = document.createElement("div"),
+      status = document.createElement("div");
+    status.setAttribute("role", "status");
+    const modal = applePi.modal({
+      title: refreshing ? "Refresh snapshot" : "Read a snapshot",
+      body,
+      footer: status,
+    });
+    const find = (s) => body.querySelector(s);
+    let contexts = [],
+      active,
+      names = [];
+    function readButton(context, namespace, primary = false) {
+      return action(
+        "snapshot",
+        `Read ${namespace}`,
+        namespace,
+        primary ? "pi-primary" : "",
+        html`data-context="${context}" aria-label="Read ${context} / ${namespace}"`,
+      );
+    }
+    function choices() {
+      const query = (find("#findContext")?.value || "").trim().toLowerCase();
+      const rows = contexts.filter((c) =>
+        [c.context, c.namespace, ...recent.filter((r) => r.context === c.context).map((r) => r.namespace)]
+          .join(" ")
+          .toLowerCase()
+          .includes(query),
+      );
+      put(
+        find("#choices"),
+        rows.length
+          ? rows.map(({ context, namespace, current }) => {
+              const other = recent.filter((r) => r.context === context && r.namespace !== namespace);
+              return html`<div class="scope-row stack compact" data-context="${context}">
+                <div class="row">
+                  <strong>${context}</strong>${current ? html`<span class="blue chip">Current context</span>` : ""}
+                </div>
+                <div class="row">
+                  ${namespace ? readButton(context, namespace, current) : html`<span class="warn">Invalid default namespace</span>`}
+                  ${action("namespaces", "List namespaces", "", "link")} ${action("custom", "Enter name", "", "link")}
+                </div>
+                ${other.length ? html`<div class="row"><span class="quiet">Recent</span>${other.map((r) => readButton(context, r.namespace))}</div>` : ""}
+              </div>`;
+            })
+          : notice("No matching contexts."),
+      );
+    }
+    function showContexts() {
+      put(
+        body,
+        html`<div class="stack">
+          <p>
+            Read workloads, pods, services and events in the namespace shown. <b>List namespaces</b> queries the whole
+            cluster.
+          </p>
+          <p class="quiet">
+            Use trusted kubectl and auth plugins. Host output is retained and may include sensitive names, IPs and
+            messages. Logs are separate.
+          </p>
+          ${contexts.length > 6 ? html`<input id="findContext" type="search" aria-label="Filter contexts" placeholder="Filter contexts" />` : ""}
+          <div id="choices"></div>
+          ${!snap.sample ? action("samples", "Offline samples", "", "link") : ""}
+        </div>`,
+      );
+      if (find("#findContext")) find("#findContext").oninput = choices;
+      choices();
+      status.textContent = snap.sample
+        ? "Local kubeconfig · reads never switch contexts"
+        : `Showing ${snap.context} / ${snap.namespace}`;
+    }
+    function showNames() {
+      const q = find("#namespace").value.trim();
+      const matches = names.filter((n) => n.includes(q));
+      status.className = "sub";
+      find("[data-do=manual]").disabled = !q;
+      find("[data-do=manual]").hidden = names.length && matches.length;
+      if (!names.length) status.textContent = "No cluster-wide permission needed for a named read.";
+      put(
+        find("#names"),
+        matches.map((n) => readButton(active, n)),
+      );
+      if (names.length)
+        status.textContent = matches.length
+          ? `${matches.length} namespaces · ${active}`
+          : "No matches. Check the name or enter it directly.";
+    }
+    function enterNamespace(context) {
+      active = context;
+      names = [];
+      put(
+        body,
+        html`<div class="stack">
+          <div class="row">
+            ${action("back", html`${icon("back")} Contexts`, "", "link")}<strong>${context}</strong>
+          </div>
+          <label for="namespace">Namespace</label>
+          <div class="row">
+            <input
+              class="grow"
+              id="namespace"
+              type="search"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="Filter or enter a name"
+            />
+            ${action("manual", "Read snapshot", "", "")}
+          </div>
+          <div class="row" id="names"></div>
+        </div>`,
+      );
+      find("#namespace").oninput = showNames;
+      find("#namespace").onkeydown = (e) => {
+        if (e.key === "ArrowDown") find("#names button")?.focus();
+        if (e.key === "Enter" && !e.isComposing) {
+          const manual = find("[data-do=manual]");
+          if (!manual.hidden) manual.click();
+          else find("#names button")?.focus();
+        }
+      };
+      showNames();
+    }
+    async function read(operation, context, namespace) {
+      if (body.inert) return;
+      body.inert = true;
+      status.className = "sub";
+      status.textContent =
+        operation === "contexts"
+          ? "Checking local kubeconfig…"
+          : `Reading ${operation} · ${context}${namespace ? " / " + namespace : ""}…`;
+      try {
+        const result = await host({ action: operation, context, namespace });
+        if (!modal.open) return;
+        if (operation === "contexts") {
+          const rank = (c) => {
+            const index = recent.findIndex((r) => r.context === c.context);
+            return c.current ? -1 : index < 0 ? recent.length : index;
+          };
+          contexts = result.contexts.sort((a, b) => rank(a) - rank(b));
+          if (!contexts.length) throw new Error("No supported contexts. Check the host kubeconfig");
+          showContexts();
+        } else if (operation === "namespaces") {
+          names = result.namespaces;
+          showNames();
+          if (!names.length) status.textContent = "No namespaces returned. Enter a known name.";
+        } else {
+          if (!sameScope(result, { context, namespace }) || !Array.isArray(result.items))
+            throw new Error("Snapshot scope mismatch");
+          recent = [{ context, namespace }, ...recent.filter((r) => !sameScope(r, result))].slice(0, 6);
+          modal.close();
+          const refresh = !snap.sample && sameScope(result, snap);
+          load(result, refresh);
+          (refresh ? $("[data-do=refresh]") : $("#detail h1") || $("#query")).focus({ preventScroll: true });
+        }
+      } catch (e) {
+        if (!modal.open) return;
+        status.className = "bad";
+        status.textContent = `${e.message}. ${operation === "namespaces" ? "Enter a known namespace above." : "View unchanged."}`;
+        if (operation === "contexts")
+          put(
+            body,
+            html`<div class="row spread">
+              ${action("retry", "Retry kubeconfig", "", "")}${action("samples", "Offline samples", "", "link")}
+            </div>`,
+          );
+      } finally {
+        body.inert = false;
+        if (
+          modal.open &&
+          operation === "contexts" &&
+          document.activeElement === modal.querySelector(".pi-modal-close")
+        ) {
+          (find(".pi-primary") || find("#findContext") || find("[data-do=retry]"))?.focus({ preventScroll: true });
+        }
+      }
+    }
+    body.onkeydown = (e) => {
+      if (e.repeat && e.key === "Enter") e.preventDefault();
+    };
+    body.onclick = (e) => {
+      const b = e.target.closest("button[data-do]");
+      if (!b || body.inert) return;
+      const context = b.closest("[data-context]")?.dataset.context;
+      switch (b.dataset.do) {
+        case "samples":
+          modal.close();
+          samples();
+          break;
+        case "retry":
+          read("contexts");
+          break;
+        case "back":
+          status.className = "sub";
+          showContexts();
+          break;
+        case "namespaces":
+          enterNamespace(context);
+          read("namespaces", context);
+          break;
+        case "custom":
+          enterNamespace(context);
+          find("#namespace").focus();
+          break;
+        case "manual":
+          read("snapshot", active, find("#namespace").value.trim());
+          break;
+        case "snapshot":
+          read("snapshot", context, b.dataset.value);
+          break;
+      }
+    };
+    if (refreshing) {
+      body.textContent = `${snap.context} / ${snap.namespace} · Close to discard the result.`;
+      read("snapshot", snap.context, snap.namespace);
+    } else read("contexts");
   }
   function view(o, isLink) {
     if (isLink && current)
-      back.push({ o: current, tab, y: $("#detail").scrollTop, target: document.activeElement?.dataset.value });
+      back.push({
+        o: current,
+        tab,
+        y: $("#detail").scrollTop,
+        target: [...$("#detail").querySelectorAll("button")].indexOf(document.activeElement),
+      });
     else back = [];
     current = o;
     tab = tabsFor(o)[0];
@@ -2221,7 +2490,7 @@
     drawDetail();
     const detail = $("#detail");
     detail.scrollTop = prior.y;
-    const link = [...detail.querySelectorAll("[data-do=jump]")].find((b) => b.dataset.value === prior.target);
+    const link = detail.querySelectorAll("button")[prior.target];
     (link || $("#detail h1")).focus({ preventScroll: true });
   }
   function changeTab(k) {
@@ -2260,9 +2529,9 @@
     $("#list").scrollTop = 0;
   }
   const actions = {
-    source: () => connect("source"),
-    scope: () => connect("scope"),
-    refresh: () => connect("refresh"),
+    source: () => connect(),
+    scope: () => (snap.sample ? samples() : connect()),
+    refresh: () => connect(true),
     attention: () => {
       const a = $("#attention");
       a.setAttribute("aria-pressed", String(a.getAttribute("aria-pressed") !== "true"));
@@ -2293,6 +2562,26 @@
       changeTab("Logs");
     },
     logs: readLogs,
+    flagged: () => {
+      const b = $("[data-do=flagged]");
+      b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+      drawLines();
+      $(".toolbar").scrollIntoView({ block: "nearest" });
+    },
+    incidentLogs: (id) => {
+      const p = objects.get(id),
+        c = affectedContainer(p);
+      if (current !== p) view(p, true);
+      if (log && log.container !== c.name) {
+        log = null;
+        selection.clear();
+      }
+      containerName = c.name;
+      changeTab("Logs");
+      $("#instance").value = previousInstance(c) ? "Previous" : "Current";
+      $("#tail").value = "200";
+      readLogs();
+    },
     diagnose: () => diagnose(false),
     excerpt: () => diagnose(true),
     attach,

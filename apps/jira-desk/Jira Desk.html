@@ -188,6 +188,58 @@
       background: color-mix(in srgb, currentColor 6%, var(--bg));
       border-color: color-mix(in srgb, currentColor 22%, var(--bg));
     }
+    #connect,
+    #shortcuts {
+      padding: var(--s1) var(--s4) var(--s2);
+    }
+    #connect p {
+      flex: 1 1 22rem;
+      font-size: var(--sans-s);
+    }
+    #shortcuts {
+      border-bottom: 1px solid var(--line);
+    }
+    #shortcuts button,
+    #shortcuts select {
+      font-size: var(--sans-s);
+      padding-inline: var(--s2);
+    }
+    #project {
+      max-width: min(16rem, 40%);
+    }
+    #source span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .find button {
+      flex: none;
+      font-size: var(--sans-s);
+      margin-right: var(--s1);
+    }
+    button.quick {
+      padding: 2px;
+      border: 0;
+      background: transparent;
+      font-weight: 400;
+      justify-content: start;
+    }
+    button.quick:hover,
+    button.tag:hover {
+      background: var(--select);
+    }
+    button.quick > svg {
+      width: 14px;
+      height: 14px;
+      color: var(--fg-3);
+    }
+    .form [data-custom] {
+      width: 100%;
+      margin-top: var(--s1);
+    }
+    #project:disabled {
+      opacity: 0.65;
+    }
     .query {
       display: flex;
       align-items: stretch;
@@ -822,6 +874,17 @@
         padding: 0 var(--s3) var(--s2);
         gap: 6px;
       }
+      #connect,
+      #shortcuts {
+        padding-inline: var(--s3);
+        gap: var(--s1);
+      }
+      #shortcuts button {
+        padding-inline: 5px;
+      }
+      body:has(main.inspecting) :is(#connect, #shortcuts, .query, #dirty) {
+        display: none;
+      }
       .expression textarea {
         padding-inline: 6px;
       }
@@ -829,7 +892,24 @@
         padding: var(--s2) var(--s3) 0;
       }
     }
+    @media (max-height: 610px) {
+      #top {
+        max-height: 42vh;
+        overflow: auto;
+        flex: none;
+      }
+    }
     @media (max-width: 570px) {
+      #shortcuts [data-preset="3"]:not([aria-pressed="true"]) {
+        display: none;
+      }
+      #connect p {
+        flex-basis: 100%;
+      }
+      #shortcuts #project {
+        order: 1;
+        max-width: 100%;
+      }
       .facts {
         grid-template-columns: 80px 1fr;
       }
@@ -880,6 +960,15 @@
       }
     }
     @media (max-width: 430px) {
+      #detailTop {
+        gap: 3px;
+      }
+      #detailTop #back,
+      #detailTop [data-url] {
+        padding-inline: 3px;
+      }
+      #detailTop [data-url] span,
+      #detailTop #back span,
       #position {
         display: none;
       }
@@ -943,45 +1032,59 @@
     }
   }
 </style>
-<header>
-  <div class="brand">
-    <i data-icon="brand"></i>
-    <h1>Jira Desk</h1>
-  </div>
-  <div class="segment" aria-label="Issue layout">
-    <button class="bare" id="queue"><i data-icon="list"></i>Queue</button
-    ><button class="bare" id="board"><i data-icon="board"></i>Board</button>
-  </div>
-  <div class="actions push">
-    <button class="bare" id="plans"><i data-icon="file"></i>Proposals<span class="count" id="planCount">0</span></button
-    ><button class="bare" id="runs" hidden>Agents</button>
-  </div>
-  <button id="source"></button
-  ><button id="help" aria-label="Help and shortcuts" title="Help and shortcuts" class="bare icon">
-    <i data-icon="help"></i>
-  </button>
-</header>
-<div class="query" role="search" aria-label="Search by JQL">
-  <div class="expression">
-    <span>JQL</span
-    ><textarea
-      rows="1"
-      id="jql"
-      aria-label="JQL query"
-      spellcheck="false"
-      autocomplete="off"
-      maxlength="8192"
-      placeholder="Enter JQL"
-      required
-    ></textarea
-    ><button type="button" id="queries" class="bare" title="Queries and syntax" aria-label="Queries and syntax">
-      <i data-icon="book"></i><span class="wideLabel">Queries</span>
+<div id="top">
+  <header>
+    <div class="brand">
+      <i data-icon="brand"></i>
+      <h1>Jira Desk</h1>
+    </div>
+    <div class="segment" aria-label="Issue layout">
+      <button class="bare" id="queue"><i data-icon="list"></i>Queue</button
+      ><button class="bare" id="board"><i data-icon="board"></i>Board</button>
+    </div>
+    <div class="actions push">
+      <button class="bare" id="plans">
+        <i data-icon="file"></i>Proposals<span class="count" id="planCount">0</span></button
+      ><button class="bare" id="runs" hidden>Agents</button>
+    </div>
+    <button id="source"></button
+    ><button id="help" aria-label="Help and shortcuts" title="Help and shortcuts" class="bare icon">
+      <i data-icon="help"></i>
     </button>
+  </header>
+  <div id="connect" class="line">
+    <button id="loadMine" class="pi-primary"><i data-icon="cloud"></i>Load my Jira issues</button>
+    <p class="sub">
+      Uses the workspace’s Atlassian account. Sites, people and issue descriptions may stay in command history.
+    </p>
   </div>
-  <button id="go" class="pi-primary"></button>
+  <div id="shortcuts" class="line" role="group" aria-label="Issue queues">
+    <select id="project" aria-label="Scope queue to a project seen on this site" hidden></select>
+    <div id="presets" class="segment"></div>
+    <div class="actions push">
+      <button id="queries" class="bare" title="Other queues and saved searches"><i data-icon="book"></i>More</button>
+      <button id="advanced" class="bare" aria-expanded="false" aria-controls="editor">JQL</button>
+    </div>
+  </div>
+  <div id="editor" class="query" role="search" aria-label="Search by JQL" hidden>
+    <div class="expression">
+      <span>JQL</span
+      ><textarea
+        rows="1"
+        id="jql"
+        aria-label="JQL query"
+        spellcheck="false"
+        autocomplete="off"
+        maxlength="8192"
+        placeholder="Enter JQL"
+        required
+      ></textarea>
+    </div>
+    <button id="go" class="pi-primary"></button>
+  </div>
+  <div id="dirty"></div>
+  <div id="notice" role="status"></div>
 </div>
-<div id="dirty"></div>
-<div id="notice" role="status"></div>
 <main>
   <aside id="results" aria-label="Issue results">
     <div id="tools" class="stack">
@@ -993,7 +1096,11 @@
             type="search"
             placeholder="Filter by issue, owner or label"
             aria-label="Filter loaded issues"
+            maxlength="200"
           />
+          <button id="remote" class="link" hidden title="Search the whole Jira site by issue key or text">
+            Search Jira
+          </button>
         </div>
         <button id="filters"><i data-icon="filter"></i>Filters</button>
       </div>
@@ -1002,7 +1109,7 @@
         <label><input type="checkbox" id="all" aria-label="Select all visible issues" /><span id="total"></span></label
         ><button id="more" class="link" hidden>Load more</button
         ><select id="sort" class="push" aria-label="Sort loaded issues">
-          <option value="">JQL order</option>
+          <option value="">Queue order</option>
           <option value="priority">Priority</option>
           <option value="updated">Last updated</option>
           <option value="oldest">Oldest first</option>
@@ -1434,6 +1541,8 @@
   }
   const state = {
     source: null,
+    projects: new Map(),
+    project: "",
     rows: sample,
     query: sampleQuery,
     token: "",
@@ -1627,12 +1736,14 @@
     $("#next").disabled = n === rows.length - 1;
   }
   function drawChrome() {
-    $("#source").innerHTML =
-      (state.source ? icon("cloud") : "") +
-      esc(sourceLabel()) +
-      (state.source ? "" : '<span class="wideLabel">· Connect Jira</span>') +
-      icon("down");
-    $("#source").title = state.source ? "Connection and permissions" : "Sample data · Connect to Jira Cloud";
+    $("#source").innerHTML = `<span>${esc(sourceLabel())}</span>` + icon("down");
+    $("#source").title = state.source
+      ? `${sourceLabel()} · Connection and page size`
+      : "Sample data · Jira connection settings";
+    $("#connect").hidden = !!state.source;
+    $("#loadMine").disabled = state.busy;
+    search.placeholder = state.source ? "Filter or find by key or text" : "Filter by issue, owner or label";
+    drawQueues();
     $("#queue").setAttribute("aria-pressed", !state.board);
     $("#board").setAttribute("aria-pressed", state.board);
     main.classList.toggle("board", state.board);
@@ -1642,7 +1753,7 @@
     $("#runs").hidden = !state.runs.length;
     $("#runs").textContent = `Agents ${state.runs.length}`;
     $("#more").hidden = !state.token;
-    $("#more").disabled = state.busy;
+    $("#remote").disabled = $("#more").disabled = state.busy;
     dirty();
   }
   function dirty() {
@@ -1666,6 +1777,7 @@
     endDrag();
     const rows = visible();
     const count = rows.length;
+    $("#remote").hidden = !state.source || !search.value.trim();
     updatePosition(rows);
     const anchor = document.activeElement?.closest(".ticket"),
       focused = document.activeElement?.matches("input") ? "input" : "button";
@@ -1677,7 +1789,8 @@
       (count === state.rows.length ? `${count} issue${count === 1 ? "" : "s"}` : `${count} of ${state.rows.length}`) +
       (state.token ? " loaded" : "");
     if (!count) {
-      list.innerHTML = `<div class="empty"><strong>${state.rows.length ? "No matches" : "No issues returned"}</strong>${state.rows.length ? "<button data-reset>Clear filters and text</button>" : "<button data-queries>Try another query</button>"}</div>`;
+      const mine = state.source && state.query === queues()[0][1];
+      list.innerHTML = `<div class="empty"><strong>${state.rows.length ? "No matches" : mine ? "No open issues assigned to you" : "No issues returned"}</strong>${state.rows.length ? "<button data-reset>Clear filters and text</button>" : state.source ? "<button data-recent>Recently updated · all projects</button>" : "<button data-queries>Try another queue</button>"}</div>`;
     } else if (state.board) {
       const groups = Map.groupBy(rows, (i) => i.status);
       const lanes = [...groups.values()].sort(([a], [b]) => stage(a) - stage(b));
@@ -1728,6 +1841,7 @@
         filterChanged();
       }
       if (e.target.closest("[data-queries]")) queries();
+      if (e.target.closest("[data-recent]")) runPreset(1, "");
       return;
     }
     const key = row.dataset.key;
@@ -1842,8 +1956,14 @@
   const field = (label, content) => `<dt>${label}</dt><dd>${content || "Unknown"}</dd>`;
   const tags = (values) =>
     values == null ? "Unknown" : values.map((t) => `<span class="tag">${esc(t)}</span>`).join("") || "None";
+  const quick = (k, v, content) =>
+    v && v !== "Unknown"
+      ? `<button class="${k === "labels" ? "tag" : "quick"}" data-facet="${k}" data-value="${esc(v)}" title="Filter loaded issues by ${facets[k].toLowerCase()}: ${esc(v)}">${content}${k === "labels" ? "" : icon("filter")}</button>`
+      : content;
   const ext = (i) =>
-    state.source ? `<button class="bare" data-url="${esc(liveUrl(i))}">${icon("link")} URL</button>` : "";
+    state.source
+      ? `<button class="bare" data-url="${esc(liveUrl(i))}" aria-label="Issue URL">${icon("link")}<span>URL</span></button>`
+      : "";
   document.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-url]");
     if (!btn) return;
@@ -1864,18 +1984,24 @@
     const i = byKey(state.key);
     detail.scrollTop = 0;
     if (!i) {
-      detail.innerHTML = `<div class="empty">${state.rows.length ? "Clear a filter or try another search." : "Run a query to inspect an issue."}</div>`;
+      detail.innerHTML = `<div class="empty">${state.rows.length ? "Clear a filter or try another search." : "Choose another queue to inspect issues."}</div>`;
       return;
     }
     const rows = visible(),
       index = rows.indexOf(i);
-    detail.innerHTML = `<div id="detailTop" class="line"><button id="back" class="bare">${icon("back")}${state.board ? "Board" : "Queue"}</button>${keyTag(i)}${status(i, true)}${ext(i)}<div class="actions push"><span id="position" class="count">${index + 1} / ${rows.length}</span><button id="prev" aria-label="Previous issue" class="bare icon" ${index <= 0 ? "disabled" : ""}>${icon("up")}</button><button id="next" aria-label="Next issue" class="bare icon" ${index < 0 || index === rows.length - 1 ? "disabled" : ""}>${icon("down")}</button></div></div>
+    detail.innerHTML = `<div id="detailTop" class="line"><button id="back" class="bare" aria-label="Return to ${state.board ? "board" : "queue"}">${icon("back")}<span>${state.board ? "Board" : "Queue"}</span></button>${keyTag(i)}${status(i, true)}${ext(i)}<div class="actions push"><span id="position" class="count">${index + 1} / ${rows.length}</span><button id="prev" aria-label="Previous issue" class="bare icon" ${index <= 0 ? "disabled" : ""}>${icon("up")}</button><button id="next" aria-label="Next issue" class="bare icon" ${index < 0 || index === rows.length - 1 ? "disabled" : ""}>${icon("down")}</button></div></div>
  <h2>${esc(i.title)}</h2>
- <dl class="facts">${field("Assignee", person(i.owner))}${field("Priority", priority(i))}${field("Reporter", esc(i.reporter))}${field("Component", esc(i.components.join(", ")) || "—")}</dl>
- <div class="line">${tags(i.labels)}<span class="push meta">Updated ${time(i.updated)}</span></div>
+ <dl class="facts">${field("Assignee", quick("owner", i.owner, person(i.owner)))}${field("Priority", quick("priority", i.priority, priority(i)))}${field("Reporter", esc(i.reporter))}${field("Component", esc(i.components.join(", ")) || "—")}</dl>
+ <div class="line">${i.labels?.length ? i.labels.map((v) => quick("labels", v, esc(v))).join("") : tags(i.labels)}<span class="push meta">Updated ${time(i.updated)}</span></div>
  <div class="line ops"><button class="pi-primary" id="propose">${icon("pencil")}Propose</button><button id="duplicates">${icon("duplicate")}Duplicates</button><button id="repro">${icon("flask")}Reproduce</button><button id="implement">${icon("code")}Implement</button></div>
- <nav aria-label="Issue evidence">${tabNames.map((t, n) => `<button data-tab="${n}" ${state.tab === t ? 'aria-current="page"' : ""}>${t}${n === 1 && i.total != null ? ` <span class="count">${esc(i.total)}</span>` : n === 2 ? ` <span class="count">${i.links.length}</span>` : ""}</button>`).join("")}</nav>
+ <nav aria-label="Issue evidence">${tabNames.map((t, n) => `<button data-tab="${n}" ${state.tab === t ? 'aria-current="page"' : ""} ${n === 1 && state.source && !i.full ? 'title="Read discussion from Jira"' : ""}>${n === 1 && state.source && !i.full ? "Load comments" : t}${n === 1 && i.total != null ? ` <span class="count">${esc(i.total)}</span>` : n === 2 ? ` <span class="count">${i.links.length}</span>` : ""}</button>`).join("")}</nav>
  <div id="evidence"></div>`;
+    for (const b of $$("[data-facet]", detail))
+      b.onclick = () => {
+        state.filters[b.dataset.facet] = b.dataset.value;
+        filterChanged();
+        returnToList();
+      };
     $("#back").onclick = returnToList;
     $("#prev").onclick = () => move(-1);
     $("#next").onclick = () => move(1);
@@ -1889,6 +2015,7 @@
         $("nav [aria-current]", detail).removeAttribute("aria-current");
         btn.setAttribute("aria-current", "page");
         drawEvidence(i);
+        if (state.tab === "Discussion" && state.source && !i.full) readDetail(i);
       };
     drawEvidence(i);
   }
@@ -1933,21 +2060,20 @@
   }
   function drawEvidence(i) {
     const box = $("#evidence");
-    const loaded = !state.source || i.full;
     const load = state.source
-      ? `<div class="line" style="margin-top:16px"><button id="readDetail" ${state.busy ? "disabled" : ""}>${loaded ? "Refresh details" : "Read details from Jira"}</button><span class="meta fill">${loaded ? `Read ${esc(date(i.readAt))}` : "Fetch description, environment and comments. Reads may remain in workspace history."}</span></div>`
+      ? `<div class="line" style="margin-top:16px"><button id="readDetail" ${state.busy ? "disabled" : ""}>${i.full ? "Refresh details" : "Read details & comments"}</button><span class="meta fill">${i.full ? `Read ${esc(date(i.readAt))}` : "Reads this issue’s details and comments into workspace history."}</span></div>`
       : "";
     const inside =
       state.tab === "Source"
         ? provenance(i)
         : state.tab === "Links"
           ? `<section>${relations(i)}</section>`
-          : !loaded
-            ? ""
-            : state.tab === "Discussion"
+          : state.tab === "Discussion"
+            ? !state.source || i.full
               ? `<section>${discussion(i)}</section>`
-              : `<section><h3>Description</h3>${description(i)}</section>${i.environment ? `<section><h3>Environment</h3><p class="prose">${esc(i.environment)}</p></section>` : ""}${i.links.length ? `<section><h3>Linked issues <span class="count">${i.links.length}</span></h3>${relations(i)}</section>` : ""}`;
-    box.innerHTML = load + inside;
+              : ""
+            : `<section><h3>Description</h3>${description(i)}</section>${i.environment ? `<section><h3>Environment</h3><p class="prose">${esc(i.environment)}</p></section>` : ""}${i.links.length ? `<section><h3>Linked issues <span class="count">${i.links.length}</span></h3>${relations(i)}</section>` : ""}`;
+    box.innerHTML = inside + load;
     if ($("#readDetail")) $("#readDetail").onclick = () => readDetail(i);
     for (const b of $$("[data-related]", box))
       b.onclick = () => {
@@ -1963,7 +2089,7 @@
     const d = dialog(
       link.key,
       `<p>${esc(link.title)}</p><p class="sub">${other ? "Outside the current filters." : "Not in this result set."}</p>${ext(link)}`,
-      `<button data-show>${other ? "Clear filters and open" : "Use key as JQL"}</button>`,
+      `<button data-show>${other ? "Clear filters and open" : "Show this issue only"}</button>`,
     );
     $("[data-show]", d).onclick = () => {
       d.close();
@@ -1972,9 +2098,7 @@
         filterChanged();
         openIssue(other.key);
       } else {
-        jql.value = `key = ${link.key}`;
-        dirty();
-        jql.focus();
+        runQuery(false, state.source, `key = ${link.key}`);
       }
     };
   }
@@ -2003,7 +2127,8 @@
   async function readDetail(i) {
     if (state.busy) return;
     busy(true);
-    notice(`Reading ${i.key}…`);
+    const pending = $("[data-tab='1']", detail);
+    if (pending) pending.textContent = "Reading…";
     try {
       const r = await read({ action: "detail", server: state.source.server, cloudId: state.source.id, key: i.key });
       const updated = { ...r.issue, full: true, readAt: r.readAt };
@@ -2016,14 +2141,17 @@
         drawList();
         if (current) {
           const scroll = detail.scrollTop,
-            wasFocused = detail.contains(document.activeElement);
+            focus = document.activeElement,
+            tab = focus?.dataset.tab;
           drawDetail();
           detail.scrollTop = scroll;
-          if (wasFocused) $("#readDetail")?.focus({ preventScroll: true });
+          if (tab) $(`[data-tab="${tab}"]`, detail)?.focus({ preventScroll: true });
+          else if (focus?.id) document.getElementById(focus.id)?.focus({ preventScroll: true });
         }
-        notice(`${i.key} refreshed. Check Source for the read time.`);
+        notice();
       }
     } catch (e) {
+      if (pending?.isConnected) pending.textContent = i.full ? "Discussion" : "Load comments";
       notice(`${i.key} unchanged. ${e.message}`, true);
     } finally {
       busy(false);
@@ -2042,27 +2170,82 @@
     drawList();
     drawDetail();
   }
-  async function runQuery(more = false, source = state.source, query = jql.value.trim(), d = null) {
+  const samples = [
+    ["All issues", sampleQuery],
+    ["Unassigned bugs", "type = Bug AND assignee IS EMPTY ORDER BY priority DESC"],
+    ["Blockers", "status = Blocked OR priority = Highest"],
+    ["Wallet regressions", "component = Wallet AND labels IN (regression, offline)"],
+    ["Passes", 'summary ~ "passes"'],
+  ];
+  function liveQueues(project = "") {
+    // Project keys come only from validated issue keys, never from display names or hand-written JQL.
+    const scope = project ? `project = "${project}" AND ` : "";
+    return [
+      ["My open issues", "assignee = currentUser() AND resolution IS EMPTY"],
+      ["Recent", "updated >= -7d"],
+      ["Unassigned", "assignee IS EMPTY AND resolution IS EMPTY"],
+      ["Reported by me", "reporter = currentUser()"],
+      ["Unassigned bugs", "issuetype = Bug AND assignee IS EMPTY AND resolution IS EMPTY"],
+      ["Watching", "watcher = currentUser() AND resolution IS EMPTY"],
+    ].map(([label, condition]) => [label, `${scope}${condition} ORDER BY updated DESC`]);
+  }
+  const queues = () => (state.source ? liveQueues(state.project) : samples);
+  const activePreset = () => queues().findIndex(([, query]) => query === state.query);
+  function editor(open) {
+    $("#editor").hidden = !open;
+    $("#advanced").setAttribute("aria-expanded", open);
+    if (open) jql.focus();
+  }
+  function drawQueues() {
+    const n = activePreset(),
+      project = $("#project");
+    const entries = queues().slice(0, state.source ? 4 : 3);
+    const presets = $("#presets");
+    if (presets.dataset.source !== sourceLabel()) {
+      presets.dataset.source = sourceLabel();
+      presets.innerHTML = entries
+        .map(([label], index) => `<button class="bare" data-preset="${index}">${label}</button>`)
+        .join("");
+      for (const b of $$("button", presets)) b.onclick = () => runPreset(Number(b.dataset.preset));
+    }
+    for (const [index, b] of $$("button", presets).entries()) {
+      b.setAttribute("aria-pressed", n === index);
+      b.title = `${n === index ? "Refresh" : "Load"} · ${entries[index][1]}`;
+      b.disabled = state.busy;
+    }
+    $("#queries").disabled = state.busy;
+    $("#queries").innerHTML = icon("book") + (n >= entries.length ? queues()[n][0] : n < 0 ? "Custom" : "More");
+    $("#queries").setAttribute("aria-pressed", n >= entries.length || n < 0);
+    project.hidden = !state.source || !state.projects.size;
+    project.disabled = state.busy;
+    project.title = n < 0 ? "Load my open issues for a project" : "Run this queue for a project seen on this site";
+    project.innerHTML =
+      `<option value="">${n < 0 ? "My issues by project…" : "All projects"}</option>` +
+      [...state.projects]
+        .sort(([a], [b]) => compare(a, b))
+        .map(([key, name]) => `<option value="${key}">${key}${name ? " · " + esc(name) : ""}</option>`)
+        .join("");
+    project.value = state.project;
+  }
+  function runPreset(index, project = state.project) {
+    const [, query] = (state.source ? liveQueues(project) : samples)[index];
+    return runQuery(false, state.source, query, project);
+  }
+  async function runQuery(more = false, source = state.source, query = jql.value.trim(), project = "") {
     if (state.busy) return;
     const initial = jql.value;
-    const fail = (message) => (d?.open ? problem(d, message) : notice(message, true));
-    if (!query) return fail("Enter a query first.");
-    if (d) problem(d, "");
+    if (!query) return notice("Enter a query first.", true);
+    notice();
     if (!source) {
       try {
-        apply(localJql(query), query, null);
-        notice();
+        const rows = localJql(query);
+        state.project = "";
+        jql.value = query;
+        apply(rows, query, null);
       } catch (e) {
-        fail(`Sample JQL · ${e.message}`);
+        notice(`Sample JQL · ${e.message}`, true);
       }
       return;
-    }
-    if (d) {
-      d.addEventListener("cancel", (e) => {
-        if (state.busy) e.preventDefault();
-      });
-      for (const b of $$("input, button, select, textarea", d)) b.disabled = true;
-      $("[data-run]", d).textContent = "Reading…";
     }
     busy(true);
     notice(`Reading ${source.origin.slice(8)}…`);
@@ -2076,140 +2259,142 @@
         token: more ? state.token : "",
       });
       const rows = [...new Map(r.issues.map((i) => [i.key, { ...i, readAt: r.readAt }])).values()];
+      if (!sameSource(source, state.source)) state.projects.clear();
+      for (const i of rows) state.projects.set(i.key.split("-")[0], i.project);
       if (more) {
         const old = new Set(state.rows.map((i) => i.key));
-        for (const row of rows)
-          if (!old.has(row.key)) {
-            state.rows.push(row);
-            old.add(row.key);
-          }
+        for (const row of rows) if (!old.has(row.key)) state.rows.push(row);
         state.token = r.token === state.token ? "" : r.token;
         drawList();
         if (!state.key) filterChanged();
       } else {
-        if (jql.value === initial) jql.value = query;
+        if (!sameSource(source, state.source)) editor(false);
+        if (jql.value === initial || !sameSource(source, state.source)) jql.value = query;
+        state.project = project;
         apply(rows, query, source, r.readAt, r.token);
       }
-      d?.close();
-      notice(
-        r.warning ||
-          `${source.origin.slice(8)} · ${state.rows.length} loaded · ${date(r.readAt)}${state.token ? " · more available" : ""}`,
-      );
+      notice(r.warning || "");
     } catch (e) {
-      if (d) notice();
-      fail("Results unchanged. " + e.message);
+      if (sameSource(source, state.source)) notice("Results unchanged. " + e.message, true);
+      else {
+        notice();
+        connection(source, e.message);
+      }
     } finally {
       busy(false);
-      if (d?.open) {
-        for (const b of $$("input, button, select, textarea", d)) b.disabled = false;
-        $("[data-run]", d).textContent = "Run in Jira";
-      }
     }
   }
-  function connection() {
+  async function connect(server, size, choose = false) {
+    if (state.busy) return;
+    busy(true);
+    notice("Finding Jira sites…");
+    let result;
+    try {
+      result = await read({ action: "sites", server });
+    } catch (e) {
+      connection({ server, size }, e.message);
+      return;
+    } finally {
+      busy(false);
+      notice();
+    }
+    const sites = result.sites.map((s) => ({ ...s, server, size }));
+    const load = (site) => runQuery(false, site, liveQueues()[0][1]);
+    if (sites.length === 1 && !choose) return load(sites[0]);
+    const d = dialog(
+      "Choose a Jira site",
+      `<p>Load my open issues via <strong>${esc(server)}</strong>. People, descriptions and other issue data may stay in workspace command history.</p><div class="steps">${sites.map((s, n) => `<button data-site="${n}">${esc(s.origin.slice(8))}</button>`).join("")}</div>`,
+    );
+    for (const b of $$("[data-site]", d))
+      b.onclick = () => {
+        d.close();
+        load(sites[b.dataset.site]);
+      };
+  }
+  function connection(settings = state.source, error = "") {
     const s = state.source;
     const d = dialog(
-      "Jira Cloud",
-      `<p>${s ? `Showing <strong>${esc(sourceLabel())}</strong> · ${esc(s.server)} · last search ${esc(date(state.readAt))}` : "Showing <strong>sample data</strong>. No connection is active."}</p>
- <p class="note">Use only an account you’re authorized to access. Reads use the app owner’s MCP connection, not a personal browser login. Site names, queries, issues and comments can remain in workspace command history. No Jira writes or background sync.</p>
- <label class="field">MCP server<input id="server" value="${esc(s?.server || "atlassian")}" maxlength="64" spellcheck="false"></label>
- <p class="sub">Enable and authorize Atlassian in Apple Pi’s MCP settings. Requires Node.js 26+ and Jira Cloud read access. Never paste a token here.</p>
- <div class="line"><button id="discover">Find accessible sites</button><span class="meta">Reads account resources</span></div>
- <div id="siteForm" class="form" hidden></div>`,
-      `${s ? '<button id="sampleMode">Return to sample</button>' : ""}<button data-run class="pi-primary" hidden>Run in Jira</button>`,
+      "Jira connection",
+      `
+      ${error ? `<p class="err" role="status">${esc(error)}</p>` : ""}
+      <p>${s ? `Showing <strong>${esc(sourceLabel())}</strong> · ${esc(s.server)} · last search ${esc(date(state.readAt))}` : "Showing <strong>sample data</strong>. No connection is active."}</p>
+      <p class="note">Only use an authorized account. Reads use the app owner’s MCP connection. Sites, queries, people, descriptions and comments may stay in workspace command history. No Jira writes.</p>
+      <div class="cols"><label class="field">MCP server<input id="server" value="${esc(settings?.server || "atlassian")}" maxlength="64" spellcheck="false"></label>
+      <label class="field">Issues per page<select id="size">${options([10, 25, 50], settings?.size || 25)}</select></label></div>
+      <p class="sub">Enable and authorize Atlassian in Apple Pi’s MCP settings. Requires Node.js 26+ and Jira Cloud access. Never paste a token here.</p>
+      <button id="discover">Choose a site · read available sites</button>`,
+      `${s ? '<button id="sampleMode">Return to sample</button>' : ""}<button id="useServer" class="pi-primary"></button>`,
     );
     const server = $("#server", d),
-      form = $("#siteForm", d),
-      go = $("[data-run]", d),
-      discover = $("#discover", d);
-    let sites = [];
-    function fill(rows) {
-      sites = rows;
-      form.hidden = go.hidden = false;
-      form.innerHTML = `<div class="cols"><label class="field">Site<select id="site">${rows.map((r, n) => `<option value="${n}" ${r.id === s?.id ? "selected" : ""}>${esc(r.origin.slice(8))}</option>`).join("")}</select></label><label class="field">Page size<select id="size">${options([10, 25, 50], s?.size || 25)}</select></label></div><label class="field">JQL<textarea id="liveQuery" spellcheck="false" rows="3" maxlength="8192">${esc(s ? jql.value : "assignee = currentUser() AND resolution IS EMPTY ORDER BY updated DESC")}</textarea></label><p class="sub">Loads summaries, people, dates, labels and links. Replaces the queue and clears selections on success. Local proposals keep their original source.</p>`;
-    }
-    if (s) fill([s]);
+      size = $("#size", d),
+      go = $("#useServer", d);
+    const current = () => s && s.server === server.value.trim();
     server.oninput = () => {
-      form.hidden = go.hidden = true;
+      go.textContent = current() ? "Save page size" : "Load my Jira issues";
     };
-    discover.onclick = async () => {
-      server.disabled = discover.disabled = true;
-      form.hidden = go.hidden = true;
-      discover.textContent = "Finding sites…";
-      problem(d, "");
-      try {
-        const r = await read({ action: "sites", server: server.value.trim() });
-        if (d.open) fill(r.sites);
-      } catch (e) {
-        if (d.open) problem(d, e.message);
-      } finally {
-        server.disabled = discover.disabled = false;
-        discover.textContent = "Find accessible sites";
-      }
+    server.oninput();
+    function discover(choose) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(server.value.trim())) return problem(d, "Enter an MCP server name, not a URL.");
+      d.close();
+      connect(server.value.trim(), Number(size.value), choose);
+    }
+    $("#discover", d).onclick = () => discover(true);
+    go.onclick = () => {
+      if (!current()) return discover(false);
+      state.source = { ...s, size: Number(size.value) };
+      d.close();
+      notice("Page size saved for your next read.");
     };
-    go.onclick = () =>
-      runQuery(
-        false,
-        { ...sites[$("#site", d).value], server: server.value.trim(), size: Number($("#size", d).value) },
-        $("#liveQuery", d).value.trim(),
-        d,
-      );
     if (s)
       $("#sampleMode", d).onclick = () => {
-        jql.value = sampleQuery;
-        apply(sample, sampleQuery, null);
-        notice("Sample restored. Local proposals and agent history stay in this page.");
         d.close();
+        state.projects.clear();
+        editor(false);
+        runQuery(false, null, sampleQuery);
+        notice("Sample restored. Local proposals and agent history stay in this page.");
       };
   }
   function queries() {
-    const entries = state.source
-      ? [
-          ["My open issues", "assignee = currentUser() AND resolution IS EMPTY ORDER BY updated DESC"],
-          ["Recent changes", "updated >= -7d ORDER BY updated DESC"],
-          ["Unassigned bugs", "issuetype = Bug AND assignee is EMPTY AND resolution IS EMPTY ORDER BY priority DESC"],
-        ]
-      : [
-          ["All sample issues", sampleQuery],
-          ["Unassigned bugs", "type = Bug AND assignee IS EMPTY ORDER BY priority DESC"],
-          ["Release blockers", "status = Blocked OR priority = Highest"],
-          ["Wallet regressions", "component = Wallet AND labels IN (regression, offline)"],
-          ["Search title", 'summary ~ "passes"'],
-        ];
-    if (state.checked.size) entries.unshift(["Checked issues only", `key IN (${[...state.checked].join(", ")})`]);
+    const entries = queues();
     const saved = state.saved.filter((entry) => sameSource(entry.source, state.source));
-    entries.unshift(...saved.map((entry) => ["Saved · " + entry.label, entry.query]));
+    const query = jql.value.trim();
     const d = dialog(
-      "Query library",
-      `<details><summary>Save the editor query for this session</summary><div class="stack"><pre>${esc(jql.value)}</pre><label class="field">Name<input id="queryName" maxlength="90" placeholder="Release triage"></label><div class="line"><button id="saveQuery">Save query</button><span class="meta">This site only · cleared on reload</span></div></div></details><p class="sub">Insert a query, then review it before running. A new search resets selections and filters.</p><div class="steps">${entries.map(([label, q], n) => `<button data-query="${n}">${esc(label)}<code>${esc(q)}</code></button>`).join("")}</div>${state.source ? "<p>Full JQL runs on Jira Cloud. Page through results with Load more.</p>" : '<p class="sub">Sample syntax: =, !=, ~ (substring), !~, IN, NOT IN, IS [NOT] EMPTY, AND, OR, parentheses and one ORDER BY field. Use project, key, type, status, assignee, reporter, component, priority, labels, summary, text, fixVersion, resolution, created or updated. Quote values with spaces. This local subset is not a Jira validator.</p>'}`,
+      "More queues",
+      `<p class="sub">${esc(sourceLabel())} · Choose to run. Replaces the queue and clears filters and selections.</p>
+      ${saved.length ? `<h3>Saved on this page</h3><div class="stack">${saved.map((entry, index) => `<div class="line"><button class="fill" data-saved="${index}" title="${esc(entry.query)}">${esc(entry.label)}</button><button data-forget="${index}" class="bare">Forget</button></div>`).join("")}</div>` : ""}
+      <div class="steps">${entries.map(([label, q], n) => `<button data-query="${n}" title="${esc(q)}">${esc(label)}${state.project ? " · " + esc(state.project) : ""}</button>`).join("")}</div>
+      ${state.checked.size ? `<button data-checked>Checked issues only · ${state.checked.size}</button>` : ""}
+      <details><summary>Save the editor query for this session</summary><div class="stack"><pre>${esc(query)}</pre><label class="field">Name<input id="queryName" maxlength="90" value="${esc(query.slice(0, 90))}"></label><button id="saveQuery">Save query</button></div></details>
+      ${state.source ? "" : '<p class="sub">Sample JQL: =, !=, ~ (substring), !~, IN, NOT IN, IS [NOT] EMPTY, AND, OR, parentheses and one ORDER BY field. Use project, key, type, status, assignee, reporter, component, priority, labels, summary, text, fixVersion, resolution, created or updated. Quote values with spaces.</p>'}`,
     );
     $("#saveQuery", d).onclick = () => {
-      const label = $("#queryName", d).value.trim(),
-        query = jql.value.trim();
+      const label = $("#queryName", d).value.trim();
       if (!label || !query) return problem(d, "Enter a query and a name.");
       if (saved.some((e) => e.label === label)) return problem(d, "Choose another name for this site.");
       state.saved.unshift({ source: state.source, label, query });
       d.close();
-      queries();
+      notice("Saved on this page under More.");
     };
     for (const [n, entry] of saved.entries()) {
-      const row = $(`[data-query="${n}"]`, d);
-      const remove = document.createElement("button");
-      remove.textContent = `Forget ${entry.label}`;
-      remove.className = "bare";
-      remove.onclick = () => {
+      $(`[data-saved="${n}"]`, d).onclick = () => {
+        d.close();
+        runQuery(false, state.source, entry.query);
+      };
+      $(`[data-forget="${n}"]`, d).onclick = () => {
         state.saved.splice(state.saved.indexOf(entry), 1);
         d.close();
         queries();
       };
-      row.after(remove);
     }
     for (const b of $$("[data-query]", d))
       b.onclick = () => {
-        jql.value = entries[b.dataset.query][1];
-        dirty();
         d.close();
-        jql.focus();
+        runPreset(Number(b.dataset.query));
+      };
+    if (state.checked.size)
+      $("[data-checked]", d).onclick = () => {
+        d.close();
+        runQuery(false, state.source, `key IN (${[...state.checked].join(", ")})`);
       };
   }
   // A proposal holds immutable page-local evidence. It is never an optimistic Jira edit.
@@ -2231,36 +2416,83 @@
   function proposal(items, existing = null, status = "") {
     const source = existing ? existing.source : state.source;
     const initial = existing?.patch ?? { status, labels: [] };
+    const recent = state.plans.find((p) => sameSource(p.source, source));
+    const repeat = !existing && !status && recent;
+    const choices = (k) =>
+      unique([
+        ...items.flatMap((i) => i[k] ?? []),
+        ...(sameSource(source, state.source) ? values(k) : []),
+        ...(k === "owner" ? ["Unassigned"] : []),
+      ]);
+    const pick = (k) =>
+      `<label class="field">${facets[k]}<select data-choice="${k}">${options(
+        choices(k).filter((v) => v !== "Unknown"),
+        null,
+        "Keep current",
+      )}<option data-other>Other…</option></select></label><input hidden aria-label="Other ${facets[k]}" data-custom="${k}" maxlength="120" placeholder="Enter ${facets[k].toLowerCase()}">`;
     const d = dialog(
       `Propose changes · ${items.length}`,
-      `<p class="sub">${esc(origin(source))} · page only. Nothing will be applied to Jira. Values are suggestions, not verified workflow transitions or identities.</p>
- <div class="cols">${["status", "priority", "owner"].map((k) => `<label class="field">${facets[k]}<input data-patch="${k}" list="suggest-${k}" value="${esc(initial?.[k])}" maxlength="120" placeholder="Keep current"><datalist id="suggest-${k}">${options(unique([...items.map((i) => i[k]), ...(sameSource(source, state.source) ? values(k) : []), ...(k === "owner" ? ["Unassigned"] : [])]))}</datalist></label>`).join("")}
- <label class="field">Add labels<input data-patch="labels" maxlength="300" placeholder="Separate with commas" value="${esc(initial?.labels.join(", "))}"></label></div>
- <label class="field">Comment draft<textarea data-patch="comment" maxlength="3000" rows="2" placeholder="Optional · same text on each issue">${esc(initial?.comment)}</textarea></label>
- <div class="line"><h3>Change preview</h3><span class="meta" id="diffCount"></span></div><div id="diffs" class="stack"></div>`,
+      `<p class="sub">${esc(origin(source))} · drafts only. Nothing is applied to Jira. Values are suggestions, not verified transitions or identities.</p>
+      ${repeat ? `<button id="reuse">Reuse last proposal · ${esc(recent.items[0].key)}${recent.patch.comment ? " · includes comment" : ""}</button>` : ""}
+      <div class="cols">${["status", "priority", "owner"].map((k) => `<div>${pick(k)}</div>`).join("")}
+      <label class="field">Add label<select id="addLabel">${options(choices("labels"), null, "Pick from issues…")}</select></label></div>
+      <label class="field">Labels to add<input id="labels" maxlength="300" placeholder="Pick above or enter comma-separated labels"></label>
+      <label class="field">Comment draft<textarea id="comment" maxlength="3000" rows="2" placeholder="Optional · same text on each issue"></textarea></label>
+      <div class="line"><h3>Change preview</h3><span class="meta" id="diffCount"></span></div><div id="diffs" class="stack"></div>`,
       `<button class="pi-primary" id="savePlan">${existing ? "Update" : "Save"} proposal</button>`,
     );
+    const pickers = $$("[data-choice]", d),
+      labels = $("#labels", d),
+      comment = $("#comment", d),
+      add = $("#addLabel", d);
+    const other = (el) => $(`[data-custom="${el.dataset.choice}"]`, d);
+    add.disabled = add.options.length < 2;
     let patch, affected;
     function draw() {
-      patch = Object.fromEntries($$("[data-patch]", d).map((el) => [el.dataset.patch, el.value.trim()]));
-      patch.labels = unique(patch.labels.split(",").map((s) => s.trim()));
+      patch = { labels: unique(labels.value.split(",").map((s) => s.trim())), comment: comment.value.trim() };
+      for (const el of pickers) {
+        const input = other(el);
+        input.hidden = !el.selectedOptions[0].hasAttribute("data-other");
+        patch[el.dataset.choice] = input.hidden ? el.value : input.value.trim();
+      }
       affected = items.filter((i) => proposed(i, patch).length);
       $("#diffCount", d).textContent = `${affected.length} affected`;
       $("#diffs", d).innerHTML = items.map((i) => differences(i, patch)).join("");
       $("#savePlan", d).disabled = !affected.length;
     }
+    function fill(p) {
+      for (const el of pickers) {
+        const value = p[el.dataset.choice] ?? "";
+        el.value = value;
+        if (el.selectedIndex < 0) el.selectedIndex = el.options.length - 1;
+        other(el).value = value;
+      }
+      labels.value = p.labels.join(", ");
+      comment.value = p.comment ?? "";
+      draw();
+    }
     d.oninput = draw;
-    draw();
+    add.onchange = () => {
+      if (add.value) labels.value = unique([...patch.labels, add.value]).join(", ");
+      add.value = "";
+      draw();
+    };
+    fill(initial);
+    if (repeat) $("#reuse", d).onclick = () => fill(recent.patch);
     $("#savePlan", d).onclick = () => {
-      if (patch.labels.some((l) => /\s/.test(l)))
-        return problem(d, "Labels cannot contain spaces. Use commas between labels.");
+      if (labels.value.length > 300 || patch.labels.some((l) => /\s/.test(l)))
+        return problem(d, "Use up to 300 characters. Labels cannot contain spaces. Use commas between labels.");
       const plan = { items: affected, patch, source, created: new Date().toISOString() };
       if (existing) state.plans.splice(state.plans.indexOf(existing), 1);
       state.plans.unshift(plan);
       drawChrome();
       drawList();
       d.close();
-      plans();
+      if (existing) plans();
+      else
+        notice(
+          `Saved for ${affected.length} issue${affected.length === 1 ? "" : "s"} in Proposals · page only. Jira unchanged.`,
+        );
     };
   }
   function plans() {
@@ -2491,7 +2723,8 @@
   function help() {
     dialog(
       "Using Jira Desk",
-      `<p>Open <strong>Sample data</strong> to choose an authorized Jira Cloud site. Use the book beside JQL for examples. <strong>Run</strong> replaces the results. Enter runs a query; Shift + Enter inserts a line. The filter box and board work only on loaded issues. Drag a board card to another column to propose a status change, or open it and choose Propose.</p>
+      `<p><strong>Load my Jira issues</strong> reads open issues assigned to the workspace’s Atlassian account. Choose a site if asked. Use the source menu for another MCP connection, page size or sample data. Only use authorized accounts; private reads can remain in workspace history.</p>
+ <p>Pick a queue to run it, or click the active queue to refresh. Project choices come from results on this site. <strong>More</strong> includes saved searches. <strong>JQL</strong> opens the editor; Enter runs, Shift + Enter adds a line. New searches clear selections and filters. Filters and board use loaded issues only. Click an assignee, priority or label in an issue to narrow the list. Search Jira sends the filter text or key to this site. Drag a card to propose a status change.</p>
  <p>Check issues to prepare a bulk proposal or an agent brief. Shift-click a checkbox to extend a range. Hidden checked issues stay selected. Proposals never change Jira. Duplicates compares titles, labels and components locally before offering a brief.</p>
  <div class="note">Local drafts, selections, connections and snapshots reset on reload. Commands and agent activity can persist in the workspace. Closing this page does not stop agents.</div>
  <h3>Keyboard</h3><div><kbd>/</kbd> Filter issues · <kbd>J</kbd> / <kbd>K</kbd> Next / previous in queue · <kbd>X</kbd> Check current issue · <kbd>Esc</kbd> Return to list · <kbd>?</kbd> Help</div>`,
@@ -2500,7 +2733,14 @@
   $("#queue").onclick = () => setMode(false);
   $("#board").onclick = () => setMode(true);
   $("#help").onclick = help;
-  $("#source").onclick = connection;
+  $("#source").onclick = () => connection();
+  $("#loadMine").onclick = () => connect("atlassian", 25);
+  $("#project").onchange = (e) => {
+    const project = e.target.value;
+    e.target.value = state.project;
+    runPreset(Math.max(0, activePreset()), project);
+  };
+  $("#advanced").onclick = () => editor($("#editor").hidden);
   $("#queries").onclick = queries;
   $("#filters").onclick = filters;
   $("#plans").onclick = plans;
@@ -2515,9 +2755,17 @@
     e.preventDefault();
     if (!state.busy) runQuery();
   };
-  $("#more").onclick = () => runQuery(true, state.source, state.query);
+  $("#more").onclick = () => runQuery(true, state.source, state.query, state.project);
   jql.oninput = dirty;
   search.oninput = filterChanged;
+  $("#remote").onclick = () => {
+    const term = search.value.trim();
+    if (!state.source || !term) return;
+    const clause = /^[A-Z][A-Z0-9_]*-\d+$/i.test(term)
+      ? `key = ${term.toUpperCase()}`
+      : `text ~ ${JSON.stringify(term)}`;
+    runQuery(false, state.source, `${clause} ORDER BY updated DESC`);
+  };
   $("#sort").onchange = filterChanged;
   document.addEventListener("keydown", (e) => {
     if (

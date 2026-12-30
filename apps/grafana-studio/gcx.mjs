@@ -60,11 +60,33 @@ function expr(input, key = "expr") {
 
 const PLANS = {
   sources: () => ({ argv: ["datasources", "list"] }),
+  values: (i) => {
+    const plugin = oneOf(i, "plugin", ["prometheus", "loki"]);
+    if (!plugin || (i.match && plugin !== "prometheus")) throw new BadRequest("Unsupported label lookup.");
+    return {
+      argv: [
+        "datasources",
+        plugin,
+        "labels",
+        ...datasource(i),
+        `--label=${str(i, "label", /^[A-Za-z_][A-Za-z0-9_]*$/)}`,
+        ...opt("--match", str(i, "match", null, { optional: true, max: 2000 })),
+      ],
+    };
+  },
   contexts: () => ({ argv: ["config", "list-contexts"], context: false }),
   catalog: (i) => {
     const query = str(i, "query", null, { optional: true });
     const limit = `--limit=${int(i, "limit", 50, 500)}`;
-    if (!query) return { argv: ["dashboards", "list", limit] };
+    if (!query)
+      return {
+        argv: [
+          "dashboards",
+          "list",
+          limit,
+          ...opt("--continue", str(i, "cursor", null, { optional: true, max: 8192 })),
+        ],
+      };
     return { argv: ["dashboards", "search", limit], positional: query };
   },
   dashboard: (i) => ({ argv: ["dashboards", "get"], positional: str(i, "uid", NAME) }),
@@ -238,7 +260,8 @@ function nsToMs(value) {
 function catalogItem(item) {
   const folder = item.metadata?.annotations?.["grafana.app/folder"];
   return {
-    uid: pick(item, "metadata.name", "name", "uid"),
+    uid: pick(item, "metadata.name", "uid", "name"),
+    folder: pick(item, "folderTitle", "folderName"),
     title: pick(item, "spec.title", "title", "metadata.name"),
     folderUid: pick(item, "spec.folder", "folderUid") ?? folder ?? null,
     tags: arr(pick(item, "spec.tags", "tags")),
@@ -247,6 +270,7 @@ function catalogItem(item) {
 
 function catalog(raw) {
   return {
+    cursor: pick(raw, "metadata.continue", "continue", "continueToken"),
     dashboards: items(raw, "hits", "dashboards")
       .map(catalogItem)
       .filter((d) => d.uid),
@@ -265,12 +289,14 @@ function signal(type) {
 
 function dsRef(value) {
   if (isObj(value)) return { type: value.type ?? value.group, uid: value.uid ?? value.name };
-  if (typeof value === "string") return { uid: value };
+  if (typeof value === "string") return { uid: value, legacy: true };
   return {};
 }
 
 function targetExpr(t) {
-  return text(t.expr ?? t.query ?? t.rawSql ?? t.expression ?? t.queryText ?? "", 8000) ?? "";
+  const expr = t.expr ?? t.query ?? t.rawSql ?? t.expression ?? t.queryText;
+  // Never send a truncated expression back as a runnable query.
+  return typeof expr === "string" && expr.length <= 8000 ? expr : "";
 }
 
 function classicQuery(target, panelDs) {
@@ -336,19 +362,37 @@ function v2Panels(spec) {
   });
 }
 
+function variableQuery(s) {
+  const definition = pick(s, "query.spec", "query");
+  const query = isObj(definition) ? pick(definition, "query", "expr") : definition;
+  const source = pick(s, "datasource", "query.datasource");
+  return {
+    query: typeof query === "string" && query.length <= 2000 ? query : undefined,
+    labelName: text(definition?.label),
+    selector: text(definition?.metric),
+    plugin: pick(s, "pluginId", "query.group"),
+    datasource: source ? dsRef(source) : undefined,
+  };
+}
+
 function variable(v) {
   const s = v.spec ?? v;
-  const query = isObj(s.query) ? (s.query.query ?? s.query.spec?.expr) : s.query;
   return {
     name: s.name,
-    type: v.type ?? v.kind,
+    type: String(pick(v, "type", "kind") ?? "")
+      .replace(/Variable$/i, "")
+      .toLowerCase(),
     label: s.label,
-    query: text(typeof query === "string" ? query : undefined, 2000),
+    ...variableQuery(s),
     current: s.current ? { text: s.current.text, value: s.current.value } : undefined,
+    value: s.value,
+    multi: !!s.multi,
+    includeAll: !!s.includeAll,
+    allValue: text(s.allValue),
+    regex: text(s.regex),
     options: arr(s.options)
-      .slice(0, 50)
+      .slice(0, 200)
       .map((o) => ({ text: o.text, value: o.value })),
-    datasource: s.datasource ? dsRef(s.datasource) : undefined,
   };
 }
 
@@ -368,6 +412,9 @@ function dashboard(raw, uid) {
   const all = v2 ? v2Panels(spec) : classicPanels(spec);
   const panels = all.filter((p) => p.queries.length);
   const vars = v2 ? arr(spec.variables) : arr(spec.templating?.list);
+  const inputs = arr(spec.__inputs).filter(
+    (input) => input.type === "datasource" && !vars.some((v) => v.name === input.name),
+  );
   return {
     data: {
       uid: pick(raw, "metadata.name") ?? pick(spec, "uid") ?? uid,
@@ -376,7 +423,7 @@ function dashboard(raw, uid) {
       folderUid: folderOf(raw),
       schema: v2 ? "v2" : "classic",
       time: pick(spec, "time", "timeSettings"),
-      variables: vars.map(variable),
+      variables: [...vars, ...inputs].map(variable),
       panels,
     },
     meta: { panelsWithoutQueries: all.length - panels.length },
@@ -544,6 +591,14 @@ function trace(raw, traceId) {
 // ---- dispatch ----
 
 const SHAPERS = {
+  values: (raw) => {
+    const values = items(raw?.data ?? raw, "values", "labelValues");
+    need(
+      values.every((v) => typeof v === "string"),
+      "label values",
+    );
+    return { data: { values: values.slice(0, 500) }, truncated: values.length > 500 };
+  },
   sources: (raw) => {
     const sources = items(raw, "datasources").map(({ uid, name, type }) => ({ uid, name, type, kind: signal(type) }));
     return { data: { sources: sources.filter((s) => s.kind !== "other") } };

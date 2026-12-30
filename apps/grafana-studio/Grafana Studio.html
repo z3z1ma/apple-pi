@@ -498,6 +498,104 @@
   #zoomed {
     color: var(--focus);
   }
+  .start {
+    gap: 8px 16px;
+    padding: 12px var(--pad);
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-2);
+  }
+  .start .stack {
+    gap: 2px;
+  }
+  .browsing {
+    display: block;
+  }
+  .events {
+    min-width: 0;
+  }
+  .panelList {
+    padding: 12px var(--pad);
+  }
+  .panelList p {
+    margin-block: 8px;
+  }
+  .target,
+  .variable {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .target:last-child {
+    border: 0;
+  }
+  .variable {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    padding: 4px 0 12px;
+  }
+  .target > * {
+    min-width: 0;
+  }
+  .target .openBoard {
+    justify-content: flex-start;
+    text-align: left;
+    background: none;
+    border: 0;
+  }
+  .resolved {
+    display: block;
+    white-space: pre-wrap;
+    margin-top: 5px;
+    max-height: 7em;
+    overflow: auto;
+    font-size: var(--mono-s);
+  }
+  .panelList [aria-pressed="true"] {
+    border-color: var(--ink);
+  }
+  .panelList [data-run] {
+    min-width: 96px;
+  }
+  .sheet .row input,
+  .sheet .row select {
+    width: auto;
+    flex: 1;
+  }
+  .sheet .problem {
+    white-space: pre-wrap;
+  }
+  .sheet .list:empty,
+  .sheet .hint:empty {
+    display: none;
+  }
+  .sheet .item {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  }
+  .sheet .water {
+    grid-template-columns: minmax(0, 1fr) minmax(36px, 1fr) 65px;
+  }
+  @media (max-width: 640px) {
+    nav .icon {
+      display: none;
+    }
+    nav button.flat {
+      padding-inline: 3px;
+    }
+    .target {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .start .push {
+      margin-left: 0;
+    }
+    .sheet .row select {
+      flex-basis: 130px;
+    }
+    .sheet .list {
+      max-height: 44dvh;
+    }
+  }
   @media (max-width: 920px) {
     header {
       gap: 6px 10px;
@@ -666,17 +764,30 @@
   <nav aria-label="Workspace">
     <button class="flat" id="catalog">Dashboards</button><button class="flat" id="alerts">Alerts</button
     ><button class="flat" id="history">Investigations</button>
+    <button class="flat" id="saved">Saved</button>
   </nav>
-  <button id="connect">Connect</button>
+  <button id="connect">Contexts</button>
 </header>
+<section class="row start" id="start">
+  <div class="stack">
+    <strong>Explore Grafana</strong
+    ><span class="hint">Read from the host’s current gcx context. Results may appear in workspace history.</span>
+  </div>
+  <div class="row push">
+    <button id="liveAlerts">Read alerts</button><button class="primary" id="browse">Browse dashboards</button>
+  </div>
+</section>
 <div id="status" role="status"></div>
 <main>
   <div class="toolbar">
     <div class="stack">
-      <h2 id="title"></h2>
+      <h2 id="title" tabindex="-1"></h2>
       <div id="origin" class="hint"></div>
     </div>
     <div class="row push">
+      <button id="save" title="Share the context, server, dashboard name and UID with this workspace">
+        Save to workspace
+      </button>
       <button id="period"></button><button class="flat" id="zoomed" hidden>Reset zoom</button
       ><button id="query">New query</button>
     </div>
@@ -709,6 +820,7 @@
           <div class="range" id="selection"></div>
           <p id="compareHint" class="hint"></p>
         </div>
+        <button id="peak">Select around peak</button>
         <div id="summary"></div>
         <div id="pins"></div>
         <button class="primary" id="review">Investigate selection</button>
@@ -779,6 +891,11 @@
     sources: {},
     recent: [],
     pins: [],
+    choices: new Map(),
+    loaded: new Map(),
+    kind: "",
+    step: 15,
+    scrape: 15,
     hidden: new Set(),
     tab: "logs",
   });
@@ -967,7 +1084,12 @@
     }
     $("source").textContent = context || "Sample data";
     $("source").classList.toggle("live", !!context);
-    $("connect").textContent = context ? "Connection" : "Connect";
+    $("start").hidden = !!context;
+    $("catalog").lastChild.textContent = context ? "Dashboards" : "Examples";
+    $("save").hidden = !context || !board;
+    $("source").title = state.connection?.server || "";
+    document.querySelector(".plot").hidden = !!context && !state.sources.metrics;
+
     updateAlerts();
     $("title").textContent = board?.title || "Explore signals";
     $("origin").textContent = board
@@ -998,6 +1120,7 @@
           : hasPrior()
             ? "vs " + times(before())
             : "Previous window not loaded");
+    $("peak").hidden = !state.series.length;
     const rows = stats();
     $("summary").innerHTML = rows.length
       ? `<table id="comparison"><thead><tr><th>Series</th><th>Prior peak</th><th>Peak${state.context || state.panel ? "" : " · ms"}</th></tr></thead><tbody>${rows
@@ -1015,13 +1138,16 @@
     renderRows();
   }
   function renderPins() {
+    const empty = !Object.keys(state.sources).length && !state.pins.length;
+    document.querySelector("aside").hidden = empty;
+    document.querySelector(".split").classList.toggle("browsing", empty);
     $("pins").innerHTML = state.pins
       .map(
         ({ title }, i) =>
           `<button class="pin" data-remove="${i}"><span class="cut">${esc(title)}</span><span class="tiny">Unpin</span></button>`,
       )
       .join("");
-    $("review").disabled = !state.pins.length && !Object.keys(state.sources).length;
+    $("review").disabled = empty;
     $("review").innerHTML =
       icon("M4 12a7 7 0 1 0 14 0 7 7 0 1 0-14 0M16 17l5 5M8 12h2l1-3 1 6 1-3h2") + "Investigate selection";
   }
@@ -1326,6 +1452,20 @@
     view = selection;
     shell(true);
   }
+  $("peak").onclick = () => {
+    let high;
+    for (const s of visible()) {
+      const p = statistic(s, view);
+      if (p.n && (!high || p.peak > high.peak)) high = p;
+    }
+    if (!high) {
+      $("status").textContent = "No visible samples in view.";
+      return;
+    }
+    const width = Math.max(1000, Math.round((view[1] - view[0]) / 4));
+    const start = Math.max(view[0], Math.min(view[1] - width, Date.parse(high.at) - Math.floor(width / 2)));
+    choose([start, start + width]);
+  };
   $("zoom").onclick = zoom;
   $("zoomed").onclick = () => {
     view = extent;
@@ -1399,134 +1539,332 @@
   }
   $("period").onclick = () => interval(false);
   $("edit").onclick = () => interval(true);
-  // Host boundary. Results are applied only to the requesting dialog, while open.
-  async function read(d, req, done) {
+  // Only an explicit action reaches the host. A later step in a flow checks the
+  // same dialog; closing it stops the chain, not a command already in flight.
+  async function request(req) {
+    const out = await applePi.run("node grafana-studio/gcx.mjs", [], req);
+    if (!out?.ok) throw Error(out?.error?.message || "Invalid response from gcx.mjs. Check the installed helper.");
+    if (out.op !== req.op || (req.context && out.context !== req.context))
+      throw Error("Unexpected gcx response. Check the helper revision.");
+    return out;
+  }
+  async function busy(d, work, done, message = "Reading with gcx…") {
     if (d.pending) return;
     d.pending = true;
-    d.error("Reading with gcx…");
-    const controls = [...d.body.querySelectorAll("button:enabled,select:enabled,input:enabled,textarea:enabled")];
-    controls.forEach((el) => (el.disabled = true));
+    d.error("");
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.role = "status";
+    note.textContent = message;
+    d.body.prepend(note);
+    d.body.querySelectorAll("button:enabled,select:enabled,input:enabled,textarea:enabled").forEach((el) => {
+      el.dataset.busy = "";
+      el.disabled = true;
+    });
+    let result;
     try {
-      const out = await applePi.run("node grafana-studio/gcx.mjs", [], req);
-      if (!d.dialog.open) return;
-      if (!out?.ok) throw Error(out?.error?.message || "Invalid response from gcx.mjs. Check the installed helper.");
-      if (out.op !== req.op || (req.context && out.context !== req.context))
-        throw Error("Unexpected gcx response. Check the helper revision.");
-      d.error("");
-      done(out.data, out.meta);
-    } catch (error) {
-      d.error(`${error.message} No results applied.`);
+      result = await work();
+    } catch (e) {
+      d.error(e.message);
+      d.get(".problem").scrollIntoView({ block: "nearest" });
+      return;
     } finally {
+      note.remove();
       d.pending = false;
-      controls.forEach((el) => (el.disabled = false));
+      d.body.querySelectorAll("[data-busy]").forEach((el) => {
+        delete el.dataset.busy;
+        el.disabled = false;
+      });
+    }
+    if (d.dialog.open) {
+      try {
+        done(result);
+      } catch (error) {
+        d.error(error.message);
+      }
     }
   }
-  function connect() {
-    const d = modal(
-      "Connect Grafana",
-      `<p>Use an existing <strong>gcx</strong> context on the Apple Pi host. Set up Node and <code>gcx login</code> in a terminal with read-only access. Never paste credentials here.</p>
-    <p class="hint">The shared helper runs as the app owner. Data source UIDs are required. Reads send your queries to Grafana and can incur usage costs. Treat commands, results and error messages as workspace data. Use a trusted workspace and review <code>grafana-studio/gcx.mjs</code>.</p>
-    <button id="discover">List host contexts</button><div id="contexts"></div>
-    <label>Context name<input maxlength="64" id="ctx" autocomplete="off" placeholder="e.g. production" value="${esc(state.context)}"></label>
-    <p class="hint">Switching clears this page’s results and pins. It won’t switch the CLI default or run any queries. Dashboard, alert and signal reads are separate.</p>
-    <div class="row"><button id="demo">Reset to sample</button><button id="use" class="primary push">Use context</button></div>`,
+  function read(d, req, done) {
+    return busy(
+      d,
+      () => request(req),
+      ({ data, meta }) => done(data, meta),
     );
-    d.get("#discover").onclick = () =>
+  }
+  const matches = (o, t) => !t.trim() || JSON.stringify(o).toLowerCase().includes(t.trim().toLowerCase());
+  const locationOf = (c) => [c.name, c.server].filter(Boolean).join(" · ");
+  const validContext = (c) => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(c.name) && c.server;
+  const canUse = (a, b) => a?.name === b.name && a?.server === b.server;
+  function switchTo(c) {
+    if (canUse(state.connection, c)) return;
+    state = { ...blank(), context: c.name, connection: c, tab: "panels", catalog: [], visited: [] };
+    extent = view = selection = wholeHour();
+    shell();
+  }
+  function connect(action) {
+    const d = modal(
+      "Grafana contexts",
+      `<p class="hint">Choose a host context to browse dashboards or read current alert rules. ${state.context ? "Switching clears results and pins." : ""} The CLI default stays unchanged.</p>
+      <div class="list"></div><div class="row"><button id="discover">Reload contexts</button>${state.context ? '<button id="demo">Return to sample</button>' : ""}</div>
+      <p class="hint">Use <code>gcx login</code> on the host with read access. Never paste credentials here. Commands, queries, errors and results can appear in workspace records.</p>`,
+    );
+    function go(c, mode) {
+      d.close();
+      switchTo(c);
+      mode === "alerts" ? alerts(true) : catalog(true);
+    }
+    function list(mode) {
       read(d, { op: "contexts" }, ({ contexts }) => {
-        const items = d.get("#contexts");
-        items.innerHTML =
+        const current = contexts.filter((c) => c.current && validContext(c));
+        if (mode && current.length === 1) return go(current[0], mode);
+        const host = d.get(".list");
+        host.innerHTML =
           contexts
             .map(
               (c, i) =>
-                `<button class="item" data-i="${i}"><strong>${esc(c.name)}</strong><span class="tiny">${esc(c.server)}</span>${arrow}</button>`,
+                `<div class="target" data-index="${i}"><div><strong>${esc(c.name)}</strong>${c.current ? " · CLI default" : ""}<span class="detail">${esc(c.server || "No Grafana server · run gcx login")}</span></div>${validContext(c) ? '<div class="row"><button data-mode="browse">Dashboards</button><button data-mode="alerts">Alerts</button></div>' : c.server ? "Unsupported name" : ""}</div>`,
             )
             .join("") || "No contexts. Run gcx login on the host.";
-        items.onclick = (e) => {
+        host.onclick = (e) => {
           const b = e.target.closest("button");
-          if (b) d.get("#ctx").value = contexts[b.dataset.i].name;
+          if (b) go(contexts[b.closest("[data-index]").dataset.index], b.dataset.mode);
         };
       });
-    d.get("#demo").onclick = () => {
-      sample();
-      shell();
-      d.close();
-    };
-    d.get("#use").onclick = () => {
-      const context = d.get("#ctx").value.trim();
-      if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(context))
-        return d.error(
-          "Enter a context name starting with a letter or number, using letters, numbers, dashes, underscores and periods.",
-        );
-      state = { ...blank(), context };
-      view = selection = extent = wholeHour();
-      shell();
-      d.close();
-    };
-  }
-  $("connect").onclick = connect;
-  function catalog() {
-    const { context } = state;
-    const d = modal(
-      "Dashboards",
-      `<div class="row"><input id="search" type="search" placeholder="Dashboard title" aria-label="Dashboard title" style="flex:1">${context ? '<button id="load" class="primary">Search Grafana</button>' : ""}</div>
-   <p class="hint">${context ? `${esc(context)} · Search reads up to 100 dashboards. Choose one to fetch panel definitions only. This clears loaded signals, not your pins.` : "Sample dashboards · choose one to explore its signals."}</p>
-   <div class="list"></div>${context ? '<div class="row foot"><input id="uid" placeholder="Dashboard UID" aria-label="Dashboard UID"><button id="get">Load by UID</button></div>' : ""}`,
-    );
-    function open(uid) {
-      if (!context) {
-        sample(uid);
-        d.close();
+    }
+    if (d.get("#demo"))
+      d.get("#demo").onclick = () => {
+        sample();
         shell();
-        return;
-      }
-      read(d, { op: "dashboard", context, uid }, (board, meta) => {
+        d.close();
+      };
+    d.get("#discover").onclick = () => list();
+    list(action);
+  }
+  $("connect").onclick = () => connect();
+  $("browse").onclick = () => connect("browse");
+  $("liveAlerts").onclick = () => connect("alerts");
+  const savedKey = "dashboards";
+  async function bookmarks() {
+    const { value, revision } = await applePi.app.state.read(savedKey);
+    if (
+      value !== undefined &&
+      (!Array.isArray(value) ||
+        !value.every(
+          (row) =>
+            row?.connection &&
+            validContext(row.connection) &&
+            typeof row.title === "string" &&
+            uidPattern.test(row.uid),
+        ))
+    )
+      throw Error("Can't read saved dashboards.");
+    return { rows: value || [], revision };
+  }
+  const sameBoard = (a, b) => a.uid === b.uid && canUse(a.connection, b.connection);
+  function saved() {
+    const d = modal(
+      "Saved dashboards",
+      '<p class="hint">Shared with this workspace. Opening one reads the dashboard and sources, never runs its queries. Switching contexts clears pins.</p><div class="list"></div>',
+    );
+    function show({ rows, revision }) {
+      const host = d.get(".list");
+      host.innerHTML =
+        rows
+          .map(
+            ({ title, connection }, i) =>
+              `<div class="target" data-index="${i}"><button class="openBoard"><span><strong>${esc(title)}</strong><span class="detail">${esc(locationOf(connection))}</span></span></button><button class="flat tiny" data-remove>Remove</button></div>`,
+          )
+          .join("") || "Open a dashboard and choose Save to workspace to find it here.";
+      host.onclick = (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        const i = +b.closest("[data-index]").dataset.index;
+        if (b.hasAttribute("data-remove")) {
+          const next = rows.filter((_, j) => i !== j);
+          return busy(
+            d,
+            async () => ({ rows: next, revision: await applePi.app.state.set(savedKey, next, revision) }),
+            show,
+            "Removing…",
+          );
+        }
+        const { connection, uid } = rows[i];
+        read(d, { op: "contexts" }, ({ contexts }) => {
+          const c = contexts.find((c) => validContext(c) && canUse(c, connection));
+          if (!c) return d.error("This context or server changed. Browse contexts and save the dashboard again.");
+          switchTo(c);
+          openBoard(d, uid);
+        });
+      };
+    }
+    busy(d, bookmarks, show, "Reading workspace shortcuts…");
+  }
+  $("saved").onclick = saved;
+  $("save").onclick = async () => {
+    const { board, connection } = state;
+    const item = {
+      connection: { name: connection.name, server: connection.server },
+      uid: board.uid,
+      title: board.title || board.uid,
+    };
+    $("save").disabled = true;
+    try {
+      const { rows, revision } = await bookmarks();
+      const next = [item, ...rows.filter((r) => !sameBoard(r, item))];
+      if (next.length > 30) throw Error("Remove an item from Saved first (30 maximum).");
+      await applePi.app.state.set(savedKey, next, revision);
+      if (board === state.board)
+        $("status").textContent =
+          "Saved context, server, dashboard name and UID to this workspace. Remove it under Saved.";
+    } catch (e) {
+      if (board === state.board) $("status").textContent = "Not saved. " + e.message;
+    } finally {
+      $("save").disabled = false;
+    }
+  };
+  async function directory() {
+    if (state.directory) return { directory: state.directory };
+    try {
+      return { directory: (await request({ op: "sources", context: state.context })).data.sources };
+    } catch (e) {
+      return { sourceError: "Source list unavailable: " + e.message };
+    }
+  }
+  function openBoard(d, uid) {
+    if (!state.context) {
+      sample(uid);
+      shell();
+      d.close();
+      return;
+    }
+    const { context } = state;
+    busy(
+      d,
+      () => Promise.all([request({ op: "dashboard", context, uid }), directory()]),
+      ([{ data: board, meta }, sources]) => {
+        const { connection, catalog, cursor, visited, pins, recent, rules, alertsAt } = state;
         state = {
           ...blank(),
+          connection,
           context,
+          catalog,
+          cursor,
+          ...sources,
           board,
           omitted: meta.panelsWithoutQueries,
-          pins: state.pins,
-          recent: state.recent,
-          rules: state.rules,
-          alertsAt: state.alertsAt,
+          pins,
+          recent,
+          rules,
+          alertsAt,
           tab: "panels",
+          visited: [
+            { uid: board.uid, title: board.title, folderUid: board.folderUid, tags: board.tags },
+            ...visited.filter((b) => b.uid !== board.uid),
+          ].slice(0, 8),
         };
         selection = view = extent;
         d.close();
         shell();
-      });
-    }
-    function list(dashboards) {
+        $("title").focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      },
+      "Reading panel definitions…",
+    );
+  }
+  function catalog(load = false) {
+    const { context } = state;
+    const d = modal(
+      context ? "Dashboards" : "Sample dashboards",
+      `<div class="row"><input id="search" type="search" placeholder="Filter by title, folder or tag" aria-label="Filter dashboards" style="flex:1">${context ? '<button id="load">Search Grafana</button>' : ""}</div>
+      ${context ? `<p class="hint">${esc(locationOf(state.connection))} · Open to read panels and data sources. Replaces signals, not pins. No panel queries run.</p><div class="row"><select style="flex:1" aria-label="Folder" id="folder"></select><select style="flex:1" aria-label="Tag" id="tag"></select></div>` : ""}
+      <div class="row"><div class="hint" id="found"></div><button id="more" class="push" hidden>Load more</button><button id="back" hidden>All dashboards</button></div><div class="list"></div>
+      ${context ? '<details><summary>Open by dashboard UID</summary><div class="row"><input id="uid" style="flex:1" aria-label="Dashboard UID"><button id="get">Open</button></div></details>' : ""}`,
+      true,
+    );
+    const search = d.get("#search"),
+      folder = d.get("#folder"),
+      tag = d.get("#tag");
+    let rows = [],
+      remote = "";
+    function show() {
+      const shown = rows.filter(
+        (b) =>
+          matches([b.title, b.tags, b.folder, b.folderUid, b.uid], search.value) &&
+          (!folder?.value || folder.value === (b.folder || b.folderUid)) &&
+          (!tag?.value || b.tags?.includes(tag.value)),
+      );
+      d.get("#found").textContent =
+        `${shown.length} of ${rows.length} loaded${remote ? ` · Grafana search: ${remote} (up to 100)` : ""}`;
+      d.get("#more").hidden = !!remote || !state.cursor;
+      d.get("#back").hidden = !remote;
+      d.get("#load")?.replaceChildren(search.value.trim() ? "Search Grafana" : "Refresh");
       const host = d.get(".list");
       host.innerHTML =
-        dashboards
+        shown
           .map(
             (b, i) =>
-              `<button class="item" data-i="${i}">${icon("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")}<span><strong>${esc(b.title || b.uid)}</strong><span class="detail">${esc([b.folder || b.folderUid, ...b.tags, b.uid].filter(Boolean).join(" / "))}</span></span>${arrow}</button>`,
+              `<button class="item" data-i="${i}">${icon("M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")}<span><strong>${esc(b.title || b.uid)}</strong><span class="detail">${esc([b.folder || b.folderUid, ...(b.tags || []), b.uid].filter(Boolean).join(" / "))}</span></span>${state.visited?.includes(b) ? '<span class="tiny">Recent</span>' : arrow}</button>`,
           )
           .join("") || "No matching dashboards.";
       host.onclick = (e) => {
         const b = e.target.closest("button");
-        if (b) open(dashboards[b.dataset.i].uid);
+        if (b) openBoard(d, shown[b.dataset.i].uid);
       };
     }
-    const search = d.get("#search");
-    if (context) {
-      d.get("#load").onclick = () =>
-        read(d, { op: "catalog", context, query: search.value.trim(), limit: 100 }, (data) => list(data.dashboards));
-      d.get("#get").onclick = () => open(d.get("#uid").value.trim());
-      search.onkeydown = (e) => {
-        if (e.key === "Enter") d.get("#load").click();
-      };
-    } else {
-      search.oninput = () => list(sampleBoards.filter((b) => matches(b, search.value)));
-      list(sampleBoards);
+    function list(boards, append = false) {
+      rows = boards;
+      if (context) {
+        for (const [field, label, values] of [
+          [folder, "folders", rows.map((b) => b.folder || b.folderUid)],
+          [tag, "tags", rows.flatMap((b) => b.tags)],
+        ]) {
+          const previous = field.value;
+          field.innerHTML =
+            `<option value="">All ${label}</option>` +
+            [...new Set(values.filter(Boolean))]
+              .sort()
+              .map((v) => `<option>${esc(v)}</option>`)
+              .join("");
+          if (append) field.value = previous;
+          field.onchange = show;
+        }
+      }
+      show();
+      if (!append && matchMedia("(pointer:fine)").matches) search.focus();
     }
-    search.focus();
+    function recent(append = false) {
+      remote = "";
+      list([...state.visited, ...state.catalog.filter((b) => !state.visited.some((v) => v.uid === b.uid))], append);
+    }
+    function fetch(append = false) {
+      const query = append ? "" : search.value.trim();
+      const cursor = append ? state.cursor : undefined;
+      read(d, { op: "catalog", context, query, cursor, limit: query ? 100 : 20 }, (data) => {
+        if (!append) search.value = "";
+        if (query) {
+          remote = query;
+          list(data.dashboards);
+          return;
+        }
+        state.catalog = append ? [...state.catalog, ...data.dashboards] : data.dashboards;
+        state.cursor = data.cursor;
+        recent(append);
+      });
+    }
+    search.oninput = show;
+    if (!context) return list(sampleBoards);
+    d.get("#load").onclick = () => fetch();
+    d.get("#more").onclick = () => fetch(true);
+    d.get("#back").onclick = () => recent();
+    d.get("#get").onclick = () => openBoard(d, d.get("#uid").value.trim());
+    search.onkeydown = (e) => {
+      if (e.key === "Enter") fetch();
+    };
+    if (load || !state.catalog.length) fetch();
+    else recent();
   }
-  $("catalog").onclick = catalog;
-  const matches = (o, t) => JSON.stringify(o).toLowerCase().includes(t.trim().toLowerCase());
-  function alerts() {
+  $("catalog").onclick = () => catalog();
+  function alerts(load = false) {
     const { context } = state;
     const d = modal(
       "Alert rules",
@@ -1538,6 +1876,8 @@
       const rules = state.rules.filter(
         (r) => (!d.get("select").value || r.state === d.get("select").value) && matches(r, d.get("input").value),
       );
+      rules.sort((a, b) => Number(b.state === "firing") - Number(a.state === "firing"));
+      if (context && state.alertsAt) d.get("#fetchRules").textContent = "Refresh rules";
       d.get("#last").textContent = state.alertsAt || "";
       const host = d.get(".list");
       host.innerHTML =
@@ -1579,30 +1919,264 @@
           list();
           updateAlerts();
         });
+    if (load && context) d.get("#fetchRules").click();
   }
-  $("alerts").onclick = alerts;
+  $("alerts").onclick = () => alerts(!!state.context && !state.alertsAt);
   function updateAlerts() {
     const n = state.rules.filter((r) => r.state === "firing").length;
     $("alerts").innerHTML =
       icon("M5 16h14l-1.5-3V9a5.5 5.5 0 1 0-11 0v4ZM10 20h4") + "Alerts" + (n ? ` <span class="red">${n}</span>` : "");
   }
+  // Resolve a small, inspectable subset of Grafana templating. No expression
+  // evaluation, broad "All" expansion or automatic variable queries.
+  const token = /\$\{([^}]+)\}|\$([A-Za-z_]\w*)|\[\[([^\]]+)\]\]/g;
+  const unresolved = (s) => /\$\{|\$[A-Za-z_]|\[\[[A-Za-z_]/.test(s);
+  const uidPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+  const pluginKind = (type) =>
+    ({ prometheus: "metrics", mimir: "metrics", loki: "logs", tempo: "traces" })[String(type || "").toLowerCase()];
+  const varByName = (name) => state.board?.variables?.find((v) => v.name === name);
+  function current(v) {
+    if (state.choices.has(v.name)) return state.choices.get(v.name);
+    return v.current?.value ?? (v.type === "constant" ? (v.value ?? v.query) : undefined);
+  }
+  function macros([from, to]) {
+    const range = to - from,
+      step = state.step,
+      rate = Math.max(4 * state.scrape, step + state.scrape);
+    return {
+      __interval: step + "s",
+      __interval_ms: step * 1000,
+      __rate_interval: rate + "s",
+      __rate_interval_ms: rate * 1000,
+      __range: range % 1000 ? range + "ms" : range / 1000 + "s",
+      __range_s: Math.round(range / 1000),
+      __range_ms: range,
+      __from: from,
+      __to: to,
+    };
+  }
+  const allowAny = (v) => v.includeAll && !v.regex && (!v.allValue || [".*", ".+"].includes(v.allValue));
+  function formatValue(v, fmt, isSource, regexMatcher) {
+    const value = current(v);
+    if (!isSource && regexMatcher && (!fmt || fmt === "regex") && state.choices.get(v.name) === "$__all" && allowAny(v))
+      return v.allValue || ".*";
+    const list = Array.isArray(value) ? value : [value];
+    if (
+      !list.length ||
+      list.some(
+        (x) =>
+          !["number", "string", "boolean"].includes(typeof x) ||
+          !String(x) ||
+          String(x).startsWith("$__") ||
+          unresolved(x),
+      )
+    )
+      return;
+    if (isSource) return !fmt && list.length === 1 ? String(list[0]) : undefined;
+    const safe = list.map(String);
+    if (safe.some((x) => /["'`\\\r\n]/.test(x))) return;
+    if (fmt === "csv" || fmt === "raw") return safe.join(",");
+    if (fmt && fmt !== "regex") return;
+    if (fmt === "regex" || v.multi || v.includeAll || list.length > 1) {
+      if (!regexMatcher) return list.length === 1 && !fmt ? safe[0] : undefined;
+      const escaped = safe.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\\\$&"));
+      return list.length === 1 ? escaped[0] : `(${escaped.join("|")})`;
+    }
+    return safe[0];
+  }
+  function resolution(scope) {
+    const used = new Map(),
+      problems = new Set(),
+      builtins = macros(scope);
+    function expand(text, isSource = false) {
+      return String(text ?? "").replace(token, (whole, braced, bare, legacy, offset, input) => {
+        const [name, fmt, ...rest] = (braced || bare || legacy).split(":");
+        const macro = Object.hasOwn(builtins, name);
+        const v = varByName(name);
+        let result;
+        if (!rest.length) {
+          if (macro && !fmt && !isSource) result = String(builtins[name]);
+          else if (v && !macro) {
+            const regexMatcher = /[=!]~\s*"[^"]*$/.test(input.slice(0, offset));
+            result = formatValue(v, fmt, isSource, regexMatcher);
+          }
+        }
+        used.set(name, result);
+        if (result === undefined) {
+          problems.add(whole);
+          return whole;
+        }
+        return result;
+      });
+    }
+    return { used, problems, expand };
+  }
+  function sourceRef(ref, kind, r) {
+    const name = r.expand(ref?.uid, true);
+    if (!name || unresolved(name)) return { kind };
+    const sources = state.directory || [];
+    const uidMatch = sources.find((s) => s.uid === name);
+    const byName = sources.filter((s) => s.name === name);
+    const variable = unresolved(ref.uid);
+    if ((ref.legacy || variable) && uidMatch && byName.some((s) => s.uid !== uidMatch.uid)) return { kind };
+    const match = uidMatch || ((ref.legacy || variable) && byName.length === 1 && byName[0]);
+    if (match && (!Object.hasOwn(kinds, kind) || match.kind === kind)) return { kind: match.kind, uid: match.uid };
+    if (!ref.legacy && !variable && !uidMatch && uidPattern.test(name)) return { kind, uid: name };
+    return { kind };
+  }
+  function plan(panel, q) {
+    let r = resolution(extent);
+    const source = sourceRef(q.datasource, q.kind, r),
+      kind = source.kind;
+    const scope = kind === "logs" || kind === "traces" ? selection : extent;
+    if (scope !== extent) {
+      r = resolution(scope);
+      sourceRef(q.datasource, q.kind, r);
+    }
+    const expr = r.expand(q.expr),
+      datasource = source.uid;
+    if (!Object.hasOwn(kinds, kind)) r.problems.add("signal");
+    if (!datasource) r.problems.add("data source");
+    if (!expr.trim() || expr.length > 8000) r.problems.add("expression");
+    if (unresolved(expr) && !r.problems.size) r.problems.add("template");
+    const ready = !r.problems.size;
+    const req = {
+      op: kind,
+      context: state.context,
+      datasource,
+      ...asRange(scope),
+      [kind === "traces" ? "query" : "expr"]: expr,
+    };
+    if (kind === "metrics") req.step = state.step + "s";
+    else req.limit = kind === "logs" ? 100 : 20;
+    return { req, scope, ready, ...r, panel: panel.title, panelId: panel.id, refId: q.refId };
+  }
+  function labelLookup(v) {
+    if (v.type !== "query" || v.regex) return;
+    const r = resolution(extent);
+    const q = r.expand(v.query);
+    const parts = q.match(/^label_values\(\s*(?:(.+)\s*,\s*)?([A-Za-z_]\w*)\s*\)$/);
+    if (q && !parts) return;
+    const label = parts?.[2] || v.labelName;
+    const match = parts?.[1]?.trim() || r.expand(v.selector) || undefined;
+    const source = sourceRef(v.datasource, pluginKind(v.datasource?.type || v.plugin), r);
+    const plugin = source.kind === "metrics" ? "prometheus" : source.kind === "logs" ? "loki" : null;
+    if (!label || !source.uid || !plugin || r.problems.size || (match && plugin !== "prometheus")) return;
+    return { op: "values", context: state.context, datasource: source.uid, plugin, label, match };
+  }
+  function choices(v) {
+    const options = new Map();
+    function add(value, text) {
+      if (typeof value !== "string" && typeof value !== "number") return;
+      const key = String(value);
+      if (key && !unresolved(key) && !key.startsWith("$__"))
+        options.set(key, text && text !== key ? `${text} · ${key}` : key);
+    }
+    if (v.type === "datasource") {
+      const kind = pluginKind(v.plugin || v.query);
+      for (const ds of state.directory || []) if (!kind || ds.kind === kind) add(ds.uid, ds.name);
+    } else if (["custom", "interval"].includes(v.type) && !v.options?.length && !/[\\$]/.test(v.query || "")) {
+      for (const part of (v.query || "").split(",")) {
+        const [label, value] = part.trim().split(/\s+:\s+/);
+        add(value || label, label);
+      }
+    }
+    for (const o of v.options || []) add(o.value, o.text);
+    for (const x of [v.current?.value, current(v)].flat()) if (!options.has(String(x))) add(x);
+    if (allowAny(v)) options.set("$__all", `Match any (${v.allValue || ".*"}) · regex only`);
+    const lookup = labelLookup(v);
+    for (const x of state.loaded.get(json(lookup))?.values || []) add(x);
+    return { options, lookup };
+  }
+  function variables(focusName) {
+    const vars = state.board.variables || [];
+    const d = modal(
+      "Dashboard values",
+      `<p class="hint">Start with saved values. Choose one replacement per variable for the next run. Loaded results keep their original sources. “All” needs an explicit value.</p>
+      <div id="varList" class="stack"></div>
+      <div class="fields foot">${[
+        ["step", "Metric step", [5, 10, 15, 30, 60, 120, 300]],
+        ["scrape", "Assumed scrape interval", [5, 10, 15, 30, 60, 120, 300]],
+      ]
+        .map(
+          ([id, title, values]) =>
+            `<label>${title}<select id="${id}">${values.map((s) => `<option value="${s}" ${s === state[id] ? "selected" : ""}>${s}s</option>`).join("")}</select></label>`,
+        )
+        .join("")}</div>
+      <p class="hint">Studio uses the step for $__interval. Rate window = max(4 × scrape, step + scrape). Grafana may use different settings.</p>
+      <div class="row"><button id="resetVars">Reset to saved</button><button class="primary push" id="doneVars">Done</button></div>`,
+      true,
+    );
+    function paint() {
+      d.get("#varList").innerHTML = vars
+        .map((v, i) => {
+          const { options, lookup } = choices(v),
+            value = current(v),
+            multi = Array.isArray(value) && value.length > 1;
+          const currentText = [value].flat().join(", ");
+          const picked = state.choices.has(v.name);
+          return `<div class="variable" data-var="${i}"><label>${esc(v.label || v.name)}<span class="hint">${esc("$" + v.name)} · ${picked ? "Override" : "Saved"}: ${esc(currentText || "not set")}</span>
+          ${options.size ? `<select><option value="">${multi ? "Keep current list" : "Choose a value"}</option>${[...options].map(([key, label]) => `<option value="${esc(key)}" ${!multi && key === currentText && (key !== "$__all" || picked) ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>` : '<input maxlength="500" placeholder="Enter one value" value="' + esc(picked ? value : "") + '">'}</label>
+          ${lookup ? `<button data-values>Load ${esc(lookup.label)} values</button><span class="hint">${esc(lookup.datasource)}${lookup.match ? " · " + esc(lookup.match) : ""}${state.loaded.has(json(lookup)) ? ` · ${state.loaded.get(json(lookup)).values.length} loaded${state.loaded.get(json(lookup)).partial ? " (partial)" : ""}` : ""}</span>` : ""}
+          ${options.size && v.type !== "datasource" ? '<details><summary class="tiny">Other value</summary><input aria-label="Other value" maxlength="500"></details>' : ""}</div>`;
+        })
+        .join("");
+    }
+    function changed() {
+      renderRows();
+      paint();
+    }
+    const list = d.get("#varList");
+    list.onchange = (e) => {
+      const i = e.target.closest("[data-var]").dataset.var;
+      const value = e.target.value;
+      if (value) state.choices.set(vars[i].name, value);
+      else state.choices.delete(vars[i].name);
+      changed();
+      if (e.target.tagName === "SELECT")
+        d.get(`[data-var="${i}"] label :is(select,input)`).focus({ preventScroll: true });
+    };
+    list.onclick = (e) => {
+      const b = e.target.closest("[data-values]");
+      if (!b) return;
+      const i = b.closest("[data-var]").dataset.var;
+      const req = labelLookup(vars[i]);
+      if (req)
+        read(d, req, ({ values }, meta) => {
+          state.loaded.set(json(req), { values, partial: meta.truncated });
+          paint();
+          d.get(`[data-var="${i}"] label :is(select,input)`).focus();
+        });
+    };
+    for (const key of ["step", "scrape"])
+      d.get("#" + key).onchange = (e) => {
+        state[key] = Number(e.target.value);
+        renderRows();
+      };
+    d.get("#resetVars").onclick = () => {
+      state.choices.clear();
+      for (const key of ["step", "scrape"]) {
+        state[key] = 15;
+        d.get("#" + key).value = "15";
+      }
+      changed();
+    };
+    d.get("#doneVars").onclick = d.close;
+    paint();
+    const focus = vars.findIndex((v) => v.name === focusName);
+    if (focus !== -1) d.get(`[data-var="${focus}"] label :is(select,input)`).focus();
+  }
   function inspectPanel(panel, i) {
     const d = modal(
       panel.title || "Panel " + panel.id,
       `<p class="hint">${esc([state.board.uid, panel.row, panel.type, `#${panel.id}`].filter(Boolean).join(" · "))}</p>
-   ${panel.queries.map((q, j) => `<div class="stack"><strong>${esc(q.refId)} · ${esc(kinds[q.kind] || q.datasource?.type || "Unknown source")}${q.hide ? " · hidden" : ""}</strong><pre>${esc(q.expr || "No expression")}</pre><div class="row"><span class="tiny">${esc(q.datasource?.uid || "Data source not specified")}</span><button class="push" data-q="${j}">${state.context ? "Open in editor" : "Show sample"}</button></div></div>`).join("")}
-   ${state.board.variables?.length ? `<details><summary>Dashboard variables</summary><pre>${esc(json(state.board.variables))}</pre></details>` : ""}`,
+   ${panel.queries.map((q, j) => `<div class="stack"><strong>${esc(q.refId)} · ${esc(kinds[q.kind] || q.datasource?.type || "Unknown source")}${q.hide ? " · hidden" : ""}</strong><pre>${esc(q.expr || "No expression")}</pre><div class="row"><span class="tiny">${esc(q.datasource?.uid || "Data source not specified")}</span><button class="push" data-q="${j}">Show sample</button></div></div>`).join("")}
+`,
     );
     d.body.querySelectorAll("[data-q]").forEach(
       (b) =>
         (b.onclick = () => {
           const q = panel.queries[b.dataset.q];
-          if (state.context)
-            return editor(
-              q.kind in kinds ? q.kind : "metrics",
-              { expr: q.expr, datasource: q.datasource?.uid, refId: q.refId, panelId: panel.id },
-              panel.title,
-            );
           if (q.kind === "metrics") {
             const { pins } = state,
               old = [extent, view, selection];
@@ -1620,19 +2194,154 @@
     logs: '{service_name="checkout"} |= "error"',
     traces: '{ resource.service.name = "checkout" && duration > 500ms }',
   };
+  function panelList(host, panels, signal) {
+    const rows = panels
+      .flatMap((panel) => panel.queries.map((q) => ({ panel, q, result: plan(panel, q) })))
+      .filter(({ result }) => !signal || result.req.op === signal);
+    const filtered = rows.filter(({ result }) => signal || !state.kind || result.req.op === state.kind);
+    const chips = signal
+      ? ""
+      : `<div class="row">${[["", "All"], ...Object.entries(kinds)]
+          .map(([k, label]) => {
+            const count = k ? rows.filter((p) => p.result.req.op === k).length : rows.length;
+            return `<button class="tiny" data-kind="${k}" aria-pressed="${state.kind === k}">${label} ${count}</button>`;
+          })
+          .join("")}</div>`;
+    const row = ({ panel, q, result: r }, i) => {
+      const { req, ready, used, problems } = r;
+      const values = [...used].map(([name, value]) => `${name}=${value ?? "?"}`);
+      const info = [
+        panel.row,
+        `#${panel.id}`,
+        q.refId,
+        kinds[req.op] || q.datasource?.type,
+        req.datasource,
+        q.hide ? "Hidden in Grafana" : "",
+        ...values,
+      ];
+      const title = panel.title || "Untitled panel";
+      const need = [...used.keys()].find((name) => {
+        const v = varByName(name);
+        return v && !used.get(name) && (![current(v)].flat().join("") || [current(v)].flat().includes("$__all"));
+      });
+      return `<div class="target"><div><strong>${esc(title)}</strong><span class="detail">${esc(info.filter(Boolean).join(" · "))}</span>
+        <code class="resolved">${esc(req.expr || req.query || "No supported expression")}</code>
+        ${!ready ? `<div class="warning tiny">Resolve: ${esc([...problems].join(", "))}</div>` : ""}</div>
+        <div class="row"><button data-edit="${i}">Edit</button>${ready ? `<button data-run="${i}" aria-label="Run ${esc(title)} ${esc(q.refId)}">Run ${req.op === "metrics" ? "metric" : req.op}</button>` : need ? `<button data-values="${esc(need)}">Choose ${esc(need)}</button>` : ""}</div></div>`;
+    };
+    host.innerHTML = `<div class="panelList"><div class="row">${chips}<button class="push" data-values>Dashboard values${state.choices.size ? " · " + state.choices.size : ""}</button></div>
+      <p class="hint">${signal ? "Dashboard queries · " : ""}Run one query · metrics over full range (${state.step}s step), logs and traces in selection. Reads may incur usage costs.${rows.some(({ result }) => [...result.used.keys()].some((k) => k.startsWith("__rate_interval"))) ? ` Rate window assumes ${state.scrape}s scrape.` : ""} ${state.omitted ? `${state.omitted} panels without queries omitted.` : ""}</p>
+      ${state.sourceError ? `<p class="warning">${esc(state.sourceError)}</p>` : ""}
+      ${filtered.map(row).join("") || `<p class="empty">${signal ? `No ${signal} panels.` : "No matching queries."}</p>`}
+      ${signal ? `<button data-custom>New ${signal} query</button>` : ""}</div>`;
+    host.onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.hasAttribute("data-values")) return variables(b.dataset.values);
+      if (b.hasAttribute("data-custom")) return editor(signal);
+      if (b.hasAttribute("data-kind")) {
+        state.kind = b.dataset.kind;
+        renderRows();
+        host.querySelector(`[data-kind="${state.kind}"]`).focus();
+        return;
+      }
+      const { result: r, q } = filtered[b.dataset.run ?? b.dataset.edit];
+      if (b.hasAttribute("data-edit"))
+        return editor(
+          Object.hasOwn(kinds, r.req.op) ? r.req.op : "",
+          { ...r.req, panelId: r.panelId, refId: q.refId, original: q.expr, issues: [...r.problems] },
+          r.panel,
+        );
+      if (!r.ready) return;
+      const d = modal(
+        "Query · " + (r.panel || "panel"),
+        `<p>${esc(r.req.datasource)} · ${times(r.scope)} UTC</p><pre>${esc(r.req.expr || r.req.query)}</pre><button id="fix">Edit query</button>`,
+      );
+      d.get("#fix").onclick = () => {
+        d.close();
+        host.querySelector(`[data-edit="${b.dataset.run}"]`).click();
+      };
+      runQuery(d, r.req, r);
+    };
+  }
   function sourcePicker(d, field, kind) {
     const select = d.get("#chooseDS");
-    d.get("#findDS").onclick = () =>
+    const find = d.get("#findDS");
+    function draw() {
+      const available = (state.directory || []).filter((s) => s.kind === kind());
+      select.hidden = !available.length;
+      select.innerHTML =
+        '<option value="">Choose source…</option>' +
+        available.map((s) => `<option value="${esc(s.uid)}">${esc(s.name)} · ${esc(s.uid)}</option>`).join("");
+      select.value = available.some((s) => s.uid === field.value) ? field.value : "";
+      find.textContent = state.directory ? "Refresh sources" : "List data sources";
+      d.get(".manualDS").open = !available.length || (!!field.value && !select.value);
+      if (!select.value && available.length === 1 && !field.value) {
+        field.value = select.value = available[0].uid;
+        d.get("#onlySource").textContent = "Only matching source";
+      } else
+        d.get("#onlySource").textContent = state.directory && !available.length ? "No matching sources listed" : "";
+    }
+    find.onclick = () =>
       read(d, { op: "sources", context: state.context }, ({ sources }) => {
-        const available = sources.filter((s) => s.kind === kind());
-        select.hidden = false;
-        select.innerHTML =
-          `<option value="">${available.length ? "Choose data source" : "None found for this signal"}</option>` +
-          available.map((s) => `<option value="${esc(s.uid)}">${esc(s.name)} · ${esc(s.uid)}</option>`).join("");
-        select.onchange = () => {
-          if (select.value) field.value = select.value;
-        };
+        state.directory = sources;
+        state.sourceError = "";
+        draw();
       });
+    select.onchange = () => {
+      field.value = select.value;
+      d.get("#onlySource").textContent = "";
+    };
+    field.oninput = () => {
+      select.value = field.value;
+      d.get("#onlySource").textContent = "";
+    };
+    return draw;
+  }
+  const sourceFields = `<div class="row"><select id="chooseDS" aria-label="Data source" style="flex:1" hidden></select><button id="findDS">List data sources</button></div><div id="onlySource" class="hint"></div><details class="manualDS"><summary>Data source UID</summary><input id="ds" aria-label="Data source UID" placeholder="Required" maxlength="128"></details>`;
+  function runQuery(d, req, { panel, panelId, refId }) {
+    const { op } = req;
+    if (!uidPattern.test(req.datasource || "")) return d.error("Choose a data source or enter its UID.");
+    if (!(req.expr || req.query)) return d.error("Enter an expression first.");
+    if (unresolved(req.expr || req.query))
+      return d.error("Resolve remaining placeholders under Dashboard values or replace them in the expression.");
+    read(d, req, (data, meta) => {
+      const source = {
+        ...req,
+        read: iso(Date.now()),
+        partial: meta.truncated,
+        panel,
+        panelId,
+        refId,
+        dashboard: state.board?.uid,
+      };
+      if (op === "metrics") {
+        state.series = data.series;
+        state.metric = panel || "Prometheus · range";
+        state.hidden.clear();
+        state.tab = state.sources.logs ? "logs" : state.sources.traces ? "traces" : state.tab;
+      } else {
+        const field = op === "logs" ? "lines" : "traces";
+        state[field] = data[field];
+        source.partial ||= data[field].length >= req.limit;
+        state.tab = op;
+      }
+      state.sources[op] = source;
+      state.recent = [
+        req,
+        ...state.recent.filter(
+          (q) => q.op !== op || q.datasource !== req.datasource || q.expr !== req.expr || q.query !== req.query,
+        ),
+      ].slice(0, 20);
+      for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+      shell();
+      $("status").textContent =
+        `${kinds[op]} · ${req.datasource} · ${meta.ms} ms · ${req.from === iso(extent[0]) && req.to === iso(extent[1]) ? "Full range" : "Selection only: " + times(selection) + " UTC"}${source.partial ? " · Limited results" : ""}`;
+      const target = op === "metrics" ? chart : $(op);
+      target.focus({ preventScroll: true });
+      if (op === "metrics") window.scrollTo(0, 0);
+      else target.scrollIntoView({ block: "center" });
+    });
   }
   function editor(kind = "metrics", initial = {}, panel) {
     const { context } = state;
@@ -1646,13 +2355,14 @@
     }
     const d = modal(
       "Query signals",
-      `<p class="hint">${esc(context)} · Uses the full time range unless you choose selection. Replace dashboard variables and Grafana macros manually. Check the data source and query before running.</p>
-  <div class="fields"><label>Signal<select id="kind">${Object.entries(kinds)
+      `<p class="hint">${esc(context)} · Check the source and query before running.${initial.issues?.length ? " Resolve: " + esc(initial.issues.join(", ")) : ""}</p>
+  <label>Signal<select id="kind">${kind ? "" : '<option value="">Choose a query language</option>'}${Object.entries(
+    kinds,
+  )
     .map(([k, v]) => `<option value="${k}">${k} · ${v}</option>`)
-    .join(
-      "",
-    )}</select></label><label>Data source UID<input id="ds" placeholder="Required" maxlength="128"></label></div>
-  <div class="row"><button id="findDS">List data sources</button><select id="chooseDS" aria-label="Pick data source" style="flex:1" hidden></select></div>
+    .join("")}</select></label>
+  ${sourceFields}
+  ${initial.original ? `<details><summary>Original panel expression</summary><pre>${esc(initial.original)}</pre></details>` : ""}
   ${state.recent.length ? `<select id="recent" aria-label="Recent queries"><option value="">Reuse a query from this session…</option>${state.recent.map((q, i) => `<option value="${i}">${kinds[q.op]} · ${esc(q.datasource)} · ${esc((q.expr || q.query).slice(0, 85))}</option>`).join("")}</select>` : ""}
   <textarea rows="5" maxlength="8000" aria-label="Expression" id="expr" spellcheck="false"></textarea>
   <div class="row"><button id="example" class="flat">Use example</button><button class="flat" id="reuse">Use last query</button></div>
@@ -1663,8 +2373,10 @@
       ds = d.get("#ds"),
       expr = d.get("#expr"),
       limit = d.get("#limit");
+    const drawSource = sourcePicker(d, ds, () => type.value);
     function fill(q) {
       ds.value = q.datasource || "";
+      drawSource();
       expr.value = q.expr || q.query || "";
       d.get("#step").value = q.step || "";
       limit.value = q.limit || (type.value === "logs" ? 100 : 20);
@@ -1674,17 +2386,22 @@
       d.get("#cap").hidden = type.value === "metrics";
       limit.max = type.value === "logs" ? 1000 : 200;
       d.get("#reuse").disabled = !state.sources[type.value];
-      expr.placeholder = examples[type.value];
+      expr.placeholder = examples[type.value] || "";
+      d.get("#run").disabled = d.get("#example").disabled = !type.value;
       fill(state.sources[type.value] || {});
     }
-    sourcePicker(d, ds, () => type.value);
+
     type.value = kind;
     type.onchange = () => {
+      const savedExpr = expr.value;
       change();
-      d.get("#chooseDS").hidden = true;
+      if (!kind) expr.value = savedExpr;
+      initial = {};
+      panel = undefined;
     };
     change();
     if (Object.keys(initial).length) fill(initial);
+    if (kind !== "metrics" && initial.panelId != null) d.get("#scope").value = "selection";
     if (d.get("#recent"))
       d.get("#recent").onchange = (e) => {
         if (!e.target.value) return;
@@ -1695,8 +2412,16 @@
         panel = undefined;
         initial = {};
       };
-    d.get("#reuse").onclick = () => fill(state.sources[type.value]);
-    d.get("#example").onclick = () => (expr.value = examples[type.value]);
+    d.get("#reuse").onclick = () => {
+      panel = undefined;
+      initial = {};
+      fill(state.sources[type.value]);
+    };
+    d.get("#example").onclick = () => {
+      panel = undefined;
+      initial = {};
+      expr.value = examples[type.value];
+    };
     d.get("#run").onclick = () => {
       const op = type.value,
         scope = d.get("#scope").value === "full" ? extent : selection;
@@ -1707,43 +2432,10 @@
         ...asRange(scope),
         [op === "traces" ? "query" : "expr"]: expr.value.trim(),
       };
-      if (!req.datasource) return d.error("Choose or enter a data source UID.");
-      if (!expr.value.trim()) return d.error("Enter an expression first.");
+
       if (op === "metrics") req.step = d.get("#step").value.trim() || undefined;
       else req.limit = Number(limit.value);
-      read(d, req, (data, meta) => {
-        const source = {
-          ...req,
-          read: iso(Date.now()),
-          partial: meta.truncated,
-          panel: op === kind ? panel : undefined,
-          panelId: initial.panelId,
-          refId: initial.refId,
-          dashboard: state.board?.uid,
-        };
-        if (op === "metrics") {
-          state.series = data.series;
-          state.metric = panel && op === kind ? panel : "Prometheus · range";
-          state.hidden.clear();
-          state.tab = state.sources.logs ? "logs" : state.sources.traces ? "traces" : state.tab;
-        } else {
-          const field = op === "logs" ? "lines" : "traces";
-          state[field] = data[field];
-          source.partial ||= data[field].length >= req.limit;
-          state.tab = op;
-        }
-        state.sources[op] = source;
-        state.recent = [
-          req,
-          ...state.recent.filter(
-            (q) => q.op !== op || q.datasource !== req.datasource || q.expr !== req.expr || q.query !== req.query,
-          ),
-        ].slice(0, 20);
-        for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
-        shell();
-        $("status").textContent =
-          `${kinds[op]} · ${meta.ms} ms · ${scope === extent ? "Full range" : "Selection only: " + times(scope)} UTC${source.partial ? " · Limited results" : ""}`;
-      });
+      runQuery(d, req, { panel: op === kind ? panel : undefined, panelId: initial.panelId, refId: initial.refId });
     };
   }
   $("query").onclick = () => editor();
@@ -1784,7 +2476,18 @@
     const host = $("results"),
       source = state.sources[tab],
       isPanel = tab === "panels";
+    $("filter").placeholder = isPanel
+      ? "Filter panels"
+      : !(source || !context)
+        ? "Filter panel queries"
+        : "Filter results";
     const items = lists[tab].filter((e) => matches(e, $("filter").value));
+    if (context && board && (isPanel || !source))
+      return panelList(
+        host,
+        isPanel ? items : panels.filter((p) => matches(p, $("filter").value)),
+        isPanel ? null : tab,
+      );
     const notRead = isPanel ? !board : !source;
     const empty = notRead
       ? isPanel
@@ -1795,18 +2498,27 @@
         : isPanel
           ? "No query panels on this dashboard."
           : "No loaded " + tab + " in this selection.";
+    const outside = source && (Date.parse(source.from) > selection[0] || Date.parse(source.to) < selection[1]);
     const note = source
-      ? `${source.from.slice(11, 19)} – ${source.to.slice(11, 19)} UTC${source.partial ? " · limited" : ""}`
+      ? `${source.from.slice(11, 19)} – ${source.to.slice(11, 19)} UTC${source.partial ? " · limited" : ""}${outside ? " · selection extends beyond query" : ""}`
       : state.omitted
         ? `${state.omitted} panels without queries omitted`
         : "";
     const bar = context
-      ? `<div class="row" style="padding:6px var(--pad)"><span class="hint">${esc(note)}</span>${source ? '<button class="flat tiny push" data-source>Source</button>' : ""}<button class="link tiny ${source ? "" : "push"}" data-read>${isPanel ? "Browse dashboards" : "Query " + tab}</button></div>`
+      ? `<div class="row" style="padding:6px var(--pad)"><span class="hint">${esc(note)}</span>${outside ? "<button data-rerun>Repeat query in selection</button>" : ""}${source ? '<button class="flat tiny push" data-source>Source</button>' : ""}<button class="link tiny ${source ? "" : "push"}" data-read>${isPanel ? "Browse dashboards" : "Query " + tab}</button></div>`
       : "";
     host.innerHTML = bar + (items.length ? items.map(eventRow).join("") : `<p class="empty">${esc(empty)}</p>`);
     host.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
+      if (b.hasAttribute("data-rerun")) {
+        const { op, context, datasource, expr, query, limit } = source;
+        const d = modal(
+          "Repeat " + kinds[op],
+          `<pre>${esc(expr || query)}</pre><p>${esc(datasource)} · ${times(selection)} UTC</p>`,
+        );
+        return runQuery(d, { op, context, datasource, expr, query, limit, ...asRange(selection) }, source);
+      }
       if (b.hasAttribute("data-source")) return showSource(tab);
       if (b.hasAttribute("data-read")) return isPanel ? catalog() : editor(tab);
       const item = items[b.dataset.i];
@@ -1838,13 +2550,17 @@
     state.pins.push({ title, data, source });
     renderPins();
     d.close();
+    return true;
   }
   function detail(title, data, source) {
     const d = modal(
       title,
-      `<pre>${esc(json(data))}</pre><details><summary>Source</summary><pre>${esc(json(source))}</pre></details><div class="row"><button class="primary">Pin to selection</button></div>`,
+      `<pre>${esc(json(data))}</pre><details><summary>Source</summary><pre>${esc(json(source))}</pre></details><div class="row"><button class="primary">Pin to selection</button><button data-brief>Pin and review</button></div>`,
     );
     d.get("button").onclick = () => pin(d, title, data, source);
+    d.get("[data-brief]").onclick = () => {
+      if (pin(d, title, data, source)) review();
+    };
     return d;
   }
   function traceDetail(trace) {
@@ -1854,7 +2570,7 @@
       trace.rootName || "Trace",
       `<div><div class="mono">${esc(id)}</div><div class="hint">${esc([trace.rootService, trace.startMs ? iso(trace.startMs) : null, trace.durationMs != null ? duration(trace.durationMs) : null].filter(Boolean).join(" · "))}</div></div>
     <div class="row"><button class="primary" id="pinTrace">Pin trace summary</button></div>
-    ${context ? `<label>Tempo data source UID<input id="tempo" placeholder="Required" value="${esc(state.sources.traces?.datasource)}"></label><div class="row"><button id="findDS">List data sources</button><select id="chooseDS" aria-label="Pick data source" style="flex:1" hidden></select></div><button id="waterfall">Fetch spans</button>` : ""}<div id="spans"></div>`,
+    ${context ? `${sourceFields}<button id="waterfall">Fetch spans</button>` : ""}<div id="spans"></div>`,
       true,
     );
     d.get("#pinTrace").onclick = () =>
@@ -1890,9 +2606,11 @@
       };
     }
     if (!context) return drawSpans(demoSpans(trace), { op: "trace", sample: true, traceId: id });
-    sourcePicker(d, d.get("#tempo"), () => "traces");
+    d.get("#ds").value = state.sources.traces?.datasource || "";
+    sourcePicker(d, d.get("#ds"), () => "traces")();
     d.get("#waterfall").onclick = () => {
-      const req = { op: "trace", traceId: id, context, datasource: d.get("#tempo").value.trim() || undefined };
+      const req = { op: "trace", traceId: id, context, datasource: d.get("#ds").value.trim() || undefined };
+      if (!req.datasource) return d.error("Choose a Tempo source.");
       read(d, req, ({ spans }, meta) => drawSpans(spans, { ...req, partial: meta.truncated, read: iso(Date.now()) }));
     };
   }
@@ -1921,6 +2639,8 @@
             {
               count: k === "logs" ? selectedLogs().length : selectedTraces().length,
               filterApplied: false,
+              selectionWithinQuery:
+                selection[0] >= Date.parse(state.sources[k].from) && selection[1] <= Date.parse(state.sources[k].to),
               source: state.sources[k],
             },
           ]),
@@ -1941,7 +2661,19 @@
    <div class="row foot"><button id="draft">Draft message</button><button id="attach">Attach snapshot</button><button class="primary push" id="launch">Start one agent</button></div>`,
     );
     const field = d.get("textarea");
-    field.value = `${instructions}\n\nQuestion: What changed in this window, and how could we verify the cause?\n\nEvidence (JSON):\n${json(evidence())}`;
+    const snapshot = evidence();
+    const intro = `${instructions}\n\nQuestion: What changed in this window, and how could we verify the cause?\n\nEvidence (JSON):\n`;
+    field.value = intro + json(snapshot);
+    const summaries = snapshot.metrics?.visibleSeries;
+    if (brief().length > 32000 && summaries?.length > 6) {
+      snapshot.metrics.omittedVisibleSeries = summaries.length - 6;
+      summaries.length = 6;
+      field.value = intro + json(snapshot);
+      field.insertAdjacentHTML(
+        "beforebegin",
+        `<span class="warning">Large result: first six series included. ${snapshot.metrics.omittedVisibleSeries} omitted. Hide series in the chart to change which ones are shared.</span>`,
+      );
+    }
     field.insertAdjacentHTML("beforebegin", `<span class="mono">${esc(title)}</span>`);
     function brief() {
       return title + "\n" + field.value;
@@ -1953,6 +2685,7 @@
       }
       return true;
     }
+    if (brief().length > 32000) valid();
     d.get("#draft").onclick = () => {
       if (valid()) {
         applePi.draft(brief());

@@ -10,16 +10,16 @@ _JS Profiler compares two recordings of a synthetic Apple Pi canvas workload. Br
 
 | If you want to… | Try this |
 | --- | --- |
-| Sort an issue queue and investigate related tickets | [Jira Desk](jira-desk/): search with JQL, compare issues and review a batch of proposed changes. |
-| Check documentation against its sources | [Confluence Studio](confluence-studio/): explore a space, edit locally and ask an agent to check a revision before publication. |
-| Explain a failing build | [GitHub Workbench](github-workbench/): trace an Actions run back to the code, inspect a change and prepare an investigation. |
-| Find out where JavaScript spends time | [JS Profiler](js-profiler/): open V8 CPU profiles, zoom into a flame chart or call graph and compare two runs. |
-| Investigate a spike | [Grafana Studio](grafana-studio/): compare signals over the same time range and send the relevant queries to an agent. |
-| Coordinate a response | [Incident Command](incident-command/): keep hypotheses, evidence and decisions on one timeline. Rehearse with the sample before sharing a room. |
-| Diagnose a rollout | [Kubernetes Explorer](kubernetes-explorer/): follow a workload to pods, events and logs in a specific context and namespace. |
-| Trace AWS resources and ownership | [AWS Explorer](aws-explorer/): explore relationships, coverage and optional cost data. |
-| Query a data lake | [Athena Explorer](athena-explorer/): inspect Glue tables, workgroup history, query results and scan costs. |
-| Understand a database | [Database Studio](database-studio/): install drivers, browse schemas, run SQL, inspect plans and discuss a result with an agent. |
+| Sort an issue queue and investigate related tickets | [Jira Desk](jira-desk/): open your queue, compare issues and review a batch of proposed changes. |
+| Check documentation against its sources | [Confluence Studio](confluence-studio/): browse recent pages, edit locally and ask an agent to check a revision before publication. |
+| Explain a failing build | [GitHub Workbench](github-workbench/): use the current checkout or pick a repository, then trace an Actions run back to the code. |
+| Find out where JavaScript spends time | [JS Profiler](js-profiler/): drop one or two V8 profiles, find expensive calls and compare runs. |
+| Investigate a spike | [Grafana Studio](grafana-studio/): pick a dashboard, inspect a panel query and compare signals over the same time range. |
+| Coordinate a response | [Incident Command](incident-command/): paste a redacted alert, assign checks and prepare the next shift’s brief. |
+| Diagnose a rollout | [Kubernetes Explorer](kubernetes-explorer/): choose a context and follow a rollout to failing pods, events and logs. |
+| Trace AWS resources and ownership | [AWS Explorer](aws-explorer/): choose a profile and service, then explore relationships, coverage and optional cost data. |
+| Query a data lake | [Athena Explorer](athena-explorer/): build SQL from Glue tables and check workgroup history, results and scan costs. |
+| Understand a database | [Database Studio](database-studio/): find project SQLite files, browse schemas, run SQL, inspect plans and discuss a result with an agent. |
 | Catch the important changes without reading every update | [Activity Factory](activity-factory/): follow one sample from Triage to Coordinator. Add local notes or ask an agent to [write a workspace collector](activity-factory/COLLECTORS.md). Questions arrive in **Decisions**. |
 | Test a plan against two independent readings | [Second opinion](second-opinion/): give two agents one brief. Check the lines they cite and record what would change your mind. |
 | Find a review that needs another pass | [GitHub Reviews](github-reviews/): read the diff alongside the discussion. **Review & comment** lets an agent post findings directly. Choose comments yourself or switch to read-only if you prefer. |
@@ -28,9 +28,9 @@ _JS Profiler compares two recordings of a synthetic Apple Pi canvas workload. Br
 
 **Add to Apps** copies a page to `shared/apps/` and any supporting files to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. The library lists the exact shared files. Apps with supporting scripts need Node.js 26+ on the **host** PATH to run them. No CLI or account is bundled.
 
-Database Studio opens SQLite directly. With a JDK 17+ on macOS or Linux, use **Drivers** to review and download individual JDBC drivers from Maven Central. Try DuckDB or H2 in memory, or connect to PostgreSQL, MySQL and other servers with a restricted role. Configure credentials on the host, never in the editor. Remove drivers separately before removing the app if you don’t want to keep them.
+Database Studio’s **Open SQLite** finds project databases without installing a driver. With a JDK 17+ on macOS or Linux, use **Drivers** to review and download individual JDBC drivers from Maven Central. Try DuckDB or H2 in memory, or connect to PostgreSQL, MySQL and other servers with a restricted role. Configure credentials on the host, never in the editor. Remove drivers separately before removing the app if you don’t want to keep them.
 
-Start with a sample before connecting a live source. Jira and Confluence use the host’s Atlassian MCP connection. GitHub uses `gh`, Grafana uses `gcx`, Kubernetes uses `kubectl` and both AWS apps use AWS CLI v2. Check each app’s guide above for permissions, platform limits and setup. Use restricted profiles and roles. Live reads can leave private data in command history; Athena runs the SQL your role allows, including writes. Queries and Cost Explorer requests can incur AWS charges. Review the target, content and cost before publishing, running queries or sharing evidence with agents.
+The first ten apps open with sample data. You can go straight to your own files or configured tools without completing a walkthrough. Jira and Confluence use the host’s Atlassian MCP connection. GitHub uses `gh`, Grafana uses `gcx`, Kubernetes uses `kubectl` and both AWS apps use AWS CLI v2. Check each app’s guide above for permissions, platform limits and setup. Use restricted profiles and roles. Live reads can leave private data in command history; Athena runs the SQL your role allows, including writes. Queries and Cost Explorer requests can incur AWS charges. Review the target, content and cost before publishing, running queries or sharing evidence with agents.
 
 Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges, even when the evidence comes from a sample. Closing a page doesn't stop workers, agents or services.
 

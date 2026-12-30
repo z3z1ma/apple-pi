@@ -120,6 +120,7 @@ function parseText(item) {
 function payload(result) {
   if (result?.structuredContent) return result.structuredContent;
   const parts = (result?.content ?? []).filter((item) => item.type === "text").map(parseText);
+  if (!parts.length) return null;
   return parts.length === 1 ? parts[0] : parts;
 }
 
@@ -134,31 +135,40 @@ function toolError(result, write) {
 async function call(tool, semantic, { write = false } = {}) {
   const args = buildArgs(tool, semantic);
   const result = await cli(["mcp", "call", SERVER, tool.name], JSON.stringify(args), write);
-  return result?.isError ? toolError(result, write) : payload(result);
+  return unwrap(result, write);
+}
+
+function unwrap(result, write) {
+  if (result?.isError) return toolError(result, write);
+  const value = payload(result);
+  if (value?.error || value?.success === false) return toolError(result, write);
+  if (value == null) return toolError(result, write);
+  return value.data ?? value;
 }
 
 // ---------- normalization ----------
 
 function list(value) {
-  if (Array.isArray(value)) return value.flatMap((item) => (Array.isArray(item?.results) ? item.results : [item]));
-  const rows = [value?.results, value?.values, value?.items].find(Array.isArray);
+  if (Array.isArray(value)) return value.flatMap(list);
+  const rows = [value?.results, value?.values, value?.items, value?.resources, value?.pages].find(Array.isArray);
   if (rows) return rows;
-  return value && typeof value === "object" && (value.id !== undefined || value.key !== undefined) ? [value] : [];
+  if (value && typeof value === "object") return [value];
+  return fail("BAD_RESPONSE", "Expected a Confluence list or record. Check the MCP connection.");
 }
 
 function nextCursor(value) {
-  const next = first(value?._links?.next, value?.nextCursor, value?.cursor);
+  const next = first(value?._links?.next, value?.nextCursor, value?.pagination?.nextCursor, value?.cursor);
   if (typeof next !== "string") return null;
   const match = /[?&]cursor=([^&]+)/.exec(next);
   return match ? decodeURIComponent(match[1]) : next;
 }
 
 function versionOf(page) {
-  const version = page?.version ?? {};
+  const version = page.version ?? page.versionNumber ?? {};
   const number = Number(typeof version === "object" ? version.number : version);
   return {
     number: Number.isFinite(number) ? number : null,
-    createdAt: first(version.createdAt, version.when),
+    createdAt: first(version.createdAt, version.when, page.lastModified, page.updatedAt),
     authorId: first(version.authorId, version.by?.accountId),
     message: first(version.message),
   };
@@ -174,10 +184,11 @@ const looseId = (value) => (value === undefined || value === null ? null : Strin
 
 function pageSummary(page, base) {
   return {
-    id: looseId(page.id),
+    id: looseId(first(page.id, page.contentId, page.pageId)),
     title: first(page.title, ""),
     spaceId: looseId(first(page.spaceId, page.space?.id)),
-    parentId: looseId(page.parentId),
+    spaceKey: first(page.spaceKey, page.space?.key),
+    parentId: looseId(first(page.parentId, page.parent?.id)),
     status: first(page.status),
     url: linkOf(page, base),
     version: versionOf(page),
@@ -186,14 +197,22 @@ function pageSummary(page, base) {
 
 function searchRow(row, base) {
   const content = row.content ?? row;
+  const page = pageSummary(content, base);
   return {
-    id: String(first(content.id, "")),
+    ...page,
     title: unhighlight(first(row.title, content.title)),
-    spaceKey: first(row.resultGlobalContainer?.title, content.space?.key),
-    excerpt: unhighlight(row.excerpt),
-    url: linkOf(row.url ? row : content, base),
-    lastModified: first(row.lastModified),
+    spaceName: first(content.space?.name, row.resultGlobalContainer?.title, row.spaceName),
+    excerpt: unhighlight(first(row.excerpt, row.snippet)),
+    lastModified: first(row.lastModified, page.version.createdAt),
   };
+}
+
+function pageRows(value, site) {
+  const rows = list(value);
+  const results = rows.map((row) => searchRow(row, site.url)).filter((r) => ID.test(r.id) && r.title);
+  if (!results.length && rows.length)
+    fail("BAD_RESPONSE", "Confluence returned an unfamiliar page list. Try opening a page URL instead.");
+  return results;
 }
 
 // ---------- ADF ----------
@@ -210,6 +229,9 @@ function parseAdf(value) {
 const SLOTS = { adf: ["adf", "atlas_doc_format"], markdown: ["markdown", "value"] };
 
 function bodySlot(body, format) {
+  const declared = first(body?.format, body?.representation);
+  if (declared && declared !== format && !SLOTS[format].includes(declared))
+    fail("BAD_RESPONSE", `Requested ${format}, got ${declared}. No draft was imported.`);
   if (typeof body === "string") return body;
   const slot = SLOTS[format].map((name) => body?.[name]).find((value) => value !== undefined);
   return slot && typeof slot === "object" && "value" in slot ? slot.value : slot;
@@ -237,35 +259,43 @@ function formatsOf(tool) {
 
 // ---------- sites ----------
 
-function siteRow(site) {
+function hasConfluence(site) {
+  if (Array.isArray(site.products))
+    return site.products.some((product) => product?.id === "confluence" && product.access !== false);
   const scopes = Array.isArray(site.scopes) ? site.scopes : [];
-  return {
-    cloudId: String(first(site.id, site.cloudId, "")),
-    url: first(site.url),
-    name: first(site.name),
-    confluence: scopes.length === 0 || scopes.some((scope) => /confluence/i.test(scope)),
-  };
+  return !scopes.length || scopes.some((scope) => /confluence/i.test(scope));
 }
 
 async function sites() {
-  return list(await call(await findTool("getAccessibleAtlassianResources"), {})).map(siteRow);
+  const value = await call(await findTool("getAccessibleAtlassianResources"), {});
+  const rows = list(value);
+  if (rows.some((s) => !(s?.cloudId || s?.id)))
+    fail("BAD_RESPONSE", "Could not recognize the Atlassian site list. Check the MCP connection.");
+  return rows.filter(hasConfluence).map((s) => ({
+    cloudId: String(s.cloudId ?? s.id),
+    url: first(s.url),
+    name: first(s.name, s.url, s.id, s.cloudId),
+  }));
 }
 
 async function resolveSite(cloudId) {
   if (typeof cloudId !== "string" || !cloudId) return fail("SITE_REQUIRED", "Pass site: the cloudId from op sites");
   const all = await sites();
-  const site = all.find((candidate) => candidate.cloudId === cloudId && candidate.confluence);
+  const site = all.find((candidate) => candidate.cloudId === cloudId);
   return site ?? fail("SITE_NOT_FOUND", "No accessible Confluence site has that cloudId", { candidates: all });
 }
 
 // ---------- operations ----------
 
-async function capabilities() {
+async function capabilities(includeTools = false) {
   const all = await tools();
-  const create = all.get("createConfluencePage");
+  const legacy = all.get("getConfluencePage");
+  const create = legacy && all.get("createConfluencePage");
   return {
-    tools: [...all.keys()],
-    readFormats: formatsOf(all.get("getConfluencePage")),
+    tools: includeTools ? [...all.keys()] : undefined,
+    readFormats: all.has("getConfluenceContent") ? ["markdown"] : formatsOf(legacy),
+    spaces: all.has("getConfluenceSpaces") && all.has("getPagesInConfluenceSpace"),
+    search: all.has("searchConfluence") || all.has("searchConfluenceUsingCql"),
     create: Boolean(create),
     createFormats: create ? formatsOf(create) : [],
   };
@@ -305,21 +335,24 @@ async function pages(input, site) {
 const cqlString = (value) => `"${String(value).replace(/["\\]/g, "\\$&")}"`;
 
 function cqlFor(input) {
-  if (typeof input.query !== "string" || !input.query.trim()) return fail("BAD_INPUT", "Pass query");
-  const terms = ["type = page", `siteSearch ~ ${cqlString(input.query)}`];
+  const terms = ["type = page"];
+  if (input.mine) terms.push("creator = currentUser()");
+  if (input.query) terms.push(`text ~ ${cqlString(input.query)}`);
   if (input.spaceKey) terms.push(`space = ${cqlString(input.spaceKey)}`);
-  return terms.join(" AND ");
+  return terms.join(" AND ") + " ORDER BY lastmodified DESC";
 }
 
 async function search(input, site) {
-  const tool = await findTool("searchConfluenceUsingCql");
+  const tool = (await tools()).get("searchConfluence") ?? (await findTool("searchConfluenceUsingCql"));
   const value = await call(tool, {
     cloudId: site.cloudId,
     cql: cqlFor(input),
+    expand: schemaProps(tool).expand ? "space,version" : undefined,
     limit: input.limit,
     cursor: input.cursor,
   });
-  return { results: list(value).map((row) => searchRow(row, site.url)), next: nextCursor(value) };
+  const next = nextCursor(value);
+  return { results: pageRows(value, site), next: next === input.cursor ? null : next };
 }
 
 function chooseFormat(tool, wanted) {
@@ -329,11 +362,14 @@ function chooseFormat(tool, wanted) {
   return fail("UNSUPPORTED", `Format ${wanted} unavailable; server offers ${available.join(", ") || "its default"}`);
 }
 
-function checkPage(page, pageId) {
+function checkPage(page, pageId, strict = true) {
   const version = page.version.number;
   if (page.id !== pageId) fail("BAD_RESPONSE", `Asked for page ${pageId}, got ${page.id}`);
-  if (!Number.isInteger(version) || version < 1) fail("BAD_RESPONSE", "Page has no valid version number");
-  if (typeof page.title !== "string") fail("BAD_RESPONSE", "Page has no title");
+  if (!Number.isInteger(version) || version < 1) {
+    if (strict) fail("BAD_RESPONSE", "Page has no valid version number");
+    page.version.number = null;
+  }
+  if (typeof page.title !== "string" || !page.title) fail("BAD_RESPONSE", "Page has no title");
   return page;
 }
 
@@ -354,7 +390,75 @@ async function readPage(input, site, wanted) {
   return { page, body: { format, value: body } };
 }
 
-const read = (input, site) => readPage(input.pageId, site, input.format);
+// Page links are identifiers, never destinations to fetch. Only send the matched
+// site's canonical page path; never forward query strings or access links.
+function pageLink(url) {
+  if (!URL.canParse(url)) fail("BAD_INPUT", "Paste a complete HTTPS Confluence page link.");
+  const link = new URL(url);
+  if (link.protocol !== "https:" || link.username || link.password)
+    fail("BAD_INPUT", "Use an HTTPS Confluence page link without credentials.");
+  const id = link.pathname.match(/\/pages\/([1-9]\d*)(?:\/|$)/)?.[1];
+  const tiny = link.pathname.match(/^\/wiki\/x\/[\w-]+\/?$/);
+  if (id || tiny) return { origin: link.origin, pageId: id, contentUrl: link.origin + link.pathname };
+  if (link.pathname.endsWith("/pages/viewpage.action"))
+    return { origin: link.origin, pageId: canonicalId(link.searchParams.get("pageId"), "pageId") };
+  return fail("BAD_INPUT", "Use a Confluence page link containing /pages/123 or /wiki/x/…");
+}
+
+async function read(input, site) {
+  const tool = (await tools()).get("getConfluenceContent");
+  if (!tool || input.format === "adf") {
+    if (!input.pageId) fail("UNSUPPORTED", "This server needs the full page link, not a short link.");
+    return readPage(input.pageId, site, input.format);
+  }
+  const value = await call(tool, {
+    cloudId: site.cloudId,
+    contentId: input.contentUrl ? undefined : canonicalId(input.pageId, "pageId"),
+    contentUrl: input.contentUrl,
+    detail: "full",
+    content_format: "markdown",
+  });
+  return contentPage(value, input, site);
+}
+
+function contentPage(value, input, site) {
+  const record = value?.content ?? value?.page;
+  const raw = record && typeof record === "object" ? { ...value, ...record } : value;
+  if (!raw) fail("BAD_RESPONSE", "Confluence returned no page");
+  const meta = pageSummary(raw, site.url);
+  const id = canonicalId(meta.id, "returned page ID");
+  const page = checkPage(meta, input.pageId ?? id, false);
+  return { page, body: { format: "markdown", value: bodyValue(raw, "markdown") } };
+}
+
+function selectSite(all, input, link) {
+  if (link) {
+    const matches = all.filter((s) => URL.canParse(s.url) && new URL(s.url).origin === link.origin);
+    if (matches.length !== 1)
+      fail("SITE_NOT_FOUND", "This page link doesn't match a unique accessible Confluence site.");
+    return matches[0];
+  }
+  if (!all.length) return null;
+  if (input.site) return all.find((s) => s.cloudId === input.site) ?? fail("SITE_NOT_FOUND", "Choose a site again.");
+  return all.length === 1 ? all[0] : null;
+}
+
+// One round trip from an explicit search or page-link submission. A second
+// gesture is required only when no site can be chosen unambiguously.
+async function find(input) {
+  const link = input.url ? pageLink(input.url) : null;
+  const all = await sites();
+  const caps = await capabilities();
+  const site = selectSite(all, input, link);
+  if (!site) return { sites: all, caps };
+  const info = { caps, site };
+  if (link) return { ...info, ...(await read(link, site)) };
+  if (!caps.search) {
+    if (caps.spaces) return info;
+    fail("UNSUPPORTED", "This connection cannot search pages. Paste a Confluence page link instead.");
+  }
+  return { ...info, ...(await search(input, site)) };
+}
 
 // Anything that fails after a write was dispatched is reported as unknown,
 // with what we know, so the page re-reads instead of retrying.
@@ -383,7 +487,7 @@ function expectVersion(page, number) {
 }
 
 function createdId(value) {
-  const raw = list(value)[0] ?? value?.page;
+  const raw = value?.page ?? list(value)[0];
   const id = typeof raw?.id === "number" ? String(raw.id) : raw?.id;
   return typeof id === "string" && ID.test(id) ? id : fail("BAD_RESPONSE", "Created page id missing or malformed");
 }
@@ -408,13 +512,15 @@ async function create(input, site) {
   });
 }
 
-const OPS = { spaces, pages, search, read, create };
+const OPS = { spaces, pages, search, read: ({ pageId, format }, site) => read({ pageId, format }, site), create };
 
 async function dispatch(input) {
-  if (input.op === "capabilities") return capabilities();
-  if (input.op === "sites") return { sites: (await sites()).filter((site) => site.confluence) };
+  if (input.op === "capabilities") return capabilities(true);
+  if (input.op === "sites") return { sites: await sites(), caps: await capabilities() };
+  if (input.op === "find") return find(input);
   const op = Object.hasOwn(OPS, input.op) ? OPS[input.op] : null;
-  if (!op) return fail("BAD_INPUT", `Unknown op ${input.op}. Use capabilities, sites, ${Object.keys(OPS).join(", ")}`);
+  if (!op)
+    return fail("BAD_INPUT", `Unknown op ${input.op}. Use capabilities, sites, find, ${Object.keys(OPS).join(", ")}`);
   const site = await resolveSite(input.site);
   return { site: { cloudId: site.cloudId, url: site.url }, ...(await op(input, site)) };
 }

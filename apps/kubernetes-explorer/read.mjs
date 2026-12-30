@@ -2,7 +2,8 @@
 // Read-only Kubernetes helper for the Kubernetes Explorer page.
 // applePi.run("node kubernetes-explorer/read.mjs", [], request) writes one JSON request to stdin; this prints one JSON
 // result to stdout and always exits 0, so raw kubectl stderr never reaches the page. It only runs `kubectl config
-// get-contexts -o name`, `kubectl get` and `kubectl logs`, each with an explicit --context, no shell and a deadline.
+// view` (local names and namespace defaults), `kubectl get` and `kubectl logs`. Cluster reads have an explicit
+// --context. No shell; every process has a deadline.
 import { spawn } from "node:child_process";
 
 const REQUEST_TIMEOUT = "15s";
@@ -114,18 +115,47 @@ async function kubectlJson(args, what) {
 
 // ---- validation ------------------------------------------------------------------------------------------------------
 
+// Project at the CLI boundary, not from a full config dump. Go's %q escapes record separators even for
+// unsupported names; printable ASCII uses JSON-compatible quoting. Never split unquoted kubeconfig data.
+const SCOPE_TEMPLATE =
+  '{{if index . "current-context"}}{{printf "%q" (index . "current-context")}}{{end}}{{"\\n"}}' +
+  '{{range .contexts}}{{printf "%q\\t" .name}}{{if .context.namespace}}{{printf "%q" .context.namespace}}{{end}}{{"\\n"}}{{end}}';
+function unquote(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 async function listContexts() {
-  const result = await kubectl(["config", "get-contexts", "-o", "name"], "Listing kubeconfig contexts", 1024 * 1024);
+  const result = await kubectl(
+    ["config", "view", `--output=go-template=${SCOPE_TEMPLATE}`],
+    "Reading kubeconfig",
+    1024 * 1024,
+  );
   if (!result.ok) fail(result.message);
-  return result.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((name) => CONTEXT.test(name));
+  const [first, ...rows] = result.stdout.split(/\r?\n/);
+  const current = unquote(first);
+  const contexts = [];
+  for (const row of rows) {
+    const [raw, ns] = row.split("\t");
+    const context = unquote(raw);
+    if (typeof context !== "string" || !CONTEXT.test(context)) continue;
+    const namespace = ns === "" ? "default" : unquote(ns);
+    contexts.push({
+      context,
+      current: context === current,
+      namespace: typeof namespace === "string" && LABEL.test(namespace) ? namespace : null,
+    });
+  }
+  return contexts;
 }
 
 async function checkContext(context) {
   if (typeof context !== "string" || !CONTEXT.test(context)) fail("context must be a kubeconfig context name");
-  if (!(await listContexts()).includes(context)) fail(`context ${JSON.stringify(context)} is not in the kubeconfig`);
+  if (!(await listContexts()).some((c) => c.context === context))
+    fail(`context ${JSON.stringify(context)} is not in the kubeconfig`);
   return context;
 }
 

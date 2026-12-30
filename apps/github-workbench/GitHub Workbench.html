@@ -10,6 +10,13 @@
     [hidden] {
       display: none !important;
     }
+    .stack > :is(.compact, .meta):empty {
+      display: none;
+    }
+    .recent {
+      max-height: 24vh;
+      overflow: auto;
+    }
     .pathLink {
       cursor: pointer;
       text-decoration: underline;
@@ -1113,6 +1120,7 @@ export async function resume(store: Store, data: Uint8Array) {
     releases: ["Releases", "release"],
   };
   let activeRead,
+    loadSelection,
     desk,
     section,
     selected,
@@ -1139,10 +1147,16 @@ export async function resume(store: Store, data: Uint8Array) {
     $("#message").replaceChildren(...(text ? [txt("flex", text), button("Dismiss", () => message(""), "plain")] : []));
   }
   function home(data) {
+    const sameRepo =
+      !data.sample && data.viewer.login === desk?.viewer?.login && data.repo.full_name === desk.repo.full_name;
+    const resume = sameRepo && data.ref === desk.ref;
+    const wasLoaded = !!cache?.get(activeRead)?.data;
     desk = data;
     cache = new Map();
-    pins = [];
-    briefNotes = "";
+    if (!sameRepo) {
+      pins = [];
+      briefNotes = "";
+    }
     message("");
     $("#repo").replaceChildren(
       icon("repo", "accent", 18),
@@ -1151,19 +1165,33 @@ export async function resume(store: Store, data: Uint8Array) {
     );
     $("#repo").title = "Repository, branch and read coverage";
     $("#source").textContent = data.sample ? "Sample" : (data.repo.private ? "Private · " : "") + stamp(data.at);
-    $("#connect").textContent = data.sample ? "Connect…" : "Reload…";
+    $("#connect").textContent = data.sample ? "Connect GitHub" : "Refresh";
+    $("#connect").title = data.sample ? "Check gh login and local origin" : "Refresh lists as @" + data.viewer.login;
+    $("#connect").classList.toggle("pi-primary", !!data.sample);
     updateTools();
-    go(data.runs.length ? "runs" : data.commits.length ? "commits" : "issues");
+    if (resume) {
+      const key = (x) => x.path ?? x.id ?? x.sha;
+      const match = selected && data[section].find((x) => key(x) === key(selected));
+      const tab = choice.tab;
+      go(section, match, true);
+      if (match && selected === match) {
+        if (tab) {
+          choice = { tab };
+          draw();
+        }
+        if (wasLoaded && tab !== "Compare") loadSelection?.();
+      }
+    } else go(data.runs.length ? "runs" : data.commits.length ? "commits" : "issues");
     if (data.warnings.length) message("Read coverage · " + data.warnings.join(" "));
   }
   function sectionCount(id) {
     return desk[id].length === 0 && desk.warnings.some((w) => w.startsWith(id + ":")) ? undefined : desk[id].length;
   }
-  function go(k, target) {
+  function go(k, target, resume = false) {
     section = k;
-    $("#q").value = "";
+    if (!resume) $("#q").value = "";
     $("#q").placeholder = "Filter " + sections[k][0].toLowerCase();
-    $("#status").value = "";
+    if (!resume) $("#status").value = "";
     $("#status").hidden = k !== "runs";
     $("nav").replaceChildren(
       ...Object.entries(sections).map(([id, [name, mark]]) =>
@@ -1186,8 +1214,13 @@ export async function resume(store: Store, data: Uint8Array) {
         (shown) => ($("nav").hidden = shown),
       );
     }
-    document.body.classList.remove("reading");
+    if (!resume) document.body.classList.remove("reading");
     filter(target);
+    if (resume) {
+      if (!target || target !== selected) document.body.classList.remove("reading");
+      $("#list [aria-current=true]")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     if (target) openItem(target);
     else if (!narrow.matches && navigator.userActivation.isActive)
       $("nav [aria-current=true]")?.focus({ preventScroll: true });
@@ -1215,7 +1248,7 @@ export async function resume(store: Store, data: Uint8Array) {
           .toLowerCase()
           .includes(q),
     );
-    selected = target || visible[0];
+    selected = target && visible.includes(target) ? target : visible[0];
     choice = {};
     drawList();
     $("#list").scrollTop = 0;
@@ -1289,6 +1322,7 @@ export async function resume(store: Store, data: Uint8Array) {
     choice = {};
     document.body.classList.add("reading");
     draw(true);
+    loadSelection?.();
     if (narrow.matches) $("#back").focus({ preventScroll: true });
     else $("#list").children[i].scrollIntoView({ block: "nearest" });
   }
@@ -1335,7 +1369,19 @@ export async function resume(store: Store, data: Uint8Array) {
         value: selected ? url(selected) : "https://github.com/" + r.full_name,
         onclick: (e) => e.target.select(),
       });
-      body.prepend(field("GitHub URL · select to copy", source));
+      body.prepend(
+        row(
+          button("Switch repository…", () => {
+            dialog.close();
+            connect();
+          }),
+          button("Change revision…", () => {
+            dialog.close();
+            connect(desk.ref);
+          }),
+        ),
+        field("GitHub URL · select to copy", source),
+      );
     }
     const dialog = applePi.modal({ title: r.full_name, body });
     for (const branch of desk.branches) {
@@ -1369,7 +1415,7 @@ export async function resume(store: Store, data: Uint8Array) {
   }
   function connect(ref) {
     const repo = el("input", {
-        placeholder: "owner/repository",
+        placeholder: "owner/repository or GitHub URL",
         autocomplete: "off",
         value: desk.sample ? "" : desk.repo.full_name,
       }),
@@ -1378,21 +1424,29 @@ export async function resume(store: Store, data: Uint8Array) {
         autocomplete: "off",
         value: ref ?? (desk.sample ? "" : desk.ref),
       });
-    const state = box("meta");
+    const state = box("meta"),
+      identity = box("row"),
+      list = box("compact");
     state.setAttribute("role", "status");
-    let account;
-    const read = button("Check gh account", load, "pi-primary");
+    let account,
+      edited = false;
+    const read = button("Open repository", load, "pi-primary");
+    const browse = button("Browse recent repositories", recent, "link");
+    browse.style.alignSelf = "start";
+    const reset = () => {
+      branch.value = "";
+      identity.querySelector(".end.meta")?.remove();
+      edited = true;
+    };
+    repo.oninput = reset;
     const body = stack(
-      field("GitHub.com repository", repo),
-      field("Branch, tag or full SHA", branch),
+      identity,
+      field("Repository", repo),
+      browse,
+      list,
+      el("details", { open: !!branch.value }, el("summary", "", "Branch, tag or commit"), field("Revision", branch)),
       meta(
-        "Check the host’s active gh login first. This reads your GitHub.com account, not a repository. Never enter a token here.",
-      ),
-      meta(
-        "Reads repository metadata, branches, recent commits, file paths, Actions, open issues and pull requests, and releases. Load code, patches, jobs, checks and conversations separately.",
-      ),
-      meta(
-        "Use a private workspace. Reads can leave private data in command history. No GitHub writes, background sync or model calls. A successful read replaces this page’s snapshot, pins and notes.",
+        "Read-only · Loads Actions, commits, paths, issues, PRs and releases. Opening items reads details, including code and comments. Private data can remain in workspace history.",
       ),
       state,
     );
@@ -1400,52 +1454,143 @@ export async function resume(store: Store, data: Uint8Array) {
       modal.close();
       home(sample());
     });
-    const modal = applePi.modal({ title: "Read from GitHub", body, footer: row(!desk.sample && cancel, read) });
-    repo.focus();
-    async function load() {
-      if (!account) {
-        read.disabled = true;
-        state.className = "meta";
-        state.textContent = "Checking GitHub.com login…";
-        try {
-          account = (await github({ op: "viewer" })).viewer.login;
-          if (modal.open) {
-            state.replaceChildren(
-              el("strong", "", "@" + account + " · github.com"),
-              meta("Wrong account? Close and switch gh accounts on the host."),
-            );
-            read.textContent = "Read snapshot";
-          }
-        } catch (err) {
-          state.textContent = report(err);
-        } finally {
-          read.disabled = false;
+    const modal = applePi.modal({ title: "GitHub.com", body, footer: row(!desk.sample && cancel, read) });
+    for (const input of [repo, branch])
+      input.onkeydown = (e) => {
+        if (e.key === "Enter" && !e.isComposing) {
+          e.preventDefault();
+          read.click();
         }
-        return;
+      };
+    function busy(on) {
+      read.disabled = browse.disabled = on;
+    }
+    async function check() {
+      busy(true);
+      state.textContent = "Checking gh login…";
+      identity.replaceChildren();
+      try {
+        const cwd = await applePi
+          .state()
+          .then((s) => s.cwd)
+          .catch(() => undefined);
+        if (!modal.open) return;
+        const info = await github({ op: "viewer", cwd });
+        if (!modal.open) return;
+        account = info.viewer.login;
+        identity.append(el("strong", "", "@" + account), meta("via gh"));
+        if (!edited && !repo.value && info.project) repo.value = info.project;
+        if (repo.value && info.project === repo.value) identity.append(txt("meta end", "From local origin"));
+        else if (info.project)
+          identity.append(
+            button(
+              "Use checkout",
+              () => {
+                reset();
+                repo.value = info.project;
+                repo.focus();
+              },
+              "link end",
+              { title: info.project },
+            ),
+          );
+        state.textContent = "";
+        read.textContent = "Open repository";
+        busy(false);
+        if (!edited && !branch.value && !modal.querySelector("input:focus,summary:focus")) repo.focus();
+      } catch (err) {
+        state.textContent = report(err);
+        read.textContent = "Retry login";
+        read.disabled = false;
       }
-      const name = repo.value.trim();
-      if (!/^[a-z\d_-]+\/[a-z\d._-]+$/i.test(name)) {
-        state.textContent = "@" + account + " · Enter owner/repository, not a URL.";
+    }
+    async function recent() {
+      busy(true);
+      state.textContent = "Reading recent repositories…";
+      try {
+        const { repositories } = await github({ op: "repositories", viewer: account });
+        if (!modal.open) return;
+        const q = el("input", {
+          type: "search",
+          placeholder: `Filter ${repositories.length} recently pushed repositories`,
+          "aria-label": "Filter repositories",
+        });
+        const matches = box("recent");
+        function show() {
+          const rows = repositories.filter((x) => x.full_name.toLowerCase().includes(q.value.trim().toLowerCase()));
+          matches.replaceChildren(
+            ...rows.map((x) =>
+              button(
+                [x.full_name, x.private && small("Private")],
+                () => {
+                  reset();
+                  repo.value = x.full_name;
+                  list.replaceChildren();
+                  browse.hidden = false;
+                  read.focus();
+                },
+                "block",
+              ),
+            ),
+          );
+          if (!rows.length) matches.append(meta("No matches in this list. Enter a repository above."));
+        }
+        q.oninput = show;
+        q.onkeydown = (e) => {
+          if (!e.isComposing && (e.key === "ArrowDown" || e.key === "Enter")) {
+            e.preventDefault();
+            const first = matches.querySelector("button");
+            if (e.key === "Enter") first?.click();
+            else first?.focus();
+          }
+        };
+        list.replaceChildren(q, matches);
+        show();
+        browse.hidden = true;
+        q.focus();
+        state.textContent = "";
+      } catch (err) {
+        state.textContent = report(err);
+      } finally {
+        busy(false);
+      }
+    }
+    async function load() {
+      if (!account) return check();
+      const raw = repo.value.trim();
+      const remote = raw.replace(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/i, "");
+      const name = remote === raw ? raw.replace(/\/$/, "") : remote.split(/[?#]/, 1)[0].replace(/(?:\.git)?\/?$/i, "");
+      if (!/^[a-z\d][a-z\d_-]{0,38}\/(?!\.\.?$)[a-z\d._-]{1,100}$/i.test(name)) {
+        state.textContent = "Enter owner/repository or its GitHub.com URL.";
         repo.focus();
         return;
       }
-      read.disabled = repo.disabled = branch.disabled = cancel.disabled = true;
-      state.textContent = "Reading GitHub… Closing discards the response, not the command.";
+      busy(true);
+      repo.disabled = branch.disabled = cancel.disabled = true;
+      list.replaceChildren();
+      browse.hidden = false;
+      identity.querySelector("button")?.remove();
+      state.textContent = "Reading GitHub… Closing discards the result.";
       const value = branch.value.trim();
       try {
         const data = await github({ op: "snapshot", repo: name, viewer: account, ...(value ? { ref: value } : {}) });
         if (modal.open) {
           modal.close();
-          home({ ...data, ref: value || data.repo.default_branch });
+          home(data);
         }
       } catch (err) {
         state.textContent = report(err);
-        state.className = "fail";
-        account = null;
-        read.textContent = "Check gh account";
-        read.disabled = repo.disabled = branch.disabled = cancel.disabled = false;
+        if (/account changed|identify the signed-in/.test(state.textContent)) {
+          account = null;
+          identity.replaceChildren();
+          read.textContent = "Check login";
+        }
+        busy(false);
+        browse.disabled = !account;
+        repo.disabled = branch.disabled = cancel.disabled = false;
       }
     }
+    check();
   }
   function tabset(names, build) {
     const name = choice.tab && names.includes(choice.tab) ? choice.tab : names[0];
@@ -1457,6 +1602,7 @@ export async function resume(store: Store, data: Uint8Array) {
           () => {
             choice = { tab: n };
             draw();
+            loadSelection?.();
             $(".tabs [aria-current=true]").focus();
           },
           "",
@@ -1481,7 +1627,7 @@ export async function resume(store: Store, data: Uint8Array) {
     bar.setAttribute("role", "status");
     function readBar() {
       const load = button(
-        entry.pending ? "Reading…" : data ? "Refresh" : "Load " + label,
+        entry.pending ? "Reading…" : data ? "Refresh detail" : "Load " + label,
         fetchDetail,
         data ? "plain" : "",
         { id: "read", disabled: Boolean(entry.pending) },
@@ -1516,8 +1662,13 @@ export async function resume(store: Store, data: Uint8Array) {
       }
       if (cache !== target || activeRead !== key) return;
       if (bar.isConnected && (data || entry.error)) readBar();
-      else draw();
+      else {
+        const tabFocused = document.activeElement.matches(".tabs button");
+        draw();
+        if (tabFocused) $(".tabs [aria-current=true]")?.focus({ preventScroll: true });
+      }
     }
+    if (!cache.has(key)) loadSelection = fetchDetail;
     readBar();
     if (!data)
       return stack(
@@ -1567,6 +1718,7 @@ export async function resume(store: Store, data: Uint8Array) {
     paper.replaceChildren();
     focusEvidence = null;
     activeRead = null;
+    loadSelection = null;
     if (!selected) {
       paper.append(heading("No selection"), meta("Choose an item from a loaded list or read another repository."));
       return;
@@ -1667,7 +1819,7 @@ export async function resume(store: Store, data: Uint8Array) {
         [
           txt("line", statusIcon(job), txt("", job.name)),
           box("track", mark),
-          small(job.completed_at ? duration(span) : human(job.status)),
+          small(job.completed_at ? duration(span) : job.conclusion ? "—" : human(job.status)),
         ],
         () => chooseRow("job", i, ".job"),
         "job",
@@ -2054,7 +2206,7 @@ export async function resume(store: Store, data: Uint8Array) {
       );
     });
   }
-  // Evidence stays page-local. Pinning survives navigation; loading a different snapshot clears everything except agent links.
+  // Evidence stays page-local. Pinning survives navigation; switching repositories or logins clears pins and notes.
   function summary(x) {
     if (section === "runs")
       return `${x.name} #${x.run_number} (run ${x.id}, attempt ${x.run_attempt}) · ${outcome(x)} · ${x.event} · ${x.head_branch}\nCommit ${x.head_sha}`;
@@ -2319,7 +2471,37 @@ export async function resume(store: Store, data: Uint8Array) {
   $("#status").onchange = () => filter();
   $("#pins").onclick = pinsPanel;
   $("#agents").onclick = () => agentPanel();
-  $("#connect").onclick = () => connect();
+  $("#connect").onclick = async () => {
+    if (desk.sample) return connect();
+    const before = desk,
+      action = $("#connect");
+    action.disabled = true;
+    action.textContent = "Refreshing…";
+    const modal = applePi.modal({
+      title: "Refreshing " + desk.repo.full_name,
+      body: meta("Updating lists. Pins and notes are kept. Closing discards the result."),
+    });
+    try {
+      const data = await github({
+        op: "snapshot",
+        repo: desk.repo.full_name,
+        ref: desk.ref,
+        viewer: desk.viewer.login,
+      });
+      if (modal.open && before === desk) {
+        modal.close();
+        home(data);
+      }
+    } catch (err) {
+      if (modal.open) {
+        modal.close();
+        message(report(err) + " Choose the repository name to switch.");
+      }
+    } finally {
+      action.disabled = false;
+      if (before === desk) action.textContent = "Refresh";
+    }
+  };
   $("#repo").onclick = repository;
   document.addEventListener("keydown", (e) => {
     if (e.altKey || e.metaKey || e.ctrlKey || $("dialog[open]")) return;

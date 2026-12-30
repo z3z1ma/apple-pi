@@ -612,7 +612,8 @@ button.btn.queue-option[data-recorded]:disabled {
 }
 @container (width < 560px) {
   .view-line > .place-name:has(.place-switch) {
-    flex-basis: calc(100% - 94px);
+    /* Reserve both touch targets and their gaps on the title row. */
+    flex-basis: calc(100% - 2 * (44px + var(--s1)));
     padding-left: var(--s1);
   }
   .view-line:has(.place-switch) > .view-pin.btn {
@@ -655,8 +656,14 @@ button.btn.queue-option[data-recorded]:disabled {
   }
 }
 @media (pointer: coarse) {
-  .view-line > :is(.view-pin, .view-info).btn {
+  .view-line > :is(.view-pin, .view-info, .view-attach).btn {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+@container (width < 356px) or (560px <= width < 600px) {
+  .view-line:has(.place-switch) > .view-attach span {
+    display: none;
   }
 }

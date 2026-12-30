@@ -203,6 +203,14 @@
       flex: none;
       padding-bottom: 8px;
     }
+    aside:not(:has(#fields)) #tables {
+      max-height: none;
+      flex: 1;
+    }
+    aside:not(:has(#fields)) #schema {
+      flex: none;
+      min-height: 0;
+    }
     .entry {
       width: 100%;
       text-align: left;
@@ -231,14 +239,20 @@
       padding: var(--s4);
       color: var(--fg-2);
     }
+    #ideas .entry {
+      padding: var(--s3) var(--gap);
+      border-bottom: 1px solid var(--line);
+    }
     #schema {
       border-top: 1px solid var(--line);
-      min-height: 12rem;
+      min-height: 21rem;
       flex: 1;
       display: flex;
       flex-direction: column;
     }
     #schemaHead {
+      gap: var(--s1);
+
       padding: 10px 12px;
     }
     #schemaHead strong {
@@ -278,6 +292,8 @@
       margin-left: 5px;
     }
     #build {
+      display: grid;
+      gap: var(--s2);
       padding: 10px 12px;
       border-top: 1px solid var(--line);
     }
@@ -580,6 +596,31 @@
     .kv code {
       white-space: pre-wrap;
     }
+    .choices {
+      overflow: auto;
+      max-height: 44dvh;
+      scroll-padding-block: var(--s2);
+    }
+    .choices .entry {
+      padding: var(--s2);
+    }
+    .stack details[open] summary {
+      margin-bottom: var(--s2);
+    }
+    #reviewSql {
+      max-height: none;
+      overflow: visible;
+    }
+    .pastQuery {
+      gap: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .pastQuery .entry {
+      border: 0;
+    }
+    .pastQuery > button:last-child:not(.entry) {
+      margin-inline-end: var(--s1);
+    }
     .historymeter {
       height: 4px;
       background: var(--cyan);
@@ -867,8 +908,8 @@
     $("button", el).onclick = () => notice();
   }
   function fail(dialog, e) {
-    if (dialog?.open) $(".alert", dialog).textContent = e.message || e;
-    else notice(e.message || e);
+    if (!dialog) notice(e.message || e);
+    else if (dialog.open) $(".alert", dialog).textContent = e.message || e;
   }
   async function pending(b, work, dialog = b.closest("dialog")) {
     if (b.disabled) return;
@@ -1193,6 +1234,7 @@
     moreTables,
     rate = 5,
     previous,
+    preview,
     run,
     serial = 0;
   const agents = [];
@@ -1260,7 +1302,8 @@
     $("#restore").hidden = true;
     $("#search").value = "";
     input.value = q?.Query || "";
-    input.placeholder = "Write SQL here or build a SELECT from the catalog.";
+    preview = input.value;
+    input.placeholder = "Choose a table for a SELECT, or write SQL here.";
     run = null;
     drawContext();
     drawTables();
@@ -1284,12 +1327,14 @@
   }
   function drawContext() {
     const sample = session.sample;
+    $("#source").title = sample ? "Synthetic data" : session.arn;
     $("#source").textContent = sample ? "Sample" : `${session.account} · ${session.region}`;
     $("#source").className = sample ? "cyan" : "warn";
     $("#connection").textContent = sample ? "Connect AWS" : "Disconnect";
+    $("#connection").title = sample ? "List AWS CLI profiles on this host" : "Return to the sample";
     $("#group").innerHTML =
       icon("group") + `<span class="clip">${esc(workgroup?.Name || "Workgroup")}</span>` + icon("chevron");
-    $("#group").title = "Select workgroup";
+    $("#group").title = workgroup ? `Workgroup: ${workgroup.Name}` : "Select workgroup";
     $("#db").innerHTML =
       icon("db") +
       `<span class="clip">${esc(database || "Choose database")}</span><span class="end"></span>` +
@@ -1299,7 +1344,8 @@
     $("#sheet").innerHTML = icon("sql") + "Worksheet";
     $("#run").innerHTML = icon("run") + (sample ? "Run sample" : "Review & run");
     $("#history").disabled = !workgroup;
-    $("#run").disabled = !workgroup || active();
+    $("#run").disabled = active();
+    if (!workgroup) $("#run").textContent = "Pick workgroup";
     $("#connection").disabled = $("#group").disabled = active();
   }
   const active = () => !!run && ["QUEUED", "RUNNING", "SUBMITTING"].includes(run.q?.Status.State);
@@ -1349,7 +1395,10 @@
     $("#ink").scrollTo(input.scrollLeft, input.scrollTop);
     $("#lines").scrollTop = input.scrollTop;
   }
-  input.oninput = highlight;
+  input.oninput = () => {
+    preview = null;
+    highlight();
+  };
   input.onscroll = syncScroll;
   input.onkeydown = (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -1358,6 +1407,7 @@
     }
   };
   function replaceSql(sql) {
+    preview = null;
     if (input.value !== sql) {
       previous = input.value;
       $("#restore").hidden = false;
@@ -1394,41 +1444,128 @@
       return;
     }
     const d = modal(
-      "Connect AWS",
-      `<p>Needs AWS CLI v2 and Node.js 26+ on a macOS or Linux host. Never paste keys or tokens. Sign in on the host first.</p><label>Profile · optional<input id="profile" placeholder="Default credential chain" autocomplete="off"></label><label>Region<input id="region" value="us-east-1"></label><p class="sub">Only use a trusted workspace. Identity, metadata, SQL, errors and results can remain in host command logs accessible to others. The CLI uses host configuration including credential helpers and endpoints.</p><p>First, call STS to check the identity. No query or agent will start.</p>`,
-      btn("identity", "Check identity", "primary"),
+      "Connect AWS · Host profiles",
+      `<p>Choose a profile to verify its identity with AWS STS. No catalog, query or history reads yet.</p>
+      <div class="row"><label for="region">Region</label><select id="region" class="grow"><option value="">Use profile or host region</option>${regions.map((code) => `<option>${code}</option>`).join("")}</select></div>
+      <p class="sub">Use a trusted host. CLI settings, credential helpers and endpoints apply. Host logs may retain profile names, identities, SQL and results.</p>
+      ${picker("profiles")}
+      <div class="row">${btn("chain", "Use default credential chain", "quiet")}</div>`,
     );
-    $("#identity", d).onclick = (e) =>
-      pending(e.currentTarget, async () => {
-        const s = { profile: $("#profile", d).value.trim(), region: $("#region", d).value.trim() };
-        const who = await aws("connect", {}, s);
-        if (!who.Account || !who.Arn) throw Error("Incomplete STS identity.");
-        if (!d.open) return;
-        d.close();
-        s.account = who.Account;
-        s.arn = who.Arn;
-        const c = modal(
-          "Use this identity?",
-          kv([
-            ["Account", s.account],
-            ["Identity", s.arn],
-            ["Region", s.region],
-            ["Profile", s.profile || "Default chain"],
-          ]) +
-            `<p>Replace the sample worksheet and list Athena workgroups. Choose one, then select a Glue database. Catalog and result reads may incur fees. Running SQL requires separate approval.</p>`,
-          btn("confirm", "Use account & list workgroups", "primary"),
-        );
-        $("#confirm", c).onclick = () => {
-          c.close();
-          session = s;
-          workgroup = database = table = moreTables = null;
-          tables = [];
-          reset();
-          groups();
-        };
-      });
+    const check = (profile) => verify(d, profile, $("#region", d).value);
+    $("#chain", d).onclick = () => check("");
+    paginate(
+      d,
+      () => aws("profiles", {}, {}),
+      "profiles",
+      (p) => `<span class="mono">${esc(p)}</span>`,
+      check,
+    );
   }
   $("#connection").onclick = connection;
+  const regions =
+    `us-east-1 us-east-2 us-west-1 us-west-2 ca-central-1 ca-west-1 eu-central-1 eu-central-2 eu-west-1 eu-west-2 eu-west-3 eu-north-1 eu-south-1 eu-south-2 ap-east-1 ap-east-2 ap-south-1 ap-south-2 ap-southeast-1 ap-southeast-2 ap-southeast-3 ap-southeast-4 ap-southeast-5 ap-southeast-6 ap-southeast-7 ap-northeast-1 ap-northeast-2 ap-northeast-3 af-south-1 il-central-1 me-central-1 me-south-1 mx-central-1 sa-east-1 us-gov-east-1 us-gov-west-1 cn-north-1 cn-northwest-1`.split(
+      " ",
+    );
+  function chooseRegion(parent, profile) {
+    const d = modal(
+      "Choose a region",
+      `<p>Check <strong>${esc(profile || "Default chain")}</strong> with STS in this region. Service availability varies.</p>${picker("regions")}`,
+    );
+    paginate(
+      d,
+      () => ({ regions }),
+      "regions",
+      (r) => `<span class="mono">${r}</span>`,
+      (r) => {
+        d.close();
+        verify(parent, profile, r);
+      },
+    );
+  }
+  async function verify(parent, profile, region) {
+    const name = profile || "Default chain";
+    const d = modal(
+      "Verify AWS identity",
+      `<strong>${esc(name)}</strong><p role="status">Checking ${esc(region || "the configured region")}…</p>`,
+    );
+    let who;
+    try {
+      who = await aws("connect", {}, { profile, region });
+      if (!d.open) return;
+      if (who.needsRegion) {
+        d.close();
+        chooseRegion(parent, profile);
+        return;
+      }
+      if (!who.Account || !who.Arn || !who.region) throw Error("Incomplete STS identity.");
+    } catch (e) {
+      if (!d.open) return;
+      const sso =
+        /SSO/i.test(e.message) && profile
+          ? `<p>Sign in on the host, then retry.</p><pre>aws sso login --profile '${esc(profile.replaceAll("'", "'\\''"))}'</pre>`
+          : "";
+      $("[role=status]", d).outerHTML =
+        `<p class="bad" role="alert">${esc(e.message)}</p>${sso}<div class="row">${btn("changeRegion", "Change region")}${btn("retry", "Retry", "primary end")}</div>`;
+      $("#changeRegion", d).onclick = () => {
+        d.close();
+        chooseRegion(parent, profile);
+      };
+      $("#retry", d).onclick = () => {
+        d.close();
+        verify(parent, profile, region);
+      };
+      return;
+    }
+    d.close();
+    const s = { profile, region: who.region, account: who.Account, arn: who.Arn, outputs: new Map() };
+    const c = modal(
+      "Browse this account?",
+      kv([
+        ["Account", s.account],
+        ["Profile", name],
+        ["Region", s.region],
+        ["Identity", s.arn],
+      ]) +
+        `<p>Replace the sample and list Athena workgroups and Glue databases. If there’s only one database, also list its tables.</p>
+      <p class="sub">Metadata reads can incur fees. No history, results or SQL execution. We’ll suggest an enabled SQL workgroup; check it before running.</p>`,
+      btn("changeRegion", "Change region") + btn("confirm", "Read catalog", "primary"),
+    );
+    $("#changeRegion", c).onclick = () => {
+      c.close();
+      chooseRegion(parent, profile);
+    };
+    const confirm = $("#confirm", c);
+    confirm.onclick = (event) => {
+      if (event.detail > 1) return;
+      pending(confirm, async () => {
+        $("#changeRegion", c).disabled = true;
+        const page = await aws("discover", {}, s);
+        if (!c.open) return;
+        c.close();
+        parent.close();
+        session = s;
+        const enabled = (page.groups?.WorkGroups || []).filter(sqlGroup);
+        workgroup =
+          enabled.find((g) => g.Name === "primary") ||
+          (!page.groups?.NextToken && enabled.length === 1 ? enabled[0] : null);
+        database = page.database;
+        tables = page.tables?.TableList || [];
+        moreTables = page.tables?.NextToken;
+        table = null;
+        reset();
+        if (page.issues.length) notice(page.issues.join(" "));
+        if (matchMedia("(max-width:800px)").matches) drawer(true);
+        if (!database && page.databases) databases(page.databases);
+        if (!workgroup && page.groups) groups(page.groups);
+      }).finally(() => {
+        $("#changeRegion", c).disabled = false;
+      });
+    };
+  }
+  function sqlGroup(g) {
+    const v = g.EngineVersion || g.Configuration?.EngineVersion;
+    return g.State === "ENABLED" && !/spark/i.test(v?.EffectiveEngineVersion || v?.SelectedEngineVersion || "");
+  }
   function groupInfo(group) {
     const c = group.Configuration || {};
     return kv([
@@ -1445,7 +1582,7 @@
       ["Settings", c.EnforceWorkGroupConfiguration ? "Enforced" : "Client options permitted"],
     ]);
   }
-  function groups() {
+  function groups(initial) {
     if (active()) return;
     const d = modal(
       "Workgroups",
@@ -1457,7 +1594,10 @@
               ["Identity", session.arn],
             ])
           : ""
-      }${workgroup ? groupInfo(workgroup) : ""}<div class="row"><input class="grow" aria-label="Workgroup name" placeholder="Workgroup name" id="wgName">${btn("lookup", "Inspect")}</div><div id="items"></div>${btn("more", "List workgroups")}`,
+      }
+      ${workgroup?.Configuration ? groupInfo(workgroup) : ""}
+      <p>Choose an enabled SQL workgroup. Switching clears the current result, not your SQL. Settings are checked before execution.</p>
+      ${picker("workgroups")}<details><summary>Look up by name</summary><div class="row"><input class="grow" aria-label="Workgroup name" placeholder="Workgroup name" id="wgName">${btn("lookup", "Inspect")}</div></details>`,
     );
     async function inspect(name, b) {
       await pending(b, async () => {
@@ -1468,32 +1608,60 @@
         if (!d.open) return;
         const panel = modal(
           "Workgroup settings",
-          groupInfo(group) + "<p>Switching clears the current result, not your SQL.</p>",
-          group.State === "ENABLED" ? btn("use", "Use workgroup", "primary") : "",
+          groupInfo(group),
+          sqlGroup(group) ? btn("use", "Use workgroup", "primary") : "",
         );
         if ($("#use", panel))
           $("#use", panel).onclick = () => {
             panel.close();
-            d.close();
-            workgroup = group;
-            show(null);
-            drawContext();
+            use(group);
           };
       });
+    }
+    function use(group) {
+      if (active() || !sqlGroup(group)) return;
+      d.close();
+      const switched = workgroup?.Name !== group.Name;
+      workgroup = group;
+      if (switched) show(null);
+      drawContext();
     }
     $("#lookup", d).onclick = (e) => inspect($("#wgName", d).value.trim(), e.currentTarget);
     paginate(
       d,
-      async (token) => (session.sample ? { WorkGroups: sampleGroups } : aws("workgroups", { token })),
+      (token) =>
+        !token && initial ? initial : session.sample ? { WorkGroups: sampleGroups } : aws("workgroups", { token }),
       "WorkGroups",
-      (g) => `<span>${esc(g.Name)}</span><small>${esc(g.State)}</small>`,
-      (g, b) => inspect(g.Name, b),
+      (g) =>
+        `<span>${esc(g.Name)}</span><small>${g.Name === workgroup?.Name ? "Current · Settings" : sqlGroup(g) ? "Use" : esc(g.State === "ENABLED" ? "Spark" : g.State)}</small>`,
+      (g, b) => (g.Name === workgroup?.Name || !sqlGroup(g) ? inspect(g.Name, b) : use(g)),
     );
   }
-  $("#group").onclick = groups;
+  $("#group").onclick = () => groups();
+  function picker(noun) {
+    return `<input type="search" placeholder="Find ${noun}" aria-label="Find loaded ${noun}" class="find"><div id="items" class="choices"></div><div class="empty" hidden>No matching ${noun}.</div>${btn("more", `List ${noun}`)}`;
+  }
   function paginate(d, load, key, render, choose) {
     const more = $("#more", d),
       items = $("#items", d);
+    const search = $(".find", d);
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      for (const b of $$(".entry", items)) b.hidden = !b.textContent.toLowerCase().includes(query);
+      $(".empty", d).hidden = !items.childElementCount || !!$(".entry:not([hidden])", items);
+    }
+    if (search) {
+      search.oninput = filter;
+      search.onkeydown = (e) => {
+        if (e.key !== "Enter" || e.isComposing) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        const matches = $$(".entry:not([hidden])", items);
+        if (matches.length === 1) matches[0].click();
+        else matches[0]?.focus();
+      };
+      if (matchMedia("(pointer:fine)").matches) search.focus();
+    }
     let token;
     more.onclick = () =>
       pending(more, async () => {
@@ -1510,22 +1678,26 @@
         list(block, values, choose);
         token = page.NextToken;
         more.hidden = !token;
-        if (!items.textContent && !token) items.textContent = "No entries returned.";
+        if (search) filter();
+        else if (!items.textContent && !token) items.textContent = "No entries returned.";
       }).then(() => {
         if (token) more.textContent = "Load more";
       });
     more.click();
   }
-  function databases() {
+  function databases(initial) {
     const d = modal(
       "AwsDataCatalog · Databases",
-      '<p>Choosing a database changes how unqualified table names resolve. The SQL text stays in place.</p><div id="items"></div>' +
-        btn("more", "List databases"),
+      `<p>Choose a database to list tables. This changes how unqualified names resolve, not the SQL text.</p>${picker("databases")}`,
     );
     paginate(
       d,
       async (token) =>
-        session.sample ? { DatabaseList: [{ Name: "commerce" }, { Name: "traffic" }] } : aws("databases", { token }),
+        !token && initial
+          ? initial
+          : session.sample
+            ? { DatabaseList: [{ Name: "commerce" }, { Name: "traffic" }] }
+            : aws("databases", { token }),
       "DatabaseList",
       (db) => `<span class="mono">${esc(db.Name)}</span>`,
       (db) => {
@@ -1537,11 +1709,12 @@
         $("#search").value = "";
         drawContext();
         drawSchema();
+        if (matchMedia("(max-width:800px)").matches) drawer(true);
         loadTables();
       },
     );
   }
-  $("#db").onclick = databases;
+  $("#db").onclick = () => databases();
   let browseId = 0;
   async function loadTables(token) {
     const id = ++browseId;
@@ -1581,12 +1754,27 @@
       await pending(b, async () => {
         const detail = session.sample ? t : (await aws("table", { table: t.Name })).Table;
         if (id !== browseId) return;
-        if (detail?.Name !== t.Name) throw Error("Unexpected table response. Reload the database.");
+        if (detail?.Name !== t.Name || (detail.DatabaseName && detail.DatabaseName !== database))
+          throw Error("Unexpected table response. Reload the database.");
         const restoreFocus = document.activeElement === document.body || document.activeElement === b;
         table = detail;
         drawTables();
         drawSchema();
-        if (restoreFocus) $("[aria-current=true]", box)?.focus({ preventScroll: true });
+        // Only an untouched preview follows navigation. Never replace an edit,
+        // an approved statement, or SQL behind a review or other dialog.
+        if (!active() && !$("dialog[open]") && (!input.value || input.value === preview)) {
+          const sql = selectSql();
+          input.value = preview = sql;
+          input.scrollTop = input.scrollLeft = 0;
+          highlight();
+          if (restoreFocus && matchMedia("(max-width:800px)").matches) {
+            $("#desk").classList.remove("drawer");
+            $("#browse").focus();
+            return;
+          }
+        }
+        if (restoreFocus && document.activeElement !== input)
+          $("[aria-current=true]", box)?.focus({ preventScroll: true });
       });
     });
   }
@@ -1594,22 +1782,52 @@
   function drawSchema() {
     const root = $("#schema");
     if (!table) {
-      root.innerHTML = '<div class="empty">Select a table to inspect its columns and partition keys.</div>';
+      root.innerHTML = '<div class="empty">Choose a table to see columns and draft SQL.</div>';
+      if (!run) startSheet();
       return;
     }
     const cols = columns(table),
       keys = table.PartitionKeys || [];
-    root.innerHTML = `<div id="schemaHead" class="stack"><div class="row"><strong class="clip" title="${esc(table.Name)}">${esc(table.Name)}</strong><small>${esc(table.Parameters?.classification)}</small>${btn("details", "Details", "quiet end")}</div><div class="row"><span class="sub">${cols.length} columns</span>${keys.length ? btn("partitions", icon("key") + "Partitions", "quiet warn end") : ""}</div></div><div id="fields">${cols.map((c, i) => `<label class="field" title="${esc(c.Name + ": " + c.Type + (c.Comment ? " · " + c.Comment : ""))}"><input type="checkbox" value="${i}"><span class="mono clip">${esc(c.Name)}${keys.includes(c) ? icon("key") + "<span hidden>partition</span>" : ""}</span><small class="clip">${esc(c.Type)}</small></label>`).join("")}</div><div class="row" id="build">${btn("project", "Build SELECT", "grow")}${btn("schemaAgent", icon("agent") + "Ask", "quiet")}</div>`;
+    const dimensions = cols.filter((c) =>
+      /^(string|boolean|varchar|char|tinyint|smallint|int|integer|bigint|float|double|decimal|timestamp|date)\b/i.test(
+        c.Type,
+      ),
+    );
+    const suggested =
+      dimensions.find((c) =>
+        /(^|_)(status|event|channel|country|region|category|type|action|source|state|kind|platform|name)$/i.test(
+          c.Name,
+        ),
+      ) ||
+      dimensions.find((c) => keys.includes(c)) ||
+      dimensions[0];
+    root.innerHTML = `<div id="schemaHead" class="stack"><div class="row"><strong class="clip" title="${esc(table.Name)}">${esc(table.Name)}</strong>${btn("details", "Details", "quiet end")}${btn("schemaAgent", icon("agent") + "Ask", "quiet")}</div><div class="row"><span class="sub">${cols.length} columns</span>${keys.length ? btn("partitions", icon("key") + "Partitions", "quiet warn end") : ""}</div></div><div id="fields">${cols.map((c, i) => `<label class="field" title="${esc(c.Name + ": " + c.Type + (c.Comment ? " · " + c.Comment : ""))}"><input type="checkbox" value="${i}"><span class="mono clip">${esc(c.Name)}${keys.includes(c) ? icon("key") + "<span hidden>partition</span>" : ""}</span><small class="clip">${esc(c.Type)}</small></label>`).join("")}</div><div id="build"><div class="row">${btn("project", "Select 100", "grow")}${btn("countRows", "Count rows", "grow")}</div>${dimensions.length ? `<div class="row">${btn("top", "Top 20 by")}<select id="dimension" class="grow mono" aria-label="Column for top values">${dimensions.map((c, i) => `<option value="${i}" ${c === suggested ? "selected" : ""}>${esc(c.Name)}</option>`).join("")}</select></div>` : ""}</div>`;
     $("#fields").onchange = () => {
-      $("#project").textContent = `Build SELECT · ${chosen().length || "*"}`;
+      const n = chosen().length;
+      $("#project").textContent = n ? `Select ${n} field${n === 1 ? "" : "s"}` : "Select 100";
+      if (preview && input.value === preview && preview.endsWith(`FROM ${qualified()}\nLIMIT 100`)) {
+        input.value = preview = selectSql();
+        highlight();
+      }
     };
-    $("#project").onclick = () => build();
+    $("#project").onclick = () => replaceSql(selectSql());
+    $("#countRows").onclick = () => replaceSql(`SELECT count(*) AS row_count\nFROM ${qualified()}`);
+    if (dimensions.length) {
+      $("#top").onclick = () => replaceSql(breakdown(dimensions[$("#dimension").value]));
+      $("#dimension").onchange = () => {
+        if (!run) startSheet();
+      };
+    }
+    if (!run) startSheet();
     $("#details").onclick = details;
     $("#schemaAgent").onclick = () => brief("schema", { schema: table });
     if (keys.length) $("#partitions").onclick = partitions;
   }
-  const chosen = () => $$("#fields input:checked").map((c) => columns(table)[Number(c.value)]);
-  function build(values) {
+  const chosen = () => {
+    const cols = columns(table);
+    return $$("#fields input:checked").map((c) => cols[Number(c.value)]);
+  };
+  function selectSql(values) {
     const projection =
       chosen()
         .map((c) => quote(c.Name))
@@ -1618,7 +1836,57 @@
       ? "\nWHERE " +
         table.PartitionKeys.map((c, i) => `${quote(c.Name)} = ${literal(values[i], c.Type)}`).join("\n  AND ")
       : "";
-    replaceSql(`SELECT ${projection}\nFROM ${quote(database)}.${quote(table.Name)}${where}\nLIMIT 100`);
+    return `SELECT ${projection}\nFROM ${qualified()}${where}\nLIMIT 100`;
+  }
+  const qualified = () => `${quote(database)}.${quote(table.Name)}`;
+  function breakdown(column) {
+    const field = quote(column.Name);
+    const alias = column.Name.toLowerCase() === "row_count" ? "total_rows" : "row_count";
+    return `SELECT ${field}, count(*) AS ${alias}\nFROM ${qualified()}\nGROUP BY ${field}\nORDER BY ${alias} DESC\nLIMIT 20`;
+  }
+  function startSheet() {
+    const out = $("#output");
+    if (!table) {
+      out.innerHTML = `<div class="empty stack"><div><strong>Start with a table</strong></div><p>${database ? "Choose a table to load columns and draft a SELECT. We won’t replace your edits." : "Choose a Glue database to see its tables."}</p><div class="row">${btn("goCatalog", database ? "Find a table" : "Choose database")}${workgroup ? btn("goHistory", icon("history") + "Read history") : ""}</div></div>`;
+      $("#goCatalog").onclick = () => {
+        if (!database) return databases();
+        if (matchMedia("(max-width:800px)").matches) drawer(true);
+        $("#search").focus();
+      };
+      if (workgroup) $("#goHistory").onclick = history;
+      return;
+    }
+    const cols = columns(table),
+      keys = table.PartitionKeys || [];
+    const starters = [];
+    if (keys.length)
+      starters.push([
+        "Choose a partition",
+        `List values in Glue for ${keys.map((k) => k.Name).join(", ")}`,
+        partitions,
+      ]);
+    starters.push(["Count rows", "Across the whole table", () => $("#countRows").click()]);
+    const choice = $("#dimension option:checked");
+    if (choice)
+      starters.push([
+        `Top values of ${choice.textContent}`,
+        "Rank the 20 most frequent values by row count",
+        () => $("#top").click(),
+      ]);
+    const metric = cols.find((c) => isNum(c.Type) && !/(^|_)id$/i.test(c.Name));
+    if (metric) {
+      const name = quote(metric.Name);
+      starters.push([
+        `Summarize ${metric.Name}`,
+        "Minimum, average and maximum across non-null values",
+        () =>
+          replaceSql(
+            `SELECT min(${name}) AS low,\n       avg(${name}) AS mean_value,\n       max(${name}) AS high\nFROM ${qualified()}`,
+          ),
+      ]);
+    }
+    out.innerHTML = `<div class="bar"><strong>Query ideas · ${esc(table.Name)}</strong><span class="sub">Draft only. Review before running.</span></div><div id="ideas">${starters.map(([title, body], i) => `<button class="entry" data-i="${i}"><span class="grow">${esc(title)}<br><span class="sub">${esc(body)}</span></span>${icon("right")}</button>`).join("")}</div><p class="empty sub">LIMIT restricts returned rows, not bytes scanned. Check partition filters and the workgroup cutoff.</p>`;
+    list($("#ideas"), starters, ([, , action]) => action());
   }
   function details() {
     const t = table;
@@ -1672,7 +1940,7 @@
         (p) => {
           if (p.Values?.length !== keys.length) return fail(d, Error("Partition key count changed. Reload the table."));
           d.close();
-          build(p.Values);
+          replaceSql(selectSql(p.Values));
         },
       );
     }
@@ -1689,15 +1957,7 @@
     drawStatus();
     const out = $("#output");
     out.innerHTML = "";
-    if (!q) {
-      out.innerHTML =
-        '<div class="empty">' +
-        (!workgroup
-          ? "Choose a workgroup, then a database in the catalog."
-          : "Run SQL here or open a result from History.") +
-        "</div>";
-      return;
-    }
+    if (!q) return startSheet();
     if (q.sample) {
       run.cols = q.sample.cols;
       run.all = q.sample.rows;
@@ -1804,7 +2064,8 @@
     };
   }
   async function review() {
-    if (active() || !workgroup) return;
+    if (active()) return;
+    if (!workgroup) return groups();
     const sql = input.value;
     if (/[\u0000-\u0008\u000b-\u001f\u007f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(sql)) {
       notice("Remove hidden control or direction characters so the exact SQL can be reviewed.");
@@ -1823,6 +2084,9 @@
       return;
     }
     const target = {
+      account: session.account,
+      region: session.region,
+      profile: session.profile,
       workgroup: workgroup.Name,
       database,
       sql,
@@ -1834,8 +2098,7 @@
     try {
       const { WorkGroup: g } = await aws("group", { workgroup: target.workgroup });
       if (!wait.open) return;
-      if (g?.Name !== target.workgroup || g.State !== "ENABLED")
-        throw Error("Workgroup changed or disabled. Choose it again.");
+      if (g?.Name !== target.workgroup || !sqlGroup(g)) throw Error("Workgroup changed or disabled. Choose it again.");
       wait.close();
       workgroup = g;
       approve(target, g);
@@ -1843,49 +2106,114 @@
       if (wait.open) fail(wait, e);
     }
   }
-  function approve(target, g) {
-    const c = g.Configuration || {};
-    const managed = c.ManagedQueryResultsConfiguration?.Enabled,
-      allowOutput = !managed && !c.EnforceWorkGroupConfiguration;
+  function chooseOutput(onChoose) {
     const d = modal(
-      "Approve one Athena execution",
-      `${kv([
-        ["Account", session.account],
-        ["Identity at connect", session.arn],
-        ["Region", session.region],
-        ["Database", target.database || "Not specified"],
-      ])}${groupInfo(g)}${allowOutput ? `<label>Result S3 location · ${c.ResultConfiguration?.OutputLocation ? "blank for workgroup default" : "required"}<input id="outputUri" placeholder="s3://bucket/prefix/"></label>` : !managed && !c.ResultConfiguration?.OutputLocation ? '<p class="bad">An enforced output location is missing. Select another workgroup.</p>' : ""}<pre dir="ltr">${esc(target.sql)}</pre>
- <p class="warn"><strong>Full SQL permissions.</strong> This statement can read sensitive data, write, invoke functions or delete data. LIMIT is not a scan cap. No result reuse requested.</p>
- <label>Illustrative on-demand rate · USD per TB<input id="price" type="number" min="0" step="0.01" value="${rate}"></label><p id="estimate"></p><p class="sub">No preflight scan estimate. The workgroup cutoff is not a dollar ceiling. Check regional pricing, capacity, minimums and separate S3, Glue, Lambda and other charges. Athena history and host logs may retain data.</p>
- <label><input type="checkbox" id="consent"> I approve this SQL, including any writes and AWS charges.</label>`,
-      btn("confirm", "Run on AWS", "primary"),
+      "Result bucket · " + session.region,
+      `<p>Showing this account’s S3 buckets in the query region. Choose an approved, private result bucket. Check encryption, access and retention before running.</p>
+      <p class="sub">Results will go under <code>athena-results/</code>. Athena will check the bucket owner. Nothing is created here.</p>
+      ${picker("buckets")}`,
     );
+    paginate(
+      d,
+      (token) => aws("buckets", { token }),
+      "Buckets",
+      (b) => `<span class="mono">${esc(b.Name)}</span>`,
+      (b) => {
+        d.close();
+        onChoose({ output: `s3://${b.Name}/athena-results/`, ownedBucket: true });
+      },
+    );
+  }
+  function approve(target, g, destination) {
+    const c = g.Configuration || {},
+      managed = c.ManagedQueryResultsConfiguration?.Enabled,
+      allowOutput = !managed && !c.EnforceWorkGroupConfiguration,
+      configured = c.ResultConfiguration?.OutputLocation;
+    // Never replace a newly configured workgroup destination with an old client choice.
+    const custom = allowOutput && (destination ?? (!configured && session.outputs.get(g.Name)));
+    const output = custom?.output || configured;
+    const request = Object.freeze({ ...target, output: custom?.output, ownedBucket: custom?.ownedBucket });
+    const d = modal(
+      "Review one Athena execution",
+      `${kv([
+        ["Account", `${target.account} · ${target.region}`],
+        ["Workgroup", g.Name],
+        ["Database", target.database || "Not specified"],
+        ["Scan cutoff", c.BytesScannedCutoffPerQuery ? bytes(c.BytesScannedCutoffPerQuery) : "None reported"],
+        ["Results", managed ? "Athena managed" : output || "Destination required"],
+      ])}
+      ${custom?.ownedBucket ? `<p class="sub">Expected bucket owner: ${esc(target.account)}</p>` : ""}
+      ${
+        allowOutput
+          ? `<div class="row">${btn("buckets", "List S3 buckets", output ? "quiet" : "")}${custom?.output ? btn("clearOutput", "Reset destination", "quiet") : ""}</div>
+      <details><summary>Custom S3 prefix</summary><div class="row"><input id="outputUri" class="grow" aria-label="Custom S3 result location" placeholder="s3://bucket/prefix/"><button id="applyOutput">Apply</button></div></details>`
+          : !managed && !configured
+            ? '<p class="bad">Missing enforced output. Choose another workgroup.</p>'
+            : ""
+      }
+      <pre dir="ltr" id="reviewSql"></pre>
+      <p class="warn"><strong>Full SQL permissions.</strong> This can read sensitive data, write or delete data and invoke functions. LIMIT does not cap scans.</p>
+      <p>Approval runs the whole statement once, monitors it and reads the first page. No result reuse requested. AWS charges may apply.</p>
+      <details><summary>Identity, engine &amp; cost illustration</summary><div class="stack">${kv([
+        ["Identity at connect", session.arn],
+        ["Engine", c.EngineVersion?.EffectiveEngineVersion || c.EngineVersion?.SelectedEngineVersion],
+        ["Settings", c.EnforceWorkGroupConfiguration ? "Enforced" : "Client options permitted"],
+      ])}
+      <label>Illustrative on-demand rate · USD per TB<input id="price" type="number" min="0" step="0.01" value="${rate}"></label><p id="estimate"></p><p class="sub">No preflight scan estimate. The cutoff is not a dollar ceiling. Check regional pricing, capacity, minimums and separate S3, Glue, Lambda and other charges. Athena history and host logs may retain data.</p></div></details>
+      <div class="row">${btn("cancel", "Cancel", "end")}<button id="confirm" type="button" class="primary">Approve charges &amp; run</button></div>`,
+    );
+    $("#reviewSql", d).textContent = target.sql;
     const confirm = $("#confirm", d),
       price = $("#price", d),
-      output = $("#outputUri", d);
+      uri = $("#outputUri", d);
     function validate() {
       const n = price.valueAsNumber;
       const valid = Number.isFinite(n) && n >= 0 && n < 1e6;
       $("#estimate", d).textContent = valid
         ? `If 100 GB are scanned: $${(n / 10).toFixed(2)}. If 1 TB: $${n.toFixed(2)}.`
         : "Enter a valid estimate rate.";
-      confirm.disabled =
-        !valid ||
-        !$("#consent", d).checked ||
-        (!managed && !c.ResultConfiguration?.OutputLocation && !output?.value.trim());
+      confirm.disabled = !valid || (!managed && !output) || !!uri?.value;
     }
-    d.oninput = (e) => {
-      if (e.target !== $("#consent", d)) $("#consent", d).checked = false;
-      validate();
-    };
+    d.oninput = validate;
     validate();
-    confirm.onclick = () => {
-      if (confirm.disabled || active()) return;
+    $("#cancel", d).onclick = () => d.close();
+    if (allowOutput) {
+      const revise = (value) => {
+        d.close();
+        approve(target, g, value);
+      };
+      $("#buckets", d).onclick = () => chooseOutput(revise);
+      if (custom?.output) $("#clearOutput", d).onclick = () => revise({});
+      $("#applyOutput", d).onclick = () => {
+        const output = uri.value.trim();
+        if (!/^s3:\/\/[a-z0-9][a-z0-9.-]*(?:\/[^\p{Cc}]*)?$/u.test(output))
+          return fail(d, Error("Supply an S3 prefix, or clear the custom location."));
+        revise({ output });
+      };
+    }
+    confirm.onkeydown = (e) => {
+      if (e.repeat) e.preventDefault();
+    };
+    confirm.onclick = (e) => {
+      if (!d.open || confirm.disabled || e.detail > 1 || active()) return;
       confirm.disabled = true;
-      rate = price.valueAsNumber;
-      target.output = output?.value.trim();
       d.close();
-      submit(target);
+      if (
+        target.account !== session.account ||
+        target.region !== session.region ||
+        target.profile !== session.profile ||
+        target.workgroup !== workgroup?.Name ||
+        target.database !== database ||
+        target.sql !== input.value
+      ) {
+        notice("The worksheet or destination changed. Review the query again.");
+        return;
+      }
+      rate = price.valueAsNumber;
+      if (custom?.output) session.outputs.set(g.Name, custom);
+      else session.outputs.delete(g.Name);
+      preview = null;
+      submit(request);
     };
   }
   async function submit(target) {
@@ -1921,9 +2249,10 @@
             ["Token", target.clientToken],
           ]) +
             `<pre>${esc(target.sql)}</pre><p>Athena can return the original ID. If AWS did not receive the request, this submits it now with its original permissions, effects and charges.</p>`,
-          btn("confirm", "Approve retry", "primary"),
+          btn("confirm", "Approve retry & charges", "primary"),
         );
-        $("#confirm", d).onclick = () => {
+        $("#confirm", d).onclick = (event) => {
+          if (!d.open || active() || run !== r || event.detail > 1) return;
           d.close();
           submit(target);
         };
@@ -1935,7 +2264,7 @@
     const group = workgroup.Name;
     const d = modal(
       `${group} · Query history`,
-      `<p class="sub">${session.sample ? "Sample history" : "Athena history for this workgroup, including other users’ SQL"}. Bars compare bytes scanned across loaded queries.</p><div class="row"><input id="find" class="grow" type="search" placeholder="Filter SQL, ID or state" aria-label="Filter history"><select id="order" aria-label="Sort history"><option>Recent first</option><option>Largest scans</option></select></div><div id="issues" class="warn"></div><div id="items"></div>${btn("more", "Read history")}`,
+      `<p class="sub">${session.sample ? "Sample history" : "Athena history for this workgroup, including other users’ SQL"}. Open a statement for details or read stored results without rerunning. Bars compare bytes scanned.</p><div class="row"><input id="find" class="grow" type="search" placeholder="Filter SQL, ID or state" aria-label="Filter history"><select id="order" aria-label="Sort history"><option>Recent first</option><option>Largest scans</option></select></div><div id="issues" class="warn"></div><div id="items"></div>${btn("more", "Read history")}`,
     );
     let token,
       values = [];
@@ -1952,10 +2281,17 @@
         shown
           .map(
             (q, i) =>
-              `<button class="entry" data-i="${i}"><span><span class="row spread"><span class="${q.Status.State === "FAILED" ? "bad" : "sub"}">${esc(titleState(q.Status.State))} · ${esc(q.QueryExecutionContext?.Database || "—")}</span><small>${esc(stamp(q.Status.SubmissionDateTime))}</small></span><code>${esc(q.Query?.replace(/\s+/g, " "))}</code><span class="sub">${bytes(q.Statistics?.DataScannedInBytes)} · ${duration(q.Statistics?.TotalExecutionTimeInMillis)}</span><span class="historymeter" style="width:${(100 * Math.max(0, scan(q))) / max}%"></span></span>${icon("right")}</button>`,
+              `<div class="row pastQuery"><button class="entry grow" data-i="${i}"><span><span class="row spread"><span class="${q.Status.State === "FAILED" ? "bad" : "sub"}">${esc(titleState(q.Status.State))} · ${esc(q.QueryExecutionContext?.Database || "—")}</span><small>${esc(stamp(q.Status.SubmissionDateTime))}</small></span><code>${esc(q.Query?.replace(/\s+/g, " "))}</code><span class="sub">${bytes(q.Statistics?.DataScannedInBytes)} · ${duration(q.Statistics?.TotalExecutionTimeInMillis)}</span><span class="historymeter" style="width:${(100 * Math.max(0, scan(q))) / max}%"></span></span>${icon("right")}</button>${q.Status.State === "SUCCEEDED" && !active() ? `<button data-read="${i}">Read results</button>` : ""}</div>`,
           )
           .join("") || '<div class="empty">No matching executions.</div>';
       list(box, shown, (q) => inspectQuery(q, d));
+      for (const button of $$("[data-read]", box))
+        button.onclick = () => {
+          if (!d.open || active()) return;
+          d.close();
+          drawer(false);
+          show(shown[Number(button.dataset.read)]);
+        };
     }
     $("#order", d).onchange = $("#find", d).oninput = draw;
     const more = $("#more", d);

@@ -1,6 +1,6 @@
 # Athena Explorer
 
-Pick a Glue partition, build a SELECT, and compare its scan with an earlier query. The worksheet and the **executed** SQL are separate: **SQL changed** means the result still belongs to the statement under **Execution**.
+Choose a table to draft SQL, or use **History → Read results** to open a previous result without rerunning it. The worksheet and the **executed** SQL are separate: **SQL changed** means the result still belongs to the statement under **Execution**.
 
 ![Sample daily revenue worksheet, partitioned orders table, linked chart and results](preview.webp)
 
@@ -8,8 +8,8 @@ Pick a Glue partition, build a SELECT, and compare its scan with an earlier quer
 
 In **Apps → App library**, add Athena Explorer. Review both `shared/apps/Athena Explorer.html` and `shared/athena-explorer/aws.mjs` before opening. The page starts with local synthetic data. It doesn't connect to AWS, run a command, start an agent or save workspace state on open. No worker or service is needed.
 
-1. In the sample, select the June 26 spike on the plot. The matching row is selected in the table. Change the vertical axis to `orders`. Arrow keys move between focused plot points; Enter or Space selects a row. Click a row number for its full values.
-2. In **Data catalog** (**Catalog** in a narrow pane), check `channel` and `net_usd`. Choose **Partitions**, find `06-26` and select that date. This builds, but doesn't run, SQL for those two fields in one partition. **Undo replace** swaps the new worksheet and its predecessor.
+1. Select the June 26 spike on the plot. The matching row is selected in the table. Change the vertical axis to `orders`. Arrow keys move between focused plot points; Enter or Space selects a row. Click a row number for its full values.
+2. In **Data catalog** (**Catalog** in a narrow pane), try **Top 20 by** `channel` → **Run sample**. Then check `channel` and `net_usd`. Choose **Partitions** and select June 26. This builds, but doesn't run, SQL for those two fields in one partition. **Undo replace** swaps the new worksheet and its predecessor.
 3. Choose **Run sample** or press ⌘/Ctrl + Enter in the editor. Compare the simulated scan with **Examples → Full scan**, then **History → Largest scans**. Switch the `analysts` workgroup to `sandbox` and try the full scan again to see the cutoff.
 4. Select rows and choose **Investigate** to inspect a proposed agent brief. Close it to stay offline. **Start paid agent** is real even in the sample.
 
@@ -17,13 +17,15 @@ The local evaluator handles one sample table, projection, `AS`, comparisons join
 
 ## Connect a host
 
-Use a **trusted private workspace** and a least-privilege AWS role. Install Node.js 26+ and a current AWS CLI v2 on the **host's** PATH. The connector needs macOS or Linux with `/bin/bash`, `/bin/cat` and `/dev/stdin`; native Windows isn't supported. Configure the intended CLI profile or default credential chain and renew SSO outside Apple Pi. The host's CLI configuration, endpoints, credential helpers and environment apply. Don't enter credentials, session tokens or secrets in this app.
+Use a **trusted private workspace** and a least-privilege AWS role. Install Node.js 26+ and a current AWS CLI v2 on the **host's** PATH. Use macOS or Linux, configure the CLI and renew SSO on the host. The host’s endpoints, credential helpers and environment apply. Don’t enter credentials or tokens in this app.
 
-1. **Connect AWS** → optional profile, region → **Check identity**. This runs STS `GetCallerIdentity`. Verify the account and ARN before replacing the sample and listing workgroups.
-2. Select an enabled workgroup or **Inspect** it by name. Review its engine, scan cutoff and result settings. Choose a Glue database, then a table. Lists read one page at a time; search filters **loaded** tables. Choose the database again to refresh its tables. **Details** shows location, types, comments and partition keys.
-3. Choose fields or leave all unchecked for `*`. **Build SELECT** quotes names, qualifies the table and adds `LIMIT 100`. **Partitions** reads registered Glue partitions and accepts a Glue expression such as `year = '2026'` for a string key. Projected partitions may not be registered. Verify generated predicates, especially dates, null sentinels and unusual key types. A changed database doesn't rewrite unqualified names in your SQL.
+1. **Connect AWS** lists local CLI profile names. Choose a profile or the default credential chain to check the AWS STS identity. The picker uses the CLI profile’s configured region, then `AWS_REGION` or `AWS_DEFAULT_REGION`. Override it in the picker or choose a region if none is set. There’s no cross-region scan. Region choices don’t guarantee service availability or account access.
+2. Verify the account and ARN. **Read catalog** replaces the sample and reads one page each of Athena workgroups and Glue databases. If there’s just one database, this also lists its tables. Otherwise choose a database. **These metadata reads can incur fees.** No history, result or query requests are included.
+3. Check the workgroup at the top: the app prefers an enabled SQL `primary`, then the sole enabled SQL option on a complete list. Choose another group there. If listing is denied, use **Look up by name** with a group you have access to. Search filters loaded entries; load more as needed. In a picker, Enter chooses a single match or moves focus to the first of several.
+4. Pick a table. **Details** shows its location, types, comments and partition keys. An empty worksheet or untouched preview gets a quoted `SELECT *` with `LIMIT 100`; selecting columns narrows that draft. Existing edits stay put. Use **Select 100**, **Count rows**, **Top 20 by** or a query idea to explicitly replace the worksheet. These are drafts, not executions. Counts, rankings and summaries are table-wide. **Undo replace** swaps the worksheet with the previous manually replaced text.
+5. For one partition, choose fields and then **Partitions**. This reads registered Glue partitions. Pick one to draft the predicates, or filter the list with a Glue expression such as `year = '2026'` for a string key. Projected partitions may not be registered. Verify dates, null sentinels and unusual key types. Changing database doesn’t rewrite unqualified names in SQL.
 
-The helper checks the account via STS before each operation. This isn't an atomic identity pin: the role or host configuration can change between CLI invocations. The page uses the account's regional Glue catalog and starts in `AwsDataCatalog`; **SQL can reference other catalogs and resources**. Restrict the actual role and workgroup, not just the text in the editor.
+The helper checks the account via STS before each service request from the page, including once for the initial catalog batch. This isn't an atomic identity pin: the role or host configuration can change between CLI invocations. The page uses the account's regional Glue catalog and starts in `AwsDataCatalog`; **SQL can reference other catalogs and resources**. Restrict the actual role and workgroup, not just the text in the editor.
 
 Typical permissions depend on the actions used:
 
@@ -33,13 +35,15 @@ Typical permissions depend on the actions used:
 
 ## Review, run and recover
 
-**Review & run** reloads workgroup settings. It shows the whole statement, even if only part is selected in the editor. Check account, region, database, workgroup, output destination and SQL before approving. Supply an S3 prefix if needed and permitted. **This is not read-only.** SQL can write, execute functions or delete data with the host role's permissions. Review untrusted history, generated statements and agent suggestions just as carefully as pasted SQL. Approval starts one request without result reuse. Monitoring and the first result-page read follow automatically.
+**Review & run** reloads workgroup settings. Check the account, region, database, workgroup, output destination and whole statement, even if only part is selected in the editor. **This is not read-only.** SQL can write, invoke functions or delete data with the host role’s permissions. Review untrusted history, generated statements and agent suggestions just as carefully as pasted SQL. **Approve charges & run** starts one request without result reuse. Monitoring and the first result-page read follow automatically.
+
+Prefer managed results or an approved workgroup output. If you need an S3 destination and client settings are allowed, **List S3 buckets** requests up to 100 bucket names at a time in the query region (requires `s3:ListAllMyBuckets`). Choose a private, approved bucket. This sets the `athena-results/` prefix and requests an expected-owner check against the current account. It does not verify access or create a bucket. **Custom S3 prefix** is for a known destination, without that owner check. Applying a different destination returns you to review. When there’s no workgroup default, an approved client destination is suggested again for that workgroup until disconnect or reload.
 
 There is no reliable pre-run byte estimate here. `LIMIT` does not cap scans. The editable rate starts at **$5 per decimal TB** as an illustration only. The display rounds nonzero scans up to whole MB with a 10 MB floor. This is not billing data: check [Athena pricing](https://aws.amazon.com/athena/pricing/), regional rates, capacity, failed or cancelled work and separate S3, Glue, Lambda, network and other charges. Reads may incur fees too.
 
 The page follows one query, normally waiting three seconds between status reads. **Stop** requests cancellation after confirmation; it does not undo writes, remove partial output or guarantee no charge. Closing the page doesn't stop AWS. Lost status is not completion: resume monitoring or check the Athena console. Reconnect to the same account, region and workgroup, then use **History** to monitor or stop an active query, inspect a failure or read existing results. A result may have expired or require extra permissions. Loading historical SQL does not run it or change the current database.
 
-If submission is unconfirmed, **check History first**. **Review same request** reuses the exact request and client token; approving the retry may submit it for the first time. Starting a fresh run uses a new token and can duplicate work. There is no automatic submission retry. Metadata, SQL, error details and results can remain in host command logs, CLI history, AWS records, result storage and shared workspace history. Disconnect or removal does not erase them or stop independent work.
+If submission is unconfirmed, **check History first**. **Review same request** reuses the exact request and client token; approving the retry may submit it for the first time. Starting a fresh run uses a new token and can duplicate work. There is no automatic submission retry. Metadata, SQL, error details and results can remain in host command logs, CLI history, AWS records, result storage and shared workspace history. For CLI compatibility the helper writes request JSON, including SQL when submitting, to a private temporary directory on the host and removes it after the command. A hard kill or storage failure can leave a file behind. Disconnect or removal does not erase logs, temporary files or stored data, or stop independent work.
 
 ## Inspect and share deliberately
 

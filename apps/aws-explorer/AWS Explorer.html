@@ -619,6 +619,72 @@
       grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
       gap: var(--s1);
     }
+    .pi-modal:has(.aws-flow) {
+      width: 40rem;
+    }
+    .pick-list {
+      height: min(46dvh, 29rem);
+      max-height: 46dvh;
+      overflow: auto;
+      overscroll-behavior: contain;
+      border-top: 1px solid var(--line);
+    }
+    .pick-list .record {
+      color: var(--fg);
+      padding-block: var(--s2);
+    }
+    .pick-list svg {
+      color: var(--fg-3);
+    }
+    .regions,
+    .quick {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-content: start;
+      gap: var(--s1) var(--s2);
+    }
+    @media (width < 22rem) {
+      .quick,
+      .regions {
+        grid-template-columns: 1fr;
+      }
+    }
+    .quick button {
+      justify-content: start;
+      text-align: left;
+      gap: var(--s2);
+      padding: var(--s1) var(--s2);
+    }
+    .quick .glyph {
+      height: 26px;
+      width: 26px;
+      border-radius: 5px;
+    }
+    .quick .glyph svg {
+      width: 17px;
+      height: 17px;
+    }
+    .aws-flow h2:focus-visible {
+      outline-offset: 2px;
+    }
+    .aws-flow .arn {
+      display: block;
+      margin-top: var(--s2);
+    }
+    .login {
+      user-select: all;
+      padding: var(--s2);
+      background: var(--bg-2);
+    }
+    #plan {
+      text-align: left;
+      justify-content: space-between;
+      gap: var(--s2);
+      font-size: var(--sans-s);
+    }
+    #plan .trim {
+      flex: 1;
+    }
     .journal {
       max-height: 46dvh;
       overflow: auto;
@@ -869,6 +935,7 @@
 <main id="workspace">
   <aside id="catalogue" aria-label="Resource inventory">
     <div id="filters">
+      <button id="plan" data-action="scope" hidden></button>
       <label class="search"
         ><svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
           <circle cx="8.5" cy="8.5" r="6.4" />
@@ -923,18 +990,20 @@
     return `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="${paths[name]}"></path></svg>`;
   }
   const services = {
-    ec2: "EC2 & VPC",
-    elb: "Load balancing",
-    autoscaling: "Auto Scaling",
-    rds: "RDS",
-    lambda: "Lambda",
-    ecs: "ECS",
-    eks: "EKS",
-    elasticache: "ElastiCache",
-    dynamodb: "DynamoDB",
-    s3: "S3",
-    sqs: "SQS",
-    sns: "SNS",
+    ec2: ["EC2 & VPC", "instance"],
+    s3: ["S3 buckets", "s3-bucket"],
+    lambda: ["Lambda", "function"],
+    rds: ["RDS", "db-instance"],
+    ecs: ["ECS", "ecs-cluster"],
+    eks: ["EKS", "eks-cluster"],
+    elb: ["Load balancing", "load-balancer"],
+    autoscaling: ["Auto Scaling", "autoscaling-group"],
+    dynamodb: ["DynamoDB", "dynamodb-table"],
+    elasticache: ["ElastiCache", "cache-cluster"],
+    sqs: ["SQS", "sqs-queue"],
+    sns: ["SNS", "sns-topic"],
+    network: ["Network details", "route-table"],
+    images: ["AMIs & snapshots", "image"],
   };
   const kinds = {
     instance: ["EC2 instance", "cpu", "orange"],
@@ -1473,26 +1542,38 @@
         ? `<select aria-label="Snapshot" id="switch">${options(
             library.map((s, i) => i),
             (i) =>
-              library[i].sample ? "Sample · " + library[i].profile : library[i].profile + " · " + library[i].account,
+              library[i].sample ? "Sample · " + library[i].profile : library[i].account + " · " + library[i].profile,
           )}</select>`
         : `<code class="profile">${esc(profile)}</code>`;
     el("source").innerHTML =
       `${sample ? '<span class="sample">Sample</span>' : ""}${profileChoice}<span class="meta account">${esc(library.length === 1 ? account + " · " : "")}${regions.length} region${regions.length === 1 ? "" : "s"}</span>`;
-    if (el("switch")) el("switch").value = library.indexOf(current);
+    if (el("switch")) {
+      el("switch").value = library.indexOf(current);
+      el("switch").title = `${profile} · ${account}`;
+    }
+    const plan = el("plan");
+    plan.hidden = sample;
+    if (!sample) {
+      plan.title = "Change services or regions · " + scopeLabel(current);
+      plan.innerHTML = `${icon("sliders")}<span class="trim">${esc(scopeLabel(current, true))}</span>Change`;
+    }
     el("controls").innerHTML =
-      `${investigations.length ? `<button data-action="agents">Agents · ${investigations.length}</button>` : ""}<button data-action="connect">${icon(sample ? "cloud" : "reload")}${sample ? "Connect AWS" : "Scan AWS"}</button>`;
+      `${investigations.length ? `<button data-action="agents">Agents · ${investigations.length}</button>` : ""}
+      ${sample || page === "Cost" ? "" : `<button data-action="refresh" title="Recheck account and read ${esc(scopeLabel(current))}">${icon("reload")}Refresh</button>`}
+      <button data-action="connect" title="List local AWS CLI profiles on this host">${icon("cloud")}${sample ? "Connect AWS" : "Profiles"}</button>`;
+    const gaps = failures(current).length;
     const tabs = [
       ["Inventory", current.resources.length],
       ["Changes", current.comparison?.delta.length],
       ["Ownership"],
       ["Cost"],
-      ["Coverage", failures(current).length || null],
+      ["Coverage", gaps || null],
     ];
     el("mainnav").innerHTML =
       tabs
         .map(
           ([name, count]) =>
-            `<button data-page="${name}" aria-current="${page === name}">${name}${count == null ? "" : `<span class="meta ${name === "Coverage" ? "warn" : ""}">${count}${name === "Coverage" ? (count === 1 ? " gap" : " gaps") : ""}</span>`}</button>`,
+            `<button data-page="${name}" aria-current="${page === name}">${name}${name === "Coverage" && !sample && gaps ? '<span class="dot warn" role="img" aria-label="Partial inventory"></span>' : ""}${count == null ? "" : `<span class="meta ${name === "Coverage" ? "warn" : ""}">${count}${name === "Coverage" ? (count === 1 ? " gap" : " gaps") : ""}</span>`}</button>`,
         )
         .join("") + `<span class="end muted wide">${sample ? "Illustrative" : "Read"} · ${esc(timeString(at))}</span>`;
   }
@@ -1575,11 +1656,19 @@
         (results.length > limit
           ? `<button id="next" data-action="moreRows" class="record">Show next ${Math.min(results.length - limit, 100)} of ${results.length - limit} remaining</button>`
           : "")
-      : empty(
-          constrained ? "No matches" : "No resources",
-          constrained ? "Try fewer terms or clear your filters." : "Check permissions and the selected regions.",
-          '<button data-action="coverage">View coverage</button>',
-        );
+      : constrained
+        ? empty(
+            "No matches",
+            "Try fewer terms or clear your filters.",
+            '<button data-action="reset">Clear filters</button>',
+          )
+        : empty(
+            "No resources returned",
+            failures(current).length
+              ? "Some reads failed or were partial. Check coverage before assuming resources are absent."
+              : `No results for ${scopeLabel(current)}. Try another region or service.`,
+            '<button data-action="scope">Change services or regions</button><button class="link" data-action="coverage">View coverage</button>',
+          );
   }
   function backToList() {
     el("workspace").classList.remove("inspecting");
@@ -1934,7 +2023,7 @@
       return empty(
         "No earlier scan",
         "Scan this profile and account again in the same page to compare projected metadata.",
-        '<button data-action="connect">Scan AWS</button>',
+        '<button data-action="refresh">Refresh inventory</button>',
       );
     const rows = prev.delta;
     return (
@@ -2239,164 +2328,275 @@
     if (result.error) throw Error(result.error);
     return result;
   }
-  function regionList(text) {
-    return unique(text.split(/[\s,]+/).filter(Boolean));
+  const regionCodes = `us-east-1 us-east-2 us-west-1 us-west-2 ca-central-1 ca-west-1
+    eu-central-1 eu-central-2 eu-west-1 eu-west-2 eu-west-3 eu-north-1 eu-south-1 eu-south-2
+    ap-east-1 ap-east-2 ap-south-1 ap-south-2 ap-southeast-1 ap-southeast-2 ap-southeast-3 ap-southeast-4
+    ap-southeast-5 ap-southeast-6 ap-southeast-7 ap-northeast-1 ap-northeast-2 ap-northeast-3
+    af-south-1 il-central-1 me-central-1 me-south-1 mx-central-1 sa-east-1
+    us-gov-east-1 us-gov-west-1 cn-north-1 cn-northwest-1`.split(/\s+/);
+  const regionCode = /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/;
+  const regionList = (text) => unique(text.split(/[\s,]+/).filter(Boolean));
+  function scopeLabel({ services: keys, regions }, compact = false) {
+    const groups = compact && keys.length > 1 ? `${keys.length} groups` : keys.map((k) => services[k][0]).join(", ");
+    const where = compact && regions.length > 1 ? `${regions.length} regions` : regions.join(", ");
+    return `${groups} · ${where}`;
   }
-  function serviceCheckboxes(defaults) {
-    return Object.entries(services)
-      .map(
-        ([k, v]) => `<label><input type="checkbox" value="${k}" ${defaults.includes(k) ? "checked" : ""}>${v}</label>`,
-      )
-      .join("");
+  const previousScan = ({ profile, account }) =>
+    library.find((s) => !s.sample && s.profile === profile && s.account === account);
+  function loginHelp(profile) {
+    const command = `aws sso login --profile '${profile}'`;
+    return `<p>Sign in on the host, then retry. For AWS IAM Identity Center (SSO), run:</p><code class="login">${esc(command)}</code>`;
   }
-  function connect() {
-    const prior = current.sample ? null : current;
-    const dialog = modal(
-      "Read an AWS inventory",
-      `
- <p>Use a trusted, signed-in AWS CLI v2 profile on the host. Never paste credentials. Reads can run configured credential helpers. Review the installed script before connecting.</p>
- <div class="hint">Identity, network metadata, ownership tags and other results can remain in host command logs. Use a workspace where they belong. No cost query, model call or AWS write is included.</div>
- <div id="credentials" class="form"><div class="row"><label class="field grow">Profile<input id="profileName" type="text" autocomplete="off" maxlength="128" list="profiles" placeholder="default" value="${esc(prior?.profile)}"><datalist id="profiles"></datalist></label><button id="profilesButton" style="align-self:end">List local profiles</button></div>
- <label class="field">Region for STS identity check<input id="homeRegion" type="text" value="${esc(prior?.regions[0] || "us-east-1")}" autocomplete="off"></label></div>
- <div id="accountInfo" class="stack" hidden></div>
- <div id="scope" class="form" hidden>
- <label class="field">Scan regions · up to 8, comma separated<input id="scanRegions" type="text" autocomplete="off"></label>
- <div><button id="loadRegions" class="link">List enabled regions</button><div id="enabled" class="choices"></div></div>
- <div class="row"><h3>Services</h3><button class="flat end" id="all">Select all</button><button class="flat" id="none">Clear</button></div>
- <div id="services" class="choices">${serviceCheckboxes(prior?.services ?? ["ec2", "elb", "rds", "autoscaling"])}</div>
- <div class="note">Regions run in order. Each rechecks the account, then lists metadata for the selected services. Large inventories can take several minutes and hundreds of requests per region. API fees and throttling may apply.</div>
- </div>
- <div role="status" id="connectStatus"></div>`,
-      `<button id="verify" class="pi-primary">Check identity</button><button id="scan" class="pi-primary" hidden>Scan</button>`,
-    );
-    const find = (q) => $(q, dialog),
-      feedback = find("#connectStatus"),
-      profileInput = find("#profileName"),
-      regionInput = find("#homeRegion"),
-      scanInput = find("#scanRegions");
-    const creds = find("#credentials"),
-      info = find("#accountInfo"),
-      scope = find("#scope"),
-      verify = find("#verify"),
-      scan = find("#scan");
-    let identity,
-      busy = false;
-    function say(text, bad = false) {
-      feedback.textContent = text;
-      feedback.className = bad ? "bad" : "muted";
+  function connect(prior) {
+    const dialog = modal("AWS profiles", '<div class="aws-flow stack"></div>');
+    const panel = $(".aws-flow", dialog);
+    const find = (selector) => $(selector, panel);
+    let listed,
+      search = "",
+      position = 0;
+    function show(title, content) {
+      $(".pi-modal-title", dialog).textContent = title;
+      panel.innerHTML = content;
+      $(".pi-modal-body", dialog).scrollTop = 0;
     }
-    function options() {
-      return { profile: profileInput.value.trim(), region: regionInput.value.trim() };
+    function picker(values, label, choose, regions = false) {
+      panel.insertAdjacentHTML(
+        "beforeend",
+        `<input type="search" id="picker" aria-label="${label}" placeholder="${label}" spellcheck="false" autocomplete="off"><div class="pick-list ${regions ? "regions" : ""}"></div>`,
+      );
+      const input = find("#picker"),
+        list = find(".pick-list");
+      if (values.length < 8) list.style.height = "auto";
+      if (!regions) input.value = search;
+      function filterChoices() {
+        const q = input.value.trim().toLowerCase();
+        const matches = values.filter((v) => v.toLowerCase().includes(q));
+        if (regions && regionCode.test(q) && !matches.includes(q)) matches.unshift(q);
+        list.innerHTML =
+          matches
+            .map(
+              (v) =>
+                `<button class="record" value="${esc(v)}"><code class="grow">${esc(v)}</code>${icon("right")}</button>`,
+            )
+            .join("") ||
+          `<p class="muted">No matching ${regions ? "regions. You can also enter a region code." : "profiles."}</p>`;
+        list.scrollTop = 0;
+      }
+      list.onclick = (event) => {
+        const b = event.target.closest("button");
+        if (!b) return;
+        if (!regions) {
+          search = input.value;
+          position = list.scrollTop;
+        }
+        choose(b.value);
+      };
+      function navigate(event) {
+        if (event.isComposing || (event.repeat && event.key === "Enter")) return;
+        if (event.key === "Enter" && event.target === input) {
+          event.preventDefault();
+          const match = [...list.children].find((b) => b.value === input.value.trim());
+          (match ?? list.querySelector("button:only-child"))?.click();
+        }
+        if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+        event.preventDefault();
+        const next =
+          event.key === "ArrowDown"
+            ? event.target === input
+              ? list.querySelector("button")
+              : event.target.nextElementSibling
+            : (event.target.previousElementSibling ?? input);
+        next?.focus();
+      }
+      input.onkeydown = list.onkeydown = navigate;
+      input.oninput = filterChoices;
+      filterChoices();
+      if (!regions) list.scrollTop = position;
+      if (!matchMedia("(pointer: coarse)").matches) input.focus();
     }
-    const checked = () => [...scope.querySelectorAll("#services input:checked")].map((e) => e.value);
-    function update() {
-      const regions = regionList(scanInput.value);
-      scan.disabled = busy || !checked().length || regions.length === 0 || regions.length > 8;
-      scan.textContent = `Scan ${regions.length} region${regions.length === 1 ? "" : "s"}`;
-      for (const box of scope.querySelectorAll("#enabled input")) box.checked = regions.includes(box.value);
+    function profiles() {
+      const { profiles, skipped } = listed;
+      show(
+        "AWS profiles",
+        `<div class="row"><h3 class="grow">${profiles.length} on this host</h3><button class="flat" id="reloadProfiles">${icon("reload")}Reload</button></div>
+        ${profiles.length ? `<p>Choose a trusted profile to check its account with AWS STS in its configured region. The CLI can run credential helpers.</p>` : "<p>No compatible profiles found. Configure AWS CLI v2 on the host, then reload.</p><code>aws configure sso</code>"}
+        ${skipped ? `<p class="warn">Skipped ${skipped} unsupported profile names. Use simple names up to 128 characters.</p>` : ""}`,
+      );
+      find("#reloadProfiles").onclick = loadProfiles;
+      if (profiles.length) picker(profiles, "Search profiles", (profile) => identify(profile));
+      panel.insertAdjacentHTML(
+        "beforeend",
+        '<p class="note">Profile names and results can remain in host logs. Never paste credentials.</p>',
+      );
     }
-    async function request(action, text, done) {
-      if (busy) return;
-      busy = true;
-      say(text);
-      const widgets = dialog.querySelectorAll(".pi-modal-body input,.pi-modal-body button,.pi-modal-footer button");
-      for (const widget of widgets) widget.disabled = true;
+    async function loadProfiles() {
+      show("AWS profiles", '<p role="status">Listing local AWS CLI profiles…</p>');
       try {
-        const result = await aws(action);
-        if (dialog.open) done(result);
+        listed = await aws({ action: "profiles" });
+        if (!dialog.open) return;
+        search = "";
+        position = 0;
+        profiles();
       } catch (error) {
-        say(error.message, true);
-      } finally {
-        busy = false;
-        for (const widget of widgets) widget.disabled = false;
-        update();
-      }
-    }
-    find("#profilesButton").onclick = () =>
-      request({ action: "profiles" }, "Listing local profiles…", ({ profiles }) => {
-        const list = find("#profiles");
-        list.replaceChildren(...profiles.map((name) => new Option(name, name)));
-        say(
-          profiles.length
-            ? `${profiles.length} compatible profiles. Choose a suggestion in Profile.`
-            : "No compatible named profiles. Configure AWS CLI v2 on the host.",
+        if (!dialog.open) return;
+        show(
+          "AWS profiles",
+          `<p class="bad" role="alert">${esc(error.message)}</p><p>Check the installed helper and AWS CLI v2 on the host.</p><button id="retry">Retry</button>`,
         );
-        profileInput.disabled = false;
-        profileInput.focus();
-        profileInput.select();
-      });
-    function verified(show) {
-      creds.hidden = verify.hidden = show;
-      info.hidden = scope.hidden = scan.hidden = !show;
-      if (!show) {
-        identity = null;
-        say("");
-        profileInput.focus();
+        find("#retry").onclick = loadProfiles;
       }
     }
-    verify.onclick = () => {
-      const target = options();
-      if (!target.profile) {
-        say("Enter a named profile.", true);
-        profileInput.focus();
-        return;
+    const back = () => (listed ? profiles() : loadProfiles());
+    function chooseRegion(profile, missing, cancel = back) {
+      show(
+        "Choose a region",
+        `<div class="row"><code class="grow">${esc(profile)}</code><button id="return">Back</button></div><p>${missing ? "No valid region configured. " : ""}Select a region to check this account with AWS STS. Not all regions are enabled.</p>`,
+      );
+      find("#return").onclick = cancel;
+      picker(regionCodes, "Search or enter a region code", (region) => identify(profile, region), true);
+    }
+    async function identify(profile, region) {
+      show(
+        "Checking account",
+        `<code>${esc(profile)}</code><p role="status">Checking AWS STS ${region ? `in ${esc(region)}` : "in the profile’s region"}…</p>`,
+      );
+      try {
+        const result = await aws({ action: "identity", profile, region });
+        if (!dialog.open) return;
+        if (result.needsRegion) return chooseRegion(profile, true);
+        if (!/^\d{12}$/.test(result.account) || !regionCode.test(result.region))
+          throw Error("Check the installed AWS helper and profile.");
+        scope({ profile, ...result });
+      } catch (error) {
+        if (!dialog.open) return;
+        show(
+          "Couldn’t verify account",
+          `<code>${esc(profile)}${region ? " · " + esc(region) : ""}</code><p class="bad" role="alert">${esc(error.message)}</p>
+        ${/credentials/i.test(error.message) ? loginHelp(profile) : ""}
+        <div class="row"><button id="retry" class="pi-primary">Retry</button><button id="regionChoice">Choose region</button><button id="profiles">Profiles</button></div>`,
+        );
+        find("#retry").onclick = () => identify(profile, region);
+        find("#regionChoice").onclick = () => chooseRegion(profile, false);
+        find("#profiles").onclick = back;
+        find("#retry").focus();
       }
-      request({ action: "identity", ...target }, "Checking AWS identity with STS…", (result) => {
-        if (!/^\d{12}$/.test(result.account)) throw Error("STS did not return a valid account.");
-        identity = { ...target, ...result };
-        verified(true);
-        say("");
-        info.innerHTML = `<div class="row"><h2>${esc(identity.account)} · ${esc(identity.profile)}</h2><button id="changeProfile" class="end">Change</button></div><code>${esc(identity.arn)}</code>`;
-        find("#changeProfile").onclick = () => {
-          find("#enabled").replaceChildren();
-          verified(false);
-        };
-        scanInput.value =
-          prior?.profile === identity.profile && prior.account === identity.account
-            ? prior.regions.join(", ")
-            : identity.region;
-        dialog.querySelector(".pi-modal-body").scrollTop = 0;
-      });
-    };
-    find("#loadRegions").onclick = () =>
-      request({ action: "regions", ...options() }, "Reading enabled regions with EC2…", (result) => {
-        find("#enabled").innerHTML = result.regions
-          .map((region) => `<label><input type="checkbox" value="${esc(region)}">${esc(region)}</label>`)
-          .join("");
-        say("Choose up to 8 regions.");
-      });
-    find("#enabled").onchange = (e) => {
-      const v = e.target.value,
-        vals = regionList(scanInput.value).filter((s) => s !== v);
-      if (e.target.checked) vals.push(v);
-      scanInput.value = vals.join(", ");
-      update();
-    };
-    for (const name of ["all", "none"])
-      find("#" + name).onclick = () => {
-        for (const box of scope.querySelectorAll("#services input")) box.checked = name === "all";
+    }
+    function scope(identity) {
+      const { profile, account, region, arn } = identity;
+      const old = previousScan(identity);
+      show(
+        "Read inventory",
+        `<div><div class="row"><h2 class="grow" tabindex="-1">${esc(account)} · ${esc(profile)}</h2><button id="profiles" class="flat">Profiles</button></div><code class="muted arn">${esc(arn)}</code></div>
+        <div class="row"><h3 class="grow">Choose a service</h3><button id="regionChoice" title="Change region">${esc(region)} ${icon("right")}</button></div>
+        <p class="note">Select to read metadata after an account check. Network details and tags can stay in host logs. Large reads can make hundreds of requests; API fees may apply.${old ? " Replaces this profile’s inventory." : ""}</p>
+        <div class="quick">${Object.entries(services)
+          .map(([key, [name, kind]]) => `<button data-service="${key}">${glyph(kind)}<span>${name}</span></button>`)
+          .join("")}</div>
+        <button id="custom">${icon("sliders")}Combine services &amp; regions</button>`,
+      );
+      find("#profiles").onclick = back;
+      find("#regionChoice").onclick = () => chooseRegion(profile, false, () => scope(identity));
+      find(".quick").onclick = (e) => {
+        const button = e.target.closest("[data-service]");
+        if (button) start([button.dataset.service], [region]);
+      };
+      find("#custom").onclick = () => custom(identity, start);
+      find("h2").focus({ preventScroll: true });
+      function start(services, regions) {
+        dialog.close();
+        runScan({ ...identity, services, regions });
+      }
+    }
+    function custom(identity, start) {
+      const { profile, account, region } = identity;
+      const old = previousScan(identity);
+      const reuse = old?.regions[0] === region;
+      const defaults = reuse ? old.services : ["ec2"];
+      const selected = reuse ? old.regions : [region];
+      show(
+        "Combine services & regions",
+        `<div class="row"><strong class="grow">${esc(account)} · ${esc(profile)}</strong><button id="return">Back</button></div>
+        <label class="field">Regions · up to 8<input id="scanRegions" value="${esc(selected.join(", "))}" autocomplete="off" spellcheck="false"></label>
+        <div><button id="loadRegions" class="link">List enabled regions via EC2</button><div id="enabled" class="choices"></div></div>
+        <div class="row"><h3 class="grow">Services</h3><button class="flat" id="all">All</button><button class="flat" id="none">Clear</button></div>
+        <div id="services" class="choices">${Object.entries(services)
+          .map(
+            ([k, [v]]) =>
+              `<label><input type="checkbox" value="${k}" ${defaults.includes(k) ? "checked" : ""}>${v}</label>`,
+          )
+          .join("")}</div>
+        <p class="note">Each region rechecks this account. Large reads can take minutes and hundreds of requests per region. API fees may apply.${old ? " Replaces this profile’s inventory." : ""}</p>
+        <p role="status" id="problem" class="warn" hidden></p><button id="scan" class="pi-primary"></button>`,
+      );
+      const input = find("#scanRegions"),
+        enabled = find("#enabled"),
+        load = find("#loadRegions"),
+        scan = find("#scan"),
+        problem = find("#problem");
+      const checked = () => [...panel.querySelectorAll("#services input:checked")].map((e) => e.value);
+      function update() {
+        const regions = regionList(input.value),
+          groups = checked().length;
+        problem.textContent =
+          !regions.length || regions.length > 8 || !regions.every((v) => regionCode.test(v))
+            ? "Choose 1–8 regions, separated by commas."
+            : !groups
+              ? "Select at least one group."
+              : "";
+        problem.hidden = !problem.textContent;
+        scan.disabled = !problem.hidden;
+        scan.textContent = `Read ${groups} group${groups === 1 ? "" : "s"} in ${regions.length} region${regions.length === 1 ? "" : "s"}`;
+        for (const box of enabled.querySelectorAll("input")) box.checked = regions.includes(box.value);
+      }
+      find("#return").onclick = () => scope(identity);
+      load.onclick = async () => {
+        load.disabled = true;
+        load.textContent = "Reading enabled regions…";
+        try {
+          const result = await aws({ action: "regions", profile, region, account });
+          if (!enabled.isConnected) return;
+          enabled.innerHTML = result.regions
+            .map((r) => `<label><input type="checkbox" value="${esc(r)}">${esc(r)}</label>`)
+            .join("");
+          update();
+          load.textContent = result.regions.length ? "Enabled regions" : "No enabled regions returned";
+        } catch (error) {
+          load.textContent = `${error.message} · Retry`;
+          load.disabled = false;
+        }
+      };
+      enabled.onchange = (e) => {
+        const v = e.target.value,
+          vals = regionList(input.value).filter((s) => s !== v);
+        if (e.target.checked) vals.push(v);
+        input.value = vals.join(", ");
         update();
       };
-    scanInput.oninput = update;
-    find("#services").oninput = update;
-    scan.onclick = () => {
-      if (!identity || scan.disabled) return;
-      const regions = regionList(scanInput.value);
-      if (regions.some((v) => !/^[a-z]{2}(-[a-z]+)+-\d{1,2}$/.test(v))) {
-        say("Check region names. For example: us-east-1, eu-west-1.", true);
-        return;
-      }
-      const { profile, account, partition } = identity;
-      dialog.close();
-      runScan({ profile, account, partition, regions, services: checked() });
-    };
+      for (const name of ["all", "none"])
+        find("#" + name).onclick = () => {
+          for (const box of panel.querySelectorAll("#services input")) box.checked = name === "all";
+          update();
+        };
+      input.oninput = find("#services").oninput = update;
+      scan.onclick = () => start(checked(), regionList(input.value));
+      update();
+      find("#return").focus();
+    }
+    if (prior) scope(identityOf(prior));
+    else loadProfiles();
   }
-  async function runScan(plan) {
+  function identityOf({ profile, account, arn, partition, regions }) {
+    return { profile, account, arn, partition, region: regions[0] };
+  }
+  function scanSummary(resources, gaps) {
+    return `${resources} resource${resources === 1 ? "" : "s"} · ${gaps} gap${gaps === 1 ? "" : "s"}`;
+  }
+  async function runScan(plan, refresh = false) {
     const { account, profile, regions, services } = plan;
     const dialog = modal(
       "Reading inventory",
-      `<h2>${esc(profile)} · ${esc(account)}</h2><p id="progress" role="status"></p><div id="readLog" class="stack"></div><div class="note" id="readHelp">Closing discards this scan and skips remaining regions. The current region may finish on the host.</div>`,
-      `<button id="apply" class="pi-primary" hidden>Use snapshot</button><button id="retry" hidden>Review scope</button>`,
+      `<h2>${esc(profile)} · ${esc(account)}</h2><p>${esc(scopeLabel(plan))}</p><p id="progress" role="status"></p><div id="readLog" class="stack"></div><div class="note" id="readHelp">Closing discards this scan and skips remaining regions. The current region may finish on the host.</div>`,
+      `<button id="apply" class="pi-primary" hidden>Replace with partial inventory</button><button id="retry" hidden>Retry</button><button id="review" hidden>Change scope</button>`,
     );
     const log = $("#readLog", dialog),
       progress = $("#progress", dialog),
@@ -2427,7 +2627,7 @@
         result.coverage.sort((a, b) => a.operation.localeCompare(b.operation) || a.kind.localeCompare(b.kind));
         for (const c of result.coverage) data.coverage.push({ ...c, region });
         for (const r of result.resources) data.resources.push({ ...r, region });
-        line.textContent = `${region} · ${result.resources.length} resources · ${failures(result).length} gaps`;
+        line.textContent = `${region} · ${scanSummary(result.resources.length, failures(result).length)}`;
         if (failures(result).length) line.className = "warn";
       } catch (error) {
         data.coverage.push({ region, kind: "*", operation: "Region scan", count: 0, error: error.message });
@@ -2437,31 +2637,73 @@
     }
     if (!dialog.open) return;
     data.at = new Date().toISOString();
-    const old = library.find((s) => !s.sample && s.account === account && s.profile === profile);
+    const old = previousScan(plan);
     const retry = $("#retry", dialog);
     retry.hidden = false;
     retry.onclick = () => {
       dialog.close();
-      connect();
+      runScan(plan, refresh);
+    };
+    const review = $("#review", dialog);
+    review.hidden = false;
+    review.onclick = () => {
+      dialog.close();
+      connect(plan);
     };
     const valid = data.resources.length || data.coverage.some((c) => !c.error && !c.partial);
-    progress.textContent = `${data.resources.length} resources · ${failures(data).length} gaps`;
-    $("#readHelp", dialog).textContent = valid
-      ? `${old ? "Replaces this profile’s snapshot and compares observed fields. " : ""}Use the snapshot to inspect coverage. Snapshots stay in this page; command logs can persist.`
-      : "No successful reads. Check the profile, permissions and regions. The previous inventory was not changed.";
-    if (!valid) return;
-    apply.hidden = false;
-    apply.onclick = () => {
-      apply.disabled = true;
+    progress.textContent = scanSummary(data.resources.length, failures(data).length);
+    const help = $("#readHelp", dialog);
+    if (failures(data).length)
+      $(".pi-modal-title", dialog).textContent = valid ? "Partial inventory" : "Couldn’t read inventory";
+    if (!valid) {
+      help.textContent =
+        "No successful reads. Check the profile, permissions and regions. The previous inventory was not changed.";
+      if (failures(data).some((c) => /credentials/i.test(c.error)))
+        help.insertAdjacentHTML("beforebegin", loginHelp(profile));
+      return;
+    }
+    function useSnapshot() {
       const next = snapshot(data);
       if (old) {
         compare(next, old);
+        next.cost = old.cost;
         library[library.indexOf(old)] = next;
       } else library.push(next);
       dialog.close();
-      switchTo(next);
-      if (failures(next).length) showPage("Coverage");
-    };
+      if (refresh) refreshView(next);
+      else switchTo(next);
+      if (failures(next).length) notice("Partial inventory. See Coverage for failed or incomplete reads.");
+    }
+    if (old && failures(data).length) {
+      help.textContent = "This read has gaps. Close to keep the previous snapshot, or replace it and inspect Coverage.";
+      apply.hidden = false;
+      apply.onclick = useSnapshot;
+    } else useSnapshot();
+  }
+  function refreshView(next) {
+    const selected = next.index.get(active?.key);
+    const values = filters.map((id) => el(id).value);
+    const expanded = !el("extra").hidden;
+    const scroll = ["list", "report", "detail"].map((id) => [el(id), el(id).scrollTop]);
+    const tab = subpage;
+    current = next;
+    setFilters();
+    filters.forEach((id, i) => {
+      el(id).value = values[i];
+      if (el(id).selectedIndex < 0) el(id).value = "";
+    });
+    setMore(expanded);
+    active = selected;
+    showPage(page);
+    filter();
+    if (active !== selected || !active) el("workspace").classList.remove("inspecting");
+    else {
+      facts(tab);
+      for (const [node, top] of scroll) node.scrollTop = top;
+      $(".resource[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+    }
+    const changes = next.comparison.delta.length;
+    notice(`Refreshed · ${changes} observed change${changes === 1 ? "" : "s"}`);
   }
   function readCost() {
     const s = current;
@@ -2505,6 +2747,8 @@
   }
   const actions = {
     connect,
+    scope: () => connect(current),
+    refresh: () => runScan({ ...identityOf(current), services: current.services, regions: current.regions }, true),
     previous,
     trace,
     agents,

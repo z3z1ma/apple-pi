@@ -237,8 +237,11 @@
     stroke-width: 1.5;
     margin-right: -4px;
   }
+  #openFile {
+    min-height: 31px;
+  }
   #target {
-    max-width: 40vw;
+    max-width: 32vw;
     justify-content: start;
     flex-shrink: 1;
     padding-inline: 10px;
@@ -840,6 +843,19 @@
     gap: 6px;
     font-weight: 500;
   }
+  .bound {
+    display: grid;
+    grid-template-columns: 3em auto 1fr var(--hit);
+    gap: 6px;
+    align-items: center;
+  }
+  .bound textarea {
+    resize: vertical;
+    font: 12px/1.5 var(--code);
+  }
+  .bound button {
+    grid-column: 4;
+  }
   .binding input,
   .binding textarea {
     font-weight: 400;
@@ -900,6 +916,90 @@
   #sideDialog .row {
     min-height: 36px;
   }
+  #shortcuts:empty {
+    display: none;
+  }
+  #paths bdi,
+  #shortcuts .micro {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  #shortcuts > .options {
+    max-height: 22dvh;
+  }
+  #shortcuts h3,
+  .manual {
+    margin-block: 6px;
+  }
+  #paths .row,
+  #shortcuts .row {
+    padding-block: 9px;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--sub);
+  }
+  #location {
+    overflow-wrap: anywhere;
+  }
+  .catalogRow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-block: 8px;
+    border-top: 1px solid var(--rule);
+  }
+  .catalogRow .wrap {
+    justify-content: start;
+    color: var(--text);
+    flex: 1 1 195px;
+    padding-inline: 0;
+  }
+  .catalogRow .table-icon {
+    color: var(--teal);
+  }
+  .catalogRow .flex {
+    gap: 4px;
+  }
+  .quickRows {
+    font-size: 12px;
+    padding-inline: 5px;
+    color: var(--teal);
+  }
+  #desk.browse {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  #desk.browse :is(#toolbar, #editor, #grip, #results, #tabMenu, #schemaToggle),
+  main:has(#desk.browse) > aside {
+    display: none;
+  }
+  .browse .report {
+    max-width: 1000px;
+    margin-inline: auto;
+    padding-block: 20px;
+  }
+  #desk.compactSQL {
+    --height: 94px;
+  }
+  .historyLine {
+    justify-content: end;
+  }
+  .historyLine button {
+    padding-inline: 6px;
+  }
+  .historyLine .micro {
+    margin-right: auto;
+  }
+  .historyEntry {
+    border-top: 1px solid var(--rule);
+    padding-top: 10px;
+    gap: 6px;
+  }
+  h3 {
+    overflow-wrap: anywhere;
+  }
+
   @media (max-width: 960px) {
     #lock span,
     #status,
@@ -910,6 +1010,12 @@
       margin-left: auto;
     }
     #resultNote {
+      display: none;
+    }
+  }
+  @media (max-width: 890px) {
+    h1,
+    .mark {
       display: none;
     }
   }
@@ -1036,6 +1142,29 @@
       margin-left: auto;
     }
   }
+  @media (max-width: 600px) {
+    #openFile svg,
+    #target svg:first-child,
+    #ask svg,
+    #history .compact {
+      display: none;
+    }
+    #drivers {
+      display: none;
+    }
+    #history {
+      margin-left: auto;
+    }
+  }
+  @media (max-width: 395px) {
+    #ask {
+      font-size: 0;
+      gap: 0;
+    }
+    #ask svg {
+      display: inline;
+    }
+  }
   @media (pointer: coarse) {
     :root {
       --hit: 38px;
@@ -1100,6 +1229,9 @@
   <button id="target" title="Choose a connection">
     <span data-i="db"></span><span id="source" class="ell"></span><span data-i="down"></span>
   </button>
+  <button id="openFile" title="Find SQLite files in this project" aria-label="Open SQLite">
+    <span data-i="file"></span>Open SQLite
+  </button>
   <span class="flex" id="lock"><span data-i="lock"></span><span>Read only</span></span>
   <button class="bare end" id="drivers" title="Check host drivers and Java" aria-label="Database drivers">
     <span data-i="plug"></span><span class="wide">Drivers</span>
@@ -1107,7 +1239,7 @@
   <button class="bare" id="history" title="Query history" aria-label="Query history">
     <span data-i="history"></span><span class="compact">History</span>
   </button>
-  <button id="ask" title="Prepare an agent draft"><span data-i="agent"></span>Ask agent</button>
+  <button id="ask" aria-label="Ask agent" title="Prepare an agent draft"><span data-i="agent"></span>Ask agent</button>
 </header>
 <main>
   <aside id="rail">
@@ -1215,6 +1347,7 @@
   const $ = (id) => document.getElementById(id);
   const icons = {
     logo: "M4 6 Q4 2 12 2T20 6 Q20 10 12 10T4 6V18Q4 22 12 22T20 18V6 M4 12 Q4 16 12 16T20 12 M15 12.7h.1 M15 18.7h.1",
+    pin: "M6 3h12v18l-6-4-6 4z",
     db: "M4 6 Q4 2 12 2T20 6 Q20 10 12 10T4 6V18Q4 22 12 22T20 18V6 M4 12 Q4 16 12 16T20 12",
     down: "M6 9l6 6 6-6",
     right: "M9 6l6 6-6 6",
@@ -1580,6 +1713,7 @@ ORDER BY inspected, vehicle_id;`,
   sample.expanded.add(sample.table);
   function activate(s, t = s.active) {
     if (tab) {
+      if (tab.catalog) tab.catalogTop = pane.scrollTop;
       tab.scroll = [editor.scrollLeft, editor.scrollTop];
       tab.start = editor.selectionStart;
       tab.end = editor.selectionEnd;
@@ -1603,9 +1737,9 @@ ORDER BY inspected, vehicle_id;`,
     $("limit").value = String(t.limit);
     renderTabs();
     updateEditor();
+    showResults();
     editor.scrollTo(...t.scroll);
     syncScroll();
-    showResults();
   }
   function newTab(name, sql, params, limit) {
     const t = makeTab(name, sql, params, limit);
@@ -1621,19 +1755,21 @@ ORDER BY inspected, vehicle_id;`,
           "",
           () => {
             activate(source, t);
-            editor.focus();
+            (t.catalog ? pane : editor).focus({ preventScroll: true });
           },
           "name",
         );
-        name.innerHTML = icon("file") + `<span class="ell">${esc(t.name)}</span>`;
+        name.innerHTML = icon(t.catalog ? "table" : "file") + `<span class="ell">${esc(t.name)}</span>`;
         name.title = t.name;
         name.setAttribute("aria-current", String(t === tab));
+        holder.append(name);
+        if (t.catalog) return holder;
         const close = button("", () => closeTab(t), "ico");
         close.innerHTML = icon("x");
         close.title = `Close ${t.name}`;
         close.setAttribute("aria-label", close.title);
         close.disabled = t.running === true;
-        holder.append(name, close);
+        holder.append(close);
         return holder;
       }),
     );
@@ -1711,12 +1847,13 @@ ORDER BY riders DESC;`;
       "Execution and privacy",
       `<h3>${esc(label(source))}</h3><p>${details(source)}</p>
   <p>Run and Explain pass the selection (or whole editor) and all bindings to the app owner’s Node.js driver. Schema refresh also runs the driver. ${privacy} Don’t use secrets.</p>
-  <p>Tabs and history are held by this page only. Saved profiles are workspace records. Drivers are cached on the host. Ask agent prepares a message, not a model run. Review it before sending.</p>`,
+  <p>Tabs and history are held by this page only. Saved shortcuts and profiles are workspace records. Drivers are cached on the host. Ask agent prepares a message, not a model run. Review it before sending.</p>`,
     );
   const noPlan = () => ["derby", "sqlserver", "oracle"].includes(source.engine);
   function setBusy(value) {
     busy = value;
-    for (const id of ["run", "refresh", "target", "drivers"]) $(id).disabled = value;
+    for (const id of ["run", "refresh", "target", "drivers", "openFile"]) $(id).disabled = value;
+    for (const el of document.querySelectorAll(".runs")) el.disabled = value;
     $("explain").disabled = value || noPlan();
     $("explain").title = noPlan()
       ? "Read-only plans unavailable for this driver"
@@ -1752,7 +1889,12 @@ ORDER BY riders DESC;`;
       return;
     }
     Object.assign(s, schema);
-    s.active = s.info?.trial ? makeTab("Ridership", trialSQL) : makeTab();
+    s.active =
+      s.engine === "sqlite"
+        ? { ...makeTab("Tables"), catalog: true }
+        : s.info?.trial
+          ? makeTab("Ridership", trialSQL)
+          : makeTab();
     s.tabs.push(s.active);
     sessions.push(s);
     activate(s);
@@ -1760,15 +1902,14 @@ ORDER BY riders DESC;`;
   // Dismissing a request does not imply that the host cancelled it. Never navigate on a late result.
   async function working(d, message, work, done) {
     if (busy) return;
-    const controls = [...d.dlg.querySelectorAll("input,select,button:not(:disabled)")].filter(
-      (el) => !el.closest(".pi-modal-head"),
-    );
+    const controls = [...d.footer.querySelectorAll("button:not(:disabled)")];
     const status = make("p", "quiet grow", message);
     status.setAttribute("role", "status");
     const error = d.get("error");
     error.textContent = "";
     d.footer.prepend(status);
     setBusy(true);
+    d.body.inert = true;
     for (const el of controls) el.disabled = true;
     try {
       let result;
@@ -1776,27 +1917,264 @@ ORDER BY riders DESC;`;
         result = await work();
       } finally {
         for (const el of controls) el.disabled = false;
+        d.body.inert = false;
         status.remove();
         setBusy(false);
       }
       if (d.dlg.open) done(result);
     } catch (e) {
       error.textContent =
-        e.status === 409 ? "Profiles changed elsewhere. Reopen Profiles to review the latest list." : e.message;
+        e.status === 409 ? "Shared settings changed. Reopen this dialog to review the latest list." : e.message;
       error.scrollIntoView({ block: "nearest" });
     }
   }
   const errorSlot = '<p class="bad" role="alert" id="error"></p>';
+  // Search by name on the launch project, never in the app's installation directory.
+  // Opening the picker doesn't run the driver or inspect any candidate's contents.
+  const availablePath = (path) =>
+    typeof path === "string" && /^(?:\/|[A-Za-z]:[\\/])/.test(path) && !/[\p{Cc}\p{Bidi_Control}]/u.test(path);
+  const shortcutKey = "sqlite-shortcuts";
+  async function shortcuts() {
+    const { value = [], revision } = await applePi.app.state.read(shortcutKey);
+    if (
+      !Array.isArray(value) ||
+      value.some((p) => !availablePath(p?.path) || !(p.table === null || typeof p.table === "string"))
+    )
+      throw Error("Invalid SQLite shortcuts in workspace state.");
+    return { items: value, revision };
+  }
+  function saveShortcut(table = null) {
+    const pin = { path: source.target, table };
+    const d = dialog(
+      "Save shared shortcut?",
+      `<p>Everyone in this workspace can see this path${table === null ? "" : " and table name"}. Prior revisions stay in history. No SQL or rows saved.</p><pre>${esc(pin.path)}</pre><p>${table === null ? "Opens the schema" : `Shows up to 50 rows of <bdi>${esc(table)}</bdi>`} only when someone chooses the shortcut.</p>${errorSlot}`,
+      [
+        button("Cancel", () => d.close()),
+        button(
+          "Save shortcut",
+          () =>
+            working(
+              d,
+              "Saving…",
+              async () => {
+                const { items, revision } = await shortcuts();
+                await applePi.app.state.set(
+                  shortcutKey,
+                  [pin, ...items.filter((p) => p.path !== pin.path || p.table !== pin.table)],
+                  revision,
+                );
+              },
+              () => d.close(),
+            ),
+          "primary",
+        ),
+      ],
+    );
+  }
+  function pickFile() {
+    if (busy) return;
+    const d = dialog(
+      "Open SQLite",
+      `
+      <p>Choose a trusted file to read its schema. SQLite opens read-only but can create WAL sidecars. ${privacy}</p>
+      <div id="shortcuts"></div>
+      <div class="stack" id="project">
+        <div class="flex"><h3 id="heading">Project databases</h3><button class="end" id="browse">Browse folders…</button></div>
+        <p class="micro" id="location"></p>
+        <input type="search" id="match" placeholder="Filter files" aria-label="Filter files" autocomplete="off" hidden>
+        <div class="options" id="paths"></div><p id="message" class="quiet" role="status"></p>
+      </div>
+      <details><summary>Enter a host path instead</summary><div class="flex manual"><input class="grow" id="path" aria-label="SQLite file path" placeholder="/absolute/path/to/database.sqlite" autocomplete="off" spellcheck="false"><button id="manualOpen">Open</button></div></details>
+      ${errorSlot}`,
+      [button("Cancel", () => d.close())],
+    );
+    const get = d.get;
+    const search = get("match");
+    function connect(path, table = null) {
+      if (!availablePath(path)) {
+        get("error").textContent = "Use an absolute host path without control characters.";
+        return;
+      }
+      const s = session("sqlite", path, {});
+      working(
+        d,
+        "Reading schema…",
+        async () => {
+          const schema = await driver(s, { action: "schema" });
+          if (table !== null && !schema.tables.some((t) => t.name === table))
+            throw Error(`No visible object named ${table}. Open the file directly to check its schema.`);
+          return schema;
+        },
+        (schema) => {
+          d.close();
+          openSession(s, schema);
+          if (table === null) {
+            if (!tab.catalog) activate(source, source.tabs[0]);
+            pane.focus({ preventScroll: true });
+          }
+          if (table !== null) browseTable(source.tables.find((t) => t.name === table));
+        },
+      );
+    }
+    get("manualOpen").onclick = () => connect(get("path").value.trim());
+    get("path").onkeydown = (e) => {
+      if (e.key === "Enter") get("manualOpen").click();
+    };
+    function pins({ items, revision }) {
+      const list = get("shortcuts");
+      list.replaceChildren();
+      if (!items.length) return;
+      const entries = make("div", "options");
+      list.append(make("h3", "", "Shared shortcuts"), entries);
+      for (const pin of items) {
+        const line = make("div", "flex");
+        const open = button("", () => connect(pin.path, pin.table), "row grow wrap");
+        open.innerHTML =
+          icon("db") +
+          `<span>${pin.table === null ? "Read schema" : `Show rows · <bdi>${esc(pin.table)}</bdi>`}<br><span class="micro">${esc(pin.path)}</span></span>`;
+        const remove = button(
+          "Remove…",
+          () => {
+            const ask = dialog(
+              "Remove shared shortcut?",
+              `<pre>${esc(pin.path)}${pin.table === null ? "" : "\n" + esc(pin.table)}</pre><p>Removes it for everyone. The database, tabs and earlier workspace revisions remain.</p>${errorSlot}`,
+              [
+                button("Cancel", () => ask.close()),
+                button(
+                  "Remove",
+                  () =>
+                    working(
+                      ask,
+                      "Removing…",
+                      async () => {
+                        const next = items.filter((p) => p !== pin);
+                        return { items: next, revision: await applePi.app.state.set(shortcutKey, next, revision) };
+                      },
+                      (data) => {
+                        ask.close();
+                        pins(data);
+                      },
+                    ),
+                  "primary",
+                ),
+              ],
+            );
+          },
+          "bare",
+        );
+        line.append(open, remove);
+        entries.append(line);
+      }
+    }
+    let root, stateDir;
+    const extensions = ["sqlite", "sqlite3", "db", "db3", "s3db", "gpkg"];
+    const pathOf = (relative) => root.replace(/[\\/]$/, "") + "/" + relative;
+    async function list(folder = null) {
+      const browse = get("browse"),
+        entries = get("paths"),
+        message = get("message");
+      const project = folder === null;
+      entries.replaceChildren();
+      get("error").textContent = "";
+      get("heading").textContent = project ? "Project databases" : "Project folders";
+      get("location").textContent = pathOf(folder?.join("/") || "");
+      browse.disabled = true;
+      browse.textContent = project ? "Browse folders…" : "Find databases";
+      browse.onclick = () => list(project ? [] : null);
+      search.hidden = true;
+      message.textContent = project ? "Looking for SQLite filenames…" : "Listing folder…";
+      try {
+        // Codebase intentionally skips gitignored files. Allow navigating explicitly
+        // to a project directory, including ignored files, without probing each file.
+        const files = project
+          ? (await applePi.api.codebaseSearch({ root, q: extensions.map((ext) => `.${ext}$`).join(" | ") })).paths.map(
+              (name) => ({ name, dir: false }),
+            )
+          : (await applePi.api.pathAt({ root, path: pathOf(folder.join("/")) + "/" })).entries;
+        if (!d.dlg.open) return;
+        if (!files) throw Error("Folder not available.");
+        const dbName = (name) => extensions.includes(name.split(".").at(-1).toLowerCase());
+        const paths = files.filter(
+          ({ name }) =>
+            availablePath(pathOf(name)) &&
+            (project
+              ? dbName(name)
+              : name !== ".apple-pi" && name !== ".git" && pathOf([...folder, name].join("/")) !== stateDir),
+        );
+        const rank = ({ name, dir }) => (dir ? 1 : dbName(name) ? 0 : 2);
+        paths.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+        search.value = "";
+        search.hidden = paths.length < 9;
+        function render() {
+          entries.replaceChildren();
+          if (folder?.length) entries.append(button("↑ Parent folder", () => list(folder.slice(0, -1)), "row"));
+          const visible = paths.filter(({ name }) => name.toLowerCase().includes(search.value.toLowerCase()));
+          for (const { name, dir } of visible.slice(0, 100)) {
+            const row = button(
+              "",
+              () => (dir ? list([...folder, name]) : connect(pathOf(project ? name : [...folder, name].join("/")))),
+              "row wrap",
+            );
+            row.innerHTML =
+              icon(dir ? "right" : dbName(name) ? "db" : "file") + `<bdi>${esc(name)}${dir ? "/" : ""}</bdi>`;
+            entries.append(row);
+          }
+          entries.scrollTop = 0;
+          message.textContent = project
+            ? `${!paths.length ? "No SQLite filenames found. " : files.length === 100 ? "First 100 matches. " : ""}Browse folders for ignored files or other extensions.`
+            : visible.length > 100
+              ? "First 100 entries. Filter to narrow the list."
+              : !visible.length
+                ? "No matching entries."
+                : "Includes ignored files. Choose a SQLite database.";
+        }
+        search.oninput = render;
+        render();
+      } catch (e) {
+        message.textContent = e.message;
+      } finally {
+        browse.disabled = false;
+      }
+    }
+    get("browse").disabled = true;
+    get("message").textContent = "Finding project…";
+    async function initialize() {
+      try {
+        const [state, saved] = await Promise.all([applePi.state(), shortcuts().catch(() => null)]);
+        if (!d.dlg.open) return;
+        if (saved) pins(saved);
+        else get("shortcuts").textContent = "Shared shortcuts unavailable.";
+        root = state.cwd;
+        stateDir = state.host.state_dir;
+        if (!availablePath(root) || root === stateDir) throw Error("Project folder unavailable.");
+        await list();
+      } catch (e) {
+        get("message").textContent = e.message;
+      }
+    }
+    initialize();
+  }
   function connection(refresh = false) {
     if (busy) return;
     const d = dialog(
       refresh ? "Refresh schema" : "Connections",
-      `<div id="connections" class="stack"></div><div id="fields" class="stack"></div><p>${details(refresh ? source : { engine: "sqlite" })}</p><p class="quiet">${privacy}</p>${errorSlot}`,
-      [button("Cancel", () => d.close()), button(refresh ? "Read schema" : "Open SQLite file", connect, "primary")],
+      `<div id="connections" class="stack"></div>${refresh ? `<p>${details(source)}</p><p class="quiet">${privacy}</p>` : ""}${errorSlot}`,
+      [
+        button("Cancel", () => d.close()),
+        button(
+          refresh ? "Read schema" : "Open SQLite…",
+          refresh
+            ? connect
+            : () => {
+                d.close();
+                pickFile();
+              },
+          "primary",
+        ),
+      ],
     );
     if (refresh) {
       d.get("connections").textContent = label(source);
-      d.get("fields").hidden = true;
     } else {
       const list = make("div", "options");
       for (const s of sessions) {
@@ -1827,6 +2205,7 @@ ORDER BY riders DESC;`;
         }),
       );
       d.get("connections").append(make("h3", "", "In this page · switch without running SQL"), list, links);
+      if (source.engine === "sqlite") links.append(button("Save file shortcut…", () => saveShortcut()));
       if (source !== sample)
         links.append(
           button("Forget current…", () => {
@@ -1848,15 +2227,9 @@ ORDER BY riders DESC;`;
             );
           }),
         );
-      d.get("fields").innerHTML =
-        '<label class="binding">Existing SQLite file<input id="path" aria-label="SQLite file path" placeholder="/absolute/path/to/database.sqlite" autocomplete="off" spellcheck="false"></label>';
     }
     function connect() {
-      const s = refresh ? source : session("sqlite", d.get("path").value.trim(), {});
-      if (!refresh && !s.target) {
-        d.get("error").textContent = "Enter an absolute path.";
-        return;
-      }
+      const s = source;
       working(
         d,
         "Reading schema…",
@@ -1868,6 +2241,7 @@ ORDER BY riders DESC;`;
       );
     }
   }
+  $("openFile").onclick = pickFile;
   $("target").onclick = () => connection();
   $("refresh").onclick = () => connection(true);
   $("drivers").onclick = () => drivers();
@@ -2231,11 +2605,20 @@ ORDER BY riders DESC;`;
           `<span class="ell">${esc(t.name)}</span>`;
         expand.title = qualified(t);
         expand.setAttribute("aria-expanded", String(open));
+        expand.setAttribute("aria-current", String(source.table === t));
         const more = button("", () => inspect(t), "bare ico");
         more.innerHTML = icon("more");
         more.title = `Inspect ${t.name} or start a query`;
         more.setAttribute("aria-label", more.title);
-        row.append(expand, more);
+        row.append(expand);
+        if (!source.info) {
+          const rows = button("Rows", () => browseTable(t), "bare quickRows runs");
+          rows.disabled = busy;
+          rows.title = `Show rows from ${t.name}`;
+          rows.setAttribute("aria-label", rows.title);
+          row.append(rows);
+        }
+        row.append(more);
         tree.append(row);
         if (open)
           for (const c of columns) {
@@ -2254,24 +2637,116 @@ ORDER BY riders DESC;`;
     renderTree();
     $("tree").scrollTop = 0;
   };
+  // Start with useful metadata, not a blank editor and "No results yet".
+  function browseTable(t, count = false) {
+    if (busy) return;
+    const sql = count ? `SELECT COUNT(*) AS row_count\nFROM ${qualified(t)};` : `SELECT *\nFROM ${qualified(t)};`;
+    side.close();
+    const name = count ? `${t.name} · count` : t.name;
+    const next = makeTab(name, sql, [], count ? 250 : 50);
+    next.compactSQL = true;
+    source.tabs.push(next);
+    source.table = t;
+    renderTree();
+    activate(source, next);
+    pane.focus({ preventScroll: true });
+    execute("query");
+  }
+  function catalogView() {
+    const report = make("div", "report stack");
+    const head = make("div", "flex");
+    const views = source.tables.filter((t) => t.kind === "view").length;
+    const title = make("h2", "grow", `${amount(source.tables.length - views, "table")} · ${amount(views, "view")}`);
+    head.append(
+      title,
+      button("Save file shortcut…", () => saveShortcut()),
+      button("New query", () => newTab(), "primary"),
+    );
+    report.append(
+      head,
+      make("p", "quiet", "Preview up to 50 rows or count all rows. Both open the SQL so you can edit it."),
+    );
+    if (source.truncated) report.append(make("p", "warn", "The driver returned only part of the schema."));
+    const list = make("div");
+    const search = make("input");
+    if (source.tables.length > 8) {
+      search.type = "search";
+      search.placeholder = "Find table or column";
+      search.value = tab.filter;
+      search.setAttribute("aria-label", search.placeholder);
+      report.append(search);
+    }
+    function render() {
+      list.replaceChildren();
+      const term = search.value.trim().toLowerCase();
+      const objects = source.tables.filter((t) =>
+        [t.name, ...t.columns.map((c) => c.name)].some((name) => name.toLowerCase().includes(term)),
+      );
+      for (const t of objects.slice(0, 100)) {
+        const row = make("div", "catalogRow");
+        const title = button("", () => inspect(t), "bare wrap");
+        title.title = `Inspect ${t.name}`;
+        title.innerHTML =
+          icon(t.kind, "table-icon") +
+          `<span><bdi>${esc(t.name)}</bdi><br><span class="micro">${esc(
+            t.columns
+              .slice(0, 6)
+              .map((c) => c.name)
+              .join(", "),
+          )}${t.columns.length > 6 ? " …" : ""}</span></span>`;
+        const actions = make("div", "flex");
+        const rows = button("Rows", () => browseTable(t), "runs");
+        rows.setAttribute("aria-label", `Show rows from ${t.name}`);
+        const count = button("Count", () => browseTable(t, true), "runs");
+        count.setAttribute("aria-label", `Count rows in ${t.name}`);
+        const pin = button("", () => saveShortcut(t.name), "bare ico");
+        pin.innerHTML = icon("pin");
+        pin.title = `Save shared shortcut to ${t.name} rows`;
+        pin.setAttribute("aria-label", pin.title);
+        rows.disabled = count.disabled = busy;
+        actions.append(
+          rows,
+          count,
+          button("Build…", () => buildSelect(t), "bare"),
+          pin,
+        );
+        row.append(title, actions);
+        list.append(row);
+      }
+      if (!objects.length)
+        list.append(make("p", "quiet", term ? "No matching tables or columns." : "No visible tables or views."));
+      if (objects.length > 100) list.append(make("p", "quiet", "First 100 matches. Filter to narrow the list."));
+    }
+    search.oninput = () => {
+      tab.filter = search.value;
+      render();
+    };
+    render();
+    report.append(list);
+    pane.append(report);
+    pane.scrollTop = tab.catalogTop || 0;
+    $("stats").textContent = "Schema only · no query run";
+    const refresh = button("Refresh schema…", () => connection(true), "bare runs");
+    refresh.disabled = busy;
+    $("nav").append(refresh);
+  }
   function buildSelect(t) {
+    function build(run) {
+      if (run && busy) return;
+      const { sql, params } = generate();
+      d.close();
+      side.close();
+      newTab(t.name, sql, params);
+      if (run) execute("query");
+    }
+    const run = button("Run SELECT", () => build(true), "primary runs");
+    run.disabled = busy;
     const d = dialog(
       "Build SELECT",
       `<h3>${esc(qualified(t))}</h3><p class="quiet">Choose output columns. Leave every box clear for <code>*</code>.</p><div id="pickCols" class="options"></div>
  <label class="binding" id="where">Filter column · optional</label><div class="stack" id="predicate"></div><label class="binding" id="order">Sort by · optional</label><div id="direction"></div>
- <pre id="generated"></pre><p id="bindings" class="mono"></p><p class="quiet">Opens without running. Values bind separately; use Parameters to change them.</p>`,
-      [
-        button(
-          "Open SQL",
-          () => {
-            const { sql, params } = generate();
-            d.close();
-            side.close();
-            newTab(t.name, sql, params);
-          },
-          "primary",
-        ),
-      ],
+ <pre id="generated"></pre><p id="bindings" class="mono"></p><p class="quiet">Values bind separately. Use Parameters to change them.</p>`,
+      [button("Open SQL", () => build(false), source.info ? "primary" : ""), ...(!source.info ? [run] : [])],
     );
     const cols = t.columns.map((c) => quote(c.name));
     const boxes = cols.map((name) => {
@@ -2331,6 +2806,7 @@ ORDER BY riders DESC;`;
   function inspect(t) {
     const q = qualified(t);
     function start(sql) {
+      source.table = t;
       d.close();
       side.close();
       newTab(t.name, sql);
@@ -2346,6 +2822,7 @@ ORDER BY riders DESC;`;
           d.close();
           insertText(q);
         }),
+        ...(source.engine === "sqlite" ? [button("Save rows shortcut…", () => saveShortcut(t.name))] : []),
         button("Count rows", () => start(`SELECT COUNT(*) AS row_count\nFROM ${q};`)),
         button("Build…", () => {
           d.close();
@@ -2408,6 +2885,10 @@ ORDER BY riders DESC;`;
   function updateEditor() {
     tab.sql = editor.value;
     const count = tab.sql.split("\n").length;
+    if (tab.compactSQL && count > 3) {
+      tab.compactSQL = false;
+      $("desk").classList.remove("compactSQL");
+    }
     $("editor").style.setProperty("--gutterW", Math.max(40, 24 + String(count).length * 8) + "px");
     $("gutter").textContent = Array.from({ length: count }, (_, i) => i + 1).join("\n") + "\n";
     $("paint").innerHTML = highlight(tab.sql);
@@ -2424,6 +2905,7 @@ ORDER BY riders DESC;`;
   };
   function insertText(text) {
     side.close();
+    if (tab.catalog) newTab();
     editor.focus();
     if (!document.execCommand("insertText", false, text))
       editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, "end");
@@ -2472,46 +2954,106 @@ ORDER BY riders DESC;`;
     d.get("search").focus();
   }
   $("insert").onclick = insertMenu;
-  $("params").onclick = () => {
+  function parameters(action = "query") {
+    const run = button(action === "plan" ? "Apply & explain" : "Apply & run", () => apply(true), "primary runs");
+    run.disabled = busy;
     const d = dialog(
       "Bound parameters",
-      `<p>Use one <code>?</code> per value in your SQL. Enter values in order as a JSON array. No string substitution.</p>
- <label class="binding">Values<textarea class="dialogArea" id="values" spellcheck="false" placeholder='[10, "active", null]'></textarea></label><p class="quiet">No secrets. Values stay in this tab and its query history. Results or database errors may contain them.</p><p class="bad" id="error" role="alert"></p>`,
-      [
-        button("Clear", () => {
-          d.get("values").value = "[]";
-        }),
-        button(
-          "Apply",
-          () => {
-            try {
-              const params = JSON.parse(d.get("values").value);
-              if (
-                !Array.isArray(params) ||
-                params.length > 100 ||
-                !params.every(
-                  (v) =>
-                    v === null ||
-                    typeof v === "string" ||
-                    typeof v === "boolean" ||
-                    (Number.isFinite(v) && (!Number.isInteger(v) || Number.isSafeInteger(v))),
-                )
-              )
-                throw Error("Use up to 100 scalar values. Quote large integers.");
-              tab.params = params;
-              d.close();
-              updateStatus();
-            } catch (e) {
-              d.get("error").textContent = e.message;
-            }
-          },
-          "primary",
-        ),
-      ],
+      `<p>One value per <code>?</code>, in order. No substitution. Keep secrets out of queries and history.</p><div class="stack" id="bindings"></div><div class="flex"><button id="addValue">Add value</button><button id="clear" class="bare">Clear</button></div>${errorSlot}`,
+      [button("Apply", () => apply(false)), run],
     );
-    d.get("values").value = JSON.stringify(tab.params, null, 2);
-    d.get("values").focus();
-  };
+    const list = d.get("bindings");
+    function add(initial) {
+      const row = make("div", "bound");
+      const index = make("span", "mono");
+      const value = make("textarea");
+      value.rows = 1;
+      value.spellcheck = false;
+      value.value = initial == null || typeof initial === "boolean" ? "" : String(initial);
+      const type = field(
+        "Type",
+        [
+          ["string", "Text"],
+          ["number", "Number"],
+          ["true", "True"],
+          ["false", "False"],
+          ["null", "NULL"],
+        ],
+        initial === null || typeof initial === "boolean" ? String(initial) : typeof initial,
+        update,
+      );
+      function update() {
+        value.hidden = !["string", "number"].includes(type.value);
+        value.inputMode = type.value === "number" ? "decimal" : "text";
+        value.placeholder = type.value === "number" ? "Number" : "Text value";
+      }
+      const remove = button(
+        "",
+        () => {
+          row.remove();
+          number();
+          d.get("addValue").focus();
+        },
+        "bare ico",
+      );
+      remove.innerHTML = icon("x");
+      row.append(index, type, value, remove);
+      list.append(row);
+      update();
+      return value;
+    }
+    function number() {
+      for (const [i, row] of [...list.children].entries()) {
+        const n = i + 1;
+        row.firstChild.textContent = `?${n}`;
+        row.querySelector("select").setAttribute("aria-label", `Type of value ${n}`);
+        row.querySelector("textarea").setAttribute("aria-label", `Value ${n}`);
+        row.querySelector("button").setAttribute("aria-label", `Remove value ${n}`);
+      }
+      d.get("addValue").disabled = list.childElementCount >= 100;
+    }
+    function apply(executeNow) {
+      const params = [];
+      for (const row of list.children) {
+        const type = row.querySelector("select").value;
+        const input = row.querySelector("textarea");
+        let v = input.value;
+        if (type === "number") {
+          if (!v.trim() || !Number.isFinite(+v) || (Number.isInteger(+v) && !Number.isSafeInteger(+v))) {
+            d.get("error").textContent = "Enter a finite number. Use Text for large integers.";
+            input.focus();
+            return;
+          }
+          v = Number(v);
+        } else if (type !== "string") v = JSON.parse(type);
+        params.push(v);
+      }
+      tab.params = params;
+      d.close();
+      updateStatus();
+      if (executeNow) execute(action);
+    }
+    d.get("addValue").onclick = () => {
+      add("").focus();
+      number();
+    };
+    d.get("clear").onclick = () => {
+      list.replaceChildren();
+      number();
+    };
+    for (const v of tab.params.length ? tab.params : [""]) add(v);
+    number();
+    const first = list.querySelector("textarea:not([hidden])");
+    first?.focus();
+    first?.select();
+    d.dlg.onkeydown = (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        run.click();
+      }
+    };
+  }
+  $("params").onclick = () => parameters();
   editor.onkeydown = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
@@ -2542,11 +3084,11 @@ ORDER BY riders DESC;`;
     }
   };
   window.addEventListener("resize", () => {
-    if ($("desk").style.getPropertyValue("--height")) resize($("editor").clientHeight);
+    if (!tab.catalog && $("desk").style.getPropertyValue("--height")) resize($("editor").clientHeight);
   });
   // Every result owns the statement, bindings and cap at submission, even if the editor changes mid-run.
   function execute(action) {
-    if (busy || (action === "plan" && noPlan())) return;
+    if (busy || tab.catalog || (action === "plan" && noPlan())) return;
     const { sql, partial } = selection();
     const request = { action, sql, params: tab.params, limit: tab.limit };
     const duplicate =
@@ -2664,8 +3206,8 @@ ORDER BY riders DESC;`;
       const list = d.get("past");
       list.replaceChildren();
       for (const r of s.history.filter((i) => i.sql.toLowerCase().includes(d.get("term").value.toLowerCase()))) {
-        const entry = make("div", "stack");
-        const line = make("div", "flex");
+        const entry = make("div", "stack historyEntry");
+        const line = make("div", "flex historyLine");
         line.append(
           make("span", "micro", clock(r.at)),
           make("b", "", r.action === "plan" ? "Explain" : "Run"),
@@ -2674,13 +3216,32 @@ ORDER BY riders DESC;`;
             r.error ? "bad" : "quiet",
             r.error ? "Failed" : `${amount(r.rows, "row", r.truncated)} · ${r.ms} ms`,
           ),
-          button("Inspect", () => inspectRun(r, d), "end"),
+        );
+        const actions = make("div", "flex historyLine");
+        actions.append(
+          button("Inspect", () => inspectRun(r, d), "bare"),
           button("Reopen", () => {
             d.close();
             newTab("", r.sql, r.params, r.limit);
           }),
         );
+        if (!s.info) {
+          const replay = button(
+            r.action === "plan" ? "Explain again" : "Run again",
+            () => {
+              if (busy) return;
+              d.close();
+              newTab("", r.sql, r.params, r.limit);
+              execute(r.action);
+            },
+            "runs",
+          );
+          replay.disabled = busy;
+          actions.append(replay);
+        }
         entry.append(line, make("pre", "", r.sql));
+        if (r.params.length) entry.append(make("p", "micro ell", `Values: ${JSON.stringify(r.params)}`));
+        entry.append(actions);
         list.append(entry);
       }
       if (!list.childElementCount)
@@ -2731,8 +3292,12 @@ ORDER BY riders DESC;`;
     $("stats").textContent = "";
     $("nav").replaceChildren();
     pane.replaceChildren();
+    const browse = !!tab.catalog;
+    $("desk").classList.toggle("browse", browse);
+    $("desk").classList.toggle("compactSQL", !!tab.compactSQL);
     pane.scrollTo(0, 0);
     updateProvenance();
+    if (browse) return catalogView();
     if (!usable) {
       const empty = make("div", "empty");
       if (!r) {
@@ -2753,8 +3318,17 @@ ORDER BY riders DESC;`;
         empty.append(
           make("h2", "bad", mode === "plan" ? "Explain failed" : "Query failed"),
           make("pre", "bad", r.error),
+          make("div", "flex"),
+        );
+        const actions = empty.lastChild;
+        actions.append(
+          button("Diagnose error…", () => $("ask").click()),
           button("Review statement", () => inspectRun(r)),
         );
+        if (/parameters?|placeholders?|bindings?/i.test(r.error) && same(r)) {
+          const edit = button("Edit values…", () => parameters(mode === "plan" ? "plan" : "query"));
+          actions.prepend(edit);
+        }
         $("stats").textContent = "Failed · no rows shown";
       }
       pane.append(empty);
@@ -3179,14 +3753,23 @@ ORDER BY riders DESC;`;
     const d = dialog(
       "Ask an agent",
       `<div id="goal"></div>
- <label class="binding">Question<input id="question" placeholder="What should the agent focus on?" autocomplete="off"></label>
+ <label class="binding">Question · optional<input id="question" placeholder="What should the agent focus on?" autocomplete="off"></label>
  <div id="options" class="stack"></div>
  <label class="binding">Exact message preview<textarea id="prompt" readonly class="dialogArea" spellcheck="false"></textarea></label>
  <p class="quiet">Path, profile and bindings omitted. Review for secrets, including SQL literals. Attach uploads after confirmation. Check recipients in the composer: only sending starts model work and may incur charges.</p>
  <p id="feedback" role="status"></p>`,
       [button("Attach…", attach), button("Pick agent & draft…", choose), button("Draft in composer", draft, "primary")],
     );
-    const mode = field("Request", intentsOffered, "review", configure);
+    const suggested = r?.error
+      ? "error"
+      : tab.view === "plan" && r?.rows
+        ? "plan"
+        : tab.selected.size
+          ? "rows"
+          : !sql.trim() && source.tables.length
+            ? "design"
+            : "review";
+    const mode = field("Request", intentsOffered, suggested, configure);
     d.get("goal").append(mode);
     const tableOptions = source.tables.map((t, i) => [i, qualified(t)]);
     const schema = field("Include one schema object", [["", "No schema"], ...tableOptions], "", render);

@@ -1,7 +1,9 @@
 // One applePi.run request. Keep service inputs (especially SQL and opaque cursors)
-// inside JSON: never shell source, process arguments or CLI parameter-file URLs.
+// inside JSON, never shell source, process arguments or user-selected CLI file URLs.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 function field(input, key, pattern, optional = false) {
   const value = input[key];
@@ -12,13 +14,25 @@ function field(input, key, pattern, optional = false) {
   return value;
 }
 
-const hostRequirement =
-  "Athena Explorer requires a POSIX host with /bin/bash and AWS CLI v2. Windows is not supported.";
+const hostRequirement = "Athena Explorer requires macOS or Linux with AWS CLI v2 on the host PATH.";
 
-function client(input) {
-  if (process.platform === "win32") throw new Error(hostRequirement);
-  const region = field(input, "region", /^[a-z][a-z0-9-]*-\d+$/);
-  const profile = field(input, "profile", /^(?!-|.*:\/\/)[^\p{Cc}]+$/u, true);
+const regionCode = /^[a-z][a-z0-9-]*-\d+$/;
+const profileName = /^(?!-|.*:\/\/)[^\p{Cc}]+$/u;
+
+// Ask CLI v2 for just these local fields. Do not parse credentials or run
+// configure list, which may resolve credentials via a provider or IMDS.
+function configure(...args) {
+  const run = spawnSync("aws", ["configure", ...args, "--no-cli-pager", "--no-cli-auto-prompt"], {
+    encoding: "utf8",
+    timeout: 10000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (args[0] === "get" && run.status === 1 && !run.stderr.trim()) return "";
+  if (run.error || run.status !== 0) throw Error(`AWS CLI configuration: ${failure(run)}`);
+  return run.stdout;
+}
+
+function client(region, profile) {
   const options = [
     "--region",
     region,
@@ -37,30 +51,30 @@ function client(input) {
       env.AWS_RETRY_MODE = "standard";
       env.AWS_MAX_ATTEMPTS = "1";
     }
-    // Node's child stdin can be a socket, which Linux cannot reopen via
-    // /dev/stdin. Adapt it to a pipe; exec keeps the timeout on aws itself.
-    const run = spawnSync(
-      "/bin/bash",
-      [
-        "-p",
-        "-c",
-        'exec aws "$@" < <(/bin/cat)',
-        "athena-explorer",
-        service,
-        operation,
-        ...options,
-        "--cli-input-json",
-        "file:///dev/stdin",
-      ],
-      {
-        input: JSON.stringify(params),
+    // CLI v2 may open --cli-input-json twice, so a pipe can yield an empty
+    // second read. Give it a re-openable private file, never SQL on argv.
+    const args = [service, operation, ...options];
+    let run;
+    try {
+      using dir = Object.keys(params).length ? mkdtempDisposableSync(resolve(tmpdir(), "athena-")) : null;
+      if (dir) {
+        // The CLI expands environment references in file:// paths.
+        if (dir.path.includes("$")) throw Error();
+        const path = join(dir.path, "input.json");
+        writeFileSync(path, JSON.stringify(params), { flag: "wx", mode: 0o600 });
+        args.push("--cli-input-json", `file://${path}`);
+      }
+      run = spawnSync("aws", args, {
         encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
         env,
         timeout: 60000,
         killSignal: "SIGKILL",
         maxBuffer: 16 * 1024 * 1024,
-      },
-    );
+      });
+    } catch {
+      throw Error("Could not prepare or clean up the AWS request. Check host temporary storage and Athena history.");
+    }
     return response(run, operation);
   };
 }
@@ -150,6 +164,26 @@ function catalog(aws, input) {
   });
 }
 
+// One bounded catalog read after identity approval. A denied list should
+// not prevent browsing the other resource or using an explicitly named group.
+function discover(aws, account) {
+  const issues = [];
+  function read(operation) {
+    try {
+      return operation();
+    } catch (error) {
+      issues.push(error.message);
+      return undefined;
+    }
+  }
+  const groups = read(() => aws("athena", "list-work-groups", { MaxResults: 50 }));
+  const databases = read(() => catalog(aws, { action: "databases", account }));
+  const database =
+    !databases?.NextToken && databases?.DatabaseList?.length === 1 ? databases.DatabaseList[0].Name : undefined;
+  const tables = database ? read(() => catalog(aws, { action: "tables", account, database })) : undefined;
+  return { groups, databases, database, tables, issues };
+}
+
 function history(aws, input, WorkGroup) {
   const { QueryExecutionIds = [], NextToken } = aws("athena", "list-query-executions", {
     WorkGroup,
@@ -180,7 +214,9 @@ function start(aws, input, WorkGroup) {
     QueryString,
     ClientRequestToken: field(input, "clientToken", /^.{32,128}$/u),
     QueryExecutionContext: { Catalog: "AwsDataCatalog", Database: field(input, "database", null, true) },
-    ResultConfiguration: OutputLocation ? { OutputLocation } : undefined,
+    ResultConfiguration: OutputLocation
+      ? { OutputLocation, ExpectedBucketOwner: input.ownedBucket === true ? input.account : undefined }
+      : undefined,
     ResultReuseConfiguration: { ResultReuseByAgeConfiguration: { Enabled: false } },
   });
 }
@@ -196,13 +232,19 @@ function execution(aws, input, workgroup) {
   return aws("athena", "get-query-results", { QueryExecutionId, ...page(input, 100) });
 }
 
-function request(input) {
-  const action = field(input, "action");
-  const aws = client(input);
-  const identity = aws("sts", "get-caller-identity");
-  if (action === "connect") return identity;
-  if (field(input, "account", /^\d{12}$/) !== identity.Account)
-    throw new Error("AWS account changed. Reconnect before continuing.");
+function buckets(aws, input) {
+  const { Buckets, ContinuationToken } = aws("s3api", "list-buckets", {
+    BucketRegion: input.region,
+    MaxBuckets: 100,
+    ContinuationToken: field(input, "token", null, true),
+  });
+  return { Buckets: (Buckets || []).map(({ Name }) => ({ Name })), NextToken: ContinuationToken };
+}
+
+function accountRequest(aws, input) {
+  const { action } = input;
+  if (action === "discover") return discover(aws, input.account);
+  if (action === "buckets") return buckets(aws, input);
   if (action === "workgroups") return aws("athena", "list-work-groups", page(input));
   if (["databases", "tables", "table", "partitions"].includes(action)) return catalog(aws, input);
   const WorkGroup = field(input, "workgroup");
@@ -211,6 +253,32 @@ function request(input) {
   if (action === "start") return start(aws, input, WorkGroup);
   if (["status", "stop", "results"].includes(action)) return execution(aws, input, WorkGroup);
   throw new Error("Unknown Athena action.");
+}
+
+function configuredRegion(profile) {
+  const configured = configure("get", "region", ...(profile ? ["--profile", profile] : [])).trim();
+  const region = configured || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
+  return region && regionCode.test(region) ? region : undefined;
+}
+
+function request(input) {
+  const action = field(input, "action");
+  if (process.platform === "win32") throw Error(hostRequirement);
+  if (action === "profiles") {
+    const profiles = configure("list-profiles")
+      .split(/\r?\n/)
+      .filter((p) => p.trim() && profileName.test(p));
+    return { profiles };
+  }
+  const profile = field(input, "profile", profileName, true);
+  const region = field(input, "region", regionCode, action === "connect") ?? configuredRegion(profile);
+  if (!region) return { needsRegion: true };
+  const aws = client(region, profile);
+  const identity = aws("sts", "get-caller-identity");
+  if (action === "connect") return { Account: identity.Account, Arn: identity.Arn, region };
+  if (field(input, "account", /^\d{12}$/) !== identity.Account)
+    throw new Error("AWS account changed. Reconnect before continuing.");
+  return accountRequest(aws, input);
 }
 
 try {

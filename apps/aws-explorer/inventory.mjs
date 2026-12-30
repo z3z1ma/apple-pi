@@ -38,7 +38,7 @@ const TAG_KEYS = new Set([
   "eks:cluster-name",
 ]);
 const PATTERNS = {
-  profile: /^[A-Za-z0-9_][\w.@+=,:/-]{0,127}$/,
+  profile: /^[A-Za-z0-9_][\w .@+=,:/-]{0,127}$/,
   region: /^[a-z]{2}(-[a-z]+)+-\d{1,2}$/,
   account: /^\d{12}$/,
 };
@@ -133,8 +133,7 @@ function classify(stderr) {
   const code = /An error occurred \(([\w.]+)\)/.exec(stderr)?.[1];
   if (code) return classifyCode(code);
   if (/config profile \(.*\) could not be found/i.test(stderr)) return "profile not found";
-  if (/Unable to locate credentials|sso|token|credential/i.test(stderr))
-    return "credentials expired or missing (run aws sso login)";
+  if (/Unable to locate credentials|sso|token|credential/i.test(stderr)) return "credentials expired or missing";
   if (/Could not connect|Connect timeout|Read timeout|EndpointConnectionError|SSL/i.test(stderr))
     return "network error";
   if (/Unknown options|Invalid choice|usage:/i.test(stderr)) return "unsupported by this AWS CLI version";
@@ -144,7 +143,7 @@ function classify(stderr) {
 function classifyCode(code) {
   if (/AccessDenied|Unauthorized|AuthorizationError|Forbidden/i.test(code)) return "access denied";
   if (/ExpiredToken|InvalidClientTokenId|UnrecognizedClient|SignatureDoesNotMatch|AuthFailure|InvalidToken/.test(code))
-    return "credentials expired or missing (run aws sso login)";
+    return "credentials expired or missing";
   if (/OptInRequired/.test(code)) return "region not enabled";
   if (/Throttl|RequestLimitExceeded|TooManyRequests/i.test(code)) return "throttled";
   return `AWS error ${code}`;
@@ -174,12 +173,18 @@ function awsEnv(attempts) {
   };
 }
 
+function configOutput(code, text, stderr) {
+  // configure get exits 1 without output for a missing key.
+  if (code === 1 && !text && !stderr) return { missing: true };
+  return code === 0 ? { text } : { error: classify(stderr) };
+}
+
 function settle(code, timedOut, out, err, raw) {
   if (timedOut) return { error: "timed out" };
   if (out.overflow) return { error: "response too large" };
+  if (raw) return configOutput(code, out.text().trim(), err.text());
   if (code !== 0) return { error: classify(err.text()) };
   const text = out.text().trim();
-  if (raw) return { text };
   if (!text) return { data: {} };
   try {
     return { data: JSON.parse(text) };
@@ -571,7 +576,7 @@ const image = (m) =>
     links: each(m.BlockDeviceMappings, (b) => link("snapshot", get(b, "Ebs.SnapshotId"), "snapshot")),
   });
 
-const EC2 = [
+const EC2_CORE = [
   {
     kind: "instance",
     op: "describe-instances",
@@ -582,6 +587,8 @@ const EC2 = [
   { kind: "subnet", op: "describe-subnets", pick: (d) => d.Subnets, map: subnet },
   { kind: "security-group", op: "describe-security-groups", pick: (d) => d.SecurityGroups, map: securityGroup },
   { kind: "volume", op: "describe-volumes", pick: (d) => d.Volumes, map: volume },
+];
+const EC2_NETWORK = [
   {
     kind: "network-interface",
     op: "describe-network-interfaces",
@@ -593,6 +600,8 @@ const EC2 = [
   { kind: "route-table", op: "describe-route-tables", pick: (d) => d.RouteTables, map: routeTable },
   { kind: "elastic-ip", op: "describe-addresses", pick: (d) => d.Addresses, map: elasticIp, paginate: false },
   { kind: "vpc-endpoint", op: "describe-vpc-endpoints", pick: (d) => d.VpcEndpoints, map: vpcEndpoint },
+];
+const EC2_IMAGES = [
   {
     kind: "snapshot",
     op: "describe-snapshots",
@@ -603,9 +612,9 @@ const EC2 = [
   { kind: "image", op: "describe-images", pick: (d) => d.Images, map: image, args: ["--owners", "self"] },
 ];
 
-async function scanEc2(scan) {
+async function scanEc2(scan, operations) {
   await Promise.all(
-    EC2.map(async ({ op, map, ...spec }) => {
+    operations.map(async ({ op, map, ...spec }) => {
       addAll(scan, await fetchList(scan, { ...spec, op: `ec2 ${op}` }), map);
     }),
   );
@@ -1240,7 +1249,9 @@ async function scanSns(scan) {
 // ---------- actions ----------
 
 const SCANNERS = {
-  ec2: scanEc2,
+  ec2: (scan) => scanEc2(scan, EC2_CORE),
+  network: (scan) => scanEc2(scan, EC2_NETWORK),
+  images: (scan) => scanEc2(scan, EC2_IMAGES),
   elb: scanElb,
   rds: scanRds,
   lambda: scanLambda,
@@ -1255,31 +1266,46 @@ const SCANNERS = {
 };
 
 function services(input) {
-  if (input.services === undefined) return Object.keys(SCANNERS);
   if (!Array.isArray(input.services) || !input.services.length)
     throw new RequestError("services must be a non-empty array");
-  const unknown = input.services.find((name) => !Object.hasOwn(SCANNERS, name));
-  if (unknown !== undefined) throw new RequestError(`unknown service ${JSON.stringify(String(unknown)).slice(0, 80)}`);
+  if (!input.services.every((name) => typeof name === "string" && Object.hasOwn(SCANNERS, name)))
+    throw new RequestError("unknown service");
   return [...new Set(input.services)];
 }
 
 async function profilesAction() {
   const result = await runAws(["configure", "list-profiles"], { timeoutMs: 15_000, raw: true });
   if (result.error) throw new RequestError(result.error);
-  const names = result.text.split("\n").map((line) => line.trim());
-  return { profiles: [...new Set(names.filter((name) => PATTERNS.profile.test(name)))].sort(byText) };
+  if (result.missing) throw new RequestError("could not list profiles");
+  const names = new Set(result.text.split(/\r?\n/).filter(Boolean));
+  const profiles = [...names].filter((name) => PATTERNS.profile.test(name)).sort(byText);
+  return { profiles, skipped: names.size - profiles.length };
 }
 
 async function identityAction(input) {
-  return callerIdentity(valid(input, "profile"), valid(input, "region"));
+  const profile = valid(input, "profile");
+  let region = input.region;
+  if (region === undefined) {
+    const result = await runAws(["configure", "get", "region"], { profile, timeoutMs: 15_000, raw: true });
+    if (result.error) throw new RequestError(result.error);
+    if (!result.text || !PATTERNS.region.test(result.text)) return { needsRegion: true };
+    region = result.text;
+  } else valid(input, "region");
+  return { region, ...(await callerIdentity(profile, region)) };
+}
+
+async function verifiedIdentity(profile, region, account) {
+  const identity = await callerIdentity(profile, region);
+  if (identity.account !== account)
+    throw new RequestError(`profile resolves to account ${identity.account} in ${region}, expected ${account}`);
+  return identity;
 }
 
 async function regionsAction(input) {
-  const result = await runAws(["ec2", "describe-regions"], {
-    profile: valid(input, "profile"),
-    region: valid(input, "region"),
-    timeoutMs: 30_000,
-  });
+  const profile = valid(input, "profile");
+  const region = valid(input, "region");
+  await verifiedIdentity(profile, region, valid(input, "account"));
+  const result = await runAws(["ec2", "describe-regions"], { profile, region, timeoutMs: 30_000 });
   if (result.error) throw new RequestError(result.error);
   return {
     regions: list(result.data.Regions)
@@ -1297,9 +1323,7 @@ async function scanAction(input) {
     services(input),
   ];
   const started = Date.now();
-  const identity = await callerIdentity(profile, region);
-  if (identity.account !== account)
-    throw new RequestError(`profile resolves to account ${identity.account} in ${region}, expected ${account}`);
+  const identity = await verifiedIdentity(profile, region, account);
   Object.assign(scope, { account, region });
   const scan = createScan(profile, region, account, identity.partition);
   await Promise.all(chosen.map((name) => SCANNERS[name](scan)));
@@ -1379,9 +1403,7 @@ function costMonth({ services: byService, ...month }) {
 
 async function costAction(input) {
   const [profile, account, months] = [valid(input, "profile"), valid(input, "account"), costMonths(input)];
-  const identity = await callerIdentity(profile, COST_REGION);
-  if (identity.account !== account)
-    throw new RequestError(`profile resolves to account ${identity.account}, expected ${account}`);
+  const identity = await verifiedIdentity(profile, COST_REGION, account);
   if (identity.partition !== "aws") throw new RequestError("Billing reads require the commercial AWS partition");
   const period = costPeriod(months);
   const pages = await costPages(profile, COST_REGION, account, period);

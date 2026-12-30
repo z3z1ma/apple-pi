@@ -152,6 +152,47 @@
     padding-left: var(--s3);
     margin-left: var(--s1);
   }
+  #launch {
+    padding-block: var(--s4);
+    border-bottom: 1px solid var(--line);
+  }
+  #sampleBar {
+    padding-top: var(--s3);
+  }
+  .intake {
+    display: grid;
+    gap: var(--s2);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compose {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s2);
+    align-items: start;
+  }
+  .compose button {
+    align-self: stretch;
+  }
+  .compose textarea::placeholder {
+    color: var(--fg-3);
+  }
+  .pair.short {
+    grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  }
+  .roomPick {
+    border-bottom: 1px solid var(--line);
+    padding-block: var(--s1);
+  }
+  .roomPick .pick {
+    flex: 1 1 185px;
+    border: none;
+  }
+  #capture {
+    padding-block: var(--s3);
+  }
+  .shortcut {
+    font-size: var(--sans-s);
+  }
   #alert:not(:empty),
   #changed {
     padding: var(--s2) 0;
@@ -747,9 +788,19 @@
     >
     <span id="mode" class="meta"></span>
     <button id="sync" class="link" hidden>Refresh</button>
-    <button id="rooms" class="push">Rooms</button>
-    <button id="handoff">Handoff</button>
+    <div class="row push">
+      <button id="rooms">Shared rooms</button>
+      <button id="new" hidden>New incident</button>
+      <button id="handoff" hidden>Handoff</button>
+    </div>
   </header>
+  <section id="launch" aria-label="Start triage"></section>
+  <div class="row" id="sampleBar">
+    <strong>Practice incident</strong><span class="meta">Local sample · 14:25 UTC</span>
+    <div class="row push">
+      <button class="link" id="reset">Reset</button> <button id="practice">Sample handoff</button>
+    </div>
+  </div>
   <div class="row err" id="alert" role="alert"></div>
   <div class="row" id="changed" hidden>
     <span role="status"></span><button class="push pi-primary">Show latest</button>
@@ -796,6 +847,7 @@
         ><button id="ask" aria-label="Ask responder" title="Ask responder"></button
         ><button id="add" class="pi-primary">+ Entry</button>
       </div>
+      <div id="capture" hidden></div>
       <nav id="filters" aria-label="Timeline views"></nav>
       <input
         type="search"
@@ -1022,7 +1074,7 @@
   }
   let sample = example(),
     room = sample,
-    who = "",
+    who = "Operator " + id().slice(0, 5),
     filter = "All",
     limit = 30,
     selected = 0,
@@ -1031,7 +1083,9 @@
     scope,
     watchIssue = "",
     recent = null;
-  const demo = () => room.id === "sample";
+  const drafts = [];
+  const demo = () => room === sample;
+  const local = () => room.rev === null;
   const now = () => (demo() ? Math.max(sampleZero + 25 * minute, room.log.at(-1).at) : Date.now());
   const item = (n) => room.log[n - 1];
   const root = (e) => e.root || e.n;
@@ -1060,7 +1114,7 @@
     tick(node);
     return node;
   }
-  const actor = () => (demo() ? "You" : who);
+  const actor = () => (demo() ? "You" : room.alias || who);
   // Each row has an immutable address. A room head is both a subscription point
   // and a compare-and-swap boundary; independent rooms never contend.
   const roomKey = (key) => "room/" + key;
@@ -1103,7 +1157,19 @@
     }
     return { id: base.id, log, rev: revision };
   }
+  function checkBriefs() {
+    for (const label of document.querySelectorAll("dialog[open] [data-through]")) {
+      const delta = Math.max(seen, room.log.length) - Number(label.dataset.through);
+      label.className = watchIssue || delta > 0 ? "late" : "meta";
+      label.textContent = watchIssue
+        ? "Room connection lost. This snapshot may be stale."
+        : delta > 0
+          ? `${delta} newer ${delta === 1 ? "entry" : "entries"} not included. Close and refresh for the latest handoff.`
+          : "Each version keeps its edits until closed. Nothing is sent.";
+    }
+  }
   function changed() {
+    checkBriefs();
     const n = seen - room.log.length,
       node = $("changed");
     node.hidden = n <= 0 && !watchIssue;
@@ -1116,7 +1182,7 @@
   function observe() {
     stopWatch?.();
     stopWatch = null;
-    if (demo()) return;
+    if (local()) return;
     stopWatch = applePi.app.state.watch(
       roomKey(room.id),
       (value) => {
@@ -1168,6 +1234,10 @@
     clearTimeout(timer);
     timer = null;
     room = next;
+    if (!demo()) {
+      $("launch").firstElementChild.reset();
+      quickActions();
+    }
     recent = null;
     selected = 0;
     seen = next.log.length;
@@ -1228,7 +1298,7 @@
   }
   async function append(data, strict = false, create = null) {
     const event = stampEntry(data, create);
-    if (!create && demo()) {
+    if (!create && local()) {
       validateWrite(room, event, strict);
       const e = { ...event, n: room.log.length + 1 };
       room.log.push(e);
@@ -1326,7 +1396,7 @@
     const d = el("dialog", "", el("header", "row", heading, close), body, error, footer);
     d.setAttribute("aria-labelledby", heading.id);
     d.oncancel = (e) => {
-      if (d.busy) e.preventDefault();
+      if (close.disabled) e.preventDefault();
     };
     d.onclose = () => d.remove();
     document.body.append(d);
@@ -1336,10 +1406,11 @@
       footer.hidden = false;
     };
     footer.hidden = true;
-    async function run(fn) {
+    async function run(fn, cancellable = false) {
       if (d.busy) return;
       d.busy = true;
-      body.inert = footer.inert = close.disabled = true;
+      body.inert = footer.inert = true;
+      close.disabled = !cancellable;
       error.textContent = "";
       try {
         await fn();
@@ -1400,87 +1471,289 @@
     return meta(
       demo()
         ? "Sample · edits stay in this page. No workspace writes."
-        : `Shared history · recording as ${who} (display name only). Omit secrets.`,
+        : local()
+          ? `Local only · ${actor()}. Lost on reload.`
+          : `Shared history · recording as ${who} (display name only). Omit secrets.`,
     );
   }
+  const severities = ["SEV 1", "SEV 2", "SEV 3", "SEV 4"];
+  const symptoms = ["Elevated errors", "High latency", "Service unavailable"];
+  const unknown = "Customer impact not yet confirmed.";
+  const firstText = (...args) => args.find((s) => typeof s === "string" && s.trim())?.trim() || "";
+  // Import only explicitly mapped fields. In particular never copy a whole JSON
+  // envelope, links, routing keys or arbitrary labels into shared history.
+  function alertFields(row) {
+    if (!row || typeof row !== "object") throw new Error("Expected an alert object.");
+    const record = row.incident ?? row.event?.data ?? row.payload ?? row;
+    const labels = record.labels,
+      annotations = record.annotations;
+    const title = firstText(annotations?.summary, record.title, record.summary, labels?.alertname, record.AlarmName);
+    if (!title) throw new Error("No alert summary found. Paste an individual alert, or type a short title instead.");
+    const detail = firstText(annotations?.description, record.description, record.NewStateReason);
+    const source = [
+      labels?.alertname,
+      labels?.service,
+      labels?.cluster,
+      record.service?.summary,
+      record.source,
+      record.Region,
+      record.status,
+      record.NewStateValue,
+      record.startsAt,
+      record.timestamp,
+      record.created_at,
+      record.StateChangeTime,
+    ]
+      .filter((s) => typeof s === "string" && s.trim() && s !== title)
+      .join(" · ");
+    return {
+      title,
+      detail: detail ? `Reported: ${detail}\n${unknown}` : unknown,
+      source,
+      severity: firstText(labels?.severity, record.severity, record.priority?.summary),
+    };
+  }
+  function extract(text) {
+    if (!text) throw new Error("Paste a redacted alert or choose a symptom.");
+    if (text.length > 120000) throw new Error("Paste a smaller alert (up to 120,000 characters).");
+    // Preserve plain-text headings such as [FIRING:1] and [SEV 2].
+    if (!/^(?:\{|\[\s*(?:\{|\[|"|\]|$))/.test(text)) {
+      const [title, ...rest] = text.split(/\r?\n/);
+      const detail = rest.join("\n").trim();
+      return [{ title, detail: detail || unknown, source: "" }];
+    }
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error("Invalid alert JSON. Paste a complete notification or just its title.");
+    }
+    const rows = Array.isArray(json) ? json : (json.alerts ?? [json]);
+    if (!Array.isArray(rows) || !rows.length || rows.length > 50)
+      throw new Error("Choose a notification with 1–50 alerts.");
+    return rows.map(alertFields);
+  }
+  function incidentSeed({ title, detail, source, severity }) {
+    const sev = /\bsev[\s_-]*([1-4])\b/i.exec(`${severity || ""} ${title}`);
+    const fit = (s, n) => (s.length > n ? s.slice(0, n - 1).toWellFormed() + "…" : s);
+    const clipped = title.length > 140 || detail.length > 1200 || source.length > 480;
+    return {
+      title: fit(title.replace(/[\r\n]+/g, " "), 140),
+      detail: fit(detail, 1200),
+      source: fit(source.replace(/[\r\n]+/g, " "), 480),
+      level: sev ? "SEV " + sev[1] : "SEV 2",
+      hint: `${clipped ? "Long fields shortened. " : ""}${severity ? `Alert severity: ${compact(severity, 40)}. ` : ""}${sev ? "Check the detected severity." : "SEV 2 is a suggestion."} Starts in Investigating.`,
+    };
+  }
+  function intake(name) {
+    const input = field("Alert or incident title", "", {
+      rows: 2,
+      max: 120001,
+      hint: "Paste an alert or type a title…",
+    });
+    input.input.setAttribute("aria-label", "Alert or incident title");
+    input.input.autocomplete = "off";
+    input.input.spellcheck = false;
+    const issue = el("div", "err");
+    issue.setAttribute("role", "alert");
+    function review(text) {
+      issue.textContent = "";
+      try {
+        const alerts = extract(text);
+        const open = (alert) => editRoom(incidentSeed(alert), name || who);
+        if (alerts.length === 1) return open(alerts[0]);
+        const panel = sheet("Which alert?", meta("Only the selected alert will be used for this incident."));
+        for (const a of alerts)
+          panel.body.append(
+            button(stack(span(compact(a.title, 140)), meta(compact(a.source || a.detail, 100))), () => open(a), "pick"),
+          );
+      } catch (error) {
+        issue.textContent = error.message;
+      }
+    }
+    const submit = () => review(input.read());
+    input.input.oninput = (e) => {
+      issue.textContent = "";
+      if (e.inputType === "insertFromPaste") submit();
+    };
+    input.input.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submit();
+      }
+    };
+    const node = el(
+      "div",
+      "intake",
+      group(
+        el("h2", "", "Start triage"),
+        meta("Local preview · redact first. Plain text, Alertmanager, Grafana, PagerDuty or CloudWatch JSON."),
+      ),
+      el("div", "compose", input.input, button("Review", submit, "pi-primary")),
+      issue,
+      group(meta("Or start with"), ...symptoms.map((s) => button(s, () => review(s)))),
+    );
+    node.reset = () => {
+      input.input.value = "";
+      issue.textContent = "";
+    };
+    return node;
+  }
+  function startPanel(name) {
+    const entry = intake(name);
+    const panel = sheet("New incident", entry);
+    if (drafts.length) {
+      panel.body.append(meta("Local rooms · lost on reload"));
+      for (const draft of drafts)
+        panel.body.append(
+          button(
+            draft.log.findLast((x) => x.kind === "Room").title,
+            () => {
+              dismiss();
+              enter(draft);
+            },
+            "pick",
+          ),
+        );
+    }
+    panel.add(
+      button("Practice incident", () => {
+        dismiss();
+        enter(sample);
+      }),
+    );
+    entry.querySelector("textarea").focus();
+  }
+  function personField(label, value, blank = false) {
+    const f = field(label, value, { max: 50 });
+    if (blank) return f;
+    const names = new Set([actor(), head().owner, head().liaison, value]);
+    for (const e of room.log) {
+      names.add(e.owner);
+      names.add(e.by);
+    }
+    // Datalists filter out other people when prefilled with your name. Offer
+    // everyone in this room directly, with manual entry only for a new person.
+    const picker = el("select", "");
+    if (label === "Communications lead") picker.add(new Option("Unassigned", ""));
+    for (const name of names) if (name) picker.add(new Option(name === actor() ? `${name} · you` : name, name));
+    const custom = id();
+    picker.add(new Option("Other name…", custom));
+    picker.value = value || "";
+    const manual = field("Other name", "", { max: 50 });
+    manual.node.hidden = true;
+    picker.onchange = () => {
+      manual.node.hidden = picker.value !== custom;
+      if (!manual.node.hidden) manual.input.focus();
+    };
+    f.input.replaceWith(picker);
+    return {
+      node: el("div", "intake", f.node, manual.node),
+      read(required) {
+        if (picker.value === custom) return manual.read(true);
+        if (!picker.value && required) throw new Error(`Choose ${label.toLowerCase()}.`);
+        return picker.value;
+      },
+    };
+  }
+  function deadlineField(f) {
+    const set = (m) => {
+      f.input.value = m ? date(now() + m * minute).slice(0, 16) : "";
+      f.input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    return el(
+      "div",
+      "intake",
+      f.node,
+      el(
+        "div",
+        "row tight",
+        ...[15, 30, 60].map((m) => button(`+${m}m`, () => set(m), "shortcut")),
+        button("Clear", () => set(0), "link shortcut"),
+      ),
+    );
+  }
+  function metricChoices(f) {
+    const list = el("datalist", "");
+    list.id = "measures" + id();
+    for (const measure of [
+      "Failed requests (%)",
+      "p95 latency (ms)",
+      "Unavailable instances (count)",
+      "Affected users (count)",
+    ])
+      list.append(new Option(measure));
+    f.input.setAttribute("list", list.id);
+    f.node.append(list);
+  }
   function rooms() {
-    const alias = field("Your display name", who, { max: 50, hint: "For shared entries, not a verified identity" });
-    const list = stack(),
-      status = meta("");
+    const alias = field("Display name for new entries", who, { max: 50 });
+    const list = el("div", ""),
+      status = meta("Loading…");
     let before = null;
     const panel = sheet(
       "Shared rooms",
-      el(
-        "p",
-        "notice",
-        "Reading opens workspace data. Creating or editing saves shared history under this app. Everyone with access can see the records. Never include secrets.",
-      ),
+      meta("Workspace history · names are unverified. Opening a room or handoff does not post an entry."),
       alias.node,
-      group(
-        button("Load shared rooms", () =>
-          panel.run(() => {
-            before = null;
-            return load();
-          }),
-        ),
-        button(
-          "New shared room",
-          () =>
-            panel.run(async () => {
-              const name = alias.read(true);
-              await connect();
-              editRoom(true, name);
-            }),
-          "pi-primary",
-        ),
-      ),
       status,
       list,
     );
+    const read = (fn) => panel.run(fn, true);
     panel.add(
-      demo()
-        ? button("Reset local sample", () => {
-            sample = example();
-            dismiss();
-            enter(sample);
-          })
-        : button("Back to local sample", () => {
-            dismiss();
-            enter(sample);
-          }),
+      button("Refresh list", () =>
+        read(() => {
+          before = null;
+          return load();
+        }),
+      ),
+      button("New incident", () => startPanel(alias.read() || who)),
     );
+    read(load);
     async function load() {
-      await connect();
       status.textContent = "Loading…";
       if (!before) list.replaceChildren();
-      const rows = await applePi.sql(
-        `select key,value,created_at,revision from state_current where scope=? and key glob 'room/*' and (? is null or revision<?) order by revision desc limit 51`,
-        [scope, before, before],
-      );
-      status.textContent = !rows.length && !before ? "No rooms yet. Create one above." : "Most recent first";
+      let rows;
+      try {
+        await connect();
+        if (!panel.d.open) return;
+        rows = await applePi.sql(
+          `select key,value,created_at,revision from state_current where scope=? and key glob 'room/*' and (? is null or revision<?) order by revision desc limit 51`,
+          [scope, before, before],
+        );
+      } finally {
+        status.textContent = "";
+      }
+      if (!panel.d.open) return;
+      status.textContent =
+        !rows.length && !before ? "No shared incidents yet. Start a new incident below." : "Most recent first";
       for (const row of rows.slice(0, 50)) {
         const key = row.key.slice(5),
           m = JSON.parse(row.value);
-        const b = button(
-          m.title,
-          () =>
-            panel.run(async () => {
-              const name = alias.read(true);
-              const next = await snapshot({ id: key, log: [] });
-              who = name;
-              dismiss();
-              enter(next);
-            }),
-          "pick",
+        const open = (brief) =>
+          read(async () => {
+            const name = alias.read() || who;
+            const next = await snapshot({ id: key, log: [] });
+            if (!panel.d.open) return;
+            who = name;
+            dismiss();
+            enter(next);
+            if (brief) handoff();
+          });
+        const b = button(m.title, () => open(false), "pick");
+        b.append(
+          meta(
+            `${m.level} · ${m.state} · ${m.count} ${m.count === 1 ? "entry" : "entries"} · ${stamp(row.created_at)}`,
+          ),
         );
-        b.append(meta(`${m.level} · ${m.state} · ${m.count} entries · ${stamp(row.created_at)}`));
         b.setAttribute("aria-current", String(room.id === key));
-        list.append(b);
+        const brief = button("Handoff", () => open(true));
+        brief.setAttribute("aria-label", `Handoff · ${m.title}`);
+        list.append(el("div", "row roomPick", b, brief));
       }
       const more = rows.length > 50;
       if (more) {
         const b = button("Older rooms", () =>
-          panel.run(async () => {
+          read(async () => {
             before = rows[49].revision;
             await load();
             b.remove();
@@ -1490,18 +1763,24 @@
       }
     }
   }
-  function editRoom(create = false, name = who) {
-    const old = create ? { level: "SEV 2", state: "Investigating", owner: name } : head();
+  function editRoom(seed, name = who) {
+    const create = !!seed;
+    const old = create ? { state: "Investigating", ...seed } : head();
     const title = field("Incident title", old.title, { max: 140 }),
       impact = field("Customer impact", old.detail, {
         rows: 3,
         max: 1200,
         hint: "Scope, affected services, known exceptions",
       });
-    const level = field("Severity", old.level, { list: ["SEV 1", "SEV 2", "SEV 3", "SEV 4"] }),
+    const level = field("Severity", old.level, { list: severities }),
       stage = field("Phase", old.state, { list: states.Room });
-    const owner = field("Incident commander", old.owner, { max: 50 }),
-      liaison = field("Communications lead", old.liaison, { max: 50 });
+    const alias = field("Your display name", name, { max: 50 });
+    const owner = personField("Incident commander", old.owner, create),
+      liaison = personField("Communications lead", old.liaison, create);
+    if (create) {
+      owner.input.placeholder = "You · use display name";
+      owner.read = () => owner.input.value.trim() || alias.read(true);
+    }
     const next = when("Next update · UTC", old.due),
       metric = field("Impact measure with unit", old.metric, {
         hint: "e.g. Failed requests (%)",
@@ -1511,49 +1790,119 @@
     const note = field("Reason for change", "", {
       max: 1200,
       rows: 2,
-      hint: "Include the check that justified a recovery or escalation.",
+      hint: "What justified the change? Include the check for recovery or escalation.",
     });
+    const cadence = field("Next update", "In 15 min", {
+      list: ["In 15 min", "In 30 min", "In 60 min", "No deadline", "Custom UTC"],
+    });
+    if (create) {
+      next.node.hidden = true;
+      cadence.input.onchange = () => {
+        next.node.hidden = cadence.read() !== "Custom UTC";
+      };
+    }
+    const source = field("Source / reference", old.source, { max: 480, rows: old.source?.length > 55 ? 2 : 0 });
     const panel = sheet(
-      create ? "New shared room" : "Update room",
-      create ? meta(`Shared history · ${name}. No paging, external posts or agent calls.`) : byline(),
+      create ? "Review incident" : "Update room",
+      create
+        ? stack(
+            el(
+              "p",
+              "notice",
+              "Local rooms last until reload. Shared rooms save these fields in workspace history. Remove secrets. Names are unverified.",
+            ),
+            meta(seed.hint),
+          )
+        : byline(),
       title.node,
       impact.node,
-      pair(level.node, stage.node),
-      pair(owner.node, liaison.node),
-      pair(next.node, metric.node),
-      meta("Use one consistent measure for the room. Its label locks after saving. Times are UTC."),
+      el("div", "pair short", level.node, create ? cadence.node : stage.node),
+      create ? next.node : deadlineField(next),
     );
-    if (!create) panel.body.append(note.node);
-    const key = create ? { key: id(), name } : null,
-      ticket = id();
-    panel.add(
-      button(
-        create ? "Create shared room" : "Record change",
-        () =>
-          panel.run(async () => {
-            await commit(
-              {
-                ticket,
-                kind: "Room",
-                title: title.read(true),
-                state: stage.read(),
-                level: level.read(),
-                detail: impact.read(true),
-                extra: create ? "" : note.read(true),
-                owner: owner.read(true),
-                liaison: liaison.read(),
-                due: next.time(),
-                metric: metric.read(),
-                links: [],
-                ...(!create && { prev: old.n, root: root(old) }),
-              },
-              key,
-            );
-          }),
-        "pi-primary",
-      ),
+    if (create) {
+      if (old.source) panel.body.append(source.node);
+      panel.body.append(pair(alias.node, owner.node));
+    }
+    if (!old.metric) metricChoices(metric);
+    const more = stack(
+      ...(create
+        ? [liaison.node, stage.node, ...(!old.source ? [source.node] : [])]
+        : [pair(owner.node, liaison.node)]),
+      metric.node,
+      meta("The measure and unit lock on save. Times are UTC."),
     );
-    title.input.focus();
+    if (create) panel.body.append(el("details", "", el("summary", "", "Measure, phase & other details"), more));
+    else {
+      panel.body.append(more, note.node);
+      // A bookkeeping-only revision can explain itself. Never supply a reason
+      // for severity, phase, title or impact changes.
+      function suggestReason() {
+        if (note.edited) return;
+        let reason = "";
+        try {
+          if (
+            title.read() === old.title &&
+            level.read() === old.level &&
+            stage.read() === old.state &&
+            impact.read() === old.detail
+          ) {
+            if (owner.read() !== old.owner || liaison.read() !== (old.liaison || "")) reason = "On-call roles updated";
+            else if (metric.read() !== (old.metric || "")) reason = "Set impact measure";
+            else if (next.time() !== (old.due || null)) reason = "Update schedule changed";
+          }
+        } catch {}
+        note.input.value = reason;
+      }
+      note.input.oninput = () => {
+        note.edited = true;
+      };
+      panel.body.addEventListener("input", suggestReason);
+      panel.body.addEventListener("change", suggestReason);
+    }
+    const ticket = id(),
+      key = id();
+    const nextTime = () => {
+      if (!create) return next.time();
+      if (cadence.read() === "Custom UTC") return next.time(true);
+      const minutes = [15, 30, 60][cadence.input.selectedIndex];
+      return minutes ? (Math.floor(Date.now() / minute) + minutes) * minute : null;
+    };
+    const save = (scratch) =>
+      panel.run(async () => {
+        const data = {
+          ticket,
+          kind: "Room",
+          title: title.read(true),
+          state: stage.read(),
+          level: level.read(),
+          detail: impact.read(true),
+          extra: create ? "" : note.read(true),
+          source: source.read(),
+          owner: owner.read(true),
+          liaison: liaison.read(),
+          due: nextTime(),
+          metric: metric.read(),
+          links: [],
+          ...(!create && { prev: old.n, root: root(old) }),
+        };
+        if (!create) return commit(data);
+        const name = alias.read(true);
+        if (!scratch) {
+          await connect();
+          return commit(data, { name, key });
+        }
+        const draft = { id: id(), alias: name, rev: null, log: [{ ...stampEntry(data, { name }), n: 1 }] };
+        drafts.unshift(draft);
+        dismiss();
+        enter(draft);
+      });
+    if (create)
+      panel.add(
+        button("Keep local", () => save(true)),
+        button("Create shared room", () => save(false), "pi-primary"),
+      );
+    else panel.add(button("Record change", () => save(false), "pi-primary"));
+    if (!create) title.input.focus();
   }
   function choices(entries, initial = [], max = 8) {
     const list = el("div", "choices"),
@@ -1626,14 +1975,13 @@
   function assignment(k, prior) {
     if (!states[k]) return { nodes: [], read: () => ({}) };
     const state = field("Status", prior.state || states[k][0], { list: states[k] });
-    const owner = field(
+    const owner = personField(
       k === "Decision" ? "Decision owner" : "Owner",
-      prior.owner || (k === "Comms" ? head().liaison : ""),
-      { max: 50 },
+      prior.owner || (k === "Comms" && head().liaison) || actor(),
     );
     const nodes = [pair(state.node, owner.node)];
     const deadline = tasks.includes(k) ? when("Due · UTC", prior.due) : null;
-    if (deadline) nodes.push(deadline.node);
+    if (deadline) nodes.push(deadlineField(deadline));
     return {
       nodes,
       read: () => ({ owner: owner.read(true), state: state.read(), ...(deadline && { due: deadline.time() }) }),
@@ -1705,7 +2053,34 @@
     }
     return { nodes, read, focus: () => (readings ? readings.node.querySelector("textarea") : title.input).focus() };
   }
+  function quickActions() {
+    const node = $("capture");
+    const checks = [
+      ["Check impact", "Verify customer impact and affected regions"],
+      ["Check changes", "Compare recent changes with the incident onset"],
+      ["Check recovery", "Verify recovery against the pre-incident baseline"],
+    ];
+    node.replaceChildren(
+      button("+ Note", () => editor("Note")),
+      ...checks.map(([label, title]) =>
+        button(label, () => editor("Action", null, [head().n], { title, due: now() + 15 * minute })),
+      ),
+      button("Draft update", () => editor("Comms")),
+    );
+    node.className = "row";
+  }
+  function updateDraft() {
+    const m = head();
+    return {
+      title: "Internal incident update",
+      detail: `${m.level} · ${m.title} — ${m.state}\n${m.detail}${m.due && m.due > now() && m.state !== "Resolved" ? "\nNext update by " + stamp(m.due) + "." : ""}`,
+    };
+  }
   function editor(k, old, initial, seed = {}) {
+    if (k === "Comms" && !old && !seed.detail) {
+      seed = updateDraft();
+      initial ||= [head().n];
+    }
     if (k === "Reading" && !head().metric) {
       const panel = sheet("Set an impact measure", meta("Add a label and unit to the room before plotting readings."));
       panel.add(button("Update room", () => editRoom(), "pi-primary"));
@@ -1714,6 +2089,7 @@
     const form = entryForm(k, old || seed, old ? old.links : initial),
       ticket = id();
     const panel = sheet(old ? `Revise #${old.n} · ${k}` : `Add ${k.toLowerCase()}`, byline());
+    if (k === "Action") panel.body.append(meta("Records an assignment only. Notify the owner separately."));
     if (seed.run)
       panel.body.append(el("p", "notice", `Edited from ${seed.run}. Check the text and citations before saving.`));
     if (["Mitigation", "Comms", "Decision"].includes(k))
@@ -1726,7 +2102,7 @@
         "pi-primary",
       ),
     );
-    form.focus();
+    if (!seed.title && !old) form.focus();
   }
   // Derive the whole desk from the same immutable log prefix as the timeline.
   function elapsed() {
@@ -1736,8 +2112,13 @@
   }
   function summary() {
     const m = head();
-    $("sync").hidden = demo();
-    $("mode").textContent = demo() ? "Sample · local only" : `Shared · ${who} · through #${room.log.length}`;
+    $("sync").hidden = local();
+    $("mode").hidden = $("handoff").hidden = $("capture").hidden = demo();
+    $("launch").hidden = $("sampleBar").hidden = !demo();
+    $("new").hidden = demo() && !drafts.length;
+    $("mode").textContent = local()
+      ? `Local · ${actor()} · lost on reload`
+      : `Shared · ${who} · through #${room.log.length}`;
     $("level").textContent = m.level;
     $("phase").replaceChildren(icon("time"), m.state);
     $("level").style.color =
@@ -2153,7 +2534,7 @@
     for (const b of $("events").children) b.setAttribute("aria-current", String(b.dataset.n === String(selected)));
     const panel = sheet(
       `#${e.n} · ${e.kind}`,
-      meta(`${stamp(e.at)} · ${e.by}${demo() ? " · Sample" : ""}`),
+      meta(`${stamp(e.at)} · ${e.by}${demo() ? " · Sample" : local() ? " · Local only" : " · Shared"}`),
       el("h3", "", e.title),
     );
     const box = panel.body,
@@ -2176,6 +2557,48 @@
     else if (e.kind === "Evidence")
       panel.add(button("Test a theory", () => editor("Hypothesis", null, [e.n]), "pi-primary"));
   }
+  // Shift briefs include current work once, not every revision and attachment.
+  // Select the newest measurement by measurement time, not by entry order.
+  function shiftBrief(log, entries, heading, reading) {
+    const lines = [...heading];
+    const add = (label, rows, show) => {
+      if (rows.length) lines.push("", label, ...rows.map((e) => `#${e.n} ${show(e)}`));
+    };
+    add("Last measurement", reading, (e) => `${headline(e)} · ${stamp(e.end)} · ${e.source}`);
+    const latestFirst = entries.slice().sort((a, b) => b.n - a.n);
+    const work = latestFirst
+      .filter((e) => tasks.includes(e.kind) && active(e))
+      .sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
+    if (!work.length) lines.push("", "No open assignments or mitigations recorded.");
+    const task = (e) => `${e.owner} · ${e.state}${e.due ? " · due " + stamp(e.due) : ""} — ${e.title}`;
+    add(
+      "Open work",
+      work,
+      (e) => task(e) + (e.kind === "Mitigation" ? `\n  Plan: ${e.detail}\n  Rollback: ${e.extra}` : ""),
+    );
+    add(
+      "Under test",
+      latestFirst.filter((e) => e.kind === "Hypothesis" && active(e)),
+      (e) => `${task(e)}\n  Test: ${e.detail}`,
+    );
+    add("Latest decision", latestFirst.filter((e) => e.kind === "Decision").slice(0, 1), task);
+    const comms = latestFirst.filter((e) => e.kind === "Comms");
+    add(
+      "Last reported sent",
+      comms.filter((e) => e.state === "Reported sent").slice(0, 1),
+      (e) => `${task(e)} · ${stamp(e.at)}\n${e.detail}`,
+    );
+    add("Next message · not sent", comms.filter(active).slice(0, 1), (e) => `${task(e)}\n${e.detail}`);
+    add(
+      "Recent observations",
+      log
+        .filter((e) => ["Evidence", "Note"].includes(e.kind))
+        .slice(-3)
+        .reverse(),
+      (e) => `${stamp(e.at)} · ${e.title}${e.source ? " · " + e.source : ""}`,
+    );
+    return lines.join("\n");
+  }
   function handoff(n = room.log.length) {
     const log = room.log.slice(0, n),
       latest = [...project(log).values()],
@@ -2196,18 +2619,20 @@
         .filter(Boolean)
         .join("\n");
     const part = (name, list) => `\n${name}\n${list.map(describe).join("\n\n") || "None recorded"}`;
-    const text = [
-      `${demo() ? "SAMPLE · " : ""}${m.level} · ${m.title} · ${m.state}`,
+    const heading = [
+      `${demo() ? "SAMPLE · " : local() ? "LOCAL · " : ""}${m.level} · ${m.title} · ${m.state}`,
       `Through #${n} · ${stamp(log.at(-1).at)}`,
       `Command: ${m.owner} · Comms: ${m.liaison || "unassigned"} · Next update: ${m.due ? stamp(m.due) : "not scheduled"}`,
       m.detail,
-      part(
-        "Impact reading",
-        latest
-          .filter((e) => e.kind === "Reading")
-          .sort((a, b) => b.end - a.end || b.n - a.n)
-          .slice(0, 1),
-      ),
+      ...(m.source ? ["Signal: " + m.source] : []),
+    ];
+    const reading = latest
+      .filter((e) => e.kind === "Reading")
+      .sort((a, b) => b.end - a.end || b.n - a.n)
+      .slice(0, 1);
+    const full = [
+      ...heading,
+      part("Impact reading", reading),
       part(
         "Open assignments",
         latest.filter((e) => e.kind === "Action" && active(e)),
@@ -2230,29 +2655,63 @@
       ),
       part("Last five entries", log.slice(-5)),
     ].join("\n");
-    const report = field("Review and redact before sharing", text, { rows: 12, max: 200000 });
+    const brief = shiftBrief(log, latest, heading, reading);
+    const report = field("Review and redact before sharing", brief, { rows: 12, max: 200000 });
     report.input.className = "full";
-    const panel = sheet(
-      `Handoff through #${n}`,
-      meta("A snapshot in log order. Edits here don’t change the room. No message is sent."),
-      report.node,
-    );
+    const feedback = meta("");
+    feedback.setAttribute("role", "status");
+    const stale = el("div", "meta");
+    stale.setAttribute("role", "status");
+    const panel = sheet(`Handoff through #${n}`, stale, report.node, feedback);
+    const formats = group();
+    panel.body.insertBefore(formats, report.node);
+    const texts = [brief, full];
+    let activeIndex = 0;
+    function mark() {
+      Array.from(formats.children).forEach((b, i) => b.setAttribute("aria-pressed", String(i === activeIndex)));
+      feedback.textContent = "";
+    }
+    report.input.oninput = () => {
+      feedback.textContent = "";
+    };
+    for (const [i, label] of ["Shift brief", "Detailed log"].entries()) {
+      formats.append(
+        button(label, () => {
+          if (activeIndex === i) return;
+          texts[activeIndex] = report.input.value;
+          activeIndex = i;
+          report.input.value = texts[i];
+          report.input.scrollTop = 0;
+          mark();
+        }),
+      );
+    }
+    mark();
+    stale.dataset.through = n;
+    checkBriefs();
     panel.add(
-      button("Select text", () => {
-        report.input.focus();
-        report.input.select();
-      }),
+      button(
+        "Copy text",
+        () => {
+          report.input.focus();
+          report.input.select();
+          let copied = false;
+          try {
+            copied = document.execCommand("copy");
+          } catch {}
+          feedback.textContent = copied ? "Copied to clipboard." : "Text selected · use Copy, ⌘C or Ctrl+C.";
+          feedback.scrollIntoView({ block: "nearest" });
+        },
+        "pi-primary",
+      ),
     );
-    if (!demo())
+    if (!local())
       panel.add(
-        button(
-          "Preview attachment",
-          () =>
-            panel.run(async () => {
-              const added = await applePi.attach({ name: `handoff-${room.id}-${n}.txt`, text: report.read(true) });
-              if (added) panel.d.close();
-            }),
-          "pi-primary",
+        button("Preview attachment", () =>
+          panel.run(async () => {
+            const added = await applePi.attach({ name: `handoff-${room.id}-${n}.txt`, text: report.read(true) });
+            if (added) panel.d.close();
+          }),
         ),
       );
   }
@@ -2288,8 +2747,8 @@ ${JSON.stringify({ question: e.detail, records: rows }, null, 2)}`;
     const choicesList = choices(room.log.slice().reverse(), initial);
     const panel = sheet(
       "Ask a responder",
-      demo()
-        ? meta("Sample · preview the request locally. No agent will start.")
+      local()
+        ? meta("Local preview only. No agent will start.")
         : meta("Choose exact entries, not the entire room. Next, inspect the complete request."),
       role.node,
       description,
@@ -2326,7 +2785,8 @@ ${JSON.stringify({ question: e.detail, records: rows }, null, 2)}`;
     const repeated = room.log.findLast(
       (r) => r.kind === "Responder" && r.role === e.role && String(r.links) === String(e.links),
     );
-    const panel = sheet(demo() ? "Sample request" : "Start one workspace agent?", prompt.node);
+    const panel = sheet(local() ? "Local request preview" : "Start one workspace agent?", prompt.node);
+    if (local() && !demo()) return;
     if (demo()) {
       panel.body.append(
         meta("This sample is local. Inspect the existing illustrative Safety response to try the review workflow."),
@@ -2436,7 +2896,7 @@ ${JSON.stringify({ question: e.detail, records: rows }, null, 2)}`;
   const watchers = new Set();
   let timer;
   async function response(e) {
-    if (demo()) return;
+    if (local()) return;
     let result;
     try {
       const rows = await applePi.sql(
@@ -2458,7 +2918,7 @@ ${JSON.stringify({ question: e.detail, records: rows }, null, 2)}`;
     for (const render of watchers) render(e);
   }
   function scheduleChecks() {
-    if (demo() || timer || document.hidden) return;
+    if (local() || timer || document.hidden) return;
     const pending = room.log.filter((e) => e.kind === "Responder" && !responses.get(e.ticket)?.done);
     if (!pending.length) return;
     timer = setTimeout(async () => {
@@ -2497,11 +2957,17 @@ ${JSON.stringify({ question: e.detail, records: rows }, null, 2)}`;
     show(e);
     watchers.add(show);
     panel.d.addEventListener("close", () => watchers.delete(show));
-    if (!demo()) panel.body.append(button("Check response", () => panel.run(() => response(e)), "link"));
+    if (!local()) panel.body.append(button("Check response", () => panel.run(() => response(e)), "link"));
   }
   $("sync").onclick = $("changed").lastElementChild.onclick = refresh;
   $("rooms").onclick = rooms;
-  $("handoff").onclick = () => handoff();
+  $("new").onclick = () => startPanel(who);
+  $("launch").append(intake());
+  $("reset").onclick = () => {
+    sample = example();
+    enter(sample);
+  };
+  $("practice").onclick = $("handoff").onclick = () => handoff();
   $("edit").onclick = () => editRoom();
   $("add").onclick = () => addEntry();
   $("reading").onclick = () => editor("Reading");

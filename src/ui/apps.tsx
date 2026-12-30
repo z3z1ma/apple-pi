@@ -914,6 +914,7 @@ function ViewInfo({
       {!home.task && revision && (
         <button
           className="btn small view-attach"
+          aria-label="Attach"
           title={`Attach ${viewTitle(path)} · ${short(revision)}`}
           onClick={attach}
         >
@@ -929,7 +930,7 @@ function ViewInfo({
           >
             <path d="m6 9 5-5a1.4 1.4 0 1 1 2 2l-6 6a3 3 0 1 1-4.2-4.2L9 1.6M5 6l-1 1a4.5 4.5 0 0 0 6.4 6.4l4-4" />
           </svg>
-          Attach
+          <span>Attach</span>
         </button>
       )}
       <button

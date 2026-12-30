@@ -241,6 +241,7 @@
     grid-template-rows: auto 1fr;
   }
   #chart {
+    container-type: inline-size;
     grid-area: chart;
   }
   #rank {
@@ -725,20 +726,163 @@
     font: 12px/1.55 var(--code);
   }
   #drop {
-    padding: 32px 16px;
-    text-align: center;
-    border-radius: 8px;
-    border: 1px dashed var(--line2);
-    background: var(--wash);
+    position: fixed;
+    inset: 8px;
+    pointer-events: none;
+    z-index: 10;
     display: grid;
-    justify-items: center;
-    gap: 10px;
+    place-items: center;
+    background: color-mix(in srgb, var(--paper) 94%, transparent);
+    border: 2px dashed var(--action);
+    padding: 16px;
+    text-align: center;
+    font-size: 18px;
   }
-  #drop.over {
-    border-color: var(--action);
-    background: var(--chosen-bg);
+  #unmatched {
+    margin: 6px var(--pad) 0;
   }
-  #problem,
+  #leaders {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 12px var(--pad) 0;
+  }
+  #scope {
+    max-width: min(36%, 17em);
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+  #top {
+    flex: 1;
+    display: flex;
+    gap: 4px;
+  }
+  #top button {
+    flex: 1;
+    justify-content: flex-start;
+    padding: 4px 7px;
+    gap: 6px;
+    border-color: var(--line1);
+    font: 12px var(--code);
+  }
+  #top button[aria-current="true"] {
+    border-color: var(--text);
+    background: var(--wash);
+  }
+  #top .cost {
+    margin-left: auto;
+    flex: none;
+  }
+  #by,
+  #swap,
+  #addAfter,
+  #demo {
+    font-size: 12px;
+  }
+  #by {
+    padding-inline: 6px;
+    width: 106px;
+  }
+  #fullRank {
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  #suggest {
+    font-size: 12px;
+    min-height: 24px;
+    padding-block: 0;
+    text-decoration: underline;
+  }
+  #via {
+    width: 100%;
+    text-overflow: ellipsis;
+    font: 12px var(--code);
+    padding: 4px;
+  }
+  #routes {
+    white-space: nowrap;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 8px;
+  }
+  #transfer,
+  #dismiss {
+    font-size: 12px;
+  }
+  #message.error #notice {
+    color: var(--up);
+  }
+  #runs:has(+ #swap:not([hidden])) .run {
+    max-width: min(22vw, 360px);
+  }
+  @container (min-width: 651px) and (max-width: 1100px) {
+    #runs:has(+ #swap:not([hidden])) {
+      flex: 1;
+      flex-wrap: nowrap;
+    }
+    #runs:has(+ #swap:not([hidden])) .run {
+      flex: 1;
+      max-width: 100%;
+    }
+    #captures:has(#swap:not([hidden])) .find {
+      width: 155px;
+    }
+  }
+  @container (max-width: 845px) {
+    #top button:nth-child(n + 3) {
+      display: none;
+    }
+    #transfer {
+      display: none;
+    }
+    #how {
+      margin-left: auto;
+    }
+  }
+  @container (max-width: 650px) {
+    #leaders {
+      flex-wrap: wrap;
+      padding-block: 8px 3px;
+      gap: 4px;
+    }
+    #scope {
+      flex: 1;
+      max-width: none;
+    }
+    #top {
+      flex-basis: 100%;
+      order: 3;
+    }
+    #runs:has(+ #swap:not([hidden])) .run {
+      max-width: 100%;
+    }
+    #captures {
+      gap: 5px;
+    }
+    #addAfter,
+    #swap {
+      padding-inline: 6px;
+    }
+  }
+  @container (min-width: 651px) and (max-width: 718px) {
+    #top button:nth-child(n + 2) {
+      display: none;
+    }
+  }
+  @container (max-width:315px) {
+    #scope {
+      flex-basis: 100%;
+    }
+    #fullRank {
+      margin-left: auto;
+    }
+  }
+  @container (max-width: 410px) {
+    #top button:nth-child(n + 2) {
+      display: none;
+    }
+  }
   #agentError {
     color: var(--up);
   }
@@ -782,7 +926,10 @@
     .find {
       width: 178px;
     }
-    #change {
+    #runs:has(+ #swap:not([hidden])) {
+      flex-basis: 100%;
+    }
+    #change:disabled {
       display: none;
     }
   }
@@ -814,7 +961,10 @@
       width: auto;
       min-width: 144px;
     }
-    #change {
+    #captures:has(#swap:not([hidden])) #change {
+      margin-right: auto;
+    }
+    #change:disabled {
       display: flex;
     }
     #tools {
@@ -887,7 +1037,7 @@
       font-size: 17px;
     }
     #how {
-      order: 3;
+      order: 1;
     }
     #import {
       order: 2;
@@ -974,9 +1124,6 @@
     color: var(--dim);
     cursor: default;
   }
-  #jump {
-    display: none;
-  }
   #inspector .section details {
     margin-top: 8px;
   }
@@ -1043,12 +1190,6 @@
     font-size: 12px;
   }
   @container (max-width:890px) {
-    #jump {
-      display: inline-flex;
-      font-size: 12px;
-      padding: 0;
-      min-height: 21px;
-    }
     #inspector .section details {
       margin-top: 6px;
     }
@@ -1186,21 +1327,34 @@
   </svg>
   <h1>JS Profiler</h1>
   <span id="origin"></span>
-  <button id="how" class="plain spacer" aria-label="Capture guide" title="Capture guide" data-icon="help">
+  <span class="spacer meta" id="transfer">Drop 1–2 .cpuprofile files anywhere</span>
+  <button id="how" class="plain" aria-label="Capture guide" title="Capture guide" data-icon="help">
     <span>Capture guide</span></button
-  ><button id="import" class="primary" data-icon="upload">Import profile</button>
+  ><button
+    id="import"
+    class="primary"
+    data-icon="upload"
+    title="Choose one CPU profile or a Before / After pair. Files stay in this page."
+  >
+    Open profiles
+  </button>
+  <input type="file" id="file" accept=".cpuprofile,.json,application/json" hidden multiple />
+  <input type="file" id="afterFile" accept=".cpuprofile,.json,application/json" hidden />
 </header>
+<div id="drop" hidden></div>
 <div id="message" hidden class="row">
   <span id="notice" role="status"></span><button class="plain" id="dismiss">Dismiss</button>
 </div>
 <div id="captures" class="row">
   <div class="row" id="runs" role="group" aria-label="Active recording"></div>
+  <button id="swap" aria-label="Swap Before and After" title="Swap Before and After">⇄ Swap</button>
+  <button id="addAfter"></button>
   <button id="change" title="Compare recordings"></button>
   <label class="find" data-icon="search"
     ><input
       id="filter"
       type="search"
-      placeholder="Find a function or file"
+      placeholder="Find function or file"
       aria-label="Find a function or file"
       maxlength="160"
       autocomplete="off"
@@ -1208,6 +1362,36 @@
 </div>
 <div id="workspace">
   <main id="chart" aria-label="Profile visualization">
+    <div id="leaders">
+      <select
+        id="scope"
+        aria-label="Rank by source group or file"
+        title="Filter rankings, not the chart. Percentages show self cost out of the entire active run."
+      ></select>
+      <select id="by" aria-label="Rank functions, paths or changes" title="Choose which results to inspect">
+        <optgroup label="Functions">
+          <option value="bottom-self">Self cost</option>
+          <option value="bottom-total">Total cost</option>
+        </optgroup>
+        <optgroup label="Hot paths">
+          <option value="paths-self">Path self</option>
+          <option value="paths-total">Path total</option>
+        </optgroup>
+        <optgroup label="Largest changes" id="changes">
+          <option value="compare-self">Δ Self</option>
+          <option value="compare-total">Δ Total</option>
+        </optgroup>
+        <option hidden disabled value="custom">Table sort</option>
+      </select>
+      <div id="top" role="group" aria-label="Leading results"></div>
+      <button class="plain" id="fullRank">Table ↓</button>
+    </div>
+    <div class="row meta" id="unmatched" hidden>
+      No matching functions in this ranking. Check source locations.
+      <button class="plain" id="allowMoves" title="Match unique function names in the same URL">
+        Include moved lines
+      </button>
+    </div>
     <div class="row" id="tools">
       <nav id="views" aria-label="Visualization">
         <button data-mode="icicle" data-icon="icicle">Icicle</button
@@ -1275,41 +1459,21 @@
     <div id="pager" class="row"></div>
   </section>
 </div>
-<dialog id="load" aria-labelledby="loadTitle">
-  <div class="row head">
-    <h2 id="loadTitle">Import a CPU profile</h2>
-    <button class="plain spacer" data-close>Close</button>
-  </div>
-  <div class="content">
-    <p>
-      Open a V8 <code>.cpuprofile</code> or CPU profile JSON. Processing stays in this page. Check filenames and frame
-      names for sensitive information before sharing any results.
-    </p>
-    <div class="row">
-      <label for="slot">Use as</label
-      ><select id="slot">
-        <option value="new">Before · start a new comparison</option>
-        <option value="after">After · compare with Before</option>
-      </select>
-    </div>
-    <div id="drop">
-      <button class="primary" id="browse" data-icon="upload">Choose file</button
-      ><input type="file" id="file" accept=".cpuprofile,.json,application/json" hidden /><span class="meta"
-        >or drop one profile here · up to 32 MiB</span
-      >
-    </div>
-    <p id="problem" role="alert"></p>
-    <div class="row">
-      <button id="demo">Restore sample pair</button><button class="plain spacer" id="helpLoad">How to capture</button>
-    </div>
-  </div>
-</dialog>
 <dialog id="help" aria-labelledby="helpTitle">
   <div class="row head">
     <h2 id="helpTitle">Capture and verify</h2>
     <button class="plain spacer" data-close>Close</button>
   </div>
   <div class="content">
+    <h3>Open a recording</h3>
+    <p>
+      Choose or drop a V8 <code>.cpuprofile</code> or CPU profile JSON, up to 32 MiB each. Two files open as Before /
+      After. Check the order and use Swap if needed. With local data open, dropping one file replaces After; Open
+      profiles starts fresh. Processing stays in this page.
+    </p>
+    <div class="row">
+      <button id="demo">Restore sample pair</button><button id="capture">Draft a capture request</button>
+    </div>
     <h3>Node.js · use a disposable directory</h3>
     <p>Run a trusted script with representative input. Replace the script path below. These examples don’t run here.</p>
     <pre>
@@ -1333,13 +1497,22 @@ node --cpu-prof --cpu-prof-dir="$out" \
     </details>
     <h3>Find the work, then check the change</h3>
     <p>
-      Import Before. Start with <b>Bottom-up</b> for functions with high self cost, expand their callers, or follow
-      <b>Hot paths</b>. Select a frame and choose <b>Zoom</b>. Width includes descendants; gaps below a frame are its
-      own work. Colors identify functions, not severity. Stacks are grouped by weight, not time order.
+      The picker starts with <b>Scripts</b> when they account for at least half the self cost; otherwise it ranks
+      <b>All frames</b>. It separates node_modules (<b>Dependencies</b>) and Node, Wasm and unsourced frames (<b
+        >Runtime / other</b
+      >) by URL, not ownership. Switch to <b>All frames</b> or choose a file. The chart and shares still use the full
+      profile. Search spans all sources.
     </p>
     <p>
-      Import After and open <b>Compare</b>. A negative delta means less sampled cost, not necessarily a faster program.
-      Time estimates use V8 sample intervals; share is a percentage of each whole recording. Repeat both runs and check
+      Pick <b>Self cost</b> for direct work, <b>Total cost</b> to include callees, or <b>Path self</b> for individual
+      stacks. The first results above the chart come from the table. Change the selected call path with <b>Via</b>.
+      Expand callers in <b>Bottom-up</b>, or follow <b>Hot paths</b>. Select a frame and choose <b>Zoom</b>. Width
+      includes descendants; gaps below a frame are its own work. Colors identify functions, not severity. Stacks are
+      grouped by weight, not time order.
+    </p>
+    <p>
+      Add After to open <b>Compare</b>. A negative delta means less sampled cost, not necessarily a faster program. Time
+      estimates use V8 sample intervals; share is a percentage of each whole recording. Repeat both runs and check
       outputs and unprofiled timing.
     </p>
     <p>
@@ -1369,6 +1542,7 @@ node --cpu-prof --cpu-prof-dir="$out" \
     <div class="row">
       <label for="goal">Goal</label
       ><select id="goal">
+        <option value="capture">Record a workload</option>
         <option value="optimize">Plan an optimization</option>
         <option value="implement">Implement in isolation</option>
         <option value="verify">Verify a change</option></select
@@ -1484,6 +1658,13 @@ node --cpu-prof --cpu-prof-dir="$out" \
           key,
           loose: !functionName || functionName.startsWith("(") ? key : loose,
           source,
+          group:
+            !url || /^(node|wasm|v8):/i.test(url)
+              ? "runtime"
+              : /(?:^|[\\/])node_modules[\\/]/i.test(url)
+                ? "deps"
+                : "scripts",
+          url,
           file: base,
           location: clean(url || "V8") + coords,
           search: (name + " " + url + coords).toLowerCase(),
@@ -1611,6 +1792,15 @@ node --cpu-prof --cpu-prof-dir="$out" \
       )
         p.duration = raw.endTime - raw.startTime;
       p.functions = Array.from(p.frames.values()).sort(own);
+      p.groups = new Map();
+      p.sources = new Map();
+      for (const f of p.functions) {
+        f.direct = f.nodes.reduce((best, n) => (own(best, n) > 0 ? n : best));
+        p.groups.set(f.group, (p.groups.get(f.group) || 0) + f.self);
+        if (!f.url || f.group === "runtime") continue;
+        if (!p.sources.has(f.url)) p.sources.set(f.url, { url: f.url, name: f.file, self: 0 });
+        p.sources.get(f.url).self += f.self;
+      }
       return p;
     }
     function examples() {
@@ -1684,7 +1874,44 @@ node --cpu-prof --cpu-prof-dir="$out" \
       }
       return (n ? "… → " : "") + names.reverse().join(" → ");
     }
+    // Scope affects only ranking. Never remove callers or renormalize the chart.
+    const groups = { scripts: "Scripts", deps: "Dependencies", runtime: "Runtime / other", all: "All frames" };
+    let scope = "all";
+    const includes = (f) => scope === "all" || scope === f.group || scope === "file:" + f.url;
     const matchesQuery = (f) => !query || f.search.includes(query);
+    const ranked = (f) => (query ? matchesQuery(f) : includes(f));
+    const hottest = (p) => (p.functions.find(ranked) || p.functions[0]).direct;
+    function paintScope() {
+      const picker = $("scope");
+      picker.replaceChildren();
+      const add = (parent, label, value, weight) => {
+        const suffix = weight === undefined ? "" : " · " + pct(weight, profile.root.total) + " self";
+        parent.append(new Option(label + suffix, value));
+      };
+      for (const [key, name] of Object.entries(groups)) {
+        if (key === "all") add(picker, name, key);
+        else if (runs.some((p) => p.groups.has(key))) add(picker, name, key, profile.groups.get(key) || 0);
+      }
+      const files = [...profile.sources.values()].sort((a, b) => b.self - a.self).slice(0, 60);
+      if (files.length || scope.startsWith("file:")) {
+        const list = document.createElement("optgroup");
+        list.label = profile.sources.size > 60 ? "Top 60 files by self cost" : "Files by self cost";
+        if (scope.startsWith("file:") && !files.some((f) => scope === "file:" + f.url)) {
+          const url = scope.slice(5);
+          files.push(profile.sources.get(url) || { url, name: "Not in this run", self: 0 });
+        }
+        for (const file of files) {
+          const duplicate = files.some((other) => other !== file && other.name === file.name);
+          const label =
+            duplicate && file.name !== "(inline)"
+              ? clean(file.url.split(/[?#]/, 1)[0].split(/[\\/]/).slice(-3).join("/").slice(-80))
+              : file.name;
+          add(list, label, "file:" + file.url, file.self);
+        }
+        picker.append(list);
+      }
+      picker.value = query ? "all" : scope;
+    }
     const active = () => (profile === runs[0] ? 0 : 1);
     let twins,
       diffMode = false;
@@ -1715,7 +1942,8 @@ node --cpu-prof --cpu-prof-dir="$out" \
       matches,
       comparisons,
       expanded;
-    function status(msg) {
+    function status(msg, error = false) {
+      $("message").classList.toggle("error", error);
       $("notice").textContent = msg;
       $("message").hidden = !msg;
     }
@@ -1723,31 +1951,67 @@ node --cpu-prof --cpu-prof-dir="$out" \
       profile = p;
       history = [];
       zoom = p.root;
-      selected = focus || p.functions[0].nodes[0];
+      selected = focus || hottest(p);
       expanded = null;
     }
-    function setup(pair, sample) {
+    function setup(pair, action = "new") {
+      const swapped = action === "swap",
+        sample = action === "sample",
+        continuing = swapped || action === "after";
+      ++loadSerial;
+      reading(false);
+      const previous =
+        continuing && (swapped || !active() ? selected : twins.get(selected) || matches.get(selected.f)?.nodes[0]);
+      const branch = continuing && (swapped || !active() ? zoom : twins.get(zoom));
       runs = pair;
       graphFocus = null;
-      recipient = null;
+      briefFor = null;
       generated = "";
       $("brief").value = "";
-      diffMode = false;
       demo = sample;
-      query = "";
-      $("filter").value = "";
-      $("match").value = "exact";
-      $("metric").value = "self";
-      $("unit").value = pair.every((p) => p.timed) ? "time" : "share";
-      $("unit").options[0].disabled = !pair.every((p) => p.timed);
+      if (!continuing) {
+        recipient = null;
+        mode = "icicle";
+        diffMode = false;
+        query = $("filter").value = "";
+        const initial = sample ? pair[0] : pair.at(-1);
+        scope = initial.groups.get("scripts") >= initial.root.total / 2 ? "scripts" : "all";
+        $("match").value = "exact";
+        $("metric").value = "self";
+      } else if (scope !== "all" && !pair.some((p) => p.functions.some(includes))) scope = "all";
+      const timed = pair.every((p) => p.timed);
+      if (!continuing || !timed || $("unit").options[0].disabled) $("unit").value = timed ? "time" : "share";
+      $("unit").options[0].disabled = !timed;
       pairRuns();
-      choose(runs[0]);
-      mode = "icicle";
-      setTab("bottom");
+      setTab(pair[1] && !sample ? "compare" : "bottom");
       status("");
+      if (previous) {
+        const target = swapped ? previous : twins.get(previous);
+        choose(swapped ? profile : pair[1], target || matches.get(previous.f)?.nodes[0]);
+        const nextZoom = swapped ? branch : twins.get(branch);
+        if (nextZoom && inside(nextZoom, selected)) zoom = nextZoom;
+        if (!target)
+          status(
+            matches.has(previous.f)
+              ? "Path changed. Showing this function’s heaviest path."
+              : "No match in After. Showing the hottest ranked function.",
+          );
+      } else {
+        choose(pair[tab === "compare" ? 1 : 0]);
+        if (tab === "compare") {
+          let first;
+          for (const d of compareData())
+            if (ranked(d.f) && d.delta !== null && (!first || d.magnitude > first.magnitude)) first = d;
+          if (first?.magnitude) selected = first.n;
+          if (first && continuing) status("Previous selection unavailable. Showing a ranked function in After.");
+        }
+      }
+      if (pair[1]?.signature && pair[1].signature === pair[0].signature)
+        status("Identical files. Choose a different After recording to measure a change.");
       paintAll();
     }
     function switchRun(i, node) {
+      cancelRead();
       if (runs[i] === profile) {
         if (node) select(node);
         return;
@@ -1767,16 +2031,23 @@ node --cpu-prof --cpu-prof-dir="$out" \
       paintAll();
     }
     function paintHeader() {
+      paintScope();
+      $("demo").hidden = demo;
+      $("swap").hidden = demo || !runs[1];
+      $("addAfter").hidden = demo;
+      $("addAfter").textContent = runs[1] ? "Replace After" : "+ Add After";
+      $("transfer").textContent = demo
+        ? "Drop 1–2 .cpuprofile files anywhere"
+        : "Drop one file for After or two for a new pair";
       $("origin").innerHTML = demo
         ? 'Sample<span class="extra"> · Apple Pi</span>'
         : 'Local<span class="extra"> · V8</span>';
-      $("runs").innerHTML =
-        runs
-          .map(
-            (p, i) =>
-              `<button data-run="${i}" class="run" aria-pressed="${profile === p}" title="${esc(p.label)} · ${quantity(p.count, "sample")}${p.duration ? " · " + time(p.duration) + " elapsed" : ""}"><em>${i ? "After" : "Before"}</em><span class="cut">${esc(p.label)}</span><span class="mono">${val(p.root.total, p)}${p.timed ? "" : " hits"}</span></button>`,
-          )
-          .join("") + (runs.length === 1 ? '<button id="addAfter">+ Add After</button>' : "");
+      $("runs").innerHTML = runs
+        .map(
+          (p, i) =>
+            `<button data-run="${i}" class="run" aria-pressed="${profile === p}" title="${esc(p.label)} · ${quantity(p.count, "sample")}${p.duration ? " · " + time(p.duration) + " elapsed" : ""}"><em>${i ? "After" : "Before"}</em><span class="cut">${esc(p.label)}</span><span class="mono">${val(p.root.total, p)}${p.timed ? "" : " hits"}</span></button>`,
+        )
+        .join("");
       const change = $("change");
       change.disabled = !runs[1];
       if (runs.length === 2 && runs.every((p) => p.timed)) {
@@ -1818,11 +2089,11 @@ node --cpu-prof --cpu-prof-dir="$out" \
       }
     }
     function highlight() {
-      for (const row of $("table").querySelectorAll("[data-row]")) {
+      for (const row of document.querySelectorAll("[data-row]")) {
         const n = runs[Number(row.dataset.p)].nodes.get(Number(row.dataset.row));
         const chosen = tab === "paths" ? selected === n : selected.f === n.f || matches.get(selected.f) === n.f;
         row.classList.toggle("selected", chosen);
-        row.querySelector("button.entry").setAttribute("aria-current", chosen);
+        (row.querySelector("button.entry") || row).setAttribute("aria-current", chosen);
       }
     }
     function activateMode(next) {
@@ -1961,6 +2232,10 @@ node --cpu-prof --cpu-prof-dir="$out" \
             : "Select a frame · double-click to zoom"
           : `Zoomed · ${esc(shorten(zoom.f.name, 36))} · ${pct(zoom.total, profile.root.total)}`;
       hint.innerHTML = `<span>${box ? msg : "Subpixel frame · use Zoom for detail"}</span><span class="spacer">${quantity(profile.count, "sample")} · ${quantity(profile.frames.size, "function")}</span>`;
+      if (zoom === profile.root && !query && scope === "all" && profile.groups.has("scripts")) {
+        const part = (key) => pct(profile.groups.get(key) || 0, profile.root.total);
+        hint.firstElementChild.innerHTML = `${part("runtime")} runtime / other · ${part("deps")} dependencies · <button class="plain" id="suggest">Rank scripts (${part("scripts")})</button>`;
+      }
     }
     function links(f, callers) {
       const grouped = new Map();
@@ -2089,6 +2364,11 @@ node --cpu-prof --cpu-prof-dir="$out" \
       if (layout) fillBlocks();
     };
     hint.onclick = (e) => {
+      if (e.target.closest("#suggest")) {
+        $("scope").value = "scripts";
+        $("scope").onchange();
+        return;
+      }
       const b = e.target.closest("[data-more]");
       if (!b) return;
       const i = +b.dataset.more;
@@ -2131,10 +2411,11 @@ node --cpu-prof --cpu-prof-dir="$out" \
         `<div><span class="meta">${name}</span><b>${val(x)}</b><span class="meta">${pct(x, root.total)} of profile</span></div>`;
       inspector.innerHTML = `
  <div><div class="row meta">${dot(f)}<span>Selected frame · #${n.id}</span><span class="spacer">${active() ? "After" : "Before"}</span></div>
- <h2 class="fn">${esc(shorten(f.name, 200))}</h2><p class="path" dir="ltr">${esc(f.location)}</p></div>
- <div><div class="measure">${metric("Self", n.self)}${metric("Total", n.total)}</div>
+ <h2 class="fn">${esc(shorten(f.name, 200))}</h2><p class="path" dir="ltr">${esc(f.location)}</p>
+ ${n.parent ? `<div id="routes" class="meta"><label for="via">Via</label>${f.nodes.length === 1 ? `<button id="caller" class="plain mono cut" title="Inspect caller">${icon("up", 12)}<span class="cut">${esc(shorten(n.parent.f.name))}</span></button>` : `<select id="via" aria-label="Select caller path by self cost" title="${esc(trail(n))}"></select>`}</div>` : ""}</div>
+ <div><div class="measure">${metric("Path self", n.self)}${metric("Path total", n.total)}</div>
  <div class="strip" style="${f.paint}" title="Self and descendants as a fraction of the full profile"><i style="width:${(100 * n.self) / root.total}%"></i><i class="kids" style="width:${(100 * (n.total - n.self)) / root.total}%"></i></div><span class="meta">${quantity(n.hits, "direct sample")} · ${quantity(n.children.length, "callee")}</span></div>
- <div class="row actions"><button id="zoom" ${mode !== "graph" && zoom === selected ? "disabled" : ""}>${icon("zoom")}Zoom</button><button class="primary" id="ask">${icon("agent")}Agent brief</button><button class="plain" id="jump">Table ↓</button></div>
+ <div class="row actions"><button id="zoom" ${mode !== "graph" && zoom === selected ? "disabled" : ""}>${icon("zoom")}Zoom</button><button class="primary" id="ask">${icon("agent")}Agent brief</button></div>
  <div class="section"><h3>Function · ${num(f.nodes.length)} ${f.nodes.length === 1 ? "path" : "paths"}</h3>
  ${!runs[1] || !matches.has(f) ? `<p class="small">${val(f.self)} self · ${val(f.total)} total</p>` : ""}${pairSummary(f)}
  ${
@@ -2149,13 +2430,28 @@ node --cpu-prof --cpu-prof-dir="$out" \
  <div id="stack">${show.map((c) => `<button class="stack-row" title="${esc(shorten(c.f.name))} · ${esc(c.f.source)}" data-stack="${c.id}" aria-current="${c === n}">${dot(c.f)}<span class="cut">${esc(shorten(c.f.name))}</span><span class="meta spacer">${pct(c.total, root.total)}</span></button>`).join("")}</div></div>
  <details class="section"><summary>Recording details</summary><p>${quantity(profile.count, "sample")} · ${quantity(profile.nodes.size, "node")}${profile.duration ? " · " + time(profile.duration) + " elapsed" : ""}. ${profile.timed ? "Weights use time deltas including startup, GC and idle." : "Sample counts only: no reliable nonnegative intervals."} Percentages use the whole recording, even when zoomed. Function totals count recursive paths once.</p>${profile.signature ? `<p class="mono">SHA-256 ${profile.signature}</p>` : ""}</details>`;
       $("stack").scrollTop = $("stack").scrollHeight;
+      if ($("caller")) $("caller").onclick = () => select(n.parent);
+      if ($("via")) {
+        const paths = [...f.nodes].sort(own).slice(0, 40);
+        if (!paths.includes(n)) paths.push(n);
+        for (const path of paths) {
+          const caller = path.parent;
+          const label = [caller, caller?.parent, caller?.parent?.parent]
+            .filter(Boolean)
+            .map((p) => shorten(p.f.name, 40))
+            .join(" ← ");
+          $("via").append(
+            new Option(`${label || "Root"} · ${val(path.self)} self · #${path.id}`, path.id, false, path === n),
+          );
+        }
+        $("via").onchange = (e) => {
+          select(profile.nodes.get(+e.target.value));
+          $("via")?.focus({ preventScroll: true });
+        };
+      }
       $("zoom").onclick = zoomHere;
       if ($("twin")) $("twin").onclick = () => switchRun(1 - active());
-      $("jump").onclick = () => {
-        $("rank").scrollIntoView({ block: "start" });
-        $("tabs").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
-      };
-      $("ask").onclick = review;
+      $("ask").onclick = () => review();
       $("stack").onclick = (e) => {
         const b = e.target.closest("[data-stack]");
         if (b) {
@@ -2180,7 +2476,7 @@ node --cpu-prof --cpu-prof-dir="$out" \
           delta = before !== null && after !== null ? after - before : null;
         const f = active() ? b || a : a || b;
         return {
-          n: f.nodes[0],
+          n: key === "self" ? f.direct : f.nodes[0],
           f,
           index: f === a ? 0 : 1,
           before,
@@ -2198,7 +2494,13 @@ node --cpu-prof --cpu-prof-dir="$out" \
         return profile.order
           .filter((n) => n.total && n !== profile.root)
           .map((n) => ({ n, f: n.f, index, self: n.self, total: n.total }));
-      return profile.functions.map((f) => ({ n: f.nodes[0], f, index, self: f.self, total: f.total }));
+      return profile.functions.map((f) => ({
+        n: sorting.key === "total" ? f.nodes[0] : f.direct,
+        f,
+        index,
+        self: f.self,
+        total: f.total,
+      }));
     }
     function sortRows(a, b) {
       const { key, sign } = sorting;
@@ -2211,10 +2513,12 @@ node --cpu-prof --cpu-prof-dir="$out" \
       const marker = sorting.key === "magnitude" ? "|Δ|" : sorting.sign === 1 ? "↑" : "↓";
       return `<button class="${mid ? "mid" : ""}" data-sort="${key}" title="Sort by ${label}">${esc(label)}${chosen ? " " + marker : ""}</button>`;
     }
+    const deltaCell = (d) =>
+      d.delta === null ? "Unmatched" : signed(d.delta) + ($("unit").value === "time" ? " ms" : " pp");
     function showComparison(d) {
       const timed = $("unit").value === "time";
       const cell = (x) => (x === null ? "—" : fmt(x) + (timed ? "" : "%"));
-      return `<span class="mid num">${cell(d.before)}</span><span class="mid num">${cell(d.after)}</span><span class="num ${tone(d.delta)}">${d.delta === null ? "Unmatched" : signed(d.delta) + (timed ? " ms" : " pp")}</span>`;
+      return `<span class="mid num">${cell(d.before)}</span><span class="mid num">${cell(d.after)}</span><span class="num ${tone(d.delta)}">${deltaCell(d)}</span>`;
     }
     function showMetrics(d, max) {
       const weight = sorting.key === "total" ? "total" : "self";
@@ -2252,25 +2556,52 @@ node --cpu-prof --cpu-prof-dir="$out" \
       });
       return `<div class="nested"><span class="meta">${num(list.length)} ${list.length === 1 ? "path" : "paths"} · ${esc(f.source)}</span>${rows.join("")}${list.length > 12 ? `<button id="nextGroup">Next paths · ${expanded.start + 1}–${expanded.start + rows.length} of ${num(list.length)}</button>` : ""}</div>`;
     }
+    function leaders(list) {
+      const compare = tab === "compare";
+      const key = sorting.key;
+      const preset = compare ? key === "magnitude" : sorting.sign < 0 && key !== "name";
+      $("changes").hidden = !runs[1];
+      $("by").value = preset ? `${tab}-${compare ? $("metric").value : key}` : "custom";
+      $("top").innerHTML =
+        list
+          .slice(0, 3)
+          .map((d) => {
+            const diff = compare && !["before", "after"].includes(key);
+            let cost;
+            if (diff) cost = deltaCell(d);
+            else if (compare) cost = d[key] === null ? "—" : fmt(d[key]) + ($("unit").value === "time" ? " ms" : "%");
+            else cost = val(key === "total" ? d.total : d.self);
+            const label = d.f.name === "(anonymous)" ? d.f.source : d.f.name;
+            return `<button data-row="${d.n.id}" data-p="${d.index}" title="${esc(shorten(d.f.name))} · ${esc(sourceOf(d))}"><span class="cut">${esc(shorten(label))}</span><span class="cost ${diff ? tone(d.delta) : ""}">${cost}</span></button>`;
+          })
+          .join("") || '<span class="meta">No results</span>';
+    }
     function rank() {
       const compare = tab === "compare";
       for (const b of $("tabs").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.tab === tab);
       $("compareControls").hidden = !compare;
+      const list = rankData()
+        .filter((d) => ranked(d.f))
+        .sort(sortRows);
+      $("unmatched").hidden = true;
       if (compare) {
-        const unmatched = comparisons.filter((d) => !d.a || !d.b).length;
+        const unmatched = list.filter((d) => d.delta === null).length;
+        $("unmatched").hidden = !list.length || unmatched !== list.length;
+        $("allowMoves").hidden = $("match").value === "moved";
         $("compareNote").textContent =
           `After − Before · ${$("unit").value === "time" ? "milliseconds" : "percentage points"} · ${num(unmatched)} unmatched (not zero). ${$("match").value === "moved" ? "Shifted lines match only unique name + URL pairs." : "Match by name, URL, line and column."}`;
       }
-      const list = rankData()
-        .filter((d) => matchesQuery(d.f))
-        .sort(sortRows);
+      leaders(list);
       const pages = Math.max(1, Math.ceil(list.length / limit));
       page = Math.min(page, pages - 1);
       const rows = list.slice(page * limit, (page + 1) * limit);
       const key = sorting.key === "total" ? "total" : "self";
       let max = 0;
       for (const d of list) if (d[key] > max) max = d[key];
-      $("count").textContent = quantity(list.length, tab === "paths" ? "path" : "function");
+      $("count").textContent =
+        quantity(list.length, tab === "paths" ? "path" : "function") +
+        " · " +
+        (query ? "Search" : groups[scope] || "Selected file");
       const title = compare ? "Function" : tab === "paths" ? "Frame" : "Function";
       const header =
         heading(title, "name") +
@@ -2283,17 +2614,42 @@ node --cpu-prof --cpu-prof-dir="$out" \
         `<div class="line shead">${header}</div>` +
         (rows.length
           ? rows.map((d) => renderRow(d, max)).join("")
-          : `<p class="empty">${query ? "No matching frames. Try a shorter name or clear search." : "No weighted caller paths were recorded."}</p>`);
+          : `<p class="empty">${query ? "No matching frames. Try a shorter name or clear search." : "No results in this selection. Try All frames."}</p>`);
       const caption = compare
         ? "Change compares matched functions only. Select a row for the source and stack."
         : tab === "paths"
           ? "Each row is a single call-tree node."
-          : "Expand a function for its caller paths. Select to inspect its heaviest path.";
+          : "Expand a function for all paths. Select for the highest self cost, or sort by Total for the widest branch.";
       $("pager").innerHTML =
         `<span class="meta">${caption}</span>${pages > 1 ? `<button class="spacer" id="prevPage" ${page === 0 ? "disabled" : ""}>Previous</button><span>${page + 1} / ${pages}</span><button id="nextPage" ${page === pages - 1 ? "disabled" : ""}>Next</button>` : ""}`;
       highlight();
     }
-    $("table").onclick = (e) => {
+    $("fullRank").onclick = () => {
+      $("rank").scrollIntoView({ block: "start" });
+      $("tabs").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    };
+    function focusFirst(control) {
+      rank();
+      const first = $("top").querySelector("button");
+      if (first) first.click();
+      else draw();
+      $(control).focus({ preventScroll: true });
+    }
+    $("by").onchange = () => {
+      const [view, key] = $("by").value.split("-");
+      setTab(view);
+      if (tab === "compare") $("metric").value = key;
+      else sorting.key = key;
+      focusFirst("by");
+    };
+    $("scope").onchange = () => {
+      scope = $("scope").value;
+      query = $("filter").value = "";
+      page = 0;
+      expanded = null;
+      focusFirst("scope");
+    };
+    $("top").onclick = $("table").onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
       const { sort, expand, path } = b.dataset;
@@ -2324,7 +2680,10 @@ node --cpu-prof --cpu-prof-dir="$out" \
         if (!row) return;
         switchRun(+row.dataset.p, runs[+row.dataset.p].nodes.get(+row.dataset.row));
       }
-      if (innerWidth <= 890) $("chart").scrollIntoView({ block: "start" });
+      if (innerWidth <= 890 && e.currentTarget === $("table")) {
+        $("chart").scrollIntoView({ block: "start" });
+        if (!e.detail) $("fullRank").focus({ preventScroll: true });
+      }
     };
     $("pager").onclick = (e) => {
       if (!e.target.closest("button")) return;
@@ -2332,10 +2691,14 @@ node --cpu-prof --cpu-prof-dir="$out" \
       rank();
       $("rank").scrollIntoView({ block: "start" });
     };
+    $("allowMoves").onclick = () => {
+      $("match").value = "moved";
+      pairRuns();
+      setTab("compare");
+      focusFirst("by");
+    };
     $("compareControls").onchange = (e) => {
-      if (e.target.id === "match") {
-        pairRuns();
-      }
+      if (e.target.id === "match") pairRuns();
       setTab("compare");
       draw();
       inspect();
@@ -2344,8 +2707,7 @@ node --cpu-prof --cpu-prof-dir="$out" \
     $("change").onclick = () => {
       setTab("compare");
       rank();
-      $("rank").scrollIntoView({ block: "start" });
-      $("tabs").querySelector('[data-tab="compare"]').focus({ preventScroll: true });
+      $("fullRank").click();
     };
     $("diff").onclick = () => {
       diffMode = !diffMode;
@@ -2354,7 +2716,7 @@ node --cpu-prof --cpu-prof-dir="$out" \
     $("tabs").onclick = (e) => {
       const next = e.target.closest("button")?.dataset.tab;
       if (!next) return;
-      if (next === "compare" && !runs[1]) return showLoad("after");
+      if (next === "compare" && !runs[1]) return $("afterFile").click();
       setTab(next);
       rank();
     };
@@ -2365,7 +2727,6 @@ node --cpu-prof --cpu-prof-dir="$out" \
     $("runs").onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.id === "addAfter") return showLoad("after");
       const i = +b.dataset.run;
       if (i !== active()) {
         switchRun(i);
@@ -2385,9 +2746,10 @@ node --cpu-prof --cpu-prof-dir="$out" \
     $("reset").onclick = () => setZoom(profile.root);
     $("filter").oninput = () => {
       query = $("filter").value.trim().toLowerCase();
+      $("scope").value = query ? "all" : scope;
       page = 0;
       expanded = null;
-      markBlocks();
+      if (mode !== "graph") drawTree();
       rank();
     };
     $("filter").onkeydown = (e) => {
@@ -2407,88 +2769,107 @@ node --cpu-prof --cpu-prof-dir="$out" \
         $("filter").select();
       }
     });
-    $("how").onclick = $("helpLoad").onclick = () => $("help").showModal();
-    $("dismiss").onclick = () => status("");
-    function showLoad(slot) {
-      $("problem").textContent = "";
-      $("slot").value = slot;
-      $("slot").options[1].disabled = demo;
-      $("demo").hidden = demo;
-      $("load").showModal();
+    function reading(busy) {
+      $("message").setAttribute("aria-busy", busy);
+      $("dismiss").textContent = busy ? "Cancel" : "Dismiss";
     }
-    $("import").onclick = () => showLoad(demo || runs[1] ? "new" : "after");
+    function cancelRead() {
+      if ($("message").getAttribute("aria-busy") === "true") $("dismiss").click();
+    }
+    $("how").onclick = () => {
+      cancelRead();
+      $("help").showModal();
+    };
+    $("dismiss").onclick = () => {
+      ++loadSerial;
+      status("");
+      reading(false);
+    };
+    $("import").onclick = () => $("file").click();
+    $("addAfter").onclick = () => $("afterFile").click();
+    $("swap").onclick = () => setup([runs[1], runs[0]], "swap");
     $("demo").onclick = () => {
-      setup(examples(), true);
-      $("load").close();
+      setup(examples(), "sample");
+      $("help").close();
     };
-    $("browse").onclick = () => $("file").click();
     let loadSerial = 0;
-    $("load").onclose = () => {
-      loadSerial++;
-      $("drop").classList.remove("over");
-      loading(false);
-    };
-    function loading(value) {
-      for (const id of ["browse", "slot", "demo"]) $(id).disabled = value;
-      $("drop").setAttribute("aria-busy", value);
-    }
     async function digest(buffer) {
       if (!globalThis.crypto?.subtle) return "";
       const hash = await crypto.subtle.digest("SHA-256", buffer);
       return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
     }
-    async function importFile(files) {
-      if ($("browse").disabled) return;
-      const serial = ++loadSerial,
-        after = $("slot").value === "after";
+    async function readProfile(file, serial) {
+      check(file.size <= 32 * 1024 * 1024, "File exceeds 32 MiB. Record a shorter interval.");
+      const buffer = await file.arrayBuffer();
+      const signature = await digest(buffer).catch(() => "");
+      if (serial !== loadSerial) return;
+      let raw;
       try {
-        check(files.length === 1, "Choose one file at a time. Start with Before.");
-        const file = files[0];
-        check(file.size <= 32 * 1024 * 1024, "File exceeds 32 MiB. Record a shorter interval.");
-        loading(true);
-        $("problem").textContent = "Reading…";
-        const buffer = await file.arrayBuffer();
-        const signature = await digest(buffer).catch(() => "");
-        if (serial !== loadSerial) return;
-        let raw;
-        try {
-          raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer));
-        } catch {
-          throw Error("Not valid UTF-8 JSON. Choose an uncompressed V8 .cpuprofile.");
+        raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer));
+      } catch {
+        throw Error("Not valid UTF-8 JSON. Choose an uncompressed V8 .cpuprofile.");
+      }
+      return parse(raw, clean(file.name), signature);
+    }
+    // Read the whole selection before changing the analysis. A later open or Cancel wins.
+    async function openFiles(files, after) {
+      const serial = ++loadSerial;
+      try {
+        check(files.length === 1 || files.length === 2, "Choose one V8 CPU profile or a Before / After pair.");
+        status("Reading profiles locally…");
+        reading(true);
+        const pair = [];
+        for (const file of files) {
+          const p = await readProfile(file, serial);
+          if (serial !== loadSerial) return;
+          pair.push(p);
         }
-        const p = parse(raw, clean(file.name), signature);
-        const prev = active() ? twins.get(selected) || matches.get(selected.f)?.nodes[0] : selected;
-        setup(after ? [runs[0], p] : [p], false);
-        if (after) {
-          if (prev) selected = prev;
-          setTab("compare");
-          switchRun(1);
-          if (signature && signature === runs[0].signature)
-            status("These files have identical contents. Choose a different After recording to measure a change.");
-        }
-        $("load").close();
+        if (
+          files.length === 2 &&
+          /(?:^|[_. -])after[_. -]/i.test(files[0].name) &&
+          /(?:^|[_. -])before[_. -]/i.test(files[1].name)
+        )
+          pair.reverse();
+        if (after && pair.length === 1) setup([runs[0], pair[0]], "after");
+        else setup(pair);
+        window.scrollTo(0, 0);
+        $("inspector").scrollTop = 0;
       } catch (error) {
-        if (serial === loadSerial) $("problem").textContent = error.message;
-      } finally {
-        if (serial === loadSerial) loading(false);
+        if (serial !== loadSerial) return;
+        reading(false);
+        status(error.message + " Previous analysis kept.", true);
+        $("message").scrollIntoView({ block: "nearest" });
       }
     }
-    $("file").onchange = (e) => {
-      if (e.target.files.length) void importFile(e.target.files);
-      e.target.value = "";
-    };
-    $("drop").ondragover = (e) => {
+    for (const input of [$("file"), $("afterFile")])
+      input.onchange = () => {
+        if (input.files.length) void openFiles([...input.files], input === $("afterFile"));
+        input.value = "";
+      };
+    document.ondragover = (e) => {
+      if (!e.dataTransfer.types.includes("Files")) return;
       e.preventDefault();
-      $("drop").classList.add("over");
+      if (document.querySelector("dialog[open]")) return;
+      $("drop").hidden = false;
+      $("drop").textContent = demo
+        ? "Drop a profile or a Before / After pair"
+        : "Drop one file for After · two for a new pair";
     };
-    $("drop").ondragleave = () => $("drop").classList.remove("over");
-    $("drop").ondrop = (e) => {
+    document.ondragleave = (e) => {
+      if (!e.relatedTarget) $("drop").hidden = true;
+    };
+    document.ondrop = (e) => {
+      $("drop").hidden = true;
+      if (!e.dataTransfer.types.includes("Files")) return;
       e.preventDefault();
-      $("drop").classList.remove("over");
-      void importFile(e.dataTransfer.files);
+      if (!document.querySelector("dialog[open]")) void openFiles([...e.dataTransfer.files], !demo);
     };
     const host = window.applePi;
-    let recipient, generated;
+    let recipient, generated, briefFor;
+    $("capture").onclick = () => {
+      $("help").close();
+      review("capture");
+    };
     function reportText() {
       const f = selected.f;
       const quote = (s) =>
@@ -2566,6 +2947,14 @@ node --cpu-prof --cpu-prof-dir="$out" \
       return target.join("\n");
     }
     function generateBrief() {
+      briefFor = $("goal").value === "capture" ? "capture" : selected;
+      if ($("goal").value === "capture") {
+        generated =
+          "Help me get a representative Node.js CPU profile for JS Profiler. First confirm the trusted project, workload, input and permissions with me; propose a capture plan before running anything. Use an isolated copy, disposable data and Node --cpu-prof. Do not access private data, start external services, install dependencies, modify the project or upload results. Return a local before.cpuprofile (under 32 MiB), the Node version, command, output check and any startup or warm-up caveats. Ask before sharing paths or samples.";
+        $("brief").value = generated;
+        $("brief").scrollTop = 0;
+        return;
+      }
       const prompts = {
         optimize:
           "Investigate this selected JavaScript call path. Confirm the matching source revision and distinguish self cost from expensive descendants. Rank two specific optimization hypotheses, name the trade-offs, and propose the smallest safe experiment. No code changes yet.",
@@ -2579,14 +2968,17 @@ node --cpu-prof --cpu-prof-dir="$out" \
         : "Ask for missing source, input, permissions or reproduction details before running anything.";
       generated = `${prompts[$("goal").value]}\n${request}\n\n${reportText()}\n\nGive a verification plan: same inputs and runtime, warm-up, alternating repeated before/after runs, output equivalence, unprofiled timing and fresh V8 .cpuprofile files for comparison. Do not infer a speedup from these samples alone.`;
       $("brief").value = generated;
+      $("brief").scrollTop = 0;
     }
-    function review() {
-      recipient = null;
-      $("pick").textContent = "Choose agent";
+    function review(goal = tab === "compare" ? "verify" : "optimize") {
+      cancelRead();
+      $("pick").textContent = recipient ? recipient.name + " · Clear" : "Choose agent";
       $("agentError").textContent = "";
       $("goal").querySelector("[value=implement]").disabled = demo;
-      $("goal").value = tab === "compare" ? "verify" : "optimize";
-      generateBrief();
+      if (briefFor !== (goal === "capture" ? "capture" : selected) || !generated || $("brief").value === generated) {
+        $("goal").value = goal;
+        generateBrief();
+      }
       $("hostActions").hidden = !host?.draft;
       $("pick").hidden = !host?.pickAgent;
       $("attach").hidden = !host?.attach;
@@ -2594,6 +2986,7 @@ node --cpu-prof --cpu-prof-dir="$out" \
         ? "Draft opens the composer; check recipients there. Only you send. Attaching uploads the reviewed text on confirmation, without changing recipients. Shared history and paid model access may apply."
         : "Outside Apple Pi, select and copy this text manually. Nothing is sent.";
       $("review").showModal();
+      $("review").scrollTop = 0;
     }
     $("goal").onchange = () => {
       if ($("brief").value === generated) generateBrief();
@@ -2647,7 +3040,7 @@ node --cpu-prof --cpu-prof-dir="$out" \
         $("attach").disabled = false;
       }
     };
-    setup(examples(), true);
+    setup(examples(), "sample");
     let pendingDraw;
     new ResizeObserver(() => {
       cancelAnimationFrame(pendingDraw);
