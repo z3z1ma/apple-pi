@@ -146,13 +146,7 @@ function collect(columns, rows, limit, started) {
 
 // ---------------------------------------------------------------- SQLite
 
-async function openSqlite(engine, target) {
-  if (engine === "sample") {
-    const { populate } = await import("./sample.mjs");
-    const db = new DatabaseSync(":memory:", { returnArrays: true, readBigInts: true });
-    populate(db);
-    return db;
-  }
+function openSqlite(target) {
   if (typeof target !== "string" || !isAbsolute(target)) {
     throw new UserError("target must be an absolute path to a SQLite database file");
   }
@@ -191,6 +185,7 @@ function sqliteTable(db, [name, kind]) {
     name: col,
     type: type ?? "",
     pk: pk > 0,
+    ...(pk && { keyOrder: Number(pk) }),
     nullable: !notnull && !(pk > 0 && /^integer$/i.test(type)),
   }));
   const indexes = all('SELECT name, "unique", origin FROM pragma_index_list(?)', name).map(
@@ -204,10 +199,10 @@ function sqliteTable(db, [name, kind]) {
   for (const [id, , ref, from, to] of all("SELECT * FROM pragma_foreign_key_list(?)", name)) {
     const key = keys.get(id) ?? { ref, from: [], to: [] };
     key.from.push(from);
-    key.to.push(to ?? "?");
+    key.to.push(to);
     keys.set(id, key);
   }
-  const foreignKeys = [...keys.values()].map((k) => `(${k.from.join(", ")}) → ${k.ref}(${k.to.join(", ")})`);
+  const foreignKeys = [...keys.values()];
   return { name, schema: "main", kind, columns, indexes, foreignKeys };
 }
 
@@ -255,8 +250,8 @@ function bindsExtra(statement, params) {
   }
 }
 
-async function runSqlite(req) {
-  const db = await openSqlite(req.engine, req.target);
+function runSqlite(req) {
+  const db = openSqlite(req.target);
   try {
     lockDown(db);
     return req.action === "schema" ? sqliteSchema(db) : sqliteQuery(db, req);
@@ -325,7 +320,7 @@ const servers = {
   trino: { port: 443, url: (addr, db) => `jdbc:trino://${addr}/${db}?SSL=true&SSLVerification=FULL` },
   redshift: { port: 5439, url: (addr, db) => `jdbc:redshift://${addr}/${db}?ssl=true&sslmode=verify-full` },
 };
-const trials = new Set(["h2", "hsqldb", "duckdb", "derby"]);
+const embedded = new Set(["h2", "hsqldb", "duckdb", "derby"]);
 const profileChecks = [
   [
     (p) => p && typeof p === "object" && Object.keys(p).sort().join() === "db,host,local,name,port",
@@ -353,7 +348,7 @@ const profileChecks = [
   ],
 ];
 function connection(engine, profile) {
-  if (trials.has(engine)) return {};
+  if (embedded.has(engine)) return {};
   const spec = servers[engine];
   if (!spec) throw new UserError("Unsupported JDBC connection.");
   for (const [check, message] of profileChecks) if (!check(profile, spec)) throw new UserError(message);
@@ -447,7 +442,7 @@ async function runJdbc(req, entry) {
 }
 function describe(entry) {
   const { port, local } = servers[entry.id] ?? {};
-  return { ...entry, port, local, trial: trials.has(entry.id) };
+  return { ...entry, port, local, scratch: embedded.has(entry.id) };
 }
 async function manager({ action, id, confirm }) {
   if (action === "list") return { entries: (await manage(action)).map(describe), jdk: jdkVersion() };
@@ -464,10 +459,7 @@ const isScalar = (p) => p === null || ["boolean", "string"].includes(typeof p) |
 const hasSql = (r) => ["schema", "test"].includes(r.action) || (typeof r.sql === "string" && r.sql.trim() !== "");
 const CHECKS = [
   [(r) => r && typeof r === "object" && !Array.isArray(r), "request must be a JSON object"],
-  [
-    (r) => ["sqlite", "sample"].includes(r.engine) || catalog.some((e) => e.id === r.engine),
-    "Unknown database engine.",
-  ],
+  [(r) => r.engine === "sqlite" || catalog.some((e) => e.id === r.engine), "Unknown database engine."],
   [
     (r) => ["schema", "query", "plan"].includes(r.action) || (r.action === "test" && Object.hasOwn(servers, r.engine)),
     "action must be schema, query, plan or server test",
@@ -494,7 +486,7 @@ async function handle(input, isChild) {
     const req = validate(payload);
     const entry = catalog.find((e) => e.id === req.engine);
     if (entry) return await runJdbc(req, entry);
-    return isChild ? await runSqlite(req) : runSqliteIsolated(input);
+    return isChild ? runSqlite(req) : runSqliteIsolated(input);
   } catch (error) {
     if (error instanceof SyntaxError) return { error: "invalid JSON request" };
     return { error: error instanceof UserError ? error.message : `${error.code ?? error.name}: ${error.message}` };

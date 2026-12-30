@@ -223,3 +223,7 @@
     justify-content: center;
   }
 }
+.app-library:has(.worker-body > .app-details:only-child .app-preferences):not(:has(.worker-heading [role="group"])) {
+  height: fit-content;
+  max-height: min(690px, 100dvh - var(--s6));
+}

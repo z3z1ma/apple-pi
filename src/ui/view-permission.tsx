@@ -138,7 +138,7 @@ function DirectControl(props: { access: Access; trust: Trust; manage: boolean })
         popoverTarget={id}
         title={`Review permissions · ${actionLabel(access)} · ${short(revision)}`}
       >
-        {trusted ? "Trusted" : "Actions"} <span>{actionLabel(access)}</span>
+        {trusted ? "Trusted" : "Permissions"} <span>{actionLabel(access)}</span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" />
         </svg>
@@ -303,7 +303,6 @@ function SourceReview({
 function Permission({ access, trust, manage }: { access: Access; trust: Trust; manage: boolean }) {
   return (
     <>
-      <AppSettingsButton review={!manage} app={access.app} task={access.home.task} />
       <DirectControl access={access} trust={trust} manage={manage} />
       {access.unavailable && (
         <button type="button" className="btn small" onClick={access.retry}>
@@ -345,13 +344,25 @@ export function useSourceReview(access: Access) {
     <Permission access={access} trust={trust} manage={guarded && opened} />
   );
   const direct = ready && granted;
-  if (!guarded || opened) return { permission, direct, review: null };
+  const reviewing = guarded && !opened;
+  const settings = file?.ok && file.revision === revision && (
+    <AppSettingsButton review={reviewing} app={access.app} task={home.task} />
+  );
+  if (!reviewing) return { permission, settings, direct, review: null };
   const review = pending ? (
     <div className="view-page app-page empty" role="status">
       Checking permissions…
     </div>
   ) : (
-    <SourceReview {...{ access, trust, commands, permission, open }} />
+    <SourceReview
+      {...{ access, trust, commands, open }}
+      permission={
+        <>
+          {settings}
+          {permission}
+        </>
+      }
+    />
   );
-  return { permission, direct, review };
+  return { permission, settings, direct, review };
 }

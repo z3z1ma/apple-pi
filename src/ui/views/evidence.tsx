@@ -2,6 +2,8 @@ import { schedulePreview } from "../app-previews.ts";
 import { frameFonts } from "../fonts.ts";
 import { workObject } from "../../core/work-object.ts";
 import { AppSidebarHost, connectSidebar } from "../app-sidebar.tsx";
+import { connectOptions } from "../app-options.ts";
+import { appMemory } from "./app-memory.ts";
 import { frameFetch } from "./frame-fetch.ts";
 import { safeViews, ViewSource } from "./safe.tsx";
 import { useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
@@ -195,8 +197,13 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
     const themed = watchFrameTheme(sendTheme);
     const sidebar = sidebarTitle ? connectSidebar(sidebarTitle, tell, frame.current!) : undefined;
     let revision: number | undefined;
+    let preferences = workspace.state?.appSettingsRevision;
     const unwatch = api.onHostEvent((event) => {
       if (event.type !== "partial") tell({ type: "apple-pi:changed" });
+      if (event.type === "state" && preferences !== event.state.appSettingsRevision) {
+        preferences = event.state.appSettingsRevision;
+        tell({ type: "apple-pi:settings" });
+      }
       if (event.type === "state" && revision !== event.state.appStateRevision) {
         revision = event.state.appStateRevision;
         tell({ type: "apple-pi:app-state" });
@@ -204,6 +211,8 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
     });
     const watching = new Map<string, () => void>();
     const lifetime = new AbortController();
+    const preview = new AbortController();
+    const memory = view && appMemory(workspace.state, view);
     const watch = (source: unknown, view: FrameView) => {
       const at = source && typeof source === "object" ? watchedPath(source, view.dir) : null;
       if (!at) return;
@@ -229,6 +238,13 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       if (data.type === "apple-pi:sidebar") return sidebar?.(data.spec, data.generation);
       const { id } = data;
       const using = document.activeElement === frame.current;
+      if (
+        data.type === "apple-pi:palette" &&
+        using &&
+        navigator.userActivation.isActive &&
+        !document.querySelector("dialog[open]")
+      )
+        return void dispatchEvent(new Event("app-palette"));
       handleNotice(data, view, workspace, using);
       if (!isRequest(id)) return;
       await answer(data, id, view, workspace, using);
@@ -243,6 +259,14 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       switch (data.type) {
         case "apple-pi:open-settings":
           return openAppSettings(using, settings, () => tell({ type: "apple-pi:value", id }));
+        case "apple-pi:memory":
+          // Never persist restored content in the gallery thumbnail.
+          preview.abort();
+          return tell({
+            type: "apple-pi:value",
+            id,
+            ...memory?.(workspace.state, Object.hasOwn(data, "value"), data.value, data.label),
+          });
         case "apple-pi:panel":
           return panel.show(using, data.kind, data.request, (value) => tell({ type: "apple-pi:value", id, value }));
         case "apple-pi:propose": {
@@ -275,9 +299,10 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       removeEventListener("message", connect);
       channel.current = ports[0];
       channel.current.onmessage = receive;
+      connectOptions(view, settings, channel.current, lifetime.signal);
       channel.current.addEventListener("close", close);
       if (view && !view.task)
-        schedulePreview(workspace.state, view.path, view.revision, frame.current!, lifetime.signal, channel.current);
+        schedulePreview(workspace.state, view.path, view.revision, frame.current!, preview.signal, channel.current);
       sendFonts(channel.current);
       sendTheme();
     }
@@ -286,6 +311,7 @@ function ActiveFrame({ html, title, view, name }: FrameProps & { name: string })
       channel.current?.removeEventListener("close", close);
       channel.current?.close();
       channel.current = null;
+      preview.abort();
       lifetime.abort();
       sidebar?.(null);
       themed.disconnect();

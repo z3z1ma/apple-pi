@@ -7,7 +7,7 @@ import { appClient } from "../../core/app-client.ts";
 import { nonvisualClient } from "../../core/nonvisual-client.ts";
 import { navigateMenu, menuItems, showAfterRelease } from "../context-menu.ts";
 import { frameMenu, menuStyle } from "./frame-menu.ts";
-import { frameFetchClient, sidebarClient, readSidebar } from "./frame-client.ts";
+import { frameFetchClient, sidebarClient, readSidebar, settingsClient } from "./frame-client.ts";
 
 // What every agent-made HTML page gets in its head: the interface tokens as CSS variables, quiet styles for plain
 // elements that any style of the page overrides, and `applePi` over the page's one message channel to the host,
@@ -82,8 +82,13 @@ const script = (
 const {port1:channel,port2}=new MessageChannel();
 parent.postMessage({type:"apple-pi:connect",nonce:${nonce}},"*",[port2]);
 const post=(m)=>channel.postMessage(m);
+addEventListener("keydown",e=>{
+ if(e.isTrusted&&!e.defaultPrevented&&!e.isComposing&&!e.repeat&&(e.metaKey||e.ctrlKey)&&e.key==="k"&&!e.altKey&&!document.querySelector("dialog[open]")){
+   e.preventDefault();post({type:"apple-pi:palette"});
+ }
+});
 addEventListener("pagehide",(e)=>{if(!e.persisted){post({type:"apple-pi:disconnect"});channel.close()}});
-const ask=(m)=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);post({...m,id})});
+const ask=(m)=>new Promise((ok,no)=>{const id="applePi:"+n++;asked.set(id,[ok,no]);try{post({...m,id})}catch(e){asked.delete(id);no(e)}});
 const failed=(message)=>post({type:"apple-pi:error",message:String(message)});
 addEventListener("error",(e)=>failed(e.lineno?e.message+" (line "+(e.lineno-1)+", column "+e.colno+")":e.message));
 addEventListener("unhandledrejection",(e)=>failed("unhandled rejection: "+(e.reason instanceof Error?e.reason.message:String(e.reason))));
@@ -132,7 +137,8 @@ const present=async(message)=>{
   if((document.hasFocus()||navigator.userActivation.isActive)&&trigger!==document.body&&document.activeElement===document.body&&trigger?.isConnected)trigger.focus?.({preventScroll:true});
   return selection;
 };
-return{...client,app:{...client.app,sidebar,openSettings:()=>void present({type:"apple-pi:open-settings"})},modal,
+return{...client,app:{...client.app,...(${settingsClient.toString()})(channel,client.app.settings),
+resume:()=>ask({type:"apple-pi:memory"}),remember:(value,label)=>ask({type:"apple-pi:memory",value,label:typeof label==="string"?label:undefined}),sidebar,openSettings:()=>void present({type:"apple-pi:open-settings"})},modal,
 menu:(${frameMenu.toString()})(${menuItems.toString()},${navigateMenu.toString()},${showAfterRelease.toString()}),
 pickAgent:(request)=>present({type:"apple-pi:panel",kind:"agent",request}).then(value=>value??null),
 patch:(request)=>present({type:"apple-pi:panel",kind:"patch",request}),view:${view},get theme(){const scheme=meta.content;return scheme==="light"||scheme==="dark"?scheme:dark.matches?"dark":"light"},

@@ -1,3 +1,4 @@
+import { appResumeLabel, subscribeAppMemory } from "./views/app-memory.ts";
 import { useSavedPreviews } from "./app-previews.ts";
 import { AppSettingsButton } from "./app-workers.tsx";
 // Pins and a short preview stay in the rail; search reaches the entire directory.
@@ -6,7 +7,7 @@ import { AppLibraryButton } from "./app-library.tsx";
 import { appLibrary, type LibraryApp } from "./api.ts";
 import { localOwner } from "./identity.ts";
 import { AppBadge, AppGlyph, appTitle } from "./navigation.tsx";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useDesktopRail } from "./layout.tsx";
 import { openPlace, pinPlace } from "./apps.tsx";
 import { SectionToggle, useSection } from "./rail-layout.tsx";
@@ -148,6 +149,12 @@ function useAppPreviews(views: ReturnType<typeof usePlaceRows>["all"]) {
 
 export function AppGallery() {
   const { state, pinned, recent, all, anchor } = usePlaceDirectory(openPlace);
+  const rows = [...pinned.rows, ...recent.rows];
+  const snapshot = useSyncExternalStore(subscribeAppMemory, () =>
+    JSON.stringify(rows.map((v) => appResumeLabel(state, v))),
+  );
+  const labels: (string | null)[] = JSON.parse(snapshot);
+  const resume = rows.flatMap((view, i) => (labels[i] ? [{ view, label: labels[i] }] : []));
   const preview = useAppPreviews(all);
   const saved = useSavedPreviews(state);
   return (
@@ -157,36 +164,56 @@ export function AppGallery() {
         <AppLibraryButton open={openPlace} />
       </header>
       {!all.length && <p className="fact-line">No apps in this workspace yet.</p>}
-      <div className="app-grid">
-        {[...pinned.rows, ...recent.rows].map((v) => {
-          const capture = saved(v);
-          const image = capture ? capture.image : preview(v);
-          return (
-            <a key={v.path} {...anchor(v)} title={v.path} aria-keyshortcuts="Shift+Enter">
-              <span className="app-sample">
-                <AppGlyph icon={v.icon} />
-                {image && (
-                  <img
-                    key={capture ? capture.at : "example"}
-                    src={image}
-                    alt=""
-                    loading="lazy"
-                    title={capture ? `Preview from ${new Date(capture.at).toLocaleString()}` : "Example preview"}
-                    onError={(e) => {
-                      e.currentTarget.hidden = true;
-                    }}
-                  />
-                )}
+      {!!resume.length && (
+        <section className="app-continue" aria-label="Continue">
+          <h2>Continue</h2>
+          {resume.map(({ view, label }) => (
+            <a key={view.path} {...anchor(view)} aria-keyshortcuts="Shift+Enter" title={view.path}>
+              <AppGlyph icon={view.icon} />
+              <span>
+                <bdi>{appTitle(view)}</bdi>
+                {view.agent !== "workspace" && <small> · {ownerLabel(view)}</small>}
               </span>
-              <strong>{appTitle(v)}</strong>
-              <AppBadge badge={v.badge} />
-              <small>
-                <bdi>{ownerLabel(v)}</bdi> · {formatLabel(v)}
-                {v.pinned && " · Pinned"}
-              </small>
+              <strong>
+                <bdi>{label}</bdi>
+              </strong>
+              <AppBadge badge={view.badge} />
             </a>
-          );
-        })}
+          ))}
+        </section>
+      )}
+      <div className="app-grid">
+        {rows
+          .filter((_, i) => !labels[i])
+          .map((v) => {
+            const capture = saved(v);
+            const image = capture ? capture.image : preview(v);
+            return (
+              <a key={v.path} {...anchor(v)} title={v.path} aria-keyshortcuts="Shift+Enter">
+                <span className="app-sample">
+                  <AppGlyph icon={v.icon} />
+                  {image && (
+                    <img
+                      key={capture ? capture.at : "example"}
+                      src={image}
+                      alt=""
+                      loading="lazy"
+                      title={capture ? `Preview from ${new Date(capture.at).toLocaleString()}` : "Example preview"}
+                      onError={(e) => {
+                        e.currentTarget.hidden = true;
+                      }}
+                    />
+                  )}
+                </span>
+                <strong>{appTitle(v)}</strong>
+                <AppBadge badge={v.badge} />
+                <small>
+                  <bdi>{ownerLabel(v)}</bdi> · {formatLabel(v)}
+                  {v.pinned && " · Pinned"}
+                </small>
+              </a>
+            );
+          })}
       </div>
     </section>
   );

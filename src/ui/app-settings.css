@@ -199,3 +199,95 @@
     padding-inline: var(--s2);
   }
 }
+.setting-picker,
+.setting-choice,
+.setting-matches {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+}
+.setting-choice > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  align-items: center;
+}
+.setting-choice .btn {
+  height: auto;
+  min-height: var(--control-height);
+  white-space: normal;
+  text-align: start;
+  max-width: 100%;
+}
+.setting-choice .link {
+  min-height: var(--control-height);
+}
+.setting-choice > bdi {
+  font: 500 var(--sans)/1.4 var(--f-sans);
+}
+.setting-matches {
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--control-radius);
+  padding-block: var(--s1);
+}
+.setting-matches input[type="search"] {
+  margin: var(--s1) var(--s2) 0;
+  min-width: 0;
+  width: auto;
+  height: var(--control-height);
+}
+.setting-results {
+  max-height: min(28dvh, 16rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.setting-results > button {
+  display: block;
+  height: auto;
+  min-height: var(--control-height);
+  width: 100%;
+  padding: var(--s1) var(--s3);
+  font: 400 var(--sans)/1.4 var(--f-sans);
+  border: 0;
+  background: none;
+  text-align: start;
+  white-space: normal;
+  outline-offset: -2px;
+}
+.setting-results > button:hover {
+  background: var(--bg-3);
+}
+.setting-results > button[aria-pressed="true"] {
+  background: var(--select);
+  box-shadow: var(--chosen);
+  border-radius: 0;
+}
+.setting-results [role="status"] {
+  padding: var(--s2);
+}
+.app-setup {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: var(--s4);
+  display: flex;
+  overflow-wrap: anywhere;
+  font: 400 var(--sans)/1.5 var(--f-sans);
+}
+.app-setup > div {
+  margin: auto;
+  width: min(100%, 42rem);
+}
+.app-setup h2 {
+  margin: 0 0 var(--s5);
+  font: 580 var(--display)/1.2 var(--f-sans);
+  letter-spacing: -0.035em;
+}
+.app-setup .app-save-area {
+  background: var(--bg);
+}
+.app-setup ~ .html-frame,
+.view-page:has(.app-setup) .view-line .worker-button {
+  visibility: hidden;
+}

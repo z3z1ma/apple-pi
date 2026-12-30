@@ -187,7 +187,7 @@ ${controls}
 /** The host invokes a script once per event. No DOM, open streams or browser globals. */
 export type WorkerKit = Pick<ApplePi,"worker"|"file"|"files"|"run"|"terminal"|"sql"|"tools"|"controls"> & {
   api:Omit<WorkspaceApi,"events"|"watch"|"terminalStream">;
-  app: Omit<ApplePi["app"],"sidebar"|"openSettings"|"state"> & {state:Omit<ApplePi["app"]["state"],"watch">};
+  app: Omit<ApplePi["app"],"sidebar"|"remember"|"resume"|"openSettings"|"options"|"onSettings"|"state"> & {state:Omit<ApplePi["app"]["state"],"watch">};
   fetch(path:string,options?:{method?:"GET"|"POST";body?:string;headers?:Record<string,string>}):Promise<Pick<Response,"ok"|"status"|"statusText"|"headers"|"json"|"text"|"arrayBuffer">>;
 };
 declare global {

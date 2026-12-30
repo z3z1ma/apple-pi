@@ -9,6 +9,8 @@ import { parseArgs } from "node:util";
 import { offlineBrowser, openPreview, type Diagnostic, type Browser, type Page, type Request } from "./offline.ts";
 import { resourceFile, runtimeCommand } from "../layout.ts";
 import { apiTarget } from "../core/app-fetch.ts";
+import { manifest } from "./metadata.ts";
+import { effective } from "./settings.ts";
 import { frameHeaders } from "../server-assets.ts";
 
 const { positionals, values } = parseArgs({
@@ -39,6 +41,7 @@ const text = await readFile(input, "utf8");
 const revision = "sha256:" + createHash("sha256").update(text).digest("hex");
 const view = { path: `/preview/apps/${basename(input)}`, revision, text };
 const html = /\.html$/i.test(input);
+const settings = html && manifest(Buffer.from(text), revision).settings;
 const fixture: {
   api?: Partial<Record<Endpoint, unknown>>;
   data?: Record<string, unknown>;
@@ -99,6 +102,10 @@ function api(path: string, request: Request, error: Diagnostic) {
   }
 }
 
+function previewSettings(request: Request) {
+  if (!settings || request.method() !== "POST" || request.postDataJSON()?.action !== "settings") return null;
+  return settings.error ? { status: 400, json: { error: settings.error } } : { json: effective(settings) };
+}
 function offline(path: string, request: Request, error: Diagnostic) {
   if (fixture.api && request.method() === "GET") {
     const sample = endpointList.find(
@@ -106,7 +113,7 @@ function offline(path: string, request: Request, error: Diagnostic) {
     );
     if (sample) return { json: fixture.api[sample.name] };
   }
-  const reply = api(path, request, error);
+  const reply = path === "/api/apps/self" ? previewSettings(request) : api(path, request, error);
   if (reply) return reply;
   const message = `Offline preview cannot answer ${path}`;
   error(message);

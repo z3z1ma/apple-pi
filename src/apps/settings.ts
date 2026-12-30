@@ -1,3 +1,4 @@
+import { validOption } from "../core/app-options.ts";
 import { z } from "zod";
 import type { AppField, AppSchedule, AppSettings, AppSettingsSpec, DayPlan } from "../core/page-api.d.ts";
 import { scheduleLabel } from "../core/app-schedule.ts";
@@ -37,6 +38,15 @@ const base = {
   description: caption.max(240).optional(),
 };
 const field = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...base,
+    type: z.literal("picker"),
+    default: z.string().max(512),
+    action: label,
+    manual: z.boolean().optional(),
+    setup: z.boolean().optional(),
+    dependsOn: z.array(base.key).max(23).refine(unique).optional(),
+  }),
   z.strictObject({ ...base, type: z.literal("boolean"), default: z.boolean() }),
   z.strictObject({ ...base, type: z.literal("text"), default: z.string().max(512) }),
   z.strictObject({ ...base, type: z.literal("number"), default: z.int(), min: z.int(), max: z.int() }),
@@ -55,6 +65,8 @@ function accepts(field: AppField, value: unknown): boolean {
   switch (field.type) {
     case "boolean":
       return typeof value === "boolean";
+    case "picker":
+      return validOption(value, true);
     case "text":
       return typeof value === "string" && value.length <= 512;
     case "number":
@@ -71,12 +83,21 @@ const declaration = z.strictObject({
     .default([]),
   schedule: schedule.optional(),
 });
+function checkFields(fields: AppField[]) {
+  const pickers = new Set<string>();
+  for (const f of fields) {
+    if (!accepts(f, f.default)) throw new Error(`Invalid default for ${f.key}.`);
+    if (f.type !== "picker") continue;
+    if (f.dependsOn?.some((key) => !pickers.has(key))) throw new Error(`${f.key} must depend on earlier pickers.`);
+    pickers.add(f.key);
+  }
+}
 export function settingsSpec(text: string, worker: boolean): AppSettingsSpec {
   if (Buffer.byteLength(text) > 65536) throw new Error("App settings exceed 64 KiB.");
   const { fields, schedule } = declaration.parse(JSON.parse(text));
   if (!schedule && !fields.length) throw new Error("Declare fields or a schedule.");
   if (schedule && !worker) throw new Error("A schedule requires a worker script.");
-  for (const f of fields) if (!accepts(f, f.default)) throw new Error(`Invalid default for ${f.key}.`);
+  checkFields(fields);
   return { fields, ...(schedule && { schedule }) };
 }
 

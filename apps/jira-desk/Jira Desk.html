@@ -23,7 +23,6 @@
       --rust: light-dark(#b44525, #ff9876);
       --pad: clamp(16px, 2.45vw, 36px);
     }
-    h1,
     h2,
     h3,
     p,
@@ -31,10 +30,6 @@
     dd,
     pre {
       margin: 0;
-    }
-    h1 {
-      font-size: var(--sans-l);
-      letter-spacing: -0.02em;
     }
     button,
     input,
@@ -100,7 +95,6 @@
     .line,
     .meta,
     .actions,
-    .segment,
     header,
     .bar {
       display: flex;
@@ -162,55 +156,36 @@
       gap: var(--s3);
     }
     header {
-      padding: var(--s3) var(--s4) var(--s2);
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: var(--s2);
-      margin-right: var(--s3);
-    }
-    .brand svg {
-      width: 21px;
-      height: 21px;
-      color: var(--blue);
-    }
-    .segment {
-      gap: 2px;
-    }
-    .segment button {
-      padding-inline: var(--s2);
-    }
-    #source {
-      max-width: 40%;
-      font-size: var(--sans-s);
-      color: var(--cyan);
-      background: color-mix(in srgb, currentColor 6%, var(--bg));
-      border-color: color-mix(in srgb, currentColor 22%, var(--bg));
-    }
-    #connect,
-    #shortcuts {
-      padding: var(--s1) var(--s4) var(--s2);
-    }
-    #connect p {
-      flex: 1 1 22rem;
-      font-size: var(--sans-s);
-    }
-    #shortcuts {
+      padding: var(--s2) var(--s3);
       border-bottom: 1px solid var(--line);
     }
-    #shortcuts button,
-    #shortcuts select {
-      font-size: var(--sans-s);
-      padding-inline: var(--s2);
+    #gate {
+      margin: auto;
+      align-items: center;
+      text-align: center;
+      padding: var(--s4);
+      max-width: var(--prose);
     }
-    #project {
-      max-width: min(16rem, 40%);
+    header select {
+      max-width: min(20%, 14rem);
+      text-overflow: ellipsis;
     }
-    #source span {
+    #site {
+      color: var(--fg-3);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex: 1;
+      font-size: var(--sans-s);
+    }
+    .withSidebar :is(#presets, #runs, #plans) {
+      display: none;
+    }
+    #layout {
+      gap: 2px;
+    }
+    body:has(main.board.inspecting) header {
+      display: none;
     }
     .find button {
       flex: none;
@@ -244,7 +219,7 @@
       display: flex;
       align-items: stretch;
       gap: var(--s2);
-      padding: var(--s1) var(--s4) var(--s3);
+      padding: var(--s2) var(--s3);
       border-bottom: 1px solid var(--line);
     }
     .expression,
@@ -393,7 +368,7 @@
       outline-offset: -2px;
     }
     .ticket strong {
-      font-size: 14px;
+      font-size: var(--sans-l);
       font-weight: 570;
       line-height: 1.4;
     }
@@ -525,7 +500,7 @@
       gap: 5px;
     }
     #detail .ops {
-      margin-top: var(--s5);
+      margin-top: var(--s4);
       gap: 6px;
     }
     .ops button {
@@ -568,26 +543,10 @@
     }
     .prose,
     .comment {
-      font-size: 14px;
+      font-size: var(--sans-l);
       line-height: 1.6;
       max-width: var(--prose);
       white-space: pre-wrap;
-    }
-    .prose ol {
-      margin: 0;
-      padding-left: 22px;
-    }
-    .prose li {
-      padding-left: 3px;
-      margin-top: 3px;
-    }
-    .prose li::marker {
-      font: var(--mono)/1.5 var(--f-mono);
-      color: var(--fg-3);
-    }
-    .prose ol + p,
-    .prose p + p {
-      margin-top: var(--s3);
     }
     .relation {
       display: flex;
@@ -785,32 +744,10 @@
       text-decoration: none;
       color: var(--ok);
     }
-    .steps {
-      display: grid;
-      gap: 6px;
-    }
-    .steps button {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      align-items: start;
-      text-align: left;
-      padding: 10px;
-    }
-    .steps code {
-      white-space: pre-wrap;
-      font-weight: 400;
-    }
     @media (max-width: 920px) {
       .facts {
         grid-template-columns: 86px 1fr;
         gap: 8px 12px;
-      }
-      .brand {
-        margin-right: 0;
-      }
-      .wideLabel {
-        display: none;
       }
       header {
         gap: 5px;
@@ -844,46 +781,21 @@
         padding-block: 10px;
       }
       header {
-        display: grid;
-        grid-template-columns: 1fr 1fr auto;
-        grid-template-areas: "brand source help" "modes tools tools";
-        padding: var(--s2) var(--s3);
+        gap: var(--s1);
+        padding: var(--s2);
       }
-      .brand {
-        grid-area: brand;
+      header select {
+        max-width: 28%;
       }
-      #source {
-        grid-area: source;
-        max-width: 100%;
-        justify-self: end;
+      #site {
+        display: none;
       }
-      #help {
-        grid-area: help;
-      }
-      header .segment {
-        grid-area: modes;
-      }
-      header .actions {
-        grid-area: tools;
-        justify-content: end;
-      }
-      header button {
-        flex: none;
+      body:has(main.inspecting) :is(header, .query, #dirty) {
+        display: none;
       }
       .query {
         padding: 0 var(--s3) var(--s2);
         gap: 6px;
-      }
-      #connect,
-      #shortcuts {
-        padding-inline: var(--s3);
-        gap: var(--s1);
-      }
-      #shortcuts button {
-        padding-inline: 5px;
-      }
-      body:has(main.inspecting) :is(#connect, #shortcuts, .query, #dirty) {
-        display: none;
       }
       .expression textarea {
         padding-inline: 6px;
@@ -900,28 +812,27 @@
       }
     }
     @media (max-width: 570px) {
-      #shortcuts [data-preset="3"]:not([aria-pressed="true"]) {
+      header select {
+        max-width: 39%;
+      }
+      #layout {
+        margin-left: auto;
+      }
+      #top:not(.withSidebar) #project {
         display: none;
       }
-      #connect p {
-        flex-basis: 100%;
+      #presets {
+        flex: auto;
+        max-width: 54%;
       }
-      #shortcuts #project {
+      #plans,
+      #runs {
         order: 1;
-        max-width: 100%;
       }
       .facts {
         grid-template-columns: 80px 1fr;
       }
 
-      header .actions button,
-      header .segment button {
-        font-size: var(--sans-s);
-        padding: 5px 6px;
-      }
-      .hideSmall {
-        display: none;
-      }
       .query .pi-primary {
         padding: 5px 8px;
       }
@@ -980,15 +891,11 @@
       }
     }
     @media (max-width: 360px) {
-      header .segment svg,
       .expression > span {
         display: none;
       }
       .query > button svg {
         display: none;
-      }
-      header .actions button {
-        padding-inline: 3px;
       }
       .bar select {
         max-width: 40%;
@@ -1032,40 +939,33 @@
     }
   }
 </style>
-<div id="top">
+<script type="apple-pi-settings">
+  {"fields":[
+    {"key":"server","type":"picker","label":"Atlassian MCP server","action":"Find servers","default":"atlassian"},
+    {"key":"site","setup":true,"type":"picker","label":"Jira site","action":"Find Jira sites","dependsOn":["server"],"default":"","description":"Opens unresolved issues assigned to the connected account. Site and issue data can remain in workspace history."},
+    {"key":"size","type":"choice","label":"Issues per page","default":"25","options":[{"label":"10","value":"10"},{"label":"25","value":"25"},{"label":"50","value":"50"}]}
+  ]}
+</script>
+<div id="gate" class="stack">
+  <span id="message" role="status"></span>
+  <div class="line">
+    <button id="retry" hidden>Retry</button><button id="settings" class="pi-primary">Choose Jira site</button>
+  </div>
+</div>
+<div id="top" hidden>
   <header>
-    <div class="brand">
-      <i data-icon="brand"></i>
-      <h1>Jira Desk</h1>
+    <select id="presets" aria-label="Issue queue"></select>
+    <select id="project" aria-label="Project" hidden></select>
+    <button id="refresh" class="bare icon" aria-label="Refresh queue"><i data-icon="refresh"></i></button>
+    <button id="advanced" class="bare" aria-expanded="false" aria-controls="editor">JQL</button>
+    <span id="site"></span>
+    <button class="bare" id="plans" hidden>Proposals <span class="count" id="planCount"></span></button>
+    <button class="bare" id="runs" hidden></button>
+    <div class="actions" id="layout" role="group" aria-label="Issue layout">
+      <button class="bare icon" id="queue" title="List" aria-label="List"><i data-icon="list"></i></button>
+      <button class="bare icon" id="board" title="Board" aria-label="Board"><i data-icon="board"></i></button>
     </div>
-    <div class="segment" aria-label="Issue layout">
-      <button class="bare" id="queue"><i data-icon="list"></i>Queue</button
-      ><button class="bare" id="board"><i data-icon="board"></i>Board</button>
-    </div>
-    <div class="actions push">
-      <button class="bare" id="plans">
-        <i data-icon="file"></i>Proposals<span class="count" id="planCount">0</span></button
-      ><button class="bare" id="runs" hidden>Agents</button>
-    </div>
-    <button id="source"></button
-    ><button id="help" aria-label="Help and shortcuts" title="Help and shortcuts" class="bare icon">
-      <i data-icon="help"></i>
-    </button>
   </header>
-  <div id="connect" class="line">
-    <button id="loadMine" class="pi-primary"><i data-icon="cloud"></i>Load my Jira issues</button>
-    <p class="sub">
-      Uses the workspace’s Atlassian account. Sites, people and issue descriptions may stay in command history.
-    </p>
-  </div>
-  <div id="shortcuts" class="line" role="group" aria-label="Issue queues">
-    <select id="project" aria-label="Scope queue to a project seen on this site" hidden></select>
-    <div id="presets" class="segment"></div>
-    <div class="actions push">
-      <button id="queries" class="bare" title="Other queues and saved searches"><i data-icon="book"></i>More</button>
-      <button id="advanced" class="bare" aria-expanded="false" aria-controls="editor">JQL</button>
-    </div>
-  </div>
   <div id="editor" class="query" role="search" aria-label="Search by JQL" hidden>
     <div class="expression">
       <span>JQL</span
@@ -1080,12 +980,15 @@
         required
       ></textarea>
     </div>
+    <button id="queries" class="bare icon" aria-label="Save and manage queries" title="Save and manage queries">
+      <i data-icon="book"></i>
+    </button>
     <button id="go" class="pi-primary"></button>
   </div>
   <div id="dirty"></div>
   <div id="notice" role="status"></div>
 </div>
-<main>
+<main hidden>
   <aside id="results" aria-label="Issue results">
     <div id="tools" class="stack">
       <div class="line">
@@ -1094,7 +997,7 @@
           ><input
             id="find"
             type="search"
-            placeholder="Filter by issue, owner or label"
+            placeholder="Filter issues"
             aria-label="Filter loaded issues"
             maxlength="200"
           />
@@ -1102,7 +1005,7 @@
             Search Jira
           </button>
         </div>
-        <button id="filters"><i data-icon="filter"></i>Filters</button>
+        <button id="filters" class="icon" aria-label="Filters" title="Filters"><i data-icon="filter"></i></button>
       </div>
       <div id="chips" class="actions"></div>
       <div class="bar">
@@ -1132,10 +1035,9 @@
       (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
     );
   const paths = {
-    brand: "M3 7 12 2l9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5",
+    refresh: "M20 5v6h-6M20 11a8 8 0 1 0-1 6",
     list: "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11",
     board: "M3 4h7v16H3zM14 4h7v11h-7z",
-    file: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4",
     help: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v.2",
     down: "m6 9 6 6 6-6",
     up: "m6 15 6-6 6 6",
@@ -1145,7 +1047,6 @@
     book: "M5 3h14v18l-7-5-7 5z",
     filter: "M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
     run: "m7 4 12 8-12 8z",
-    open: "M11 5H4v15h15v-7M14 3h7v7m0-7L10 14",
     person: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M5 20a7 6 0 0 1 14 0",
     highest: "m5 12 7-6 7 6M5 19l7-6 7 6",
     high: "m5 15 7-6 7 6",
@@ -1157,11 +1058,9 @@
     done: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0m-13 0 3 3 5-6",
     blocked: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M5 5l14 14",
     duplicate: "M9 9h12v12H9zM5 15H3V3h12v2",
-    flask: "M9 3h6M10 3v7l-6 10h16l-6-10V3M8 14h8",
-    code: "m7 7-5 5 5 5M17 7l5 5-5 5M14 3l-4 18",
+    ask: "M4 4h16v12H9l-5 4zM8 9h8m-8 3h4",
     pencil: "m4 16 13-13 4 4L8 20l-5 1zm10-10 4 4",
     link: "m10 14 4-4m-5 1 5-5a4 4 0 1 1 6 6l-3 3m-2-2-5 5a4 4 0 1 1-6-6l3-3",
-    cloud: "M7 18a5 5 0 1 1 0-10 7 7 0 0 1 13 3 4 4 0 0 1-2 7z",
   };
   const icon = (name, cls = "") =>
     `<svg aria-hidden="true" class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name] || paths.todo}"/></svg>`;
@@ -1172,381 +1071,23 @@
       bug: ["err", "M8 12h8M12 8v8"],
       story: ["ok", "M8 6h8v12l-4-3-4 3z"],
       epic: ["violet", "m14 5-6 8h5l-2 6 6-9h-5z"],
-    }[type.toLowerCase()] || ["blue", "m6 12 4 4 8-9"];
+    }[type.toLowerCase()] || ["blue", "M6 8h12M6 12h12M6 16h8"];
     return `<svg role="img" aria-label="${esc(type || "Unknown type")}" class="${cls}" viewBox="0 0 24 24"><title>${esc(type)}</title><rect x="1" y="1" width="22" height="22" rx="5" fill="currentColor"/>${type.toLowerCase() === "bug" ? '<circle cx="12" cy="12" r="5" fill="var(--bg)"/>' : `<path d="${path}" stroke="var(--bg)" stroke-width="2.5" fill="none" stroke-linejoin="round"/>`}</svg>`;
   };
-  // A fictional release, kept entirely in this document. The sample clock starts on open.
-  const clock = Date.now();
-  const ago = (minutes) => new Date(clock - minutes * 60000).toISOString();
-  const names = ["Unassigned", "Nora Lin", "Mateo Díaz", "Eve Park", "Owen Reed", "Iris Patel"];
   const priorities = ["Highest", "High", "Medium", "Low", "Lowest"];
-  const sampleQuery = "project = RAIL ORDER BY updated DESC";
-  const sample = [
-    [
-      482,
-      "Offline refresh removes saved boarding passes",
-      "Bug",
-      "To do",
-      0,
-      0,
-      8,
-      "Wallet",
-      "offline regression ios",
-      `A rider who opens the wallet without service loses every saved pass after pulling to refresh. The tickets return on reconnect, but the rider can’t show a barcode at the gate.\n\nSteps to reproduce\n1. Save two active passes and open the wallet.\n2. Enable airplane mode, then pull to refresh.\n3. Reopen the wallet while still offline.\n\nExpected: Both barcodes remain available until expiry.\nActual: The wallet shows “No upcoming trips”.`,
-      [
-        [451, "Relates to"],
-        [477, "Blocks"],
-      ],
-      [
-        [
-          1,
-          22,
-          "The local database still has both passes. The refresh failure may be replacing the visible list with an empty response.",
-        ],
-        [3, 8, "Confirmed on iOS 18.4, build 231. The last release kept both passes visible."],
-      ],
-    ],
-    [
-      481,
-      "Show platform changes on the trip timeline",
-      "Story",
-      "In progress",
-      1,
-      1,
-      23,
-      "Trip details",
-      "ios accessibility",
-      "Surface the previous platform next to the new one. Include the effective time, announce the change to screen readers and avoid relying on color alone.",
-      [[464, "Is blocked by"]],
-      [
-        [
-          3,
-          23,
-          "The station display feed sends the previous value for five minutes. Keep the change visible until departure.",
-        ],
-      ],
-    ],
-    [
-      477,
-      "Verify wallet recovery before the spring release",
-      "Task",
-      "Blocked",
-      1,
-      3,
-      46,
-      "Wallet",
-      "release ios",
-      "Check cold launch, expired passes and refresh failure on a real device. Add evidence for the release checklist. Do not sign off until the offline regression is resolved.",
-      [
-        [482, "Is blocked by"],
-        [451, "Relates to"],
-      ],
-    ],
-    [
-      479,
-      "Refund receipt uses the wrong currency",
-      "Bug",
-      "In review",
-      1,
-      2,
-      72,
-      "Payments",
-      "web currency",
-      "A return journey paid in euros has a sterling refund total in the receipt email. Ledger and app both show the correct euro value.\n\nCompare the receipt template with the captured payment currency, not the current account locale.",
-      [],
-      [[2, 72, "Added a case for accounts that changed currency between booking and refund."]],
-    ],
-    [
-      478,
-      "Add live departure times to saved routes",
-      "Story",
-      "To do",
-      2,
-      0,
-      113,
-      "Journey search",
-      "web departures",
-      "Show the next two services and last refresh time for a saved route. Keep the scheduled time when predictions are unavailable.",
-      [[464, "Relates to"]],
-    ],
-    [
-      451,
-      "Saved passes vanish when the wallet refresh fails",
-      "Bug",
-      "In progress",
-      1,
-      4,
-      183,
-      "Wallet",
-      "offline ios",
-      "After a long tunnel the wallet displays an empty list instead of my cached tickets. Killing the app and reopening it brings the passes back. Seen on build 228.",
-      [
-        [482, "Relates to"],
-        [477, "Relates to"],
-      ],
-      [[4, 183, "The view model maps an unavailable response and a successful empty result to the same state."]],
-    ],
-    [
-      470,
-      "Focus jumps to the top after changing seats",
-      "Bug",
-      "To do",
-      2,
-      0,
-      248,
-      "Seat map",
-      "accessibility needs-repro",
-      "A keyboard user reports losing their position after switching seats in the same coach. Confirm browser, assistive technology and whether the fare changed.",
-    ],
-    [
-      464,
-      "Publish platform-change events to mobile",
-      "Task",
-      "In review",
-      2,
-      5,
-      384,
-      "Station feed",
-      "departures api",
-      "Emit the prior platform, current platform and event time. Handle a missing platform without publishing a false change.",
-      [
-        [481, "Blocks"],
-        [478, "Relates to"],
-      ],
-    ],
-    [
-      475,
-      "Delay alerts arrive twice after a transfer",
-      "Bug",
-      "To do",
-      1,
-      0,
-      611,
-      "Notifications",
-      "android needs-repro",
-      "Two notifications arrived for the same delay. Determine whether the rider followed both the journey and its second leg, and compare the event IDs.",
-    ],
-    [
-      473,
-      "Let riders rename their saved routes",
-      "Story",
-      "In progress",
-      2,
-      2,
-      931,
-      "Journey search",
-      "web",
-      "Allow a custom name of up to 40 characters. Empty names reset to the original station pair.",
-    ],
-    [
-      471,
-      "Audit reduced motion on checkout",
-      "Task",
-      "Done",
-      3,
-      1,
-      1500,
-      "Payments",
-      "accessibility ios",
-      "Replace the final animated transition with an immediate confirmation when reduced motion is on. Verified on two phone sizes.",
-    ],
-    [
-      469,
-      "Ticket date wraps on compact screens",
-      "Bug",
-      "To do",
-      3,
-      0,
-      2480,
-      "Wallet",
-      "android accessibility",
-      "The long date wraps onto the seat number at large font sizes. Preserve the complete date and coach number.",
-    ],
-    [
-      465,
-      "Include coach direction in seat selection",
-      "Story",
-      "Blocked",
-      2,
-      4,
-      3000,
-      "Seat map",
-      "availability",
-      "Annotate the travel direction where the carriage plan provides it. Waiting for a reliable direction field on reversals.",
-      [[462, "Is blocked by"]],
-    ],
-    [
-      462,
-      "Normalize carriage order for reverse formations",
-      "Task",
-      "In progress",
-      2,
-      5,
-      4230,
-      "Station feed",
-      "api",
-      "Return the coach list in display order, including a reversal halfway through the trip. Preserve assigned seats.",
-      [[465, "Blocks"]],
-    ],
-    [
-      460,
-      "Group booked journeys by local departure day",
-      "Story",
-      "Done",
-      2,
-      3,
-      5100,
-      "Trip details",
-      "ios timezone",
-      "Render trip groups in the departure station time zone rather than the device time zone. Verified overnight services and border crossings.",
-    ],
-    [
-      456,
-      "Shorten station names in the route picker",
-      "Task",
-      "To do",
-      4,
-      0,
-      7480,
-      "Journey search",
-      "web",
-      "Use the agreed short name in the route picker but keep the full station name in the accessible label.",
-    ],
-  ].map(
-    ([n, title, type, status, p, owner, age, component, labels, description, links = [], comments = []], index) => ({
-      key: `RAIL-${n}`,
-      project: "Railway",
-      title,
-      type,
-      status,
-      category: status === "Done" ? "done" : status === "To do" ? "new" : "indeterminate",
-      priority: priorities[p],
-      owner: names[owner],
-      reporter: names[1 + ((index + 4) % 5)],
-      created: ago(age + 2450 + index * 2100),
-      updated: ago(age),
-      components: [component],
-      versions: ["4.8"],
-      labels: labels.split(" "),
-      description,
-      environment: n === 482 ? "iOS 18.4 · build 231 · airplane mode" : "",
-      links: links.map(([id, relation]) => ({ key: `RAIL-${id}`, relation })),
-      comments: comments.map(([a, m, body]) => ({ author: names[a], at: ago(m), body })),
-      total: comments.length,
-      resolution: status === "Done" ? "Fixed" : "",
-      due: "",
-    }),
-  );
-  for (const i of sample)
-    for (const link of i.links) {
-      const r = sample.find((x) => x.key === link.key);
-      Object.assign(link, { title: r.title, status: r.status });
-    }
   const compare = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
   const rank = (q) => {
     const v = priorities.indexOf(q.priority);
     return v < 0 ? 100 : v;
   };
-  // A deliberately bounded subset for the local corpus. Never approximate a live query.
-  function localJql(query) {
-    const tokens = query.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|!=|!~|[=~(),]|[\w.-]+|\S/g) ?? [];
-    if (tokens.length > 180) throw Error("Use a shorter sample query.");
-    let pos = 0;
-    const eat = (word) => (tokens[pos]?.toLowerCase() === word ? (pos++, true) : false);
-    const need = (word) => {
-      if (!eat(word)) throw Error(`Expected ${word.toUpperCase()} near ${tokens[pos] ?? "the end"}.`);
-    };
-    const value = () => {
-      const t = tokens[pos++];
-      if (!t || /^["']$|^[~!=(),]$/.test(t)) throw Error("Expected a value. Quote names with spaces.");
-      return /^['"]/.test(t) ? t.slice(1, -1).replace(/\\(.)/g, "$1") : t;
-    };
-    function field() {
-      const id = value().toLowerCase();
-      const fields = {
-        project: (i) => i.key.split("-")[0],
-        key: (i) => i.key,
-        issuekey: (i) => i.key,
-        type: (i) => i.type,
-        issuetype: (i) => i.type,
-        assignee: (i) => (i.owner === "Unassigned" ? "" : i.owner),
-        priority: (i) => i.priority,
-        status: (i) => i.status,
-        component: (i) => i.components,
-        labels: (i) => i.labels,
-        summary: (i) => i.title,
-        text: (i) => [i.title, i.description],
-        reporter: (i) => i.reporter,
-        updated: (i) => i.updated,
-        created: (i) => i.created,
-        fixversion: (i) => i.versions,
-        resolution: (i) => i.resolution,
-      };
-      if (!Object.hasOwn(fields, id)) throw Error(`Unsupported sample field: ${id}. See Queries for examples.`);
-      return [id, fields[id]];
-    }
-    function atom() {
-      if (eat("(")) {
-        const f = or();
-        need(")");
-        return f;
-      }
-      const [, get] = field();
-      if (eat("is")) {
-        const not = eat("not");
-        need("empty");
-        return (i) => Boolean(get(i)?.length) === not;
-      }
-      const not = eat("not");
-      const op = tokens[pos++]?.toLowerCase();
-      if (!["=", "!=", "~", "!~", "in"].includes(op) || (not && op !== "in"))
-        throw Error("Try =, !=, ~, IN (…) or IS EMPTY in sample mode.");
-      const args = [];
-      if (op === "in") {
-        need("(");
-        do {
-          args.push(value());
-        } while (eat(","));
-        need(")");
-      } else args.push(value());
-      return (i) => {
-        const values = [get(i)].flat().filter(Boolean);
-        return (
-          values.length > 0 &&
-          values.some((v) =>
-            args.some((t) => (op.includes("~") ? v.toLowerCase().includes(t.toLowerCase()) : !compare(v, t))),
-          ) !== (not || op.startsWith("!"))
-        );
-      };
-    }
-    function and() {
-      const tests = [atom()];
-      while (eat("and")) tests.push(atom());
-      return (i) => tests.every((f) => f(i));
-    }
-    function or() {
-      const tests = [and()];
-      while (eat("or")) tests.push(and());
-      return (i) => tests.some((f) => f(i));
-    }
-    const rows = sample.filter(or());
-    if (eat("order")) {
-      need("by");
-      const [id, get] = field(),
-        dir = eat("desc") ? -1 : (eat("asc"), 1);
-      rows.sort((a, b) => dir * (id === "priority" ? rank(b) - rank(a) : compare(get(a), get(b))));
-    }
-    if (pos !== tokens.length) throw Error(`Unexpected “${tokens[pos]}”. See Queries for the sample syntax.`);
-    return rows;
-  }
-  const state = {
+  const emptyState = () => ({
     source: null,
     projects: new Map(),
     project: "",
-    rows: sample,
-    query: sampleQuery,
+    rows: [],
+    query: "",
     token: "",
-    key: sample[0].key,
+    key: null,
     tab: "Overview",
     board: false,
     filters: {},
@@ -1556,14 +1097,15 @@
     runs: [],
     readAt: "",
     busy: false,
-  };
+  });
+  let state = emptyState();
   const list = $("#list"),
     detail = $("#detail"),
     search = $("#find"),
     jql = $("#jql"),
     main = $("main");
   const byKey = (key) => state.rows.find((i) => i.key === key);
-  const sourceLabel = () => (state.source ? state.source.origin.slice(8) : "Sample data");
+  const sourceLabel = () => state.source.origin.slice(8);
   const liveUrl = (i) => `${state.source.origin}/browse/${encodeURIComponent(i.key)}`;
   const date = (value) => {
     const d = new Date(value);
@@ -1684,9 +1226,7 @@
   function filters() {
     const d = dialog(
       "Filter loaded issues",
-      `<p class="sub">Match all chosen fields within the current ${state.rows.length} results. Does not run JQL.</p><div class="cols">${Object.entries(
-        facets,
-      )
+      `<p class="sub">Within ${state.rows.length} loaded issues</p><div class="cols">${Object.entries(facets)
         .map(
           ([k, label]) =>
             `<label class="field">${label}<select data-field="${k}">${options(values(k), state.filters[k], "Any")}</select></label>`,
@@ -1736,19 +1276,17 @@
     $("#next").disabled = n === rows.length - 1;
   }
   function drawChrome() {
-    $("#source").innerHTML = `<span>${esc(sourceLabel())}</span>` + icon("down");
-    $("#source").title = state.source
-      ? `${sourceLabel()} · Connection and page size`
-      : "Sample data · Jira connection settings";
-    $("#connect").hidden = !!state.source;
-    $("#loadMine").disabled = state.busy;
-    search.placeholder = state.source ? "Filter or find by key or text" : "Filter by issue, owner or label";
+    $("#site").textContent = sourceLabel();
+    $("#site").title = `${sourceLabel()} · ${date(state.readAt)}`;
+    $("#refresh").title = `Refresh ${sourceLabel()} · ${date(state.readAt)}`;
+    $("#refresh").disabled = state.busy;
+    $("#plans").hidden = !state.plans.length;
     drawQueues();
     $("#queue").setAttribute("aria-pressed", !state.board);
     $("#board").setAttribute("aria-pressed", state.board);
     main.classList.toggle("board", state.board);
-    $("#go").innerHTML = state.busy ? "Reading…" : icon("run") + (state.source ? "Run in Jira" : "Run");
-    $("#go").disabled = $("#source").disabled = state.busy;
+    $("#go").innerHTML = state.busy ? "Reading…" : icon("run") + "Run";
+    $("#go").disabled = state.busy;
     $("#planCount").textContent = state.plans.length;
     $("#runs").hidden = !state.runs.length;
     $("#runs").textContent = `Agents ${state.runs.length}`;
@@ -1757,6 +1295,7 @@
     dirty();
   }
   function dirty() {
+    remember();
     const div = $("#dirty");
     div.replaceChildren();
     if (jql.value.trim() === state.query) return;
@@ -1771,13 +1310,18 @@
   }
   function ticket(i) {
     const current = !state.board && state.key === i.key;
-    return `<div class="ticket ${current ? "current" : ""}" data-key="${esc(i.key)}"><label><input type="checkbox" aria-label="Select ${esc(i.key)}" ${state.checked.has(i.key) ? "checked" : ""}></label><button class="open" ${state.board ? 'draggable="true" title="Open issue or drag to propose a status change"' : ""} ${current ? 'aria-current="true"' : ""}><span class="meta">${keyTag(i)}${state.board ? "" : status(i)}<span class="push">${time(i.updated)}</span></span><strong>${esc(i.title)}</strong><span class="meta">${priority(i)}<span class="sep"></span>${person(i.owner)}${state.plans.some((p) => sameSource(p.source, state.source) && p.items.some((x) => x.key === i.key)) ? `<span class="push teal">Proposed</span>` : ""}</span></button></div>`;
+    const mine = activePreset() === 0 && !state.board;
+    const personInfo = mine
+      ? ""
+      : `<span class="meta">${priority(i)}<span class="sep"></span>${person(i.owner)}</span>`;
+    const hasPlan = state.plans.some((p) => p.items.some((x) => x.key === i.key));
+    return `<div class="ticket ${current ? "current" : ""}" data-key="${esc(i.key)}"><label><input type="checkbox" aria-label="Select ${esc(i.key)}" ${state.checked.has(i.key) ? "checked" : ""}></label><button class="open" ${state.board ? 'draggable="true" title="Open issue or drag to propose a status change"' : ""} ${current ? 'aria-current="true"' : ""}><span class="meta">${keyTag(i)}${state.board ? "" : status(i)}${mine ? priority(i) : ""}<span class="push">${time(i.updated)}</span></span><strong>${esc(i.title)}</strong>${personInfo}${hasPlan ? '<span class="meta teal">Proposed</span>' : ""}</button></div>`;
   }
   function drawList() {
     endDrag();
     const rows = visible();
     const count = rows.length;
-    $("#remote").hidden = !state.source || !search.value.trim();
+    $("#remote").hidden = !search.value.trim();
     updatePosition(rows);
     const anchor = document.activeElement?.closest(".ticket"),
       focused = document.activeElement?.matches("input") ? "input" : "button";
@@ -1789,8 +1333,8 @@
       (count === state.rows.length ? `${count} issue${count === 1 ? "" : "s"}` : `${count} of ${state.rows.length}`) +
       (state.token ? " loaded" : "");
     if (!count) {
-      const mine = state.source && state.query === queues()[0][1];
-      list.innerHTML = `<div class="empty"><strong>${state.rows.length ? "No matches" : mine ? "No open issues assigned to you" : "No issues returned"}</strong>${state.rows.length ? "<button data-reset>Clear filters and text</button>" : state.source ? "<button data-recent>Recently updated · all projects</button>" : "<button data-queries>Try another queue</button>"}</div>`;
+      const mine = state.query === queues()[0][1];
+      list.innerHTML = `<div class="empty"><strong>${state.rows.length ? "No matches" : mine ? "No open issues assigned to you" : "No issues returned"}</strong>${state.rows.length ? "<button data-reset>Clear filters and text</button>" : "<button data-recent>Recently updated</button>"}</div>`;
     } else if (state.board) {
       const groups = Map.groupBy(rows, (i) => i.status);
       const lanes = [...groups.values()].sort(([a], [b]) => stage(a) - stage(b));
@@ -1810,6 +1354,7 @@
   }
   const stage = (i) => (i.category === "done" ? 3 : i.category === "new" ? 0 : /review/i.test(i.status) ? 2 : 1);
   function drawSelection() {
+    remember();
     const rows = visible(),
       total = state.checked.size,
       n = rows.filter((i) => state.checked.has(i.key)).length;
@@ -1818,7 +1363,7 @@
     $("#all").indeterminate = n > 0 && n < rows.length;
     $("#bulk").hidden = !total;
     $("#bulk").innerHTML =
-      `<strong>${total} selected${total > n ? ` · ${total - n} hidden` : ""}</strong><div class="actions push"><button data-clear class="bare">Clear</button><button data-agent>Agents</button><button data-plan class="pi-primary">Propose</button></div>`;
+      `<strong>${total} selected${total > n ? ` · ${total - n} hidden` : ""}</strong><div class="actions push"><button data-clear class="bare">Clear</button><button data-agent class="pi-primary">Ask agent</button><button data-plan>Propose</button></div>`;
   }
   function setCheck(key, on) {
     if (on) state.checked.add(key);
@@ -1840,7 +1385,6 @@
         resetFilters();
         filterChanged();
       }
-      if (e.target.closest("[data-queries]")) queries();
       if (e.target.closest("[data-recent]")) runPreset(1, "");
       return;
     }
@@ -1925,6 +1469,7 @@
     }
   }
   function returnToList() {
+    remember();
     main.classList.remove("inspecting");
     const row = $$(".ticket", list).find((r) => r.dataset.key === state.key);
     if (row) {
@@ -1961,15 +1506,13 @@
       ? `<button class="${k === "labels" ? "tag" : "quick"}" data-facet="${k}" data-value="${esc(v)}" title="Filter loaded issues by ${facets[k].toLowerCase()}: ${esc(v)}">${content}${k === "labels" ? "" : icon("filter")}</button>`
       : content;
   const ext = (i) =>
-    state.source
-      ? `<button class="bare" data-url="${esc(liveUrl(i))}" aria-label="Issue URL">${icon("link")}<span>URL</span></button>`
-      : "";
+    `<button class="bare" data-url="${esc(liveUrl(i))}" aria-label="Issue URL">${icon("link")}<span>URL</span></button>`;
   document.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-url]");
     if (!btn) return;
     const d = dialog(
       "Jira issue URL",
-      `<p>Copy this address to open the issue in your own browser.</p><textarea rows="3" readonly class="mono">${esc(btn.dataset.url)}</textarea>`,
+      `<textarea rows="3" readonly class="mono">${esc(btn.dataset.url)}</textarea>`,
       "<button data-copy>Select URL</button>",
     );
     const select = () => {
@@ -1984,7 +1527,7 @@
     const i = byKey(state.key);
     detail.scrollTop = 0;
     if (!i) {
-      detail.innerHTML = `<div class="empty">${state.rows.length ? "Clear a filter or try another search." : "Choose another queue to inspect issues."}</div>`;
+      detail.replaceChildren();
       return;
     }
     const rows = visible(),
@@ -1993,8 +1536,8 @@
  <h2>${esc(i.title)}</h2>
  <dl class="facts">${field("Assignee", quick("owner", i.owner, person(i.owner)))}${field("Priority", quick("priority", i.priority, priority(i)))}${field("Reporter", esc(i.reporter))}${field("Component", esc(i.components.join(", ")) || "—")}</dl>
  <div class="line">${i.labels?.length ? i.labels.map((v) => quick("labels", v, esc(v))).join("") : tags(i.labels)}<span class="push meta">Updated ${time(i.updated)}</span></div>
- <div class="line ops"><button class="pi-primary" id="propose">${icon("pencil")}Propose</button><button id="duplicates">${icon("duplicate")}Duplicates</button><button id="repro">${icon("flask")}Reproduce</button><button id="implement">${icon("code")}Implement</button></div>
- <nav aria-label="Issue evidence">${tabNames.map((t, n) => `<button data-tab="${n}" ${state.tab === t ? 'aria-current="page"' : ""} ${n === 1 && state.source && !i.full ? 'title="Read discussion from Jira"' : ""}>${n === 1 && state.source && !i.full ? "Load comments" : t}${n === 1 && i.total != null ? ` <span class="count">${esc(i.total)}</span>` : n === 2 ? ` <span class="count">${i.links.length}</span>` : ""}</button>`).join("")}</nav>
+ <div class="line ops"><button class="pi-primary" id="ask" title="Ask about this issue or selected text · A">${icon("ask")}<span>Ask agent</span></button><button id="propose">${icon("pencil")}Propose</button><button id="duplicates">${icon("duplicate")}Duplicates</button><button class="bare" id="issueAgents" hidden></button></div>
+ <nav aria-label="Issue evidence">${tabNames.map((t, n) => `<button data-tab="${n}" ${state.tab === t ? 'aria-current="page"' : ""} ${n === 1 && !i.full ? 'title="Read discussion from Jira"' : ""}>${n === 1 && !i.full ? "Load comments" : t}${n === 1 && i.total != null ? ` <span class="count">${esc(i.total)}</span>` : n === 2 ? ` <span class="count">${i.links.length}</span>` : ""}</button>`).join("")}</nav>
  <div id="evidence"></div>`;
     for (const b of $$("[data-facet]", detail))
       b.onclick = () => {
@@ -2007,31 +1550,48 @@
     $("#next").onclick = () => move(1);
     $("#propose").onclick = () => proposal([i]);
     $("#duplicates").onclick = () => duplicates(i);
-    $("#repro").onclick = () => brief([i], "Reproduce");
-    $("#implement").onclick = () => brief([i], "Implement");
+    $("#ask").onmousedown = (event) => {
+      if (passage()) event.preventDefault();
+    };
+    $("#ask").onclick = () => askIssue(i);
+    issueAgents();
     for (const btn of $$("[data-tab]", detail))
       btn.onclick = () => {
         state.tab = tabNames[btn.dataset.tab];
         $("nav [aria-current]", detail).removeAttribute("aria-current");
         btn.setAttribute("aria-current", "page");
         drawEvidence(i);
-        if (state.tab === "Discussion" && state.source && !i.full) readDetail(i);
+        if (state.tab === "Discussion" && !i.full) readDetail(i);
       };
     drawEvidence(i);
+  }
+  function passage() {
+    const selection = window.getSelection();
+    const evidence = $("#evidence");
+    if (!evidence || !selection?.rangeCount || !evidence.contains(selection.getRangeAt(0).commonAncestorContainer))
+      return "";
+    return selection.toString().trim();
+  }
+  document.addEventListener("selectionchange", () => {
+    const label = $("#ask span");
+    if (label) label.textContent = passage() ? "Ask about text" : "Ask agent";
+  });
+  function askIssue(i) {
+    const quote = passage();
+    brief([i], !quote && i.type.toLowerCase() === "bug" ? "Reproduce" : "Investigate", null, state.source, quote);
+  }
+  function issueAgents() {
+    const button = $("#issueAgents");
+    if (!button) return;
+    const matches = state.runs.filter((r) => r.keys.includes(state.key));
+    button.hidden = !matches.length;
+    button.textContent = `Agents · ${matches.length}`;
+    button.onclick = () => runs(matches);
   }
   function description(i) {
     if (i.description == null) return '<p class="sub">Description not returned.</p>';
     if (!i.description) return '<p class="sub">No description.</p>';
-    if (state.source) return `<div class="prose">${esc(i.description)}</div>`;
-    return `<div class="prose">${i.description
-      .split("\n\n")
-      .map((block) => {
-        const [title, ...steps] = block.split("\n");
-        return steps[0]?.startsWith("1.")
-          ? `<h3 style="margin-top:16px">${esc(title)}</h3><ol>${steps.map((s) => `<li>${esc(s.slice(3))}</li>`).join("")}</ol>`
-          : `<p>${esc(block)}</p>`;
-      })
-      .join("")}</div>`;
+    return `<div class="prose">${esc(i.description)}</div>`;
   }
   function relations(i) {
     return (
@@ -2056,20 +1616,22 @@
     );
   }
   function provenance(i) {
-    return `<dl class="facts">${field("Project", esc(i.project))}${field("Type", esc(i.type))}${field("Created", esc(date(i.created)))}${field("Updated", esc(date(i.updated)))}${field("Fix version", tags(i.versions))}${field("Due", esc(i.due) || "—")}${field("Resolution", esc(i.resolution) || "—")}${field("Source", esc(sourceLabel()))}</dl><div class="stack"><pre>${esc(state.query)}</pre>${state.source ? `<p class="sub">${esc(state.source.server)} · ${esc(state.source.id)}<br>Issue read ${esc(date(i.readAt))} via ${i.full ? "getJiraIssue" : "searchJiraIssuesUsingJql"}. Displayed fields are a snapshot, not a subscription. Missing values can reflect permissions. Rich text is flattened; embedded content isn’t fetched.</p>` : '<p class="sub">Fictional data · offline sample. Dates are relative to when you opened the page.</p>'}<details><summary>Normalized evidence</summary><pre>${esc(JSON.stringify(i, null, 2))}</pre></details></div>`;
+    return `<dl class="facts">${field("Project", esc(i.project))}${field("Type", esc(i.type))}${field("Created", esc(date(i.created)))}${field("Updated", esc(date(i.updated)))}${field("Fix version", tags(i.versions))}${field("Due", esc(i.due) || "—")}${field("Resolution", esc(i.resolution) || "—")}${field("Source", esc(sourceLabel()))}</dl><div class="stack"><pre>${esc(state.query)}</pre><p class="sub">${esc(state.source.server)} · ${esc(state.source.id)}<br>Issue read ${esc(date(i.readAt))} via ${i.full ? "getJiraIssue" : "searchJiraIssuesUsingJql"}. </p><details><summary>Normalized evidence</summary><pre>${esc(JSON.stringify(i, null, 2))}</pre></details></div>`;
   }
   function drawEvidence(i) {
+    remember();
     const box = $("#evidence");
-    const load = state.source
-      ? `<div class="line" style="margin-top:16px"><button id="readDetail" ${state.busy ? "disabled" : ""}>${i.full ? "Refresh details" : "Read details & comments"}</button><span class="meta fill">${i.full ? `Read ${esc(date(i.readAt))}` : "Reads this issue’s details and comments into workspace history."}</span></div>`
-      : "";
+    const load =
+      i.full || state.tab === "Discussion"
+        ? `<div class="line" style="margin-top:16px"><button id="readDetail" ${state.busy ? "disabled" : ""}>${i.full ? "Refresh details" : "Load comments"}</button>${i.full ? `<span class="meta">${esc(date(i.readAt))}</span>` : ""}</div>`
+        : "";
     const inside =
       state.tab === "Source"
         ? provenance(i)
         : state.tab === "Links"
           ? `<section>${relations(i)}</section>`
           : state.tab === "Discussion"
-            ? !state.source || i.full
+            ? i.full
               ? `<section>${discussion(i)}</section>`
               : ""
             : `<section><h3>Description</h3>${description(i)}</section>${i.environment ? `<section><h3>Environment</h3><p class="prose">${esc(i.environment)}</p></section>` : ""}${i.links.length ? `<section><h3>Linked issues <span class="count">${i.links.length}</span></h3>${relations(i)}</section>` : ""}`;
@@ -2112,7 +1674,7 @@
     drawDetail();
     if (!board) $(".current", list)?.scrollIntoView({ block: "nearest" });
   }
-  // All reads are user-initiated and serialized. A failed read never replaces the working set.
+  // Only a saved site can initiate the opening read. Discard stale results after settings changes.
   async function read(input) {
     const r = await applePi.run("node jira-desk/jira.mjs", [], input);
     if (r?.error) throw Error(r.error);
@@ -2126,11 +1688,13 @@
   }
   async function readDetail(i) {
     if (state.busy) return;
+    const currentState = state;
     busy(true);
     const pending = $("[data-tab='1']", detail);
     if (pending) pending.textContent = "Reading…";
     try {
       const r = await read({ action: "detail", server: state.source.server, cloudId: state.source.id, key: i.key });
+      if (state !== currentState) return;
       const updated = { ...r.issue, full: true, readAt: r.readAt };
       state.rows[state.rows.indexOf(i)] = updated;
       const current = state.key === i.key;
@@ -2151,32 +1715,35 @@
         notice();
       }
     } catch (e) {
+      if (state !== currentState) return;
       if (pending?.isConnected) pending.textContent = i.full ? "Discussion" : "Load comments";
       notice(`${i.key} unchanged. ${e.message}`, true);
     } finally {
-      busy(false);
+      if (state === currentState) busy(false);
     }
   }
   function apply(rows, query, source, readAt = "", token = "") {
-    Object.assign(state, { rows, query, source, readAt, token, key: rows[0]?.key, tab: "Overview", anchor: null });
-    state.checked.clear();
-    endDrag();
-    resetFilters();
-    $("#sort").value = "";
-    main.classList.remove("inspecting");
-    list.scrollTop = list.scrollLeft = 0;
-    list.replaceChildren();
+    const refreshing = query === state.query;
+    Object.assign(state, { rows, query, source, readAt, token, anchor: null });
+    if (refreshing) {
+      for (const key of state.checked) if (!byKey(key)) state.checked.delete(key);
+    } else {
+      state.checked.clear();
+      resetFilters();
+      $("#sort").value = "";
+      list.scrollTop = list.scrollLeft = 0;
+      list.replaceChildren();
+    }
+    const matches = visible();
+    if (!refreshing || !matches.some((i) => i.key === state.key)) {
+      state.key = matches[0]?.key;
+      main.classList.remove("inspecting");
+    }
+    state.tab = "Overview";
     drawChrome();
     drawList();
     drawDetail();
   }
-  const samples = [
-    ["All issues", sampleQuery],
-    ["Unassigned bugs", "type = Bug AND assignee IS EMPTY ORDER BY priority DESC"],
-    ["Blockers", "status = Blocked OR priority = Highest"],
-    ["Wallet regressions", "component = Wallet AND labels IN (regression, offline)"],
-    ["Passes", 'summary ~ "passes"'],
-  ];
   function liveQueues(project = "") {
     // Project keys come only from validated issue keys, never from display names or hand-written JQL.
     const scope = project ? `project = "${project}" AND ` : "";
@@ -2189,34 +1756,37 @@
       ["Watching", "watcher = currentUser() AND resolution IS EMPTY"],
     ].map(([label, condition]) => [label, `${scope}${condition} ORDER BY updated DESC`]);
   }
-  const queues = () => (state.source ? liveQueues(state.project) : samples);
+  const queues = () => liveQueues(state.project);
   const activePreset = () => queues().findIndex(([, query]) => query === state.query);
   function editor(open) {
+    remember();
     $("#editor").hidden = !open;
     $("#advanced").setAttribute("aria-expanded", open);
-    if (open) jql.focus();
+    if (open) {
+      main.classList.remove("inspecting");
+      jql.focus();
+    }
   }
+  const compact = matchMedia("(max-width:570px)");
+  compact.onchange = () => {
+    if (state.readAt) drawQueues();
+  };
   function drawQueues() {
     const n = activePreset(),
       project = $("#project");
-    const entries = queues().slice(0, state.source ? 4 : 3);
     const presets = $("#presets");
-    if (presets.dataset.source !== sourceLabel()) {
-      presets.dataset.source = sourceLabel();
-      presets.innerHTML = entries
-        .map(([label], index) => `<button class="bare" data-preset="${index}">${label}</button>`)
-        .join("");
-      for (const b of $$("button", presets)) b.onclick = () => runPreset(Number(b.dataset.preset));
-    }
-    for (const [index, b] of $$("button", presets).entries()) {
-      b.setAttribute("aria-pressed", n === index);
-      b.title = `${n === index ? "Refresh" : "Load"} · ${entries[index][1]}`;
-      b.disabled = state.busy;
-    }
-    $("#queries").disabled = state.busy;
-    $("#queries").innerHTML = icon("book") + (n >= entries.length ? queues()[n][0] : n < 0 ? "Custom" : "More");
-    $("#queries").setAttribute("aria-pressed", n >= entries.length || n < 0);
-    project.hidden = !state.source || !state.projects.size;
+    presets.innerHTML =
+      queues()
+        .map(([label], index) => `<option value="${index}">${label}</option>`)
+        .join("") +
+      state.saved.map(({ label }, index) => `<option value="saved-${index}">${esc(label)}</option>`).join("");
+    if (n < 0) {
+      const saved = state.saved.findIndex((entry) => entry.query === state.query);
+      if (saved < 0) presets.add(new Option("Custom JQL", "custom"));
+      presets.value = saved < 0 ? "custom" : `saved-${saved}`;
+    } else presets.value = String(n);
+    presets.disabled = $("#queries").disabled = state.busy;
+    project.hidden = !state.projects.size;
     project.disabled = state.busy;
     project.title = n < 0 ? "Load my open issues for a project" : "Run this queue for a project seen on this site";
     project.innerHTML =
@@ -2226,9 +1796,48 @@
         .map(([key, name]) => `<option value="${key}">${key}${name ? " · " + esc(name) : ""}</option>`)
         .join("");
     project.value = state.project;
+    if (state.readAt) sidebar(presets);
+    if (compact.matches && state.projects.size) {
+      const projects = document.createElement("optgroup");
+      projects.label = n < 0 ? "My open issues by project" : "Project";
+      for (const opt of project.options) projects.append(new Option(opt.textContent, `project:${opt.value}`));
+      if (state.project) presets.selectedOptions[0].textContent += ` · ${state.project}`;
+      presets.append(projects);
+    }
+  }
+  let clearSidebar;
+  function sidebar(presets) {
+    const items = Array.from(presets.options, (option) => ({ id: option.value, label: option.textContent }));
+    const all = items.slice(0, 498);
+    const sections = [
+      {
+        title: state.project ? `Queues · ${state.project}` : "Queues",
+        items: all.filter((i) => !i.id.startsWith("saved-")),
+      },
+      { title: "Saved", items: all.filter((i) => i.id.startsWith("saved-")) },
+      {
+        title: "Session",
+        items: [
+          { id: "plans", label: "Proposals", count: state.plans.length },
+          { id: "runs", label: "Agents", count: state.runs.length },
+        ].filter((i) => i.count),
+      },
+    ];
+    const selected = all.find((i) => i.id === presets.value)?.id;
+    clearSidebar = app.sidebar(
+      { selected, sections },
+      (id) => {
+        if (state.busy || $("dialog[open]")) return;
+        if (id === "plans") return plans();
+        if (id === "runs") return runs();
+        if (id === "custom") return editor(true);
+        chooseQueue(id);
+      },
+      (visible) => $("#top").classList.toggle("withSidebar", visible && items.length === all.length),
+    );
   }
   function runPreset(index, project = state.project) {
-    const [, query] = (state.source ? liveQueues(project) : samples)[index];
+    const [, query] = liveQueues(project)[index];
     return runQuery(false, state.source, query, project);
   }
   async function runQuery(more = false, source = state.source, query = jql.value.trim(), project = "") {
@@ -2236,19 +1845,9 @@
     const initial = jql.value;
     if (!query) return notice("Enter a query first.", true);
     notice();
-    if (!source) {
-      try {
-        const rows = localJql(query);
-        state.project = "";
-        jql.value = query;
-        apply(rows, query, null);
-      } catch (e) {
-        notice(`Sample JQL · ${e.message}`, true);
-      }
-      return;
-    }
+    const currentState = state;
     busy(true);
-    notice(`Reading ${source.origin.slice(8)}…`);
+    if (state.readAt) notice(`Reading ${source.origin.slice(8)}…`);
     try {
       const r = await read({
         action: "search",
@@ -2258,8 +1857,8 @@
         jql: query,
         token: more ? state.token : "",
       });
+      if (state !== currentState) return;
       const rows = [...new Map(r.issues.map((i) => [i.key, { ...i, readAt: r.readAt }])).values()];
-      if (!sameSource(source, state.source)) state.projects.clear();
       for (const i of rows) state.projects.set(i.key.split("-")[0], i.project);
       if (more) {
         const old = new Set(state.rows.map((i) => i.key));
@@ -2268,138 +1867,57 @@
         drawList();
         if (!state.key) filterChanged();
       } else {
-        if (!sameSource(source, state.source)) editor(false);
-        if (jql.value === initial || !sameSource(source, state.source)) jql.value = query;
+        if (jql.value === initial && query !== state.query) jql.value = query;
         state.project = project;
         apply(rows, query, source, r.readAt, r.token);
       }
+      showQueue();
       notice(r.warning || "");
     } catch (e) {
-      if (sameSource(source, state.source)) notice("Results unchanged. " + e.message, true);
-      else {
-        notice();
-        connection(source, e.message);
-      }
+      if (state !== currentState) return;
+      if (state.readAt) notice("Results unchanged. " + e.message, true);
+      else failed(e.message);
     } finally {
-      busy(false);
+      if (state === currentState) busy(false);
     }
-  }
-  async function connect(server, size, choose = false) {
-    if (state.busy) return;
-    busy(true);
-    notice("Finding Jira sites…");
-    let result;
-    try {
-      result = await read({ action: "sites", server });
-    } catch (e) {
-      connection({ server, size }, e.message);
-      return;
-    } finally {
-      busy(false);
-      notice();
-    }
-    const sites = result.sites.map((s) => ({ ...s, server, size }));
-    const load = (site) => runQuery(false, site, liveQueues()[0][1]);
-    if (sites.length === 1 && !choose) return load(sites[0]);
-    const d = dialog(
-      "Choose a Jira site",
-      `<p>Load my open issues via <strong>${esc(server)}</strong>. People, descriptions and other issue data may stay in workspace command history.</p><div class="steps">${sites.map((s, n) => `<button data-site="${n}">${esc(s.origin.slice(8))}</button>`).join("")}</div>`,
-    );
-    for (const b of $$("[data-site]", d))
-      b.onclick = () => {
-        d.close();
-        load(sites[b.dataset.site]);
-      };
-  }
-  function connection(settings = state.source, error = "") {
-    const s = state.source;
-    const d = dialog(
-      "Jira connection",
-      `
-      ${error ? `<p class="err" role="status">${esc(error)}</p>` : ""}
-      <p>${s ? `Showing <strong>${esc(sourceLabel())}</strong> · ${esc(s.server)} · last search ${esc(date(state.readAt))}` : "Showing <strong>sample data</strong>. No connection is active."}</p>
-      <p class="note">Only use an authorized account. Reads use the app owner’s MCP connection. Sites, queries, people, descriptions and comments may stay in workspace command history. No Jira writes.</p>
-      <div class="cols"><label class="field">MCP server<input id="server" value="${esc(settings?.server || "atlassian")}" maxlength="64" spellcheck="false"></label>
-      <label class="field">Issues per page<select id="size">${options([10, 25, 50], settings?.size || 25)}</select></label></div>
-      <p class="sub">Enable and authorize Atlassian in Apple Pi’s MCP settings. Requires Node.js 26+ and Jira Cloud access. Never paste a token here.</p>
-      <button id="discover">Choose a site · read available sites</button>`,
-      `${s ? '<button id="sampleMode">Return to sample</button>' : ""}<button id="useServer" class="pi-primary"></button>`,
-    );
-    const server = $("#server", d),
-      size = $("#size", d),
-      go = $("#useServer", d);
-    const current = () => s && s.server === server.value.trim();
-    server.oninput = () => {
-      go.textContent = current() ? "Save page size" : "Load my Jira issues";
-    };
-    server.oninput();
-    function discover(choose) {
-      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(server.value.trim())) return problem(d, "Enter an MCP server name, not a URL.");
-      d.close();
-      connect(server.value.trim(), Number(size.value), choose);
-    }
-    $("#discover", d).onclick = () => discover(true);
-    go.onclick = () => {
-      if (!current()) return discover(false);
-      state.source = { ...s, size: Number(size.value) };
-      d.close();
-      notice("Page size saved for your next read.");
-    };
-    if (s)
-      $("#sampleMode", d).onclick = () => {
-        d.close();
-        state.projects.clear();
-        editor(false);
-        runQuery(false, null, sampleQuery);
-        notice("Sample restored. Local proposals and agent history stay in this page.");
-      };
   }
   function queries() {
-    const entries = queues();
-    const saved = state.saved.filter((entry) => sameSource(entry.source, state.source));
     const query = jql.value.trim();
     const d = dialog(
-      "More queues",
-      `<p class="sub">${esc(sourceLabel())} · Choose to run. Replaces the queue and clears filters and selections.</p>
-      ${saved.length ? `<h3>Saved on this page</h3><div class="stack">${saved.map((entry, index) => `<div class="line"><button class="fill" data-saved="${index}" title="${esc(entry.query)}">${esc(entry.label)}</button><button data-forget="${index}" class="bare">Forget</button></div>`).join("")}</div>` : ""}
-      <div class="steps">${entries.map(([label, q], n) => `<button data-query="${n}" title="${esc(q)}">${esc(label)}${state.project ? " · " + esc(state.project) : ""}</button>`).join("")}</div>
-      ${state.checked.size ? `<button data-checked>Checked issues only · ${state.checked.size}</button>` : ""}
-      <details><summary>Save the editor query for this session</summary><div class="stack"><pre>${esc(query)}</pre><label class="field">Name<input id="queryName" maxlength="90" value="${esc(query.slice(0, 90))}"></label><button id="saveQuery">Save query</button></div></details>
-      ${state.source ? "" : '<p class="sub">Sample JQL: =, !=, ~ (substring), !~, IN, NOT IN, IS [NOT] EMPTY, AND, OR, parentheses and one ORDER BY field. Use project, key, type, status, assignee, reporter, component, priority, labels, summary, text, fixVersion, resolution, created or updated. Quote values with spaces.</p>'}`,
+      "Session queries",
+      `<pre>${esc(query)}</pre>
+      <div class="line"><input id="queryName" aria-label="Query name" class="fill" maxlength="90" placeholder="Query name"><button id="saveQuery">Save</button></div>
+      ${state.saved.map((entry, index) => `<div class="line"><button class="fill" data-saved="${index}" title="${esc(entry.query)}">${esc(entry.label)}</button><button data-forget="${index}" class="bare">Remove</button></div>`).join("")}
+      ${state.checked.size ? `<button data-checked>Checked issues only · ${state.checked.size}</button>` : ""}`,
     );
     $("#saveQuery", d).onclick = () => {
       const label = $("#queryName", d).value.trim();
       if (!label || !query) return problem(d, "Enter a query and a name.");
-      if (saved.some((e) => e.label === label)) return problem(d, "Choose another name for this site.");
-      state.saved.unshift({ source: state.source, label, query });
+      if (state.saved.some((e) => e.label === label)) return problem(d, "Choose another name.");
+      state.saved.unshift({ label, query });
+      drawChrome();
       d.close();
-      notice("Saved on this page under More.");
     };
-    for (const [n, entry] of saved.entries()) {
+    for (const [n, entry] of state.saved.entries()) {
       $(`[data-saved="${n}"]`, d).onclick = () => {
         d.close();
         runQuery(false, state.source, entry.query);
       };
       $(`[data-forget="${n}"]`, d).onclick = () => {
-        state.saved.splice(state.saved.indexOf(entry), 1);
+        state.saved.splice(n, 1);
+        drawChrome();
         d.close();
         queries();
       };
     }
-    for (const b of $$("[data-query]", d))
-      b.onclick = () => {
-        d.close();
-        runPreset(Number(b.dataset.query));
-      };
     if (state.checked.size)
       $("[data-checked]", d).onclick = () => {
         d.close();
         runQuery(false, state.source, `key IN (${[...state.checked].join(", ")})`);
       };
   }
-  // A proposal holds immutable page-local evidence. It is never an optimistic Jira edit.
-  const sameSource = (a, b) => a?.server === b?.server && a?.id === b?.id && a?.origin === b?.origin;
-  const origin = (s) => (s ? `${s.origin} · ${s.server} · ${s.id}` : "Sample data · fictional");
+  const sameSource = (a, b) => a.server === b.server && a.id === b.id && a.origin === b.origin;
+  const origin = (s) => `${s.origin} · ${s.server} · ${s.id}`;
   function proposed(i, patch) {
     const changes = [];
     for (const k of ["status", "priority", "owner"])
@@ -2490,15 +2008,13 @@
       d.close();
       if (existing) plans();
       else
-        notice(
-          `Saved for ${affected.length} issue${affected.length === 1 ? "" : "s"} in Proposals · page only. Jira unchanged.`,
-        );
+        notice(`Saved for ${affected.length} issue${affected.length === 1 ? "" : "s"} in Proposals. Jira unchanged.`);
     };
   }
   function plans() {
     const d = dialog(
       "Proposals",
-      `<p class="note">These drafts live in this page until reload. Review them in Jira before making any change. No edits, transitions or comments are sent.</p>${!state.plans.length ? "<p>Check issues in the queue or board, then choose Propose. You can also propose a change from one issue.</p>" : ""}${state.plans
+      `<p class="sub">Session drafts only. Jira unchanged.</p>${state.plans
         .map((p, n) => {
           const changed = p.items.filter(
             (i) =>
@@ -2527,7 +2043,7 @@
         d.close();
         drawChrome();
         drawList();
-        plans();
+        if (state.plans.length) plans();
       };
     }
   }
@@ -2574,6 +2090,8 @@
     }
   }
   const missions = {
+    Investigate:
+      "Explain the reported behavior, focusing on the selected passage if supplied. Separate direct evidence from hypotheses. Identify the most informative next check and draft a short follow-up question for the reporter.",
     Triage:
       "For each supplied issue, assess impact, urgency, ownership gaps, dependencies and missing evidence. Return a ranked queue, with proposed next steps and a short rationale per key. Flag uncertainty rather than inventing assignees or severity.",
     Duplicates:
@@ -2585,26 +2103,25 @@
     "Review proposal":
       "Review the supplied proposed changes for consistency, risk, stale evidence and missing authority. Report a per-key recommendation, rationale, and a checklist of fields or transitions a human must confirm in Jira. Do not apply this proposal.",
   };
-  function brief(items, initial = "Triage", plan = null, source = plan ? plan.source : state.source) {
-    const canShare = source && sameSource(source, state.source);
+  function brief(items, initial = "Triage", plan = null, source = plan ? plan.source : state.source, quote = "") {
+    const canShare = sameSource(source, state.source);
     const d = dialog(
-      "Review agent brief",
-      `<div class="line">${items.map(keyTag).join("")}</div><p class="sub">${esc(origin(source))} · exact snapshots, not a live feed.</p>
+      quote ? "Ask about selected text" : "Review agent brief",
+      `<div class="line">${items.map(keyTag).join("")}<span class="meta">${esc(source.origin)}</span></div>
+ ${quote ? `<pre>${esc(quote)}</pre>` : ""}
  <label class="field">Assignment<select id="mission" ${plan ? "disabled" : ""}>${options(plan ? ["Review proposal"] : Object.keys(missions).filter((k) => k !== "Review proposal" && (k !== "Duplicates" || items.length > 1)), initial)}</select></label>
  <div id="localMode" class="stack" hidden><label><input id="write" type="checkbox">Request local edits instead of a plan · draft only</label><div id="editTarget" class="stack" hidden><label class="field">Absolute repository path<input id="repo" maxlength="512" placeholder="/path/to/project" spellcheck="false"></label><label class="field">Permitted changes<input id="permitted" maxlength="640" placeholder="Files or directories, and changes allowed"></label></div></div>
  <div id="scope" class="note"></div>
- <div class="line"><label><input type="checkbox" id="includeText" ${items.some((i) => i.description || i.environment) ? "checked" : "disabled"}>Descriptions &amp; environment</label><label><input type="checkbox" id="includeComments" ${items.some((i) => i.comments?.length) ? "" : "disabled"}>Loaded comments</label><label><input type="checkbox" id="includePeople">Assignees &amp; reporters</label></div>
- <p class="sub">${items.filter((i) => i.description == null).length} descriptions unavailable. Only loaded evidence can be included. Free text, labels and proposal fields may still identify people.</p>
+ <div class="line"><label><input type="checkbox" id="includeText" ${items.some((i) => i.description || i.environment) ? (quote ? "" : "checked") : "disabled"}>Descriptions &amp; environment</label><label><input type="checkbox" id="includeComments" ${items.some((i) => i.comments?.length) ? "" : "disabled"}>Loaded comments</label><label><input type="checkbox" id="includePeople">Assignees &amp; reporters</label></div>
+ <p class="sub">Text and labels can identify people even without names.</p>
  <label class="field">Your context<textarea id="instructions" rows="2" maxlength="3000" placeholder="Constraints, affected versions or questions"></textarea></label>
- <label class="field">Exact outgoing message<textarea id="outgoing" class="mono" readonly rows="10"></textarea></label>
+ <label class="field">Exact outgoing message<textarea id="outgoing" class="mono" readonly rows="7"></textarea></label>
  <div class="line"><button id="selectText">Select text</button><span id="length" class="meta"></span></div>
  ${
    canShare
-     ? `<div class="note">Draft opens the composer for a chosen agent. Only you send it. Starting a new agent immediately shares this message with the workspace and model provider and may incur charges. Agents have normal workspace permissions; instructions are not a sandbox. Closing this page won’t stop them.</div>
+     ? `<div class="note">A draft stays unsent. Start shares this message with the workspace and model provider at cost. Agents keep normal permissions and run after you leave.</div>
  <label id="authorize"><input type="checkbox" id="consent">I reviewed this exact message and authorize one paid agent run.</label>`
-     : source
-       ? '<p class="note">Preview only · reconnect to this proposal’s original site to draft or start an agent.</p>'
-       : '<p class="note">Sample only · inspect the complete brief offline. Drafting and agent runs are disabled for fictional data.</p>'
+     : '<p class="note">Preview only · reconnect to this proposal’s original site to draft or start an agent.</p>'
  }`,
       canShare
         ? '<button id="draft">Draft to agent…</button><button class="pi-primary" id="start" disabled>Start agent</button>'
@@ -2636,6 +2153,7 @@
       const evidence = items.map((i) => ({
         key: i.key,
         summary: i.title,
+        ...(quote ? { selectedPassage: quote } : {}),
         type: i.type,
         updated: i.updated,
         readAt: i.readAt,
@@ -2694,11 +2212,13 @@
       d.oncancel = (e) => e.preventDefault();
       try {
         const agent = await applePi.tools.spawn({ message });
+        if (!d.open) return;
         if (!agent?.name) throw Error("No agent name returned.");
         state.runs.unshift({ agent, kind, keys: items.map((i) => i.key), source, at: new Date().toISOString() });
         d.close();
         drawChrome();
-        runs();
+        issueAgents();
+        runs([state.runs[0]]);
       } catch (e) {
         d.oncancel = null;
         $(".pi-modal-close", d).disabled = false;
@@ -2706,12 +2226,12 @@
       }
     };
   }
-  function runs() {
+  function runs(entries = state.runs) {
     const d = dialog(
       "Agents started here",
-      `<p class="sub">This page tracks these starts until reload. Review or stop independent agents in the Apple Pi roster.</p>${state.runs.map((r, n) => `<div class="stack rule"><div class="line"><strong>${esc(r.kind)} · ${esc(r.agent.name)}</strong><button class="push" data-open="${n}">Open agent</button></div><span class="mono">${esc(r.keys.join(" · "))}</span><span class="meta">${esc(r.source.origin)} · ${esc(date(r.at))}</span><div data-agent="${n}"></div></div>`).join("")}`,
+      `${entries.map((r, n) => `<div class="stack rule"><div class="line"><strong>${esc(r.kind)} · ${esc(r.agent.name)}</strong><button class="push" data-open="${n}">Open agent</button></div><span class="mono">${esc(r.keys.join(" · "))}</span><span class="meta">${esc(r.source.origin)} · ${esc(date(r.at))}</span><div data-agent="${n}"></div></div>`).join("")}`,
     );
-    state.runs.forEach((r, n) => {
+    entries.forEach((r, n) => {
       const slot = $(`[data-agent="${n}"]`, d);
       $(`[data-open="${n}"]`, d).onclick = () => {
         d.close();
@@ -2722,19 +2242,29 @@
   }
   function help() {
     dialog(
-      "Using Jira Desk",
-      `<p><strong>Load my Jira issues</strong> reads open issues assigned to the workspace’s Atlassian account. Choose a site if asked. Use the source menu for another MCP connection, page size or sample data. Only use authorized accounts; private reads can remain in workspace history.</p>
- <p>Pick a queue to run it, or click the active queue to refresh. Project choices come from results on this site. <strong>More</strong> includes saved searches. <strong>JQL</strong> opens the editor; Enter runs, Shift + Enter adds a line. New searches clear selections and filters. Filters and board use loaded issues only. Click an assignee, priority or label in an issue to narrow the list. Search Jira sends the filter text or key to this site. Drag a card to propose a status change.</p>
- <p>Check issues to prepare a bulk proposal or an agent brief. Shift-click a checkbox to extend a range. Hidden checked issues stay selected. Proposals never change Jira. Duplicates compares titles, labels and components locally before offering a brief.</p>
- <div class="note">Local drafts, selections, connections and snapshots reset on reload. Commands and agent activity can persist in the workspace. Closing this page does not stop agents.</div>
- <h3>Keyboard</h3><div><kbd>/</kbd> Filter issues · <kbd>J</kbd> / <kbd>K</kbd> Next / previous in queue · <kbd>X</kbd> Check current issue · <kbd>Esc</kbd> Return to list · <kbd>?</kbd> Help</div>`,
+      "Keyboard shortcuts",
+      `<dl class="facts">${[
+        ["/", "Filter"],
+        ["J / K", "Next / previous"],
+        ["X", "Select issue"],
+        ["A", "Ask about issue or selected text"],
+        ["Esc", "Back to list"],
+        ["Enter", "Run JQL in editor"],
+        ["?", "Shortcuts"],
+      ]
+        .map(([key, label]) => field(`<kbd>${key}</kbd>`, label))
+        .join("")}</dl>`,
     );
   }
   $("#queue").onclick = () => setMode(false);
   $("#board").onclick = () => setMode(true);
-  $("#help").onclick = help;
-  $("#source").onclick = () => connection();
-  $("#loadMine").onclick = () => connect("atlassian", 25);
+  $("#refresh").onclick = () => runQuery(false, state.source, state.query, state.project);
+  $("#presets").onchange = (e) => chooseQueue(e.target.value);
+  function chooseQueue(value) {
+    if (value.startsWith("project:")) return runPreset(Math.max(0, activePreset()), value.slice(8));
+    if (value.startsWith("saved-")) runQuery(false, state.source, state.saved[Number(value.slice(6))].query);
+    else if (value !== "custom") runPreset(Number(value));
+  }
   $("#project").onchange = (e) => {
     const project = e.target.value;
     e.target.value = state.project;
@@ -2744,7 +2274,7 @@
   $("#queries").onclick = queries;
   $("#filters").onclick = filters;
   $("#plans").onclick = plans;
-  $("#runs").onclick = runs;
+  $("#runs").onclick = () => runs();
   jql.onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -2769,6 +2299,7 @@
   $("#sort").onchange = filterChanged;
   document.addEventListener("keydown", (e) => {
     if (
+      main.hidden ||
       e.ctrlKey ||
       e.altKey ||
       e.metaKey ||
@@ -2777,7 +2308,8 @@
       e.target.closest("input,textarea,select,[contenteditable]")
     )
       return;
-    if (e.key === "?") help();
+    if (e.key === "a" && detail.offsetWidth && state.key) askIssue(byKey(state.key));
+    else if (e.key === "?") help();
     else if (e.key === "Escape") returnToList();
     else if (e.key === "/") {
       e.preventDefault();
@@ -2792,8 +2324,167 @@
       }
     }
   });
-  jql.value = sampleQuery;
-  drawChrome();
-  drawList();
-  drawDetail();
+  const app = window.applePi?.app;
+  const gate = $("#gate"),
+    message = $("#message"),
+    retry = $("#retry"),
+    settings = $("#settings");
+  let prefs,
+    pendingSave = false;
+  function showQueue() {
+    gate.hidden = true;
+    main.hidden = $("#top").hidden = false;
+  }
+  function failed(reason) {
+    message.textContent = reason;
+    retry.hidden = settings.hidden = false;
+    settings.textContent = "Jira settings";
+    if (prefs) app.remember({ revision: prefs.revision, failed: reason }).catch(() => {});
+  }
+  function remember() {
+    if (pendingSave || main.hidden) return;
+    pendingSave = true;
+    queueMicrotask(async () => {
+      pendingSave = false;
+      if (main.hidden) return;
+      const snapshot = {
+        revision: prefs.revision,
+        data: { ...state, busy: false, projects: [...state.projects], checked: [...state.checked] },
+        search: search.value,
+        sort: $("#sort").value,
+        jql: jql.value,
+        editor: !$("#editor").hidden,
+        inspecting: main.classList.contains("inspecting"),
+        left: list.scrollLeft,
+        top: list.scrollTop,
+        detail: detail.scrollTop,
+        lanes: $$(".laneItems").map((l) => l.scrollTop),
+      };
+      try {
+        const issue = byKey(state.key);
+        const label =
+          issue && detail.offsetWidth
+            ? `${issue.key} · ${issue.title}`
+            : state.board
+              ? "Board"
+              : queues()[activePreset()]?.[0];
+        await app.remember(
+          snapshot,
+          label
+            ?.replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
+            .slice(0, 120)
+            .trim(),
+        );
+      } catch {
+        if (snapshot.revision !== prefs.revision) return;
+        notice("Couldn’t save this queue for navigation. Try fewer issues.", true);
+        await app.remember(null).catch(() => {});
+      }
+    });
+  }
+  function restore(view) {
+    state = { ...view.data, projects: new Map(view.data.projects), checked: new Set(view.data.checked) };
+    search.value = view.search;
+    $("#sort").value = view.sort;
+    jql.value = view.jql;
+    $("#editor").hidden = !view.editor;
+    $("#advanced").setAttribute("aria-expanded", view.editor);
+    main.classList.toggle("inspecting", view.inspecting);
+    showQueue();
+    drawChrome();
+    drawList();
+    drawDetail();
+    list.scrollLeft = view.left;
+    list.scrollTop = view.top;
+    detail.scrollTop = view.detail;
+    $$(".laneItems").forEach((l, i) => (l.scrollTop = view.lanes[i] || 0));
+  }
+  document.addEventListener(
+    "scrollend",
+    (event) => {
+      if (event.target === list || event.target === detail || event.target.classList?.contains("laneItems")) remember();
+    },
+    true,
+  );
+  async function openSite(next) {
+    clearSidebar?.();
+    prefs = next;
+    state = emptyState();
+    const currentState = state;
+    for (const d of $$("dialog[open]")) d.close();
+    gate.hidden = false;
+    main.hidden = $("#top").hidden = retry.hidden = true;
+    list.replaceChildren();
+    detail.replaceChildren();
+    resetFilters();
+    jql.value = "";
+    editor(false);
+    notice();
+    const { server, site } = next.values;
+    settings.hidden = !!site;
+    settings.textContent = "Choose Jira site";
+    message.textContent = site ? `Opening ${site}…` : "";
+    if (!site) {
+      await app.remember(null);
+      return;
+    }
+    try {
+      const view = await app.resume();
+      if (state !== currentState) return;
+      if (view?.revision === next.revision) {
+        if (view.failed) return failed(view.failed);
+        if (view.data?.source.origin === `https://${site}` && view.data.source.server === server) return restore(view);
+      }
+      await loadAssigned(currentState);
+    } catch (e) {
+      if (state === currentState) failed(e.message);
+    }
+  }
+  async function loadAssigned(currentState) {
+    const { server, site, size } = prefs.values;
+    settings.hidden = retry.hidden = true;
+    message.textContent = `Opening ${site}…`;
+    await app.remember({ revision: prefs.revision, failed: `Opening ${site} was interrupted.` });
+    if (state !== currentState) return;
+    const result = await read({ action: "sites", server });
+    if (state !== currentState) return;
+    const matches = result.sites.filter((s) => s.origin === `https://${site}`);
+    if (matches.length !== 1) throw Error(`${site} unavailable. Check Jira access or choose another site.`);
+    state.source = { ...matches[0], server, size: Number(size) };
+    await runPreset(0);
+  }
+  async function start() {
+    const initial = state;
+    try {
+      const next = await app.settings();
+      if (initial === state) await openSite(next);
+    } catch (e) {
+      if (state === initial) failed(e.message);
+    }
+  }
+  settings.onclick = () => app.openSettings();
+  retry.onclick = async () => {
+    if (!prefs) return start();
+    const currentState = state;
+    try {
+      await loadAssigned(currentState);
+    } catch (e) {
+      if (state === currentState) failed(e.message);
+    }
+  };
+  if (app?.options) {
+    app.options("server", async () => {
+      const servers = await applePi.run("apple-pi mcp servers");
+      return servers
+        .filter((s) => /^[a-zA-Z0-9_-]{1,64}$/.test(s.name))
+        .map(({ name }) => ({ value: name, label: name }));
+    });
+    app.options("site", async ({ server }) => {
+      if (!server) throw Error("Choose an Atlassian MCP server first.");
+      const { sites } = await read({ action: "sites", server });
+      return sites.map(({ origin }) => ({ value: origin.slice(8), label: origin.slice(8) }));
+    });
+    app.onSettings(openSite);
+    start();
+  } else settings.disabled = true;
 </script>

@@ -162,6 +162,7 @@ function cleanUrl(value) {
   if (typeof value !== "string") return undefined;
   try {
     const url = new URL(value);
+    if (!["https:", "http:"].includes(url.protocol)) return undefined;
     return `${url.protocol}//${url.host}${url.pathname === "/" ? "" : url.pathname}`;
   } catch {
     return undefined;
@@ -620,12 +621,20 @@ const SHAPERS = {
   trace: (raw, req) => trace(raw, req.traceId),
 };
 
+function verifyServer(context, server) {
+  const raw = gcx(["--no-color", ...PLANS.contexts().argv, "--output=json"]);
+  const rows = SHAPERS.contexts(raw).data.contexts.filter((c) => c.name === context);
+  if (rows.length !== 1 || !server || rows[0].server !== server)
+    throw new BadRequest("Grafana context changed. Choose it again in Settings.");
+}
+
 function execute(req) {
   if (!isObj(req) || !Object.hasOwn(PLANS, req.op))
     throw new BadRequest(`Unknown op. Use one of ${Object.keys(PLANS).join(", ")}.`);
   const plan = PLANS[req.op](req);
   // Every Grafana-touching op needs an explicit context; only listing contexts doesn't.
   const context = plan.context === false ? undefined : str(req, "context", NAME, { max: 64 });
+  if (context) verifyServer(context, req.server);
   // Flags first; "--" ends option parsing so a positional can never become a flag.
   const tail = plan.positional === undefined ? [] : ["--", plan.positional];
   const argv = [...opt("--context", context), "--no-color", ...plan.argv, "--output=json", ...tail];

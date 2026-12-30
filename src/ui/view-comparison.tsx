@@ -116,11 +116,12 @@ function ComparisonPanel({ path, file, view }: { path: string; file: TaskFile; v
   const [failed, setFailed] = useState(false);
   const scope = baselineScope();
   useEffect(() => {
-    const button = trigger.current!;
+    // A running app records its baseline even if its options are never opened.
+    const surface = trigger.current!.closest(".view-line") ?? trigger.current!;
     let alive = true;
     const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(scope) : null;
     const load = () => {
-      if (document.hidden || !button.getClientRects().length) return;
+      if (document.hidden || !surface.getClientRects().length) return;
       remember(scope, path, file).then(
         (value) => {
           if (alive) {
@@ -140,7 +141,7 @@ function ComparisonPanel({ path, file, view }: { path: string; file: TaskFile; v
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) load();
     });
-    observer.observe(button);
+    observer.observe(surface);
     document.addEventListener("visibilitychange", load);
     return () => {
       alive = false;

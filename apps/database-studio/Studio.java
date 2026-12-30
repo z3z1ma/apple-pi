@@ -8,7 +8,7 @@ import static java.nio.charset.StandardCharsets.*;
 
 class Studio {
     static final int MAX_TEXT = 10_000, MAX_OUTPUT = 8_000_000, TIMEOUT = 10;
-    static final Set<String> TRIALS = Set.of("h2", "hsqldb", "duckdb", "derby");
+    static final Set<String> EMBEDDED = Set.of("h2", "hsqldb", "duckdb", "derby");
     final Map<String, String> fields = new HashMap<>();
     final List<Object> params = new ArrayList<>();
     String engine, action, phase = "request";
@@ -60,9 +60,9 @@ class Studio {
         openquery openrowset opendatasource load_file file_read file_write csvread csvwrite read_csv read_parquet read_blob read_text outfile dumpfile pg_read_file pg_read_binary_file
         pg_ls_dir pg_write_file pg_sleep dblink nextval setval pg_advisory_lock get_lock release_lock
         """);
-    // Trial engines run in the JVM, not on a remote server. Don't expose arbitrary file,
+    // Embedded engines run in the JVM, not on a remote server. Don't expose arbitrary file,
     // Java, extension, dynamic SQL or table functions, even via quoted names.
-    static final Set<String> TRIAL_CALLS = words("""
+    static final Set<String> EMBEDDED_CALLS = words("""
         as in not exists over partition by on and or where having all any some from join with
         select distinct values union except intersect when then else case filter order group
         count sum avg min max stddev variance median abs round floor ceil ceiling sqrt power mod
@@ -132,9 +132,9 @@ class Studio {
                 }
             } else if (c == '(') {
                 depth++;
-                if (TRIALS.contains(engine) && !previous.isEmpty() && (Character.isLetter(previous.charAt(0)) ||
-                    previous.startsWith("_") || previous.equals("\"") || previous.equals("'")) && !TRIAL_CALLS.contains(previous))
-                    throw new Invalid("Function or syntax not available in isolated trials");
+                if (EMBEDDED.contains(engine) && !previous.isEmpty() && (Character.isLetter(previous.charAt(0)) ||
+                    previous.startsWith("_") || previous.equals("\"") || previous.equals("'")) && !EMBEDDED_CALLS.contains(previous))
+                    throw new Invalid("Function or syntax not available in scratch databases");
             } else if (c == ')') {
                 if (--depth < 0) throw new Invalid("Unbalanced parentheses");
             } else if (c == '?') {
@@ -160,7 +160,7 @@ class Studio {
     Connection open() throws SQLException, ClassNotFoundException {
         Class.forName(fields.get("driverClass"));
         DriverManager.setLoginTimeout(TIMEOUT);
-        if (!TRIALS.contains(engine)) {
+        if (!EMBEDDED.contains(engine)) {
             var properties = new Properties();
             for (String key : List.of("user", "password"))
                 if (fields.containsKey(key)) properties.setProperty(key, fields.get(key));
@@ -173,38 +173,19 @@ class Studio {
             default -> "jdbc:derby:memory:studio;create=true";
         };
         Connection db = DriverManager.getConnection(url);
-        try (Statement seed = db.createStatement()) {
+        try (Statement setup = db.createStatement()) {
             if (engine.equals("duckdb")) {
-                seed.execute("SET threads=2");
-                seed.execute("SET memory_limit='128MB'");
-                seed.execute("SET temp_directory=''");
-                seed.execute("SET autoinstall_known_extensions=false");
-                seed.execute("SET autoload_known_extensions=false");
-                seed.execute("SET enable_external_access=false");
-                seed.execute("SET lock_configuration=true");
-            }
-            seed.execute("CREATE TABLE routes (id INTEGER PRIMARY KEY, name VARCHAR(32) NOT NULL, mode VARCHAR(12) NOT NULL)");
-            seed.execute("CREATE TABLE trips (id INTEGER PRIMARY KEY, route_id INTEGER NOT NULL REFERENCES routes(id), " +
-                         "service_date DATE NOT NULL, riders INTEGER NOT NULL, delay_minutes INTEGER NOT NULL)");
-            seed.execute("CREATE INDEX trips_route ON trips(route_id, service_date)");
-            seed.execute("INSERT INTO routes VALUES (1,'Harbor','Ferry'),(2,'Park','Bus'),(3,'North','Rail')," +
-                         "(4,'Crosstown','Bus'),(5,'South','Rail'),(6,'Hill','Tram'),(7,'Market','Tram'),(8,'Lake','Ferry')");
-            try (PreparedStatement insert = db.prepareStatement("INSERT INTO trips VALUES (?, ?, ?, ?, ?)")) {
-                for (int i = 0; i < 224; i++) {
-                    insert.setInt(1, i + 1);
-                    insert.setInt(2, i % 8 + 1);
-                    insert.setDate(3, java.sql.Date.valueOf(java.time.LocalDate.of(2026, 4, 1).plusDays(i / 8)));
-                    insert.setInt(4, 35 + i % 8 * 12 + i * 37 % 51);
-                    insert.setInt(5, i * 13 % 19 - 3);
-                    insert.addBatch();
-                }
-                insert.executeBatch();
+                setup.execute("SET threads=2");
+                setup.execute("SET memory_limit='128MB'");
+                setup.execute("SET temp_directory=''");
+                setup.execute("SET autoinstall_known_extensions=false");
+                setup.execute("SET autoload_known_extensions=false");
+                setup.execute("SET enable_external_access=false");
+                setup.execute("SET lock_configuration=true");
             }
             if (!engine.equals("h2") && !engine.equals("hsqldb")) return db;
-            seed.execute("CREATE USER reader PASSWORD 'trial'");
-            seed.execute("GRANT SELECT ON routes TO reader");
-            seed.execute("GRANT SELECT ON trips TO reader");
-            Connection reader = DriverManager.getConnection(url, "READER", "trial");
+            setup.execute("CREATE USER reader PASSWORD 'scratch'");
+            Connection reader = DriverManager.getConnection(url, "READER", "scratch");
             db.close();
             return reader;
         } catch (SQLException failure) {

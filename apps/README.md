@@ -4,7 +4,7 @@ Open **Apps → App library** as a host owner. Search by name or by what you wan
 
 ![The App library with JS Profiler selected, showing two recordings and the selected call path](../media/library.png)
 
-_JS Profiler compares two recordings of a synthetic Apple Pi canvas workload. Browsing these examples doesn’t run the apps._
+_Library images are examples. Browsing them doesn’t run an app or connect an account._
 
 ## Choose a starting point
 
@@ -26,11 +26,17 @@ _JS Profiler compares two recordings of a synthetic Apple Pi canvas workload. Br
 | Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
 | Build an app with workspace data | [API Explorer](api-explorer/): find a read, try it with parameters and copy the exact JavaScript into your app. |
 
-**Add to Apps** copies a page to `shared/apps/` and any supporting files to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. Setup happens inside the app. The library lists the exact shared files. Apps with supporting scripts need Node.js 26+ on the **host** PATH to run them. No CLI or account is bundled.
+**Add to Apps** copies a page to `shared/apps/` and any supporting files to `shared/<id>/`. It doesn't run code or grant trust. **Open** takes you to the usual source review. Check the scripts too: a trusted page can run host commands, and trusting the page doesn't pin the contents of a script. The library lists the exact shared files. Apps with supporting scripts need Node.js 26+ on the **host** PATH to run them. No CLI or account is bundled.
 
-Database Studio’s **Open SQLite** finds project databases without installing a driver. With a JDK 17+ on macOS or Linux, use **Drivers** to review and download individual JDBC drivers from Maven Central. Try DuckDB or H2 in memory, or connect to PostgreSQL, MySQL and other servers with a restricted role. Configure credentials on the host, never in the editor. Remove drivers separately before removing the app if you don’t want to keep them.
+Database Studio’s **Open database…** finds project databases without installing a driver. With a JDK 17+ on macOS or Linux, use **Drivers** to review and download individual JDBC drivers from Maven Central. Try DuckDB or H2 in memory, or connect to PostgreSQL, MySQL and other servers with a restricted role. Configure credentials on the host, never in the editor. Remove drivers separately before removing the app if you don’t want to keep them.
 
-The first ten apps open with sample data. You can go straight to your own files or configured tools without completing a walkthrough. Jira and Confluence use the host’s Atlassian MCP connection. GitHub uses `gh`, Grafana uses `gcx`, Kubernetes uses `kubectl` and both AWS apps use AWS CLI v2. Check each app’s guide above for permissions, platform limits and setup. Use restricted profiles and roles. Live reads can leave private data in command history; Athena runs the SQL your role allows, including writes. Queries and Cost Explorer requests can incur AWS charges. Review the target, content and cost before publishing, running queries or sharing evidence with agents.
+## Connect once, return to work
+
+Apps that need a connection show **App settings** on first open. Use the gear to change settings later. Find the site, profile, repository or context, check the target and **Save settings**. Discovery uses the already-open app; reading the library or reviewing source never runs it. Settings belong to the workspace, survive a restart and can affect other people. Don’t put credentials there. Clearing the selection doesn’t revoke access on the host.
+
+Within a window, leave an issue, dashboard or profile to work with an agent. **Apps → Continue** or **⌘K / Ctrl+K** and a few words from its title take you back. **Shift+Enter** opens beside your current work. The last snapshot for that app revision stays in memory, not shared app state. Reloading the shell, updating the app or eviction can drop it. Save important work explicitly. Restoring a result does not rerun SQL or start another agent.
+
+Jira and Confluence use the host’s Atlassian MCP connection. GitHub uses `gh`, Grafana uses `gcx`, Kubernetes uses `kubectl` and both AWS apps use AWS CLI v2. Check each app’s guide above for permissions, platform limits and setup. Use restricted profiles and roles. Live reads can leave private data in command history; Athena runs the SQL your role allows, including writes. Queries and Cost Explorer requests can incur AWS charges. Review the target, content and cost before publishing, running queries or sharing evidence with agents.
 
 Use a workspace where the data belongs. Agents and other workspace users may have access to shared records. Model runs can send data to a provider and incur charges, even when the evidence comes from a sample. Closing a page doesn't stop workers, agents or services.
 

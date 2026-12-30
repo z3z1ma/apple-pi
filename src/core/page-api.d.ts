@@ -14,6 +14,14 @@ export type DayPlan =
   | { times: string[] };
 export type AppSchedule = { weekdays: DayPlan; weekends: DayPlan };
 export type AppField = { key: string; label: string; description?: string | undefined } & (
+  | {
+      type: "picker";
+      default: string;
+      action: string;
+      dependsOn?: string[] | undefined;
+      manual?: boolean | undefined;
+      setup?: boolean | undefined;
+    }
   | { type: "boolean"; default: boolean }
   | { type: "text"; default: string }
   | { type: "number"; default: number; min: number; max: number }
@@ -218,7 +226,16 @@ export interface PageKit<Proposals = Record<string, Record<string, unknown>>, Co
     identity(): Promise<WorkerTarget>;
     settings(): Promise<AppSettings>;
     openSettings(): void;
+    options(
+      key: string,
+      load: (
+        values: Record<string, string>,
+      ) => { value: string; label: string }[] | Promise<{ value: string; label: string }[]>,
+    ): () => void;
+    onSettings(callback: (settings: AppSettings) => unknown): () => void;
     setBadge(badge: AppBadge | null): Promise<void>;
+    resume(): Promise<unknown>;
+    remember(value: unknown, label?: string): Promise<void>;
     sidebar(
       spec: AppSidebar,
       select: (id: string) => unknown,

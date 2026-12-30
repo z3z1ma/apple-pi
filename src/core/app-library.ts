@@ -6,7 +6,7 @@ export const catalog = {
     kind: "Issues · Triage",
     purpose: "Open your Jira queue, compare reports and prepare changes or an agent brief.",
     details:
-      "Try the sample or read Jira Cloud through an authorized Atlassian MCP connection. Review proposed edits before handing them off. The desk doesn’t write to Jira.",
+      "Choose your Jira Cloud site in App settings. Select a passage for an agent or review proposed changes. No Jira writes.",
     file: "Jira Desk.html",
     support: ["jira.mjs"],
     example: "Issue queue and selected ticket",
@@ -17,7 +17,7 @@ export const catalog = {
     kind: "Docs · Editorial",
     purpose: "Find a page, revise it locally and compare your edits before asking an agent to check them.",
     details:
-      "Browse recent pages, open a link or try the sample. Live reads use Atlassian MCP. Export Markdown or publish a new copy if the server and space support it.",
+      "Choose your Confluence site in App settings. Search recent pages, export Markdown or publish a copy where supported.",
     file: "Confluence Studio.html",
     support: ["confluence.mjs"],
     example: "Confluence page and editorial tools",
@@ -28,7 +28,7 @@ export const catalog = {
     kind: "Code · Actions · Releases",
     purpose: "Follow a failed job back to the commit, inspect its patch and prepare an investigation.",
     details:
-      "Use the current checkout, choose a recent repository or try the sample. GitHub.com reads use gh and can leave private data in workspace history.",
+      "Choose your gh account and repository in App settings. GitHub.com reads can leave private data in workspace history.",
     file: "GitHub Workbench.html",
     support: ["github.mjs"],
     example: "Repository and build evidence",
@@ -40,7 +40,7 @@ export const catalog = {
     purpose:
       "Find expensive calls in a V8 CPU profile. Compare two runs and ask an agent to optimize a specific frame.",
     details:
-      "Drop one or two .cpuprofile files from Node.js or Chrome, or try the sample. Inspect the flame chart, icicle and call graph. Check paths before sharing.",
+      "Drop one or two .cpuprofile files from Node.js or Chrome. Inspect the flame chart, icicle and call graph. Check paths before sharing.",
     file: "JS Profiler.html",
     support: [],
     example: "A CPU profile and selected call frame",
@@ -51,7 +51,7 @@ export const catalog = {
     kind: "Metrics · Logs · Traces",
     purpose: "Explore a dashboard and give an agent the time range and queries behind a spike.",
     details:
-      "Browse dashboards with the current gcx context or try the sample. Only query permitted sources. Logs and traces may contain private data.",
+      "Choose a gcx context in App settings. Compare metrics, logs and traces in a selected time range. Query only permitted sources.",
     file: "Grafana Studio.html",
     support: ["gcx.mjs"],
     example: "Grafana signals over a selected time range",
@@ -62,7 +62,7 @@ export const catalog = {
     kind: "Response · Collaboration",
     purpose: "Paste an alert, assign checks and hand off a timeline with evidence for each decision.",
     details:
-      "Practice locally or share a room with other host owners. Names are self-reported. Review the evidence before starting a paid agent. The room doesn’t page people or apply mitigations.",
+      "Keep a room local or share it with the workspace. Check names and redact evidence before sharing. The app doesn’t page people or apply mitigations.",
     file: "Incident Command.html",
     support: [],
     example: "Incident timeline and investigation board",
@@ -73,7 +73,7 @@ export const catalog = {
     kind: "Clusters · Workloads",
     purpose: "Trace a workload to its pods, events and logs. Prepare a diagnosis for an agent.",
     details:
-      "Inspect a rollout in your current namespace or choose another context. Use a trusted kubeconfig and authentication plugins. Review log excerpts before sharing them.",
+      "Choose a kubectl context and namespace in App settings. Use a trusted kubeconfig and authentication plugins. Review logs before sharing.",
     file: "Kubernetes Explorer.html",
     support: ["read.mjs"],
     example: "Workload and pod details in a namespace",
@@ -84,7 +84,7 @@ export const catalog = {
     kind: "Cloud · Inventory · Cost",
     purpose: "Explore AWS resources, follow relationships across services and investigate ownership or spend.",
     details:
-      "Choose an AWS CLI v2 profile and service or try the sample. Inventory reads may reveal network details and tags. Optional Cost Explorer requests can incur charges.",
+      "Choose an AWS CLI v2 profile and region in App settings. Inventory may reveal network details and tags. Cost Explorer requests can incur charges.",
     file: "AWS Explorer.html",
     support: ["inventory.mjs"],
     example: "AWS resources and relationships",
@@ -95,7 +95,7 @@ export const catalog = {
     kind: "AWS · Data lake · SQL",
     purpose: "Pick a Glue table to build SQL, inspect query history and check scan costs alongside results.",
     details:
-      "Choose an AWS CLI v2 profile on macOS or Linux, or try the sample. Check workgroup, Glue and result access. Live SQL can change or delete data and incur charges.",
+      "Choose an AWS CLI v2 profile on macOS or Linux. Check Glue, workgroup and result access. SQL can change or delete data and incur charges.",
     file: "Athena Explorer.html",
     support: ["aws.mjs"],
     example: "Athena catalog, SQL and query results",
@@ -103,12 +103,13 @@ export const catalog = {
   "database-studio": {
     name: "Database Studio",
     kind: "SQL · Schemas · Drivers",
-    keywords: "MSSQL",
+    keywords:
+      "JDBC MSSQL PostgreSQL MySQL MariaDB SQL Server Oracle Amazon Redshift ClickHouse Trino DuckDB H2 HSQLDB Apache Derby",
     purpose: "Open a project SQLite file, browse tables and ask an agent to diagnose a failure or explain a plan.",
     details:
-      "Open a trusted SQLite file or try the sample. With JDK 17+ on macOS or Linux, install JDBC drivers from Maven Central for PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, Amazon Redshift, ClickHouse or Trino. Try DuckDB, H2, HSQLDB or Apache Derby in memory. Use a restricted role: reads can have side effects. Drivers and command history survive removal.",
+      "Open SQLite files directly. For JDBC, install drivers from Maven Central with JDK 17+ on macOS or Linux. Use restricted roles. Drivers and command history survive removal.",
     file: "Database Studio.html",
-    support: ["driver.mjs", "drivers.mjs", "sample.mjs", "Studio.java"],
+    support: ["driver.mjs", "drivers.mjs", "Studio.java"],
     example: "SQL editor with schema and results",
   },
   "activity-factory": {

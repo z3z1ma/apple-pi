@@ -1,3 +1,4 @@
+import { AppSetup } from "./app-settings.tsx";
 import { schedulePreview } from "./app-previews.ts";
 import { appTitle, NavigationToggle } from "./navigation.tsx";
 import { AppSidebarHost } from "./app-sidebar.tsx";
@@ -13,7 +14,7 @@ import { choiceOptions, proposal, validateApp, viewsOpened, type Option, type Vi
 import * as api from "./api.ts";
 import { clock, type HostState, type App, type Mentions, type TaskFile, type TaskInfo } from "./api.ts";
 import { focusOf, Live } from "./facts.ts";
-import { agentStyle, Mark, PinGlyph, viewTitle } from "./marks.tsx";
+import { agentStyle, Mark, viewTitle } from "./marks.tsx";
 import { go, paths, setParam } from "./route.ts";
 import { fileName, HtmlFrame, short } from "./views/evidence.tsx";
 import {
@@ -43,8 +44,8 @@ import { useFileMenu } from "./file-menu.tsx";
 import { clearMenuPoint, showMenu } from "./context-menu.ts";
 import { ImprovementText } from "./view-changes.tsx";
 import { ViewComparison } from "./view-comparison.tsx";
-import { formatLabel, ownerLabel, PlaceLibrary } from "./place-library.tsx";
-import { When, fullTime } from "./time.tsx";
+import { PlaceLibrary } from "./place-library.tsx";
+import { fullTime } from "./time.tsx";
 import { Copy } from "./controls.tsx";
 import "./apps.css";
 
@@ -851,11 +852,11 @@ function Queue(props: Choosing & { id: string }) {
 }
 
 // A task creator or a directory owner is not necessarily the author of a particular file.
-function ViewOrigin({ home, path, revision }: { home: Home; path: string; revision: string }) {
+function ViewOrigin({ home, listing }: { home: Home; listing: HostState["views"][number] | undefined }) {
   const { state } = useContext(Workspace);
+  const { owner } = viewOwner(home, state);
   if (home.task) {
     const task = home.task;
-    const creator = state?.trajectories.find((t) => t.id === task.created_by);
     return (
       <>
         <div>
@@ -864,21 +865,20 @@ function ViewOrigin({ home, path, revision }: { home: Home; path: string; revisi
             {task.id} · {task.title}
           </dd>
         </div>
-        {creator && (
+        {owner && (
           <div>
             <dt className="label">Task creator</dt>
-            <dd>{creator.name}</dd>
+            <dd>{owner}</dd>
           </div>
         )}
       </>
     );
   }
-  const listing = state?.views.find((v) => v.path === path && v.revision === revision);
   return (
     <>
       <div>
         <dt className="label">Owner</dt>
-        <dd>{home.agent ?? "Shared workspace"}</dd>
+        <dd>{owner ?? "Shared workspace"}</dd>
       </div>
       {listing && (
         <div>
@@ -898,46 +898,29 @@ function ViewInfo({
   revision,
   home,
   options,
+  control,
   children,
 }: {
   path: string;
   revision: string;
   home: Home;
   options: Option[];
+  control: ReactNode;
   children?: ReactNode;
 }) {
-  const { pick } = useContext(Workspace);
+  const { pick, state } = useContext(Workspace);
+  const listing = !home.task ? state?.views.find((v) => v.path === path && v.revision === revision) : undefined;
   const id = `info-${useId()}`;
-  const attach = () => pick(`file:${path}@${revision}`);
+  const attach = (option = "") => {
+    document.getElementById(id)?.hidePopover();
+    pick(`file:${path}@${revision}${option}`);
+  };
   return (
     <>
-      {!home.task && revision && (
-        <button
-          className="btn small view-attach"
-          aria-label="Attach"
-          title={`Attach ${viewTitle(path)} · ${short(revision)}`}
-          onClick={attach}
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="m6 9 5-5a1.4 1.4 0 1 1 2 2l-6 6a3 3 0 1 1-4.2-4.2L9 1.6M5 6l-1 1a4.5 4.5 0 0 0 6.4 6.4l4-4" />
-          </svg>
-          <span>Attach</span>
-        </button>
-      )}
       <button
         className="btn small view-info"
         popoverTarget={id}
-        aria-label={`About ${viewTitle(path)}`}
-        title="About this app"
+        title="More app options"
         onContextMenu={(event) => {
           const menu = document.getElementById(id);
           if (!menu) return;
@@ -946,29 +929,47 @@ function ViewInfo({
           showMenu(menu, event.currentTarget, { x: event.clientX, y: event.clientY });
         }}
       >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.35"
-          aria-hidden="true"
-        >
-          <circle cx="8" cy="8" r="6.3" />
-          <path d="M8 7v4.3M8 4.6V6" />
+        <span className="view-grant">Act as me</span>
+        <span className="view-unverified">Unverified</span>
+        <span className="view-changed">Source changed</span>
+        <svg width="18" height="18" viewBox="0 0 18 18" role="img" aria-label="More app options" fill="currentColor">
+          <circle cx="3" cy="9" r="1.5" />
+          <circle cx="9" cy="9" r="1.5" />
+          <circle cx="15" cy="9" r="1.5" />
         </svg>
       </button>
       <div
         popover="auto"
         id={id}
-        className="view-info-layer"
+        className="view-info-layer view-options"
+        role="group"
+        aria-label={`Options for ${viewTitle(path)}`}
         onToggle={(event) => {
           if (event.newState === "closed") clearMenuPoint(event.currentTarget);
         }}
       >
+        <div className="view-tools">
+          {control}
+          {revision && (
+            <button className="btn small" onClick={() => attach()}>
+              Attach this revision
+            </button>
+          )}
+          {listing && (
+            <>
+              <NavigationToggle app={listing} />
+              <button
+                className="btn small"
+                aria-label={listing.pinned ? "Unpin current app" : "Pin current app"}
+                onClick={() => pinPlace(listing)}
+              >
+                {listing.pinned ? "Unpin" : "Pin"}
+              </button>
+            </>
+          )}
+        </div>
         <dl className="view-facts-host">
-          <ViewOrigin home={home} path={path} revision={revision} />
+          <ViewOrigin home={home} listing={listing} />
           <div>
             <dt className="label">file</dt>{" "}
             <dd>
@@ -984,23 +985,18 @@ function ViewInfo({
               )}
             </dd>
           </div>
-          <div>
-            <dt className="label">attach</dt>
-            <dd>
-              <button className="btn small" onClick={attach}>
-                this revision
-              </button>
-              {options.map((o) => (
-                <button
-                  key={o.id}
-                  className="btn small"
-                  onClick={() => pick(`file:${path}@${revision}#option=${o.id}`)}
-                >
-                  option {o.id}
-                </button>
-              ))}
-            </dd>
-          </div>
+          {options.length > 0 && (
+            <div>
+              <dt className="label">attach</dt>
+              <dd>
+                {options.map((o) => (
+                  <button key={o.id} className="btn small" onClick={() => attach(`#option=${o.id}`)}>
+                    option {o.id}
+                  </button>
+                ))}
+              </dd>
+            </div>
+          )}
         </dl>
         <button className="btn small" type="button" onClick={pauseViews}>
           Pause apps and views in this tab and reload
@@ -1163,7 +1159,6 @@ function AppRevision({
   const [refused, setRefused] = useState("");
   const [chose, setChose] = useState(false);
   const paged = tabs !== undefined && !beside;
-  // The host line ends with the mark of the agent that owns the view, or that created its task.
   const { maker, owner } = viewOwner(home, state);
   useEffect(() => {
     let current = true;
@@ -1182,7 +1177,7 @@ function AppRevision({
   const permissions = useAppPermissions(path, state);
   const { mentions } = permissions;
   const granted = allowed(mentions, `file:${path}@${revision}`);
-  const { review, permission, direct } = useSourceReview({
+  const { review, permission, direct, settings } = useSourceReview({
     app,
     path,
     revision,
@@ -1242,8 +1237,8 @@ function AppRevision({
       {comparison}
     </>
   );
-  const loaded = { path, file, home, state, tabs, control, owner, maker, direct, positions, asked };
-  if (isHtml(path)) return htmlApp(loaded);
+  const loaded = { path, file, home, state, tabs, control, settings, maker, direct, positions, asked };
+  if (isHtml(path)) return htmlApp(loaded, app);
   return <JsonApp {...loaded} {...{ mentions, finished, refused, chose, setRefused, setChose, writeTo }} />;
 }
 
@@ -1254,24 +1249,27 @@ type LoadedApp = {
   state: HostState | undefined;
   tabs: ReactNode;
   control: ReactNode;
-  owner: ReactNode;
+  settings: ReactNode;
   maker: string | undefined;
   direct: boolean;
   positions: Position[];
   asked: Asked[];
 };
-function htmlApp({ path, file, home, state, tabs, control, owner, maker, direct, positions, asked }: LoadedApp) {
+function htmlApp(
+  { path, file, home, state, tabs, control, settings, maker, direct, positions, asked }: LoadedApp,
+  app: App | HostState["views"][number],
+) {
   return (
     <div className="view-page app-page whole">
       <header className="view-line">
         {tabs}
-        {control}
-        <ViewInfo path={path} revision={file.revision} home={home} options={[]}>
+        {settings}
+        <ViewInfo control={control} path={path} revision={file.revision} home={home} options={[]}>
           <Positions revision={file.revision} positions={positions} asked={asked} state={state} />
         </ViewInfo>
-        {owner}
       </header>
       <div className="authored">
+        <AppSetup app={app} task={home.task?.id} />
         {file.ok ? (
           <HtmlFrame
             key={file.revision}
@@ -1314,7 +1312,7 @@ function JsonApp({
   state,
   tabs,
   control,
-  owner,
+  settings,
   direct,
   positions,
   asked,
@@ -1362,7 +1360,7 @@ function JsonApp({
       at: m.created_at,
     }));
   const info = (
-    <ViewInfo path={path} revision={file.revision} home={home} options={options}>
+    <ViewInfo control={control} path={path} revision={file.revision} home={home} options={options}>
       <Positions revision={file.revision} positions={positions} asked={asked} state={state} />
     </ViewInfo>
   );
@@ -1381,9 +1379,8 @@ function JsonApp({
           tabs,
           info: (
             <>
-              {control}
+              {settings}
               {info}
-              {owner}
             </>
           ),
         }}
@@ -1423,9 +1420,6 @@ function PlaceHeading({ view, library }: { view: HostState["views"][number]; lib
       <svg aria-hidden="true" viewBox="0 0 16 16">
         <path d="m4 6 4 4 4-4" />
       </svg>
-      <span className="place-byline">
-        <bdi>{ownerLabel(view)}</bdi> · {formatLabel(view)} · <When at={view.changed} />
-      </span>
     </button>
   );
 }
@@ -1475,16 +1469,6 @@ export function AgentPlace({
         {onClose ? appTitle(view) : <PlaceHeading view={view} library={library} />}
       </h1>
       {menu.layer}
-      <NavigationToggle app={view} />
-      <button
-        className="btn small view-pin"
-        aria-label="Pin current app"
-        aria-pressed={view.pinned}
-        title={view.pinned ? "Unpin current app" : "Pin current app"}
-        onClick={() => pinPlace(view)}
-      >
-        <PinGlyph on={view.pinned} />
-      </button>
       {onClose && (
         <button className="close" aria-label="Close the side panel" title="Close · Esc" onClick={onClose}>
           ✕

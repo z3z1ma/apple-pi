@@ -336,13 +336,13 @@ button.btn.queue-option[data-recorded]:disabled {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--s1) var(--s2);
-  min-height: 56px;
-  padding: var(--s1) var(--s4) var(--s1) 0;
+  gap: var(--s1);
+  min-height: 46px;
+  padding: var(--s1) var(--s2) var(--s1) 0;
   border-bottom: 1px solid var(--line);
 }
 .view-line > .tabs.apps {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   border-bottom: 0;
 }
@@ -362,39 +362,29 @@ button.btn.queue-option[data-recorded]:disabled {
   text-overflow: ellipsis;
 }
 .view-line > .place-name {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: min(4rem, 100%);
   margin: 0;
   padding: 0 var(--s4);
   font: 580 16px/1.35 var(--f-sans);
   letter-spacing: -0.03em;
 }
 .view-line > .btn.small {
-  height: 28px;
+  height: var(--control-height);
 }
 .view-line > :is(.view-info, .view-pin).btn {
-  width: 28px;
+  min-width: var(--control-height);
   border-color: transparent;
   justify-content: center;
   padding: 0;
   color: var(--fg-2);
 }
 @container (width < 640px) {
-  .view-line {
-    min-height: 46px;
-    padding-right: var(--s2);
-    gap: var(--s1);
-  }
   .view-line > .place-name {
     padding-inline: var(--s3) 0;
   }
-  .place-owner bdi {
+  .view-line > .place-owner bdi {
     display: none;
-  }
-}
-@container (width < 480px) {
-  .view-line > .place-name {
-    flex-basis: 100%;
   }
 }
 .view-info-layer {
@@ -558,9 +548,8 @@ button.btn.queue-option[data-recorded]:disabled {
   background: color-mix(in srgb, var(--fail) 10%, var(--bg));
 }
 
-/* The page title is also the directory trigger. Keep the name and origin visible in narrow panes. */
+/* The title switches apps. Reserve its remaining width after the host controls. */
 .view-line > .place-name:has(.place-switch) {
-  flex: 1 1 130px;
   padding: 0 0 0 var(--s2);
 }
 .place-switch {
@@ -586,22 +575,6 @@ button.btn.queue-option[data-recorded]:disabled {
   stroke-width: 1.5;
   fill: none;
 }
-.place-byline {
-  grid-column: 1 / -1;
-  font: 400 var(--mono-s)/1.35 var(--f-mono);
-  letter-spacing: normal;
-  color: var(--fg-2);
-  min-width: 0;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.place-byline .when {
-  color: inherit;
-  font: inherit;
-}
-.view-line:has(.place-switch) > .place-owner bdi {
-  display: none;
-}
 .view-facts-host dd {
   align-items: baseline;
   overflow-wrap: anywhere;
@@ -609,21 +582,6 @@ button.btn.queue-option[data-recorded]:disabled {
 .view-info-layer:not(.view-comparison) {
   grid-template-columns: minmax(0, 1fr);
   overscroll-behavior: contain;
-}
-@container (width < 560px) {
-  .view-line > .place-name:has(.place-switch) {
-    /* Reserve both touch targets and their gaps on the title row. */
-    flex-basis: calc(100% - 2 * (44px + var(--s1)));
-    padding-left: var(--s1);
-  }
-  .view-line:has(.place-switch) > .view-pin.btn {
-    width: 38px;
-    height: 38px;
-  }
-  .view-line:has(.place-switch) > .view-pin svg {
-    width: 16px;
-    height: 16px;
-  }
 }
 @media (max-width: 760px) {
   .view-info-layer[popover]:not([data-context-menu]) {
@@ -636,34 +594,94 @@ button.btn.queue-option[data-recorded]:disabled {
     gap: var(--s2);
   }
   .view-facts-host dt {
-    max-width: 8ch;
+    max-width: 10ch;
     line-height: 1.3;
   }
 }
 
-/* Keep the app, not its maintenance tools, in the foreground. Elevated
-   permissions and changed sources keep their own high-contrast treatment. */
-.view-line > :is(.comparison-trigger:not([data-changed]), .view-direct[aria-pressed="false"]).btn {
-  color: var(--fg-2);
-  border-color: transparent;
+/* Permission and source warnings stay visible even while the options are closed. */
+.view-line > .view-info.btn {
+  display: grid;
+  align-content: center;
+  gap: 0;
+  padding-inline: var(--s1);
 }
-.view-line > .view-direct[aria-pressed="false"] span {
+.view-info svg {
+  grid-area: 1 / 2 / span 2;
+}
+.view-info span {
+  display: none;
+  grid-column: 1;
+  padding: 0 var(--s2) 0 var(--s1);
+  line-height: 1.2;
+}
+.view-line:has(.view-direct[aria-pressed="true"]) > .view-info .view-grant,
+.view-line:has(.view-direct[aria-pressed="mixed"]) > .view-info .view-unverified,
+.view-line:has(.comparison-trigger[data-changed]) > .view-info .view-changed {
+  display: inline;
+}
+.view-line:has(.view-direct[aria-pressed="true"]) > .view-info.btn {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.view-line:has(.comparison-trigger[data-changed], .view-direct[aria-pressed="mixed"]) > .view-info.btn {
+  border-color: var(--attn);
+}
+.view-options[popover] {
+  padding: var(--s1);
+  width: min(340px, 100vw - 2 * var(--s3));
+  gap: var(--s1);
+}
+.view-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.view-tools > .btn,
+.view-options > .btn {
+  min-height: var(--s6);
+  height: auto;
+  border-color: transparent;
+  white-space: normal;
+  line-height: 1.3;
+  font-size: var(--sans);
+  text-align: left;
+}
+.view-tools > .navigation-toggle::after {
+  content: attr(aria-label);
+}
+.view-tools > .navigation-toggle svg {
   display: none;
 }
-@container (width < 560px) {
-  .view-line:has(.worker-button) > .place-name:has(.place-switch) {
-    flex-basis: calc(100% - 148px);
-  }
+.view-tools > .view-direct span {
+  margin-left: auto;
+  border: 0;
+}
+.view-options .view-facts-host {
+  margin: 0 var(--s2);
+  padding: var(--s3) 0;
+  border-block: 1px solid var(--line);
+}
+.view-options > .positions:empty {
+  display: none;
+}
+.view-options:has(.view-tools > :popover-open) {
+  visibility: hidden;
+}
+.view-tools > :popover-open {
+  visibility: visible;
+}
+.view-options .place-owner {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
 }
 @media (pointer: coarse) {
-  .view-line > :is(.view-pin, .view-info, .view-attach).btn {
+  .view-line > :is(.view-pin, .view-info).btn,
+  .place-switch,
+  .view-tools > .btn,
+  .view-options > .btn,
+  .view-options .view-facts-host .btn {
     min-width: 44px;
     min-height: 44px;
-  }
-}
-
-@container (width < 356px) or (560px <= width < 600px) {
-  .view-line:has(.place-switch) > .view-attach span {
-    display: none;
   }
 }

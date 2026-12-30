@@ -278,11 +278,19 @@ async function sites() {
   }));
 }
 
-async function resolveSite(cloudId) {
-  if (typeof cloudId !== "string" || !cloudId) return fail("SITE_REQUIRED", "Pass site: the cloudId from op sites");
+// A saved hostname, not a previous cloud ID or pasted URL, defines the scope.
+async function resolveSite(input, link) {
   const all = await sites();
-  const site = all.find((candidate) => candidate.cloudId === cloudId);
-  return site ?? fail("SITE_NOT_FOUND", "No accessible Confluence site has that cloudId", { candidates: all });
+  const matches = all.filter(({ url }) => {
+    if (!URL.canParse(url)) return false;
+    const site = new URL(url);
+    return site.protocol === "https:" && !site.username && !site.password && site.host === input.host;
+  });
+  if (matches.length !== 1) fail("SITE_NOT_FOUND", "Choose an accessible Confluence site in Settings.");
+  const [site] = matches;
+  if ((input.site !== undefined && input.site !== site.cloudId) || (link && new URL(site.url).origin !== link.origin))
+    fail("SITE_NOT_FOUND", "This page belongs to a different site. Check Settings.");
+  return site;
 }
 
 // ---------- operations ----------
@@ -431,26 +439,10 @@ function contentPage(value, input, site) {
   return { page, body: { format: "markdown", value: bodyValue(raw, "markdown") } };
 }
 
-function selectSite(all, input, link) {
-  if (link) {
-    const matches = all.filter((s) => URL.canParse(s.url) && new URL(s.url).origin === link.origin);
-    if (matches.length !== 1)
-      fail("SITE_NOT_FOUND", "This page link doesn't match a unique accessible Confluence site.");
-    return matches[0];
-  }
-  if (!all.length) return null;
-  if (input.site) return all.find((s) => s.cloudId === input.site) ?? fail("SITE_NOT_FOUND", "Choose a site again.");
-  return all.length === 1 ? all[0] : null;
-}
-
-// One round trip from an explicit search or page-link submission. A second
-// gesture is required only when no site can be chosen unambiguously.
 async function find(input) {
   const link = input.url ? pageLink(input.url) : null;
-  const all = await sites();
+  const site = await resolveSite(input, link);
   const caps = await capabilities();
-  const site = selectSite(all, input, link);
-  if (!site) return { sites: all, caps };
   const info = { caps, site };
   if (link) return { ...info, ...(await read(link, site)) };
   if (!caps.search) {
@@ -521,7 +513,7 @@ async function dispatch(input) {
   const op = Object.hasOwn(OPS, input.op) ? OPS[input.op] : null;
   if (!op)
     return fail("BAD_INPUT", `Unknown op ${input.op}. Use capabilities, sites, find, ${Object.keys(OPS).join(", ")}`);
-  const site = await resolveSite(input.site);
+  const site = await resolveSite(input);
   return { site: { cloudId: site.cloudId, url: site.url }, ...(await op(input, site)) };
 }
 

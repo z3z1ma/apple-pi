@@ -182,3 +182,64 @@ export function sidebarClient(channel: MessagePort, read: typeof readSidebar) {
     };
   };
 }
+
+/* Discovery runs in the already-open page. Its private reply port lives for a single click. */
+export function settingsClient(
+  channel: MessagePort,
+  read: () => Promise<import("../../core/page-api.d.ts").AppSettings>,
+) {
+  type Settings = Awaited<ReturnType<typeof read>>;
+  type Load = Parameters<import("../../core/page-api.d.ts").PageKit["app"]["options"]>[1];
+  const providers = new Map<string, Load>();
+  const listeners = new Set<(settings: Settings) => unknown>();
+  let revision = -1;
+  let initial: Promise<Settings> | undefined;
+  function settings() {
+    if (revision >= 0) return read();
+    return (initial ??= read()
+      .then((result) => {
+        revision = result.revision;
+        return result;
+      })
+      .finally(() => {
+        initial = undefined;
+      }));
+  }
+  async function update() {
+    if (!listeners.size) return;
+    if (initial) await initial.catch(() => {});
+    const result = await read();
+    if (result.revision <= revision) return;
+    revision = result.revision;
+    listeners.forEach((listener) => listener(result));
+  }
+  channel.addEventListener("message", async ({ data, ports }) => {
+    if (data?.type === "apple-pi:settings") return update();
+    const reply = ports[0];
+    if (data?.type !== "apple-pi:options" || !reply) return;
+    try {
+      const provider = providers.get(data.key);
+      if (!provider) throw Error("This option isn’t available in the open app.");
+      reply.postMessage({ options: await provider(data.values) });
+    } catch (error) {
+      reply.postMessage({ error: String(error instanceof Error ? error.message : error).slice(0, 512) });
+    } finally {
+      reply.close();
+    }
+  });
+  return {
+    settings,
+    options(key: string, load: Load) {
+      providers.set(key, load);
+      return () => {
+        if (providers.get(key) === load) providers.delete(key);
+      };
+    },
+    onSettings(listener: (settings: Settings) => unknown) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

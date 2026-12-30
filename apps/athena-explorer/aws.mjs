@@ -261,6 +261,13 @@ function configuredRegion(profile) {
   return region && regionCode.test(region) ? region : undefined;
 }
 
+// Bind the role, not the transient session name used when assuming it.
+function principal(aws) {
+  const { Account, Arn } = aws("sts", "get-caller-identity");
+  if (!/^\d{12}$/.test(Account) || !Arn?.includes(`:${Account}:`)) throw Error("Incomplete STS identity.");
+  return { Account, Arn: Arn.replace(/(:assumed-role\/[^/]+)\/[^/]+$/, "$1") };
+}
+
 function request(input) {
   const action = field(input, "action");
   if (process.platform === "win32") throw Error(hostRequirement);
@@ -271,13 +278,13 @@ function request(input) {
     return { profiles };
   }
   const profile = field(input, "profile", profileName, true);
-  const region = field(input, "region", regionCode, action === "connect") ?? configuredRegion(profile);
-  if (!region) return { needsRegion: true };
+  if (action === "region") return { region: configuredRegion(profile) };
+  const region = field(input, "region", regionCode);
   const aws = client(region, profile);
-  const identity = aws("sts", "get-caller-identity");
-  if (action === "connect") return { Account: identity.Account, Arn: identity.Arn, region };
-  if (field(input, "account", /^\d{12}$/) !== identity.Account)
-    throw new Error("AWS account changed. Reconnect before continuing.");
+  const identity = principal(aws);
+  if (action === "connect") return identity;
+  if (field(input, "account", /^\d{12}$/) !== identity.Account || field(input, "principal") !== identity.Arn)
+    throw new Error("AWS identity changed. Check identity in app settings.");
   return accountRequest(aws, input);
 }
 

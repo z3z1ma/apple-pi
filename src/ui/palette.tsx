@@ -1,3 +1,4 @@
+import { appResumeLabel } from "./views/app-memory.ts";
 import { useTaskViews } from "./task-views.ts";
 import { useDesktopTabs } from "./desktop-driver.ts";
 import { localBrowser } from "./local-browser.tsx";
@@ -576,17 +577,21 @@ function appLines(state: HostState | undefined, views: TaskView[], split: boolea
         id: `view:${v.path}`,
         group: "Go" as const,
         label: viewTitle(v.path),
+        sub: appResumeLabel(state, v),
         hint: `task ${v.task}`,
         ended: task?.status === "closed",
         run: () => (split ? openSplit(paths.task(v.task, v.path)) : openView(v.task, v.path)),
+        beside: () => openSplit(paths.task(v.task, v.path)),
       };
     }),
     ...(state?.views.map((v) => ({
       id: `view:${v.path}`,
       group: "Go" as const,
       label: viewTitle(v.path),
+      sub: appResumeLabel(state, v),
       hint: v.agent,
       run: () => (split ? openSplit(paths.place(v.agent, v.path)) : openPlace(v.agent, v.path)),
+      beside: () => openSplit(paths.place(v.agent, v.path)),
     })) ?? []),
   ];
 }

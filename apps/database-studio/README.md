@@ -1,18 +1,21 @@
 # Database Studio
 
-**Open SQLite → choose a project file.** The Tables tab shows the schema without reading result rows. Choose **Rows** to see up to 50 records or **Count** for a total. Both open editable SQL. **Tables** stays available beside your queries.
+**Open database… → choose a project SQLite file.** The Tables tab shows schema without fetching rows. Click **Rows** for up to 50 records, or **…** to count, build a SELECT or bookmark a table. Both Rows and Count open editable SQL. Click the table name for columns, keys and indexes. Use **+** for a blank query.
 
-- **Open SQLite** searches host project filenames via Codebase, not your browser’s disk. It lists up to 100 matches for `.sqlite`, `.sqlite3`, `.db`, `.db3`, `.s3db` and `.gpkg`. These are candidates, not verified databases. Use **Browse folders…** for Git-ignored files, other extensions, or when project search reaches a limit. Filter large folders by name. For a file elsewhere, expand **Enter a host path instead** and paste its absolute path.
-- **Return without retyping:** use **Save file shortcut…** in Tables or the bookmark beside a table or view. On a later visit, choose **Open SQLite → Read schema** or **Show rows**. Only the latter runs a row query. Check the full path before choosing: a shortcut refers to whatever is at that path now. A missing file or table won’t silently fall back to another.
-- **Shortcuts are shared.** Saving records the host path and optional object name in workspace app state, not SQL, parameters or rows. **Remove…** removes a shortcut for everyone, not the database or earlier revisions. Schema, results and errors can remain in workspace command logs. Only open trusted files whose data belongs here.
+**Select two tables** with a single declared SQLite foreign key and choose **Open join** to review a left join. It keeps unmatched child records and does not run automatically. For a more complex question, check the tables or views you need, then **Ask about…**. Review the exact schema and question before drafting to an agent. This request uses metadata, not result rows.
 
-The app starts on **Ridership**, a synthetic transit report. No file search, database request, model or account is used on launch. **Results**, **Chart** and **Plan** work from bundled snapshots. Try **Late trips → 1 bound**, replace `10` with `8`, then **Apply & run**. Execution uses Node.js 26+ on the Apple Pi host, including for the in-memory sample. No SQLite package is needed.
+![SQLite query, schema and results](preview.webp)
 
-![Northline sample with SQL and results](preview.webp)
+## Your files and work
+
+- **App settings → Preferred SQLite file** saves a shared host path. Choose **Find databases** for project files and saved shortcuts, or enter an absolute path. On a fresh launch, confirm **Read schema** to open it. Changing the preference never switches targets under an existing query. No search, connection or query happens on launch.
+- **Open database…** (or the connection menu → **Open SQLite…**) searches via Codebase for up to 100 candidate filenames ending in `.sqlite`, `.sqlite3`, `.db`, `.db3`, `.s3db` or `.gpkg`. For Git-ignored files, other extensions or unavailable project search, use **Browse folders…** or enter a host path directly.
+- **Save file shortcut…** in the connection menu or **Save rows shortcut…** in a table’s menu records the host path and optional object name in shared workspace state, not SQL, parameters or rows. **Show rows** runs a query when clicked. Check the full path: it refers to whatever file is there now. **Remove…** removes a shortcut for everyone, not the database or earlier revisions.
+- **Return in the same Apple Pi window** to resume tabs, edits, bindings, result sets, selections and history from memory. The app does not reconnect or replay SQL. An interrupted request may still be running on the server. Large sessions can omit results or history. Reloading the window, eviction, changing app code or a settings revision mismatch can discard the session. Copy important SQL before leaving. Never enter credentials.
 
 ## Query and inspect
 
-- Choose a connection at the top. Each connection has its own tabs, bindings and history. The page keeps these in memory only. A fresh database handle is opened per request, not a persistent transaction. Refresh schema explicitly when the database changes. **Forget** removes a connection and its tabs from this page, not the underlying data or host logs.
+- Choose a connection at the top. Each connection has its own tabs, bindings and history. The page keeps these in memory only. A fresh database handle is opened per request, not a persistent transaction. Refresh schema explicitly when the database changes. **Forget** removes a connection and its tabs from this session, not the underlying data or host logs.
 - Open **Schema** (panel icon in a split) and search tables, views and columns. Expand a table; click a column to insert its quoted name. The table’s **…** shows keys and indexes. **Build…** lets you choose columns, a bound filter and a sort order, then **Open SQL** for review or **Run SELECT** directly on SQLite. On the editor toolbar **‹ ›** or **Ctrl Space** offers snippets and identifiers.
 - **Run** (Ctrl/⌘ Enter) executes the selection if there is one, otherwise the entire editor. Select just one `SELECT`, `WITH` or `VALUES` statement. **Explain** (add Shift) requests the plan, not `ANALYZE`. Use `?` placeholders. Set up to 100 values in order in **Parameters**. Choose Text, Number, True, False or NULL. **Apply** changes bindings without running; **Apply & run** (Ctrl/⌘ Enter) runs with the new values. The tab keeps those values until you clear or replace them. Drag the divider or focus it and use the arrow keys.
 - Inspect a row by clicking it or activating its number. Column headings sort the **returned** rows. Filter and chart those rows locally. Select by checkbox; selection survives sorting, filtering and paging. Export as CSV or JSON using the copyable preview. CSV prefixes possible formulas with an apostrophe; import untrusted text as text. JSON preserves duplicate names with column and row arrays.
@@ -21,15 +24,15 @@ The app starts on **Ridership**, a synthetic transit report. No file search, dat
 
 ## Connect deliberately
 
-Install from the App library. For a manual install, put `Database Studio.html` in `apps/` and `driver.mjs`, `drivers.mjs`, `sample.mjs` and `Studio.java` in `database-studio/` **beside** `apps/`. Review all four helpers too: trusting the page doesn't pin them. The helpers and installed drivers run as the app owner with host access, not in a sandbox. Schema, results and errors can remain in command logs visible to the workspace. Only use trusted data, servers and SQL. Don't paste credentials into the app, even in SQL or parameters.
+Install from the App library. For a manual install, put `Database Studio.html` in `apps/` and `driver.mjs`, `drivers.mjs` and `Studio.java` in `database-studio/` **beside** `apps/`. Review all three helpers too: trusting the page doesn't pin them. The helpers and installed drivers run as the app owner with host access, not in a sandbox. Schema, results and errors can remain in command logs visible to the workspace. Only use trusted data, servers and SQL. Don't paste credentials into the app, even in SQL or parameters.
 
 **SQLite:** choose an existing file on the host. It opens read-only with `query_only`, defensive mode, extension loading off, an authorizer and a ten-second process limit. SQLite readers can create WAL sidecar files. `?NNN` placeholders also work here.
 
 ### Install a driver and try a second engine
 
-1. Optional JDBC drivers require a full JDK 17+ (`java` on the host PATH) and a private cache on macOS or Linux. No JDBC driver is bundled. **Drivers** checks the JDK and local files. In a narrow pane use the connection menu → **Manage drivers…**.
+1. Optional JDBC drivers require a full JDK 17+ (`java` on the host PATH) and a private cache on macOS or Linux. No JDBC driver is bundled. **Open database… → Drivers…** checks the JDK and local files. In the workbench use the connection menu → **Manage drivers…**.
 2. Choose **H2**, review the license, file size, Maven Central URL and pinned SHA-256, then **Install**. Installation downloads only the listed files over HTTPS. **Verify** checks the files; the helper checks them again before use. A matching hash identifies the reviewed pin, not publisher trust. Check the distribution terms for your use. DuckDB includes native code.
-3. **Open trial** reads a small in-memory transit schema and opens a join. Review **Run → Run statement** to execute it. Try **Chart** or **Explain**. H2, HSQLDB, DuckDB and Apache Derby run real engines on this synthetic database, rebuilt per request. These four modes do not open user database files or servers.
+3. **Open scratch** opens an empty SQL editor for H2, HSQLDB, DuckDB or Apache Derby. Each request uses a fresh, empty in-memory database. Use a read-only expression or a statement with inline values supported by the selected dialect. Review **Run → Run statement** before execution. These engines do not open user database files or servers.
 4. **Drivers → name → Remove…** deletes only that pin set. This can interrupt another page. Drivers under `~/.cache/apple-pi/database-studio/` are shared by that OS account, not tied to a workspace. They **survive app removal**. Remove them before uninstalling or upgrading if unwanted. Remove partial or damaged sets before reinstalling. Old versions, interrupted staging directories or unexpected files require operator review. No background update or cleanup runs.
 
 ### Server profiles
@@ -57,12 +60,12 @@ Never use real credentials in workspace messages, files or shared shell commands
 | Amazon Redshift | Database user and password, not an IAM profile. Enforce permissions on the server. |
 | ClickHouse | HTTPS and database name. No transaction; require a server `readonly` policy. |
 | Trino | HTTPS and catalog name. Transaction support depends on the connector. |
-| Embedded trials | Derby has no plan here. HSQLDB explains typed placeholders without their bound values. Trial SQL supports a restricted set of functions. |
+| Scratch databases | Derby has no plan here. HSQLDB explains typed placeholders without their bound values. Scratch SQL supports a restricted set of functions. |
 
-**Verification scope:** SQLite, all four in-memory trials and a disposable PostgreSQL server were exercised. PostgreSQL 14.23 on loopback with SCRAM and JDK 21 passed the installed app flow, including driver installation, profile, metadata, bound join and plan. All twelve JDBC drivers were installed, integrity-checked and loaded on JDK 17 and 26. The other seven server connections and remote TLS configurations were **not** tested against live services. Check compatibility with your server and authentication policy before relying on them.
+Check compatibility with your server and authentication policy before relying on the driver.
 
 ## Limits
 
 This is a query workbench, not an editor for database records or migrations. SQL is limited to 100,000 characters. JDBC removes comments and rejects some dialect-specific constructs, such as backslash escapes, dollar quoting and administrative keywords. Prefer ordinary quotes and bound values. Errors use sanitized SQLState hints rather than raw JDBC messages. Each JDBC request starts a fresh JVM with a 20s process limit. Schema discovery lists up to 2,000 objects; JDBC may return partial metadata after eight seconds or omit keys and indexes the driver doesn't report.
 
-Choose 50, 250 or 1,000 returned rows. Paging, charts and exports work within this snapshot. Select at most 512 JDBC columns. Binary values become size markers, large integers and some decimals are text, text cells can be clipped at 10,000 characters, and a response budget stops large results. Inspect footer notices before relying on an export. The opening snapshots come from `sample.mjs` and the three starter queries; plans can vary by runtime.
+Choose 50, 250 or 1,000 returned rows. Paging, charts and exports work within this snapshot. Select at most 512 JDBC columns. Binary values become size markers, large integers and some decimals are text, text cells can be clipped at 10,000 characters, and a response budget stops large results. Inspect footer notices before relying on an export.

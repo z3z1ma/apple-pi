@@ -1282,16 +1282,11 @@ async function profilesAction() {
   return { profiles, skipped: names.size - profiles.length };
 }
 
-async function identityAction(input) {
+async function configuredRegion(input) {
   const profile = valid(input, "profile");
-  let region = input.region;
-  if (region === undefined) {
-    const result = await runAws(["configure", "get", "region"], { profile, timeoutMs: 15_000, raw: true });
-    if (result.error) throw new RequestError(result.error);
-    if (!result.text || !PATTERNS.region.test(result.text)) return { needsRegion: true };
-    region = result.text;
-  } else valid(input, "region");
-  return { region, ...(await callerIdentity(profile, region)) };
+  const result = await runAws(["configure", "get", "region"], { profile, timeoutMs: 15_000, raw: true });
+  if (result.error) throw new RequestError(result.error);
+  return { region: PATTERNS.region.test(result.text) ? result.text : "" };
 }
 
 async function verifiedIdentity(profile, region, account) {
@@ -1333,7 +1328,14 @@ async function scanAction(input) {
   );
   for (const [kind, rows] of clipped)
     scan.coverage.push(coverageRow(kind, "Metadata projection limit", rows.length, undefined, true));
-  const out = { account, region, resources: scan.resources, coverage: scan.coverage, elapsedMs: Date.now() - started };
+  const out = {
+    account,
+    region,
+    partition: identity.partition,
+    resources: scan.resources,
+    coverage: scan.coverage,
+    elapsedMs: Date.now() - started,
+  };
   if (scan.truncated) out.truncated = true;
   return out;
 }
@@ -1457,7 +1459,8 @@ async function costPages(profile, region, account, period) {
 
 const ACTIONS = {
   profiles: profilesAction,
-  identity: identityAction,
+  configuredRegion,
+  identity: (input) => callerIdentity(valid(input, "profile"), valid(input, "region")),
   regions: regionsAction,
   scan: scanAction,
   cost: costAction,
@@ -1476,7 +1479,7 @@ async function main() {
   const input = readInput();
   if (!input) return { error: "input must be one JSON object" };
   if (typeof input.action !== "string" || !Object.hasOwn(ACTIONS, input.action))
-    return { error: "action must be one of profiles, identity, regions, scan, cost" };
+    return { error: "action must be one of profiles, configuredRegion, identity, regions, scan, cost" };
   try {
     await requireCliV2();
     return await ACTIONS[input.action](input);

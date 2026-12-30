@@ -22,6 +22,7 @@ export function eventEncoder(compact = false) {
           trustRevision: _trust,
           appWorkers: _workers,
           appStateRevision: _appState,
+          appSettingsRevision: _appSettings,
           ...shared
         } = state;
         // Trigger predicates can contain paths and matching values; an app's

@@ -532,6 +532,10 @@ export async function createHost({
       .sort((a, b) => rank(a) - rank(b) || b.changed.localeCompare(a.changed));
   }
 
+  const workerState = () => ({
+    appSettingsRevision: workers?.settingsRevision() ?? 0,
+    appWorkers: workers?.list() ?? [],
+  });
   const roster = hostRoster(store, identity.started_at, inFlight, directoryErrors);
   function state(): HostState {
     const active = store.activeCommands(identity.id);
@@ -547,7 +551,7 @@ export async function createHost({
       passiveChannel: true,
       appApi,
       appStateRevision: appState.cursor(),
-      appWorkers: workers?.list() ?? [],
+      ...workerState(),
       referenceRules: store.referenceRules(),
       supervisorPaused: paused,
       supervisorRunning: store.supervisorRunning(),

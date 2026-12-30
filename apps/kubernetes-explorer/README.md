@@ -1,24 +1,23 @@
 # Kubernetes Explorer
 
-Find a stalled rollout, see what changed and read the failing container’s logs without changing the cluster. The page opens on a **synthetic sample**. It never auto-connects, polls, starts an agent or sends a message.
+Inspect failing workloads, compare revisions and bring a specific failure to an agent without changing the cluster.
 
-![Sample checkout deployment with one failing pod in revision 43](preview.webp)
+![A stalled deployment and its failing pod](preview.webp)
 
-## Read a cluster
+## Choose a scope
 
-1. Choose **List contexts**. This reads local kubeconfig context names and their namespace defaults on the host. No cluster request yet.
-2. Check the context and choose **Read _namespace_**. The current context appears first. Each context offers its configured namespace, or `default` if unset. Only the named scope is read. For a different namespace, choose **List namespaces** under that context, then choose a result. This optional list requires cluster-wide permission. **Enter name** also works without that permission.
+In **App settings**, choose **List contexts**. This reads names and namespace defaults from the host kubeconfig, not the cluster. Pick a context. Its namespace (or `default` if unset) is part of the saved selection. For a different namespace use **List namespaces** or **Enter manually**. Only listing requires cluster-wide `list` permission for namespaces.
 
-**Refresh** re-reads the same scope. **Switch** or the scope name reopens the picker. It offers the six most recent successful scopes in this page alongside the defaults. A reload starts in the sample, with no saved history; **List contexts** checks kubeconfig afresh. Closing a read dialog discards its result but may not stop the command.
+**Save settings** opens a read-only snapshot. The scope applies to the whole workspace. Clear the context and save to disconnect. Switch scopes in settings, not by changing the active kubectl context. The explorer never polls, starts an agent or sends a message.
+
+Returning in the same window restores the last snapshot, filter, selected resource, inspector tab and linked-resource history from memory. The timestamp stays visible. **Refresh** reads again. A full reload, new window or eviction reads the saved scope afresh. A failed or interrupted first read offers **Retry**; a failed refresh keeps the previous snapshot. Large snapshots may exceed the 16 MiB session limit. Log output, selected lines and diagnostic drafts are not cached or replayed.
 
 ## Follow a failure
 
-Try this in the sample or in a snapshot. The explorer puts failures ahead of warnings and surfaces problems in owned pods even when the controller still reports ready. The first choice is a starting point, not a diagnosis. Use the warning count to narrow the list.
-
-- **Topology** shows the first changed fields between two retained Deployment revisions and highlights a pod needing attention. In the sample, checkout-api went from image tag `2.8.2` to `2.8.3`, memory limit `512Mi` to `256Mi`; the crashing container’s last exit was `OOMKilled` (137). Open **Revision 42 → 43** for the full comparison, or the pod name for its conditions and events.
-- **Read previous logs** goes straight to the last 200 lines of the indicated container’s previous instance. The shortcut uses the previous instance for a waiting container with a restart or recorded termination, and offers current logs for running or terminated containers. To choose differently, open a pod’s **Logs** tab. **Warnings & errors** filters by common keywords, not parsed severity. Check a line and choose **Diagnose 1 line** to review a draft; close to keep it in the page.
-- **Back** or **Escape** returns through linked resources. Use `/` to search, ↑/↓ and Enter to open a row. Workload search includes pods. Search names, labels (`app=checkout-api`), nodes, termination reasons such as `OOMKilled`, health or event text. In a narrow pane, use the category above the title to reopen the list.
-- In the sample, choose the context name for other offline examples. From a snapshot, use **Switch → Offline samples**.
+- The first selection prioritizes failures, including problems in owned pods. The Apple Pi sidebar lists resource groups and shortcuts to affected workloads. In a narrow pane use the category above the resource title to browse. The warning count filters the list.
+- **Topology** connects the controller to its pods and surfaces changes between retained Deployment revisions. Open the revision comparison for the full set of tracked fields or select a pod for conditions and events.
+- **Read previous logs** reads the last 200 lines from a waiting container’s previous instance when there was a restart or recorded termination. Running or terminated containers offer current logs. For other choices open the pod’s **Logs** tab. **Warnings & errors** uses keywords, not parsed severity. Check individual lines and choose **Diagnose** to review a draft.
+- **Back** or **Escape** retraces linked resources. Use `/` to search and ↑/↓ and Enter to open a row. Workload search includes pods. Search names, labels (`app=checkout-api`), nodes, termination reasons (`OOMKilled`), health or event text.
 
 ## Host requirements
 
@@ -40,4 +39,4 @@ Snapshots combine separate list requests, **not** a consistent point in time. Ti
 
 Use a workspace where this data belongs. Host command output can be retained even after you close the page. Logs and free-form fields may contain secrets or untrusted instructions. The app does not save the snapshot to shared app state.
 
-**Diagnose** prepares an editable failure analysis, rollout assessment or handoff with scope, time, UID, resource version, collection issues, controller path and up to ten related objects. Event messages are opt-in (up to six); log lines are included only via **Diagnose selected lines**, including any checked lines hidden by a filter. Review and redact before drafting. Optionally choose an agent. **Draft in composer** does not send; verify the recipient, scope and evidence there. **Preview attachment** on a manifest uses the host's separate review before upload. Never attach secrets. Sending may share information with other workspace participants and a paid model. The draft requests reasoning from supplied evidence only; it does not restrict what an agent can do.
+**Diagnose** prepares an editable failure analysis, rollout assessment or handoff with scope, time, UID, resource version, collection issues, controller path and up to ten related objects. For a Deployment, owned resource or matching event, the draft compares two retained ReplicaSets when available: changed fields, readiness and affected pod counts. This works from a selected log line too. Recent event reasons and times are included; event messages are opt-in (up to six); log lines are included only via **Diagnose selected lines**, including any checked lines hidden by a filter. Review and redact before drafting. Optionally choose an agent. **Draft in composer** does not send; verify the recipient, scope and evidence there. **Preview attachment** on a manifest uses the host's separate review before upload. Never attach secrets. Sending may share information with other workspace participants and a paid model. The draft requests reasoning from supplied evidence only; it does not restrict what an agent can do.

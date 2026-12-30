@@ -1,7 +1,10 @@
+import { useOptions } from "./app-options.ts";
+import { Workspace } from "./views/host.tsx";
+import { Picker, patchSettings, type Props as PropsOfPicker } from "./app-picker.tsx";
 import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import type { AppField, AppSchedule, AppSettings, DayPlan, WorkerInfo, WorkerTarget } from "../core/page-api.d.ts";
 import { interval, intervalLabel } from "../core/app-schedule.ts";
-import { appSettings } from "./api.ts";
+import { appSettings, type App } from "./api.ts";
 import { Live } from "./time.tsx";
 import "./app-settings.css";
 
@@ -172,6 +175,8 @@ function Day({ label, plan, change }: { label: string; plan: DayPlan; change: (p
 type Draft = { values: AppSettings["values"]; schedule: AppSchedule | undefined };
 type Props = {
   target: WorkerTarget;
+  setup?: boolean;
+  done?: (() => void) | undefined;
   title?: string;
   active?: WorkerInfo | undefined;
   onDirty: (value: boolean) => void;
@@ -234,7 +239,7 @@ function Field({
   value,
   change,
 }: {
-  field: AppField;
+  field: Exclude<AppField, { type: "picker" }>;
   value: AppSettings["values"][string];
   change: (value: AppSettings["values"][string]) => void;
 }) {
@@ -281,10 +286,38 @@ function same(a: Draft, b: Draft) {
 export function AppPreferences(props: Props) {
   return <Editor key={props.target.appId + props.target.revision} {...props} />;
 }
-function usePreferences({ target, onDirty, onSettings }: Props) {
+const ignore = () => {};
+function needsSetup({ spec, values }: AppSettings) {
+  return spec.fields.some((f) => f.type === "picker" && f.setup && !values[f.key]);
+}
+// Only an admitted app gets an inline editor. Keep the frame mounted for
+// discovery, but never hide an editor containing unsaved work on a remote save.
+export function AppSetup({ app, task }: { app: Omit<App, "name">; task: number | undefined }) {
+  const { path, revision, appId, settings } = app;
+  const source = { path, revision, ...(task && { task }) };
+  const page = useOptions(source);
+  if (!page || !appId || !settings?.fields.some((f) => f.type === "picker" && f.setup)) return null;
+  return <Setup target={{ ...source, appId }} />;
+}
+function Setup({ target }: { target: WorkerTarget }) {
+  const state = usePreferences({ target, setup: true, onDirty: ignore, onSettings: ignore });
+  const { settings, draft } = state;
+  if (!settings || !draft || !needsSetup(settings)) return null;
+  return (
+    <section className="app-setup" aria-label="App settings">
+      <div>
+        <h2>App settings</h2>
+        <SettingsForm edits={{ ...state, settings, draft }} setup />
+      </div>
+    </section>
+  );
+}
+function usePreferences({ target, onDirty, onSettings, done, setup }: Props) {
   const live = useContext(Live);
+  const epoch = useContext(Workspace).state?.appSettingsRevision;
   const [settings, setSettings] = useState<AppSettings>();
   const [draft, setDraft] = useState<Draft>();
+  const [seen, setSeen] = useState(epoch);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -298,12 +331,14 @@ function usePreferences({ target, onDirty, onSettings }: Props) {
   }, [settings, error, onSettings]);
   async function request(save?: Draft) {
     setBusy(true);
+    setSeen(epoch);
     try {
       const result = await appSettings(target, save && settings ? { ...save, expected: settings.revision } : undefined);
       setSettings(result);
       setError("");
       replace(draftOf(result));
       setSaved(!!save);
+      if (save) done?.();
     } catch (e) {
       setError(`${save ? "Save not confirmed." : "Couldn’t load settings."} ${(e as Error).message}`);
     } finally {
@@ -313,12 +348,29 @@ function usePreferences({ target, onDirty, onSettings }: Props) {
   useEffect(() => {
     if (live && !settings && !busy) void request();
   }, [live]);
+  useEffect(() => {
+    if (!setup || !live || seen === epoch || busy || dirty || !settings) return;
+    let current = true;
+    void appSettings(target).then(
+      (next) => {
+        if (!current) return;
+        setSeen(epoch);
+        if (next.revision === settings.revision) return;
+        setSettings(next);
+        replace(draftOf(next));
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [live, setup, epoch, seen, busy, dirty, settings]);
   function replace(next: Draft) {
     setDraft(next);
     reset((n) => n + 1);
     setSaved(false);
   }
-  return { live, settings, draft, setDraft, busy, error, saved, version, dirty, request, replace };
+  return { target, live, settings, draft, setDraft, busy, error, saved, version, dirty, request, replace };
 }
 function Editor(props: Props) {
   const state = usePreferences(props);
@@ -337,24 +389,66 @@ function Editor(props: Props) {
   if (settings.spec.error) return <p role="alert">{settings.spec.error}</p>;
   return <SettingsForm edits={{ ...state, settings, draft }} active={props.active} title={props.title} />;
 }
+type Editing = ReturnType<typeof usePreferences> & { settings: AppSettings; draft: Draft };
+function Fields({ edits, lookup }: { edits: Editing; lookup: PropsOfPicker["pending"] }) {
+  const { settings, draft, setDraft, version } = edits;
+  const change = (field: AppField, value: AppSettings["values"][string]) =>
+    setDraft((d) => d && { ...d, values: patchSettings(settings.spec.fields, d.values, field.key, value) });
+  return !settings.spec.fields.length ? null : (
+    <section>
+      {(draft.schedule || settings.spec.every) && <h4>App options</h4>}
+      {settings.spec.fields.map((field) =>
+        field.type === "picker" ? (
+          <Picker
+            key={JSON.stringify([version, field.key, field.dependsOn?.map((key) => draft.values[key])])}
+            field={field}
+            values={draft.values}
+            target={edits.target}
+            pending={lookup}
+            change={(value) => change(field, value)}
+          />
+        ) : (
+          <label className="app-setting-row" key={field.key}>
+            <span>
+              <bdi>{field.label}</bdi>
+              {field.description && (
+                <small>
+                  <bdi>{field.description}</bdi>
+                </small>
+              )}
+            </span>
+            <Field field={field} value={draft.values[field.key]!} change={(value) => change(field, value)} />
+          </label>
+        ),
+      )}
+    </section>
+  );
+}
+function allowSave({ live, dirty, busy, settings, draft }: Editing, pending: number, setup: boolean | undefined) {
+  return live && dirty && !busy && !pending && !(setup && needsSetup({ ...settings, values: draft.values }));
+}
 function SettingsForm({
   edits,
   title,
   active,
+  setup,
 }: {
-  edits: ReturnType<typeof usePreferences> & { settings: AppSettings; draft: Draft };
-  title: string | undefined;
-  active: WorkerInfo | undefined;
+  setup?: boolean;
+  edits: Editing;
+  title?: string | undefined;
+  active?: WorkerInfo | undefined;
 }) {
   const { live, settings, draft, setDraft, busy, error, saved, version, dirty, request, replace } = edits;
   const initial = defaults(settings);
+  const [pending, lookup] = useState(0);
+  const canSave = allowSave(edits, pending, setup);
   return (
     <form
       className="app-preferences"
       aria-label={title ? `${title} preferences` : "App preferences"}
       onSubmit={(e) => {
         e.preventDefault();
-        if (live && dirty && !busy) void request(draft);
+        if (canSave) void request(draft);
       }}
     >
       <fieldset disabled={busy}>
@@ -366,28 +460,7 @@ function SettingsForm({
             active={active}
             change={(schedule) => setDraft({ ...draft, schedule })}
           />
-          {!!settings.spec.fields.length && (
-            <section>
-              <h4>App options</h4>
-              {settings.spec.fields.map((field) => (
-                <label className="app-setting-row" key={field.key}>
-                  <span>
-                    <bdi>{field.label}</bdi>
-                    {field.description && (
-                      <small>
-                        <bdi>{field.description}</bdi>
-                      </small>
-                    )}
-                  </span>
-                  <Field
-                    field={field}
-                    value={draft.values[field.key]!}
-                    change={(value) => setDraft({ ...draft, values: { ...draft.values, [field.key]: value } })}
-                  />
-                </label>
-              ))}
-            </section>
-          )}
+          <Fields edits={edits} lookup={lookup} />
         </div>
         <div className="app-save-area">
           {error && (
@@ -399,15 +472,17 @@ function SettingsForm({
             </div>
           )}
           <div className="app-preference-actions">
-            <button className="link" type="button" disabled={same(initial, draft)} onClick={() => replace(initial)}>
-              Restore defaults
-            </button>
+            {!setup && (
+              <button className="link" type="button" disabled={same(initial, draft)} onClick={() => replace(initial)}>
+                Restore defaults
+              </button>
+            )}
             {dirty && !error && (
               <button className="btn" type="button" onClick={() => replace(draftOf(settings))}>
                 Discard
               </button>
             )}
-            <button className="btn primary" disabled={!live || !dirty}>
+            <button className="btn primary" disabled={!canSave}>
               Save settings
             </button>
           </div>

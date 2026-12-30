@@ -1,3 +1,5 @@
+import { go, paths } from "./route.ts";
+import { useOptions } from "./app-options.ts";
 import { createPortal } from "react-dom";
 import { useContext, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { interval, scheduleLabel } from "../core/app-schedule.ts";
@@ -309,21 +311,45 @@ function Background({ row, saved, dirty }: { row: Worker; saved: AppSettings | u
     </>
   );
 }
-function Details({ row, dirty, onDirty }: { row: Entry; dirty: boolean; onDirty: (value: boolean) => void }) {
+function Discovery({ row, open }: { row: Entry; open: (() => void) | undefined }) {
+  const page = useOptions(row);
+  if (page || !row.settings?.fields.some((f) => f.type === "picker")) return null;
+  return (
+    <p>
+      {open && !row.task ? (
+        <button className="btn" onClick={open}>
+          Open app to find options
+        </button>
+      ) : (
+        "Open the app to find options."
+      )}
+    </p>
+  );
+}
+function Details({
+  open,
+  row,
+  dirty,
+  onDirty,
+  done,
+}: {
+  open: (() => void) | undefined;
+  done?: (() => void) | undefined;
+  row: Entry;
+  dirty: boolean;
+  onDirty: (value: boolean) => void;
+}) {
   const [background, select] = useState(!row.settings);
   const [saved, setSaved] = useState<AppSettings>();
   return (
     <section className="app-details">
       <div className="worker-heading">
-        <h3 tabIndex={-1}>
+        <h3 tabIndex={-1} title={visibleDirection(row.path)}>
           <bdi>{row.title}</bdi>
         </h3>
+        {!background && <Discovery row={row} open={open} />}
         {!row.settings && row.spec && <p>Background worker · {status(row.spec, row.active)}</p>}
-        {!row.spec && (
-          <code>
-            <bdi>{visibleDirection(row.path)}</bdi>
-          </code>
-        )}
+
         {row.settings && row.spec && (
           <div role="group" aria-label="App settings sections">
             <button aria-pressed={!background} onClick={() => select(false)}>
@@ -337,7 +363,14 @@ function Details({ row, dirty, onDirty }: { row: Entry; dirty: boolean; onDirty:
       </div>
       {row.settings && (
         <div className="app-reading" hidden={background}>
-          <AppPreferences target={row} title={row.title} active={row.active} onDirty={onDirty} onSettings={setSaved} />
+          <AppPreferences
+            done={done}
+            target={row}
+            title={row.title}
+            active={row.active}
+            onDirty={onDirty}
+            onSettings={setSaved}
+          />
         </div>
       )}
       {row.spec && background && <Background row={{ ...row, spec: row.spec }} saved={saved} dirty={dirty} />}
@@ -395,7 +428,23 @@ function Settings({ rows, app, close }: { rows: Entry[]; app: Origin["app"]; clo
           </nav>
         )}
         {row ? (
-          <Details key={row.appId + row.revision} row={row} dirty={dirty} onDirty={setDirty} />
+          <Details
+            open={
+              !app
+                ? () => {
+                    if (leave()) {
+                      close();
+                      go(paths.place(row.owner, row.path));
+                    }
+                  }
+                : undefined
+            }
+            done={app && !row.spec ? close : undefined}
+            key={row.appId + row.revision}
+            row={row}
+            dirty={dirty}
+            onDirty={setDirty}
+          />
         ) : (
           <section className="app-details">
             <p className="app-reading" role="status">

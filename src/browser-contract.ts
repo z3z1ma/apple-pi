@@ -425,6 +425,7 @@ export interface HostState extends PageState {
   views: ViewInfo[];
   appWorkers?: WorkerInfo[];
   appStateRevision?: number;
+  appSettingsRevision?: number;
   terminals: TerminalInfo[];
   browsers?: BrowserInfo[];
   extensions: ExtensionInfo[];

@@ -470,3 +470,58 @@
 .app-grid a:is(:hover, :focus-visible) .app-sample {
   border-color: var(--ink);
 }
+.app-continue {
+  container: resume-list / inline-size;
+  margin-bottom: var(--s6);
+}
+.app-continue h2 {
+  font: 550 var(--sans)/1.4 var(--f-sans);
+  color: var(--fg-2);
+  margin: 0 0 var(--s2);
+}
+.app-continue a {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 13rem) minmax(0, 1fr) auto;
+  gap: var(--s1) var(--s3);
+  align-items: center;
+  min-height: 48px;
+  padding: var(--s2);
+  border-block-start: 1px solid var(--line);
+  color: var(--fg);
+  text-decoration: none;
+}
+.app-continue a:last-child {
+  border-block-end: 1px solid var(--line);
+}
+.app-continue a:hover {
+  background: var(--select);
+}
+.app-continue a > svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--fg-2);
+  stroke-width: 1.4;
+}
+.app-continue a > span,
+.app-continue a > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-continue a > span {
+  color: var(--fg-2);
+}
+.app-continue strong {
+  font: 550 var(--sans-l)/1.4 var(--f-sans);
+}
+@container resume-list (width < 32rem) {
+  .app-continue a {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    column-gap: var(--s2);
+  }
+  .app-continue strong {
+    grid-column: 2/-1;
+    grid-row: 2;
+  }
+}

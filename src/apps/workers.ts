@@ -81,6 +81,7 @@ function advance(reg: Registration, now: number, pending: boolean, events: Omit<
   if (!pending) events.push({ type: "schedule", data: { due } });
 }
 export interface Workers {
+  settingsRevision(): number;
   settings(target: WorkerTarget, save?: unknown): Promise<AppSettings>;
   start(): void;
   list(): WorkerInfo[];
@@ -102,6 +103,7 @@ export function createWorkers(host: Host, changed: () => void): Workers {
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
   let epoch = 0;
+  let settingsRevision = 0;
   const current = (reg: Registration) => !closed && installed.get(reg.appId) === reg;
   const held = (reg: Registration) => !!host.store.trajectoryById(reg.owner)?.held;
   const runnable = (reg: Registration) => current(reg) && !reg.paused && !held(reg);
@@ -386,12 +388,14 @@ export function createWorkers(host: Host, changed: () => void): Workers {
         : undefined;
     if (changed) setClock(changed, updated);
     journal.configure(appId, prefs, changed);
+    settingsRevision++;
     if (changed) installed.set(appId, changed);
     notify();
     return withNext(updated, changed ?? reg);
   }
   return {
     settings,
+    settingsRevision: () => settingsRevision,
     start() {
       if (timer || closed) return;
       for (const reg of journal.recover()) arm(reg);

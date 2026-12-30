@@ -1038,8 +1038,13 @@ function WorkspaceApp({ host }: { host: HostSnapshot }) {
   const [palette, setPalette] = useState<"main" | "split" | null>(null);
   useEffect(() => {
     const choose = () => setPalette("split");
+    const fromApp = () => setPalette("main");
+    addEventListener("app-palette", fromApp);
     addEventListener("split-palette", choose);
-    return () => removeEventListener("split-palette", choose);
+    return () => {
+      removeEventListener("split-palette", choose);
+      removeEventListener("app-palette", fromApp);
+    };
   }, []);
   const [stopped, setStopped] = useState<Stopped | null>(null);
   // Reset only shell overlays. Keep the page and composer mounted so changing

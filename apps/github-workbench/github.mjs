@@ -315,7 +315,7 @@ async function snapshot(req, warnings) {
   const ref = refOf(req.ref);
   const repo = await gh(base);
   if (String(repo.full_name).toLowerCase() !== req.repo.toLowerCase())
-    warnings.push(`repo: ${req.repo} now resolves to ${safeText(repo.full_name)}`);
+    throw new Fail(`Repository moved to ${safeText(repo.full_name)}. Choose it in Settings.`);
   const list = await history(base, ref ?? repo.default_branch, warnings);
   const head = list[0]?.sha ?? null;
   const one = { max: 1 };
@@ -467,10 +467,12 @@ function project(cwd) {
   });
 }
 
-async function repositories() {
-  const list = await gh("user/repos?sort=pushed&direction=desc&per_page=100");
-  if (!Array.isArray(list)) throw new Fail("Unexpected GitHub repository list.");
-  return { repositories: list.map((r) => pick(r, ["full_name", "private"])) };
+async function repositories(req) {
+  const [local, { items }] = await Promise.all([
+    project(req.cwd),
+    pages("user/repos?sort=pushed&direction=desc", { max: 10 }),
+  ]);
+  return { project: local, repositories: items.map((r) => pick(r, ["full_name", "private"])) };
 }
 
 const OPS = { repositories, snapshot, run, checks, file, commit, pull, issue, compare, release };
@@ -487,7 +489,7 @@ async function viewer(req) {
   }
   if (!who?.login) throw new Fail("Could not identify the signed-in account.");
   if (expected && who.login.toLowerCase() !== expected.toLowerCase())
-    throw new Fail(`Signed-in account changed (now ${who.login}); reload the snapshot.`);
+    throw new Fail(`Signed-in account changed (now ${who.login}); check the login in Settings.`);
   return who;
 }
 
@@ -527,7 +529,7 @@ function readRequest() {
 }
 
 function validRequest(req) {
-  if (req.op === "viewer") return { op: "viewer", cwd: req.cwd };
+  if (req.op === "viewer") return { op: "viewer" };
   if (typeof req.op !== "string" || !Object.hasOwn(OPS, req.op)) throw new Fail("Unknown op.");
   if (req.op !== "repositories") repoPath(req.repo);
   if (typeof req.viewer !== "string" || !OWNER.test(req.viewer))
@@ -540,8 +542,8 @@ async function main() {
   const warnings = [];
   try {
     const req = readRequest();
-    const [who, local] = await Promise.all([viewer(req), project(req.cwd && req.op === "viewer" ? req.cwd : null)]);
-    const fields = req.op === "viewer" ? { project: local } : await OPS[req.op](req, warnings);
+    const who = await viewer(req);
+    const fields = req.op === "viewer" ? {} : await OPS[req.op](req, warnings);
     return fit({ at, viewer: who, ...fields, warnings });
   } catch (error) {
     if (error instanceof Fail) return JSON.stringify({ error: error.message });
