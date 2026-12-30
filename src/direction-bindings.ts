@@ -1,4 +1,4 @@
-import { directionRoots } from "./direction-scope.ts";
+import { appliesTo, directionRoots } from "./direction-scope.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { DirectionProject } from "./core/tool-results.d.ts";
 import type { Portable } from "./direction-markdown.ts";
@@ -23,6 +23,7 @@ export function directionBindings(db: DatabaseSync) {
   const save = db.prepare(
     `INSERT INTO direction_projects VALUES(?,?,?,?) ON CONFLICT(root,slug) DO UPDATE SET data=excluded.data WHERE local=excluded.local`,
   );
+  const bound = db.prepare("SELECT DISTINCT root FROM direction_projects");
   const all = db.prepare(`SELECT data FROM direction_projects WHERE root=?`);
   const find = db.prepare(`SELECT data FROM direction_projects WHERE local=?`);
   const remember = db.prepare(`INSERT OR IGNORE INTO direction_exports VALUES(?,?,?,?,?)`);
@@ -33,7 +34,17 @@ export function directionBindings(db: DatabaseSync) {
   const decode = (r: { data: unknown }) => JSON.parse(String(r.data)) as Binding;
   return {
     cursor: () => Number(cursor.get()!.rev),
-    roots: (cwd: string, trajectory?: string) => directionRoots(db, cwd, trajectory),
+    roots(cwd: string, trajectory?: string, scope?: string) {
+      const dirs = directionRoots(db, cwd, trajectory);
+      if (scope) dirs.push(...directionRoots(db, scope));
+      // Discovery alone loses the checkout when its last marker disappears.
+      // Revisit previously bound roots wherever their editions still apply.
+      const known = bound
+        .all()
+        .map((row) => String(row.root))
+        .filter((root) => appliesTo(root, dirs));
+      return { dirs, known };
+    },
     get(local: string) {
       const row = find.get(local);
       return row ? decode({ data: row.data }) : undefined;

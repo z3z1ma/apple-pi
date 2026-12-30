@@ -232,10 +232,9 @@ function refresh(store: Store, root: string, changed: () => void, warnings: stri
 // Read at the boundaries where a new checkout matters, never while replaying
 // history. A bad file must neither partially install a set nor stop an agent.
 export function refreshProjects(store: Store, cwd: string, changed: () => void, trajectory?: string, scope?: string) {
-  const dirs = store.direction.projects.roots(cwd, trajectory);
-  if (scope) dirs.push(scope);
+  const { dirs, known } = store.direction.projects.roots(cwd, trajectory, scope);
   const warnings: string[] = [];
-  for (const root of new Set(dirs.map(projectRoot))) {
+  for (const root of new Set([...known, ...dirs.map(projectRoot)])) {
     if (!root) continue;
     try {
       refresh(store, root, changed, warnings);
