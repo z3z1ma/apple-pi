@@ -6,7 +6,7 @@ import { knots, cardinal, bearing, range, marks, findMark } from "./voyage-hud-d
 
 const sightings = {
   berth: "Return to the sailing pier",
-  bell: "Brass bell above the village",
+  bell: "Go ashore to play the bells",
   cedar: "Five-tier pagoda",
   ember: "Vermilion gate & lanterns",
   glass: "Turquoise sails of the windmill",

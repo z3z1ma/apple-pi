@@ -114,8 +114,8 @@ function traveller(scene, getBag) {
     me = next;
     scene.add(me.group);
   }
-  function tick({ player, time, editing, ferry, voyage }) {
-    me.group.visible = player.third && !editing && !ferry && !voyage;
+  function tick({ player, time, editing, ferry, voyage, bell }) {
+    me.group.visible = player.third && !editing && !ferry && !voyage && !bell;
     if (!me.group.visible) return;
     me.group.position.set(player.x, player.y, player.z);
     me.group.rotation.y = player.bodyYaw;

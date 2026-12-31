@@ -78,7 +78,7 @@ function belfry(g) {
   g.round(0, 18.78, 0, 0.18, 1.7, 0.18, bronze);
   g.facet(0, 19.37, 0, 0.87, 0.97, 0.87, gold);
 }
-function casting(parent) {
+export function casting(parent) {
   const g = assembly();
   const shell = lathe(
     [

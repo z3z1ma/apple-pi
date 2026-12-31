@@ -25,6 +25,7 @@ import { deliberation } from "./deliberation.js";
 import { vinyl } from "./vinyl.js";
 import { lightbox } from "./lightbox.js";
 import { spotlight } from "./spotlight.js";
+import { bell } from "./bell.js";
 import { voyage } from "./voyage.js";
 import { cruise } from "./cruise.js";
 import { ferryPose } from "./ferry.js";
@@ -114,7 +115,11 @@ function aboard(time) {
   pose.pitch = Math.min(1.35, Math.max(-1.35, pose.pitch + tilt));
   return pose;
 }
+function roaming() {
+  return mode === "voyage" || mode === "bell";
+}
 function locationName() {
+  if (mode === "bell") return "Bellflower Cay";
   if (mode === "voyage") return "Aboard Petrel";
   if (passage) return "Canal ferry";
   const p = nav.player;
@@ -134,11 +139,18 @@ function seek() {
 function project(id) {
   start("board", world.board, () => showBoard(true, id));
 }
+let returnTrip;
+function ashore(trip) {
+  if (mode !== "voyage") return;
+  explore("bell");
+  returnTrip = trip;
+}
 const api = {
+  ashore,
   wear: (look) => world.wear(look),
   ride,
   snap: () => {
-    if (passage || mode === "voyage") shutter = true;
+    if (passage || roaming()) shutter = true;
   },
   sky: (id) => $(id).click(),
   rain: (on) => {
@@ -211,7 +223,7 @@ function photo() {
   if (!shutter) return;
   shutter = false;
   if (album.length >= 24) return notice("Camera full · Empty Trash in Photos");
-  if (passage || mode === "voyage") audio.play("camera");
+  if (passage || roaming()) audio.play("camera");
   const shot = document.createElement("canvas");
   shot.width = Math.max(1, Math.min(960, Math.round((1200 * canvas.width) / canvas.height)));
   shot.height = Math.max(1, Math.round((shot.width * canvas.height) / canvas.width));
@@ -244,6 +256,7 @@ const rooms = {
   wardrobe,
   cruise,
   voyage,
+  bell,
   bindery,
   herbarium,
   coffee,
@@ -310,7 +323,7 @@ function volume(id) {
   return +$(id).value / 100;
 }
 function listener(time) {
-  if (mode === "voyage") return { ...nav.camera.position, yaw: nav.camera.rotation.y };
+  if (roaming()) return { ...nav.camera.position, yaw: nav.camera.rotation.y };
   if (passage) return aboard(time);
   if (mode === "fishing") return { x: 21, y: 0, z: 109, yaw: Math.PI };
   if (mode === "press") return { x: -21, y: 0, z: 63.2, yaw: 0 };
@@ -321,6 +334,9 @@ function listener(time) {
     : mode === "study"
       ? book
       : nav.player;
+}
+function radioLevel() {
+  return mode === "bell" ? 0 : volume("radio");
 }
 function mix(time = performance.now() / 1000) {
   const p = listener(time),
@@ -336,7 +352,7 @@ function mix(time = performance.now() / 1000) {
     indoors: zone !== "garden",
     rain,
     night,
-    music: volume("radio"),
+    music: radioLevel(),
     ambient: volume("ambient"),
     working: data.agents.length,
     speed: mode ? 0 : p.speed,
@@ -488,7 +504,8 @@ function hide() {
   if (!mode) return;
   const views = { desk: showDesk, board: showBoard, papers: showPaper, atlas: showMap, study: showStudy.dismiss };
   $("perch").hidden = true;
-  if (mode === "voyage") shutter = false;
+  if (roaming()) shutter = false;
+  if (mode === "bell") returnTrip = null;
   if (panels[mode]) panels[mode](false);
   else views[mode](null);
   exposure = null;
@@ -506,6 +523,7 @@ function hide() {
 }
 function close() {
   if (!mode) return;
+  if (mode === "bell" && returnTrip) return explore("voyage", null, returnTrip);
   snapshot();
   $("perch").hidden = true;
   if (nav.busy) {
@@ -819,8 +837,8 @@ function atmosphere(dt) {
 }
 function view(dt, time) {
   nav.tick(dt);
-  if (passage || mode === "voyage") {
-    const pose = passage ? aboard(time) : panels.voyage.tick(time, dt),
+  if (passage || roaming()) {
+    const pose = passage ? aboard(time) : panels[mode].tick(time, dt),
       { camera } = nav;
     camera.position.copy(pose);
     camera.rotation.set(pose.pitch, pose.yaw, pose.roll ?? 0, "YXZ");
@@ -841,7 +859,7 @@ function expose() {
   photo();
 }
 function paused() {
-  return !passage && mode !== "voyage" && mode && !$(mode).inert && mode !== "encounter" && mode !== "camera";
+  return !passage && !roaming() && mode && !$(mode).inert && mode !== "encounter" && mode !== "camera";
 }
 function render(time, dt) {
   if (time - lastSound > 0.2) {
@@ -859,6 +877,8 @@ function render(time, dt) {
   frameData = {
     ferry: passage?.seat,
     voyage: panels.voyage.boat,
+    bell: mode === "bell",
+    score: panels.bell.music(),
     time,
     dt,
     night,
@@ -867,7 +887,7 @@ function render(time, dt) {
     encounter: mode === "encounter" ? selected.id : null,
     editing: layout.active,
     reduced: nav.reduced,
-    music: volume("radio"),
+    music: radioLevel(),
     data,
     station: nav.station,
     player: nav.player,

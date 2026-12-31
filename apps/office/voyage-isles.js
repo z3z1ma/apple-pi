@@ -1,4 +1,5 @@
 import * as T from "./graphics.js";
+import { land } from "./bell-land.js";
 import { islands } from "./voyage-plan.js";
 import { voyagePort } from "./voyage-port.js";
 import { seaMist, horizonDrop } from "./voyage-sky.js";
@@ -23,7 +24,15 @@ function headland(root, isle, rock, foliage) {
   mount();
   const falls = isle.id === "mist" ? cascade(g) : null;
   const port = voyagePort({ group }, isle);
+  let ashore;
   return (frame) => {
+    if (isle.id === "bell" && frame.bell) {
+      ashore ??= land(root);
+      group.visible = false;
+      ashore(frame);
+      return;
+    }
+    ashore?.(null);
     const { eye } = frame;
     const distance = Math.hypot(eye.x - isle.x, eye.z - isle.z);
     // Allow for troughs and moving landmarks beyond the measured peak.

@@ -59,7 +59,8 @@ function studio(ctx, onClose) {
   function run(enabled) {
     if (enabled) {
       clearTimeout(pause);
-      if (ctx.state !== "running" && navigator.userActivation.isActive) void ctx.resume().catch(transitionError);
+      if (ctx.state !== "running" && (!interval || navigator.userActivation.isActive))
+        void ctx.resume().catch(transitionError);
       if (!interval) {
         schedule();
         interval = setInterval(schedule, 125);

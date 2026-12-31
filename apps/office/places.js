@@ -56,6 +56,7 @@ export const experiences = {
   wardrobe: { key: "2", label: "Wardrobe", place: "garden" },
   telescope: { key: "4", label: "Summit Telescope", place: "garden" },
   tea: { key: "5", label: "Mistfall Tea", place: "garden" },
+  bell: { key: "0", label: "Bellflower Cay", place: "garden" },
   voyage: { key: "8", label: "Set sail", place: "garden" },
   fishing: { key: "6", label: "Fishing Pier", place: "garden" },
   press: { key: "7", label: "Letterpress", place: "garden" },

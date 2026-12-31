@@ -2,13 +2,15 @@ import "./voyage.css";
 import { voyageCamera } from "./voyage-camera.js";
 import { voyageHud } from "./voyage-hud.js";
 import { voyageChart } from "./voyage-chart.js";
+import { islands } from "./voyage-plan.js";
 import { helm } from "./voyage-helm.js";
 
 const markup = `<div class="vg-horizon" tabindex="0" role="group" aria-label="Sailing. A and D to steer, W and S for sail trim, Space to brake. Drag to look, V changes view, Home resets it. M opens the chart, C takes a photo, H hides controls, Escape returns to shore."></div>
 <div class="vg-instruments"></div>
 <div class="vg-map" hidden></div>
 <button class="vg-restore" hidden title="Show controls · H" aria-label="Show controls">
-<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M2 12h8m4 0h8M5 5l5.6 5.6m2.8 2.8L19 19M5 19l5.6-5.6m2.8-2.8L19 5"/></svg></button>`;
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M2 12h8m4 0h8M5 5l5.6 5.6m2.8 2.8L19 19M5 19l5.6-5.6m2.8-2.8L19 5"/></svg></button>
+<button class="vg-land" hidden>Go ashore · Bellflower Cay</button>`;
 
 const focus = (el) => el.focus({ preventScroll: true });
 const distance = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -101,11 +103,16 @@ function input(actions, signal) {
   return { steer, read, release };
 }
 
-function embark(root, api) {
+function embark(root, api, saved) {
   root.innerHTML = markup;
-  const [surface, panel, map, restore] = root.children;
-  const ship = helm(),
-    camera = voyageCamera(ship.boat);
+  const [surface, panel, map, restore, land] = root.children;
+  const ship = saved?.ship ?? helm(),
+    camera = saved?.camera ?? voyageCamera(ship.boat);
+  const [cay] = islands;
+  const near = () => Math.hypot(ship.boat.x - cay.x, ship.boat.z - cay.z) < cay.r + 30;
+  land.onclick = () => {
+    if (near()) api.ashore({ ship, camera });
+  };
   const frame = {
     voyage: ship.boat,
     time: performance.now() / 1000,
@@ -124,10 +131,12 @@ function embark(root, api) {
     release();
     panel.hidden = !panel.hidden;
     restore.hidden = !panel.hidden;
+    land.hidden = panel.hidden || !near();
     focus(surface);
   }
   function openChart() {
     release();
+    land.hidden = true;
     map.hidden = false;
     chart.open(frame);
   }
@@ -177,7 +186,10 @@ function embark(root, api) {
     frame.view = camera.view;
     frame.controls = command;
     const pose = camera.pose(dt, innerWidth / Math.max(1, innerHeight), api.getReduced());
-    if (!panel.hidden && map.hidden) hud.tick(frame);
+    if (!panel.hidden && map.hidden) {
+      land.hidden = !near();
+      hud.tick(frame);
+    }
     return pose;
   }
   function destroy() {
@@ -192,10 +204,10 @@ function embark(root, api) {
 
 export function voyage(root, api) {
   let trip;
-  function show(on) {
+  function show(on, saved) {
     trip?.destroy();
     root.hidden = !on;
-    trip = on ? embark(root, api) : null;
+    trip = on ? embark(root, api, saved) : null;
     show.boat = trip?.boat ?? null;
   }
   show.tick = (time, dt) => trip.tick(time, dt);

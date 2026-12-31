@@ -128,6 +128,7 @@ const counters = new Map([
   ["herbarium", glasshouse],
   ["tea", tea],
   ["voyage", headland],
+  ["bell", headland],
   ["fishing", pier],
   ["press", press],
   ["telescope", summit],
@@ -430,7 +431,7 @@ export const features = {
   beacon: "Follow the stone breakwater to the striped tower. Ring the brass bell beside the door.",
   pier: "Cast from the wooden pier east of the market. Check your catchbook for species and bottles.",
   point:
-    "Take the boardwalk east to the compass mosaic. Take the wheel to sail the archipelago. Turn on World sound to hear whales and the bell at Bellflower Cay.",
+    "Take the boardwalk east to the compass mosaic. Take the wheel to sail the archipelago. Go ashore at Bellflower Cay to play the bells.",
 
   gate: "Follow the flagstones north to the waterfall. The trail splits at the pool.",
   falls: "Face the falls. Turn left for tea or right for the long climb to the telescope.",

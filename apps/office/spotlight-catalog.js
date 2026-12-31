@@ -5,6 +5,7 @@ import { search } from "./spot-index.js";
 // The menu is a snapshot. While the reader is choosing with the keyboard,
 // a live update must not silently put a different destination under Return.
 const descriptions = {
+  bell: "Walk an island village, ring the carillon and compose a song for the music box.",
   voyage: "Steer Petrel through the islands or plot a course on the chart. Watch for whales offshore.",
   fishing: "Cast into the weed beds, sandbar or channel. Fill your catchbook and fish up bottles of ideas.",
   press: "Set type and design a poster at Saltworks Press. Check a proof, then print to Photos for this visit.",

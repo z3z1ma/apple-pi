@@ -61,3 +61,40 @@
     top: min(50%, 230px);
   }
 }
+#voyage .vg-land {
+  position: absolute;
+  left: clamp(10px, 2.7vmin, 26px);
+  top: calc(104px + clamp(10px, 2.7vmin, 26px));
+  white-space: nowrap;
+  cursor: pointer;
+  padding: 11px 17px;
+  color: #163745;
+  font:
+    bold 14px Georgia,
+    serif;
+  background: linear-gradient(#fff7dd, #ffdb84);
+  border: 1px solid #a56d32;
+  border-radius: 23px;
+  box-shadow: 0 2px 14px #0e263b77;
+}
+#voyage .vg-land:hover {
+  background: #fff8d1;
+}
+@media (width < 695px), (height < 355px) {
+  #voyage .vg-land {
+    left: 50%;
+    top: 45%;
+    transform: translate(-50%, -50%);
+  }
+  #voyage:has(.vp-sky[aria-expanded="true"]) .vg-land {
+    display: none;
+  }
+}
+@media (width < 695px) and (height < 475px), (height < 355px) {
+  #voyage:has(.vg-land:not([hidden])) .vp-message {
+    visibility: hidden;
+  }
+  #voyage .vg-land {
+    padding-block: 8px;
+  }
+}
