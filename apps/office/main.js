@@ -362,7 +362,7 @@ function close() {
 }
 // Keep the doorway and the first few steps in view, even if a passer-by
 // is standing on the normal arrival point. Never shift into furniture.
-function arrival(p) {
+function landingRow(p, depth) {
   const sign = p.yaw ? -1 : 1;
   let best,
     score = -Infinity;
@@ -370,7 +370,7 @@ function arrival(p) {
     if (!nav.onFoot && offset > 1) continue;
     const dx = sign * offset;
     const x = p.x + dx,
-      z = p.z + sign * 5.4;
+      z = p.z + sign * depth;
     if (!roads.free(x, z)) continue;
     let space = 1.48;
     for (const { group } of world.actors) {
@@ -383,13 +383,24 @@ function arrival(p) {
       score = space;
     }
   }
-  return best ?? roads.nearest(p.x, p.z + sign * 5.4);
+  return score >= 0.75 ? best : null;
+}
+function arrival(p) {
+  for (const depth of [5.4, 4.45, 6.36, 3.5]) {
+    const clear = landingRow(p, depth);
+    if (clear) return clear;
+  }
+  return null;
 }
 function jump(id) {
   const p = place(id);
   hide();
   goal = null;
   const to = arrival(p);
+  if (!to) {
+    goal = p;
+    return notice(`Entrance crowded · Follow the waypoint to ${p.name}`);
+  }
   nav.teleport(to.x, to.z, p.yaw);
 }
 function route(id, person) {
