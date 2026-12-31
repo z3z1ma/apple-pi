@@ -1970,10 +1970,6 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .rail-machine[data-local] .machine-status::before {
     display: none;
   }
-  .rail:not(.rail-strip) .agents .rail-machine:has(.machine-new) {
-    grid-template-rows: 34px;
-    padding-bottom: 4px;
-  }
   @container rail-list (width < 200px) {
     .rail:not(.rail-strip) .remote-host .machine-status[data-status="Healthy"] .rail-label {
       display: none;

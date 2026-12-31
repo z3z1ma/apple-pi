@@ -108,22 +108,6 @@
   margin-inline-start: var(--s5);
   color: var(--fg-2);
 }
-.rail-machine .machine-new {
-  grid-area: 5 / 1 / auto / -1;
-  display: flex;
-  justify-content: center;
-  gap: var(--s1);
-  margin-block: var(--s1);
-  min-height: 36px;
-  border-radius: var(--control-radius);
-  color: var(--ink);
-  background: var(--action-tint);
-  font: 600 var(--sans)/1 var(--f-sans);
-}
-.rail-machine .machine-new:enabled:hover {
-  background: var(--select);
-  color: var(--fg);
-}
 .machine-status {
   min-height: var(--s5);
   display: inline-flex;
@@ -215,7 +199,6 @@
   width: var(--s3);
 }
 @media (pointer: coarse) {
-  .rail-machine .machine-new,
   .rail-machine button,
   .rail .machine-filter {
     min-height: 44px;

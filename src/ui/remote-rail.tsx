@@ -399,23 +399,7 @@ function MachineHeading({
       </button>
       <MachineStatus id={host?.id} status={status} connected={connected} />
       {activity && <span className="machine-activity rail-label">{activity}</span>}
-      {host?.owned && (
-        <>
-          <MachineSession id={host.id} />
-          <button
-            className="machine-new"
-            title={`New agent on ${host.id}`}
-            aria-label={`New agent on ${host.id}`}
-            disabled={!host.connected}
-            onClick={() => startRemote(host.id)}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 2v12M2 8h12" />
-            </svg>
-            <span className="rail-label">New Agent</span>
-          </button>
-        </>
-      )}
+      {host?.owned && <MachineSession id={host.id} />}
     </div>
   );
 }
