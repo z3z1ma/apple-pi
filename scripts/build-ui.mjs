@@ -90,5 +90,4 @@ for (const options of [
   if (report) console.log(await analyzeMetafile(result.metafile));
 }
 
-await import("./build-dominion.mjs");
 await import("./build-doom.mjs");
