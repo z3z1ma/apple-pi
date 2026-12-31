@@ -1,3 +1,7 @@
+import { voyageBoat } from "./voyage-boat.js";
+import { voyageLife } from "./voyage-life.js";
+import { voyageWater } from "./voyage-water.js";
+import { voyageIsles } from "./voyage-isles.js";
 import { strand } from "./shore-grove.js";
 import { foliage } from "./garden-lens.js";
 import { saltworks } from "./saltworks.js";
@@ -19,7 +23,7 @@ function region(g, build, x, z, range) {
   if (build === strand) foliage(group);
   return (frame) => {
     const { eye } = frame;
-    group.visible = (eye.x - x) ** 2 + (eye.z - z) ** 2 < range * range;
+    group.visible = (eye.x - x) ** 2 + (eye.z - z) ** 2 < (eye.z > 86 ? Math.max(590, range) : range) ** 2;
     if (group.visible) update?.(frame);
   };
 }
@@ -29,10 +33,14 @@ export function shore(g) {
     street = { ...g, hang };
   const ticks = [
     light,
-    region(g, ocean, 0, 82, 222),
-    region(g, waterfront, 6, 64, 215),
+    voyageIsles({ group: g.group }),
+    voyageLife(g.group),
+    voyageBoat(g.group),
+    voyageWater(g.group),
+    region(g, ocean, 0, 82, 1050),
+    region(g, waterfront, 6, 64, 500),
     region(g, strand, 6, 64, 125),
-    region(g, harbor, 0, 95, 230),
+    region(g, harbor, 0, 95, 500),
     region(g, saltworks, -21, 60, 120),
     region(street, oldTown, 30, 57, 124),
     region(street, market, 0, 57, 87),

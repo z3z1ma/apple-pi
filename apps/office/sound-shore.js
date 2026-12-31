@@ -1,3 +1,4 @@
+import { islands } from "./voyage-plan.js";
 import { coast, seaY, stallRows } from "./shore-plan.js";
 import { crest, waveHeight } from "./ocean-wave.js";
 import { gullPosition, shipPosition } from "./sky-sea.js";
@@ -23,10 +24,21 @@ const contacts = [
   [15, 109],
   [21, 113],
 ];
+// The same surf wraps the archipelago. Keep roughly one emission point
+// per ten metres of rock, as at the quay; no nearest-island switching.
+const littoral = contacts.concat(
+  islands.flatMap(({ x, z, r }) => {
+    const n = Math.round(tau * r * 0.088);
+    return Array.from({ length: n }, (_, i) => [
+      x + 0.88 * r * sin((tau * i) / n),
+      z + 0.88 * r * Math.cos((tau * i) / n),
+    ]);
+  }),
+);
 function breakers(state, time) {
   let energy = 0,
     bias = 0;
-  for (const [x, z] of contacts) {
+  for (const [x, z] of state.voyage ? littoral : contacts) {
     const point = source(state, x, z, 8, seaY);
     const swell = crest(x, z, time);
     const wave = waveHeight(x, z, time) - seaY;
@@ -42,7 +54,7 @@ function surf(output, air, flow) {
   const drain = wash(output, flow, 0.72, 2400);
   return {
     mix(state, time, open) {
-      const edge = coast(state.x);
+      const edge = state.voyage ? state.z : coast(state.x);
       const near = 1 / (1 + (max(0, edge - state.z) / 23) ** 2);
       const sea = source(state, state.x, max(state.z + 4, edge), 30);
       const wave = breakers(state, time);
@@ -52,7 +64,12 @@ function surf(output, air, flow) {
       const swell = (0.41 + 0.31 * crest(state.x, edge, time) + 0.13 * sin(0.72 * time)) * near;
       const foam = force * wave.gain;
       const returnFlow = force * wake.gain;
-      roll(0.236 * force * (swell + 0.26 * wave.gain), 170 + 310 * near * open, 0.44 * sea.pan);
+      // Leave room for the loaded sheet and bow spray at the helm.
+      roll(
+        (state.voyage ? 0.157 : 0.236) * force * (swell + 0.26 * wave.gain),
+        170 + 310 * near * open,
+        state.voyage ? 0 : 0.44 * sea.pan,
+      );
       splash(0.057 * foam, 580 + 5200 * foam, wave.pan);
       drain(0.115 * returnFlow, 780 + 3100 * returnFlow, wake.pan, 0.65 + 0.18 * returnFlow);
     },

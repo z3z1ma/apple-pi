@@ -1,3 +1,4 @@
+import { curvature } from "./voyage-sky.js";
 import * as T from "./graphics.js";
 
 export const boulevard = 75,
@@ -34,7 +35,8 @@ function facade(rand) {
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   return tex;
 }
-const vertexShader = `attribute vec2 repeats;
+const vertexShader = `${curvature}
+attribute vec2 repeats;
 uniform float night,rain,dusk;
 uniform vec3 solar;
 varying vec3 paint,glass,haze;
@@ -54,6 +56,7 @@ void main(){
  bool lamp=instanceColor.r>.99 && instanceColor.g>.68;
  bool signal=instanceColor.r>.82 && instanceColor.g<.34;
  float dist=length(basis[3].xz-cameraPosition.xz);
+ world.y-=horizonDrop(dist);
  float shade=smoothstep(-3.,23.,world.y);
  float dark=smoothstep(.48,.99,night);
  float warm=.81*dusk*(1.-rain);

@@ -1,4 +1,6 @@
 import * as T from "./graphics.js";
+import { steeringWheel } from "./ferry-deck.js";
+import { batch } from "./batch.js";
 import { paint } from "./garden-art.js";
 import { pier, breakwater, harborLights } from "./harbor-plan.js";
 import { lighthouse } from "./harbor-beacon.js";
@@ -203,12 +205,60 @@ function jetty(g) {
   for (const u of [18.25, 19.57, 22.43, 23.75]) g.round(u, -0.44, 112.72, 0.32, 2.72, 0.32, iron);
   casting(g);
 }
+// The hub sits on the brass point of the wind rose, in reach of the
+// lookout. The departure board faces back up the street, toward −Z.
+function sailing(g) {
+  const x = 42,
+    z = 82;
+  g.ao(x, z, 2, 1.5);
+  g.shine(x, z, 4);
+  g.block(x, z, 1.2, 0.54, 0, 1.81);
+  g.action({ id: "voyage", kind: "voyage", label: "Set sail", x, y: 1.01, z, w: 1.36, h: 1.77, d: 0.64 });
+  for (const [y, w, h, color] of [
+    [0.08, 0.99, 0.14, iron],
+    [0.16, 0.88, 0.05, brass],
+    [0.28, 0.8, 0.2, sea],
+    [0.42, 0.61, 0.12, iron],
+    [0.85, 0.34, 0.87, sea],
+    [1.18, 0.38, 0.12, brass],
+    [1.3, 0.35, 0.14, iron],
+    [1.41, 0.32, 0.1, brass],
+  ])
+    g.round(x, y, z + 0.08, w, h, w, color);
+  const wheel = batch(steeringWheel(g.group));
+  wheel.position.set(x, 1.23, z - 0.19);
+  wheel.rotation.x = 0.12;
+  wheel.scale.setScalar(1.69);
+  g.box(x, 0.406, z - 0.333, 1.34, 0.41, 0.09, brass);
+  const sign = g.form(
+    new T.PlaneGeometry(),
+    new T.MeshLambertMaterial({
+      map: paint(1024, 288, (c) => {
+        c.fillStyle = "#123a46";
+        c.fillRect(0, 0, 1024, 288);
+        c.strokeStyle = "#e6b569";
+        c.lineWidth = 6;
+        c.strokeRect(14, 14, 996, 260);
+        c.textAlign = "center";
+        c.fillStyle = "#ffe29e";
+        c.font = "bold 47px Georgia";
+        c.fillText("✦   P E T R E L   ✦", 512, 80);
+        c.font = "bold 144px Georgia";
+        c.fillStyle = "#fff3d6";
+        c.fillText("Set sail", 512, 224);
+      }),
+    }),
+    false,
+  );
+  sign(x, 0.406, z - 0.381, 1.3, 0.37, 1, 0xffffff, Math.PI);
+}
 export function harbor(nursery) {
   const round = nursery.form(new T.CylinderGeometry(0.5, 0.5, 1, 12), new T.MeshLambertMaterial());
   const g = { ...nursery, round };
   for (const [x, z] of harborLights) lantern(g, x, z);
   channel(g);
   jetty(g);
+  sailing(g);
   // Five crossed slabs approximate a round tower for the body and camera.
   for (let i = 0; i < 5; i++) g.block(-33, 104, 5.24, 1.66, (i * Math.PI) / 5, 18.6);
   return lighthouse(g);

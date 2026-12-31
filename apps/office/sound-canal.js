@@ -75,7 +75,7 @@ function fleet(output, at, flow) {
 
 // One slap against a pile, then the foam draining back. Larger air
 // pockets ring low and long, the tiny ones hiss as the wave collapses.
-function lap(ctx) {
+export function lap(ctx) {
   let low = 0;
   const crest = (t) => min(1, t * 12) * Math.exp(-3.7 * t);
   const wave = sample(
@@ -162,7 +162,8 @@ export function canal(output, at, flow) {
     shore,
     active = false;
   return (now, state, { outside }) => {
-    const open = state.indoors || state.z < -38 ? 0 : min(1, max(0, (-state.x - 32) / 12)) * Math.sqrt(outside);
+    const open =
+      state.voyage || state.indoors || state.z < -38 ? 0 : min(1, max(0, (-state.x - 32) / 12)) * Math.sqrt(outside);
     if (!open && !active) return;
     active = !!open;
     boats ??= fleet(output, at, flow);

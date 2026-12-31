@@ -1,0 +1,63 @@
+#voyage,
+.vg-horizon,
+.vg-instruments,
+.vg-map {
+  position: absolute;
+  inset: 0;
+}
+#voyage {
+  user-select: none;
+}
+.vg-horizon {
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+.vg-horizon:active {
+  cursor: grabbing;
+}
+.vg-instruments {
+  pointer-events: none;
+}
+#voyage .vg-restore {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: #0e2832bf;
+  color: #fff0c4;
+  border: 1px solid #fff0c457;
+  border-radius: 50%;
+  padding: 0;
+  opacity: 0.57;
+  cursor: pointer;
+}
+#voyage .vg-restore:is(:focus-visible, :hover) {
+  opacity: 1;
+}
+.vg-restore svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.6;
+  width: 25px;
+  height: 25px;
+}
+#voyage:not([hidden]) ~ #notice {
+  top: min(34%, 110px);
+  width: max-content;
+  text-align: center;
+}
+@media (width < 695px) {
+  #voyage:not([hidden]) ~ #notice {
+    top: min(42%, 165px);
+  }
+}
+@media (width < 695px) and (height >= 420px) {
+  #voyage:not([hidden]):has(.vp-sky[aria-expanded="true"]) ~ #notice {
+    top: min(50%, 230px);
+  }
+}

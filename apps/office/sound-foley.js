@@ -356,10 +356,10 @@ function lighthouse(output) {
 export function foley(output) {
   const kit = voices(output.context);
   const ring = lighthouse(output);
-  const at = (pan, level = 1) => {
+  const at = (pan, level = 1, bus = output) => {
     const start = output.context.currentTime;
     return (name, delay, volume, pitch) =>
-      play(output, kit[name], start + delay, volume * level, pitch + noise() * 0.35, pan);
+      play(bus, kit[name], start + delay, volume * level, pitch + noise() * 0.35, pan);
   };
   let keys = 0;
   return {

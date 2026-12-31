@@ -6,6 +6,7 @@ import { acoustics } from "./sound-place.js";
 import { foley } from "./sound-foley.js";
 import { source, wash } from "./sound-spatial.js";
 import { highlands, hillside } from "./sound-highlands.js";
+import { sailing, onboard } from "./voyage-audio.js";
 import { shore } from "./sound-shore.js";
 import { canal } from "./sound-canal.js";
 const { sin, random } = Math;
@@ -80,7 +81,7 @@ function weather(output, flow, air) {
   const fan = wash(output, air, 0.91, 860);
   return (now, state, { outside, canopy, glass }) => {
     const breeze = (1 + 0.21 * sin(now * 0.53) + 0.14 * sin(now * 1.21)) * (1 - 0.28 * state.night);
-    leaves(0.019 + 0.04 * breeze * outside, 250 + 240 * breeze * outside);
+    leaves(state.voyage ? 0 : 0.019 + 0.04 * breeze * outside, 250 + 240 * breeze * outside);
     // The glass canopy takes the sting out of the rain but leaves the
     // garden clear. Inside, hear the weather through the roof instead.
     const open = state.indoors || glass ? 0.26 * outside ** 2 : canopy ? 0.43 * outside ** 2 : 1;
@@ -227,6 +228,7 @@ export function campus(output) {
   const river = canal(background, fx.at, flow);
   const mountain = highlands(background, fx.at, air, flow);
   const coast = shore(background, fx.at, air, flow);
+  const yacht = sailing(background, fx.at, air, flow);
   const greenhouse = glasshouse(fx.at);
   let space,
     call = 0,
@@ -237,6 +239,7 @@ export function campus(output) {
     mute() {
       mountain.stop();
       coast.stop();
+      yacht.stop();
     },
     ambience(now, state) {
       const focus = state.activity === "fishing" ? 0.3 : state.activity === "press" ? 0.62 : 1;
@@ -249,7 +252,9 @@ export function campus(output) {
       train(state, space);
       river(now, state, space);
       mountain.mix(now, state, space);
-      coast.mix(now, state, space);
+      const listener = state.voyage ? onboard(state) : state;
+      coast.mix(now, listener, space);
+      yacht.mix(now, listener);
       ambience(now, state, space);
     },
     tick(now, state) {

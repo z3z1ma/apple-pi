@@ -90,7 +90,7 @@ const news = market.find((p) => p.tag === "News");
 const ferry = market.find((p) => p.tag === "Ferry");
 const destinations = [...places, news, glasshouse, ...mountain, ...coastStops];
 const [gate, falls, tea, , summit] = mountain;
-const [south, nets, press, , , pier] = coastStops;
+const [south, nets, press, , , pier, headland] = coastStops;
 
 // A sheet owns a survey, an original print and a set of bookmarks. Its
 // coordinate system is shared with the cropped locator in Spotlight.
@@ -127,6 +127,7 @@ const counters = new Map([
   ["wardrobe", market.find((p) => p.tag === "Tailor")],
   ["herbarium", glasshouse],
   ["tea", tea],
+  ["voyage", headland],
   ["fishing", pier],
   ["press", press],
   ["telescope", summit],
@@ -428,7 +429,8 @@ export const features = {
     "Walk the length of the harbour on timber boards, from the lighthouse in the west to the pine on the point.",
   beacon: "Follow the stone breakwater to the striped tower. Ring the brass bell beside the door.",
   pier: "Cast from the wooden pier east of the market. Check your catchbook for species and bottles.",
-  point: "Take the boardwalk east to the compass mosaic. Find a bench under the pines on either side.",
+  point:
+    "Take the boardwalk east to the compass mosaic. Take the wheel to sail the archipelago. Turn on World sound to hear whales and the bell at Bellflower Cay.",
 
   gate: "Follow the flagstones north to the waterfall. The trail splits at the pool.",
   falls: "Face the falls. Turn left for tea or right for the long climb to the telescope.",

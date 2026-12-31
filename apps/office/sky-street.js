@@ -1,3 +1,4 @@
+import { curvature } from "./voyage-sky.js";
 import { foothills } from "./sky-foothills.js";
 import { river, reflections, halos, streamers } from "./sky-quay.js";
 import * as T from "./graphics.js";
@@ -100,10 +101,12 @@ function foliage(rand) {
 function woodline(weather, rand) {
   return new T.ShaderMaterial({
     uniforms: { ...weather, foliage: { value: foliage(rand) } },
-    vertexShader: `
+    vertexShader: `${curvature}
  varying vec2 leaf;varying float fade;varying vec3 tint;
  void main(){
- vec4 center=modelViewMatrix*instanceMatrix[3];
+ vec4 p=instanceMatrix[3];
+ p.y-=horizonDrop(distance(p.xz,cameraPosition.xz));
+ vec4 center=modelViewMatrix*p;
  // Rotate only around the trunk: pitch must not lift the root off
  // its planting site when looking steeply down from the tower walk.
  center.x+=position.x*instanceMatrix[0].x;

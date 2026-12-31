@@ -1,3 +1,4 @@
+import { curvature } from "./voyage-sky.js";
 import * as T from "./graphics.js";
 
 // Beyond the climb, a second summit and the forest on the far bank of
@@ -23,7 +24,7 @@ function hill(x, z) {
   const saddle = smoothstep(Math.abs(z), 9, 79);
   const crest = lerp(5, 17 + 14 * west + 17 * north + ripple, saddle);
   const summit = Math.hypot(x - templeX, z - templeZ);
-  return lerp(terrace - 1, ridge * crest * (1 - smoothstep(z, 73, 96)) - 1.5, smoothstep(summit, 13, 40));
+  return lerp(terrace - 1, ridge * crest * (1 - smoothstep(z, 64, 83)) - 1.5, smoothstep(summit, 13, 40));
 }
 function forest(quad, bush, rand) {
   const knot = (x, z) => [x, hill(x, z), z];
@@ -138,39 +139,65 @@ function pagoda(quad) {
   }
   box(0, 33.5, 0, 0.68, 0.86, 0.68, gold);
 }
-// The sea stacks frame the open channel. Build their stepped walls and
-// leaning caps in the same two batches as the inland forest and temple.
+// Columns taper at the water line, with a hard shelf of stone below
+// the pine crowns. Only the outer rocks rise above the sea routes.
 function island(quad, bush, rand, x, z, r, h) {
-  const ring = (scale, level) => {
-    const points = [];
-    for (let i = 0; i < 21; i++) {
-      const a = (i * Math.PI * 2) / 21,
-        width = r * scale * (0.83 + rand() * 0.28),
-        y = level * h * (0.93 + 0.12 * Math.sin(3 * a) + 0.17 * rand()) - 1.7;
-      points.push([x + width * Math.cos(a) + level * r * 0.23, y, z + width * Math.sin(a) * 0.48]);
-    }
-    return points;
-  };
-  let previous = ring(1, 0);
-  for (const [scale, level] of [
-    [0.8, 0.39],
-    [0.52, 0.86],
-    [0.33, 0.97],
-    [0, 1],
+  const rim = Array.from({ length: 21 }, (_, i) => {
+    const a = (i * Math.PI * 2) / 21,
+      w = r * (0.77 + 0.26 * rand());
+    return [w * Math.cos(a), w * Math.sin(a) * 0.68, 0.88 + 0.17 * Math.sin(3 * a) + 0.15 * rand(), rand()];
+  });
+  const ring = (scale, t, y) => rim.map(([u, v, l]) => [x + u * scale + t * r * 0.25, y + h * t * l, z + v * scale]);
+  let previous = ring(1, 0, -3);
+  for (const [scale, level, tone] of [
+    [0.91, 0.12, 0x353951],
+    [0.77, 0.24, 0x454456],
+    [0.64, 0.78, 0x344256],
+    [0.55, 0.82, 0x242f44],
+    [0.43, 0.94, 0x184250],
+    [0, 1, 0x20535b],
   ]) {
-    const current = ring(scale, level);
+    const current = ring(scale, level, 0);
     for (let i = 0; i < 21; i++) {
       const n = (i + 1) % 21;
-      quad(previous[i], previous[n], current[n], current[i], scale > 0.42 ? 0x364361 : 0x1c4a57);
-      if (scale !== 0.33) continue;
+      const shade = Math.floor(16 * rim[i][3]);
+      quad(previous[i], previous[n], current[n], current[i], tone + shade * 0x020201);
+      if (scale !== 0.43) continue;
       const [u, y, v] = current[i],
-        s = 2.1 + rand() * 2.9;
-      bush(u, y + s * 0.23, v, s * 1.45, s * 1.54, rand() < 0.42 ? 1 : 2, 0x528092);
+        s = 1.4 + rand() * Math.min(4.4, r * 0.35);
+      bush(u, y + s * 0.27, v, s * 1.36, s * 1.64, rand() < 0.6 ? 1 : 2, 0x528092);
     }
     previous = current;
   }
 }
-const vertexShader = `attribute vec3 ink;
+// Weather the ruler-straight edges of the city foundations. Render both
+// banks in the existing terrain and tree passes, not one mesh per rock.
+function bluffs(quad, bush, rand, sign) {
+  let last;
+  for (let i = 0; i <= 82; i++) {
+    const x = (78 + i * 2.7) * sign,
+      z = 84 + 2 * Math.cos(i * 0.51) + rand() * 2.7;
+    const end = 1 - smoothstep(i, 70, 82);
+    const h = (2.5 + 2 * Math.sin(i * 0.34) + 1.86 * rand()) * (1 + smoothstep(i, 24, 72)) * end - 2 * (1 - end);
+    const section = [
+      [x, -2.1, z + 3],
+      [x, h * 0.23, z + 1.5],
+      [x, h * 0.93, z - 0.2],
+      [x, h, z - 1.38],
+      [x, -1, 68],
+    ];
+    if (last)
+      for (let j = 0; j < 4; j++) {
+        const ink = [0x303447, 0x4c4953, 0x656458, 0x39504c][j] + Math.floor(rand() * 10) * 0x020201;
+        quad(last[j], section[j], section[j + 1], last[j + 1], ink);
+      }
+    const s = (2.8 + rand() * 4.8) * end;
+    bush(x, h + s * 0.31, z - 2.5, s * 1.16, s * 1.64, rand() < 0.63 ? 1 : 2, 0x74a8a5);
+    last = section;
+  }
+}
+const vertexShader = `${curvature}
+attribute vec3 ink;
 varying vec3 color;
 uniform float dusk,rain,night;
 void main(){
@@ -189,7 +216,9 @@ void main(){
  if(!building)mist+=(1.-mist)*.34*(1.-smoothstep(3.,28.,position.y));
  mist+=(1.-mist)*rain*smoothstep(.0,177.,d)*.86;
  color=mix(mix(day,nightInk,dark),fog,mist);
- gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ vec3 p=position;
+ p.y-=horizonDrop(distance(p.xz,cameraPosition.xz));
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
 }`;
 export function foothills(group, weather, bush, rand) {
   const points = [],
@@ -200,13 +229,27 @@ export function foothills(group, weather, bush, rand) {
   }
   forest(quad, bush, rand);
   pagoda(quad);
+  for (const s of [-1, 1]) bluffs(quad, bush, rand, s);
   for (const [x, z, r, h] of [
-    [-138, 218, 44, 23],
-    [-109, 215, 21, 9],
-    [-89, 203, 11, 6],
-    [144, 211, 36, 17],
-    [128, 217, 24, 25],
-    [92, 208, 13, 8],
+    [-371, 133, 54, 32],
+    [-349, 151, 26, 48],
+    [-336, 180, 17, 17],
+    [-431, 315, 91, 68],
+    [-398, 374, 51, 27],
+    [-379, 391, 32, 42],
+    [391, 212, 54, 48],
+    [372, 244, 25, 29],
+    [352, 262, 13, 11],
+    [424, 461, 85, 28],
+    [380, 448, 48, 56],
+    [352, 416, 27, 13],
+    [-195, 666, 80, 38],
+    [-164, 642, 41, 52],
+    [-121, 631, 20, 17],
+    [252, 730, 118, 112],
+    [188, 691, 65, 53],
+    [149, 675, 24, 18],
+    [85, 683, 14, 15],
   ])
     island(quad, bush, rand, x, z, r, h);
   const geo = new T.BufferGeometry();
@@ -218,7 +261,7 @@ export function foothills(group, weather, bush, rand) {
       uniforms: weather,
       side: T.DoubleSide,
       vertexShader,
-      fragmentShader: `varying vec3 color;void main(){gl_FragColor=vec4(color,1.);}`,
+      fragmentShader: `varying vec3 color;void main(){ gl_FragColor=vec4(color,1.);}`,
     }),
   );
   mesh.raycast = () => {};

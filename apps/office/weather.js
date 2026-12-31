@@ -172,6 +172,11 @@ export function weather(scene, renderer) {
     const ascent = T.MathUtils.smoothstep(-eye.z, 38, 104);
     const shore = T.MathUtils.smoothstep(eye.z, 36, 76);
     air.far = air.near + 100 - rain * 48 + ascent * (120 - 85 * rain) + shore * (36 - 26 * rain);
+    // Open the view through the strait, smoothly on either side of the
+    // pier. The same waterline is visible on foot and from the cockpit.
+    const offshore = T.MathUtils.smoothstep(eye.z, 86, 144);
+    air.near += 28 * offshore;
+    air.far += (414 - 204 * rain - air.far) * offshore;
     hemi.color.copy(warm).lerp(lavender, dusk).lerp(overcast, rain).lerp(blue, dark);
     hemi.groundColor
       .copy(ground)

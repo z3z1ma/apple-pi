@@ -1,3 +1,4 @@
+import { curvature } from "./voyage-sky.js";
 import * as T from "./graphics.js";
 import { blocks } from "./sky-town.js";
 
@@ -68,7 +69,8 @@ function rim(box) {
     if (i % 2 === 0) chord(box, a, 3.5, a, 33.6, 1.9, 0.18, bulb);
   }
 }
-const spin = `uniform float time,night,rain,dusk;
+const spin = `${curvature}
+uniform float time,night,rain,dusk;
 mat2 turn(float angle){float c=cos(angle),s=sin(angle);return mat2(c,s,-s,c);}
 vec3 lantern(float angle){
  float t=.5+.5*sin(3.*angle-time*.26);
@@ -93,7 +95,9 @@ void main(){
  vec3 sun=mix(vec3(1.,.93,.87),vec3(1.,.66,.56),dusk);
  vec3 paint=ink*sun*(.74+.22*normal.z);
  paint=mix(paint,vec3(.05,.074,.154)+.24*ink,dark);
- float alpha=clamp(distance(cameraPosition,modelMatrix[3].xyz)*.002+.35*rain,.12,.86);
+ float seaDistance=distance(cameraPosition.xz,modelMatrix[3].xz);
+ p.y-=horizonDrop(seaDistance);
+ float alpha=clamp(seaDistance*.002+.35*rain,.12,.86);
  vec3 air=mix(vec3(.994,.823,.803),vec3(.935,.456,.474),dusk);
  air=mix(air,vec3(.566,.66,.79),rain);
  air=mix(air,vec3(.22,.315,.52),dark);
@@ -107,7 +111,7 @@ export function wheel(group, weather) {
     uniforms: weather,
     vertexShader,
     fragmentShader: `varying vec3 color;
- void main(){gl_FragColor=vec4(color,1.);}`,
+ void main(){ gl_FragColor=vec4(color,1.);}`,
   });
   const frame = blocks(group, material, rim);
   frame.rotation.y = -1.74;
@@ -133,10 +137,12 @@ function glow(frame, weather) {
   bool center=i==${count}.;
   float radius=center?0.:${radius}.;
   vec2 p=turn(angle)*vec2(radius,0.);
+  p.y-=horizonDrop(distance(cameraPosition.xz,modelMatrix[3].xz));
   vec4 mv=modelViewMatrix*vec4(p,center?7.8:2.2,1.);
   mv.xy+=position.xy*(center?21.:10.4);
   radial=position.xy*2.;
   color=(center?vec3(1.,.57,.21):lantern(angle))*smoothstep(.22,.82,night+.21*rain);
+  color*=1.-smoothstep(363.,452.,distance(cameraPosition,modelMatrix[3].xyz));
   gl_Position=projectionMatrix*mv;
  }`,
       fragmentShader: `varying vec2 radial;varying vec3 color;

@@ -1,3 +1,4 @@
+import { airship } from "./voyage-sky-mail.js";
 import { strait } from "./sky-sea.js";
 import { wheel } from "./sky-wheel.js";
 import { boats } from "./sky-boats.js";
@@ -29,7 +30,8 @@ export function skyline({ group }) {
   express.position.y = deckRise;
   wheel(group, weather);
   const fleet = boats(group, weather),
-    passage = strait(group, weather);
+    passage = strait(group, weather),
+    survey = airship(group, weather);
   return (frame) => {
     const { time, rain, night } = frame;
     traffic(time);
@@ -40,6 +42,7 @@ export function skyline({ group }) {
     weather.night.value = night;
     fleet(frame);
     passage(time);
+    survey(time);
     const position = trainPosition(time);
     express.position.x = position.x - 17;
     express.position.z = position.z - 24;

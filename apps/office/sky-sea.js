@@ -1,3 +1,4 @@
+import { painter } from "./sky-paint.js";
 import * as T from "./graphics.js";
 import { waveHeight } from "./ocean-wave.js";
 import { seaY } from "./shore-plan.js";
@@ -5,17 +6,21 @@ import { seaY } from "./shore-plan.js";
 // Coordinates are shared with the sound stage. Keep the transit continuous
 // through the part of the strait visible from either end of the esplanade.
 export function shipPosition(time) {
-  return { x: 195 - (((time + 47) % 112) * 390) / 112, z: 170 };
+  return { x: 528 - (((time + 102) % 216) * 1056) / 216, z: 557, scale: 1.53 };
 }
 const berths = [
-  [-59, 145, 0xcd412f, 0.9],
-  [-12, 137, 0xe89926, 1.07],
-  [45, 128, 0xb42c2b, 0.89],
-  [87, 146, 0x438799, 1.3],
+  [-288, 185, 0xcd412f, 1.3],
+  [-8.1, 91.5, 0xe89926, 0.75],
+  [288, 254, 0xb42c2b, 1.52],
+  [-288, 415, 0x438799, 1.55],
 ];
 export function cutterPosition(time, index) {
   const [x, z, , scale] = berths[index],
     a = time * 0.109 + index * 3.13;
+  // A single yacht rides at anchor in the lee of the fishing pier. Keep
+  // the other three in the outer lanes, off the pilot's chart.
+  if (index === 1)
+    return { x: x + 0.6 * Math.sin(a), z: z + 0.42 * Math.cos(a * 0.71), scale, yaw: 0.12 + 0.23 * Math.sin(0.67 * a) };
   return { x: x + 6 * Math.sin(a), z: z + 2 * Math.sin(0.71 * a), scale, yaw: 0.58 * Math.sin(a * 0.46) + 0.22 };
 }
 export function gullPosition(time, index = 0) {
@@ -23,7 +28,7 @@ export function gullPosition(time, index = 0) {
     r = 14 + 3 * Math.sin(index * 4);
   return {
     x: 21 + r * Math.sin(a),
-    y: 6.6 + 1.68 * Math.cos(2 * a + index * 0.58) + 1.49 * Math.sin(0.79 * a + index * 3),
+    y: 13.6 + 1.68 * Math.cos(2 * a + index * 0.58) + 1.49 * Math.sin(0.79 * a + index * 3),
     z: 114 + 16 * Math.cos(a) + 2 * Math.sin(index * 2),
   };
 }
@@ -31,35 +36,6 @@ const tar = 0x18324d,
   copper = 0xe95033,
   ivory = 0xf4e2c3,
   glow = 0xffd781;
-function painter() {
-  const points = [],
-    inks = [];
-  function face(a, b, c, d, col, mode = 0) {
-    points.push(...a, ...b, ...c, ...a, ...c, ...d);
-    for (let i = 0; i < 6; i++) inks.push(col >> 16, (col >> 8) & 255, col & 255, mode);
-  }
-  function block(x, y, z, w, h, d, col) {
-    const p = (i, j, k) => [x + (i * w) / 2, y + (j * h) / 2, z + (k * d) / 2];
-    for (const s of [-1, 1]) {
-      face(p(-1, -1, s), p(1, -1, s), p(1, 1, s), p(-1, 1, s), col);
-      face(p(s, -1, -1), p(s, -1, 1), p(s, 1, 1), p(s, 1, -1), col);
-      face(p(-1, s, -1), p(1, s, -1), p(1, s, 1), p(-1, s, 1), col);
-    }
-  }
-  function geometry() {
-    const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(points, 3));
-    geo.setAttribute("ink", new T.Uint8BufferAttribute(inks, 4, true));
-    return geo;
-  }
-  function mesh(group, material) {
-    const part = new T.Mesh(geometry(), material);
-    part.raycast = () => {};
-    group.add(part);
-    return part;
-  }
-  return { face, block, mesh, geometry };
-}
 function hull({ face }, length, beam, height, color) {
   const stations = [
     [-0.54, 0, 0.21],
@@ -85,14 +61,41 @@ function hull({ face }, length, beam, height, color) {
     face(section(i - 1, 1, -1), section(i, 1, -1), section(i, 1, 1), section(i - 1, 1, 1), 0x81523b);
   }
 }
-function cutter(tone) {
+function launch({ face, block }) {
+  // Laminated cabin roof, running lights, lifelines and a short bowsprit.
+  block(1.16, 1.59, 0, 2.53, 0.092, 1.55, 0x9a5b34);
+  block(1.16, 1.647, 0, 2.42, 0.064, 1.48, ivory);
+  block(-3.75, 1.27, 0, 2.4, 0.081, 0.083, 0x925233);
+  block(-4.82, 1.27, 0, 0.17, 0.1, 0.11, glow);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 3; i++) block(0.47 + 0.69 * i, 1.358, s * 0.71, 0.54, 0.245, 0.046, i === 1 ? glow : tar);
+    block(-0.07, 1.35, s * 0.33, 0.04, 0.26, 0.48, tar);
+    block(2.37, 1.35, s * 0.33, 0.05, 0.26, 0.48, tar);
+    block(-1.7, 1.35, s * 0.99, 0.11, 0.25, 0.12, tar);
+    block(-1.7, 1.51, s * 0.99, 0.14, 0.125, 0.15, s === 1 ? copper : 0x27e89d);
+    face([-0.03, 8.7, 0], [0.01, 8.7, 0], [-0.5, 1.15, s * 1.12], [-0.54, 1.15, s * 1.12], tar);
+    let last = [-4.38, 1.42, 0];
+    for (let i = -3; i <= 3; i++) {
+      const z = s * (Math.abs(i) === 3 ? 0.84 : 1.076),
+        y = 1.54 + 0.027 * Math.abs(i);
+      block(i, 1.31, z, 0.043, 0.61, 0.043, tar);
+      const next = [i, y, z];
+      face(last, [last[0], last[1] + 0.034, last[2]], [i, y + 0.034, z], next, ivory);
+      last = next;
+    }
+  }
+  face([-0.02, 8.07, 0], [0.02, 8.07, 0], [-4.71, 1.26, 0], [-4.75, 1.26, 0], tar);
+  face([-0.02, 9.95, 0], [0.02, 9.95, 0], [3.76, 1.08, 0], [3.72, 1.08, 0], tar);
+}
+function cutter(tone, close) {
   const art = painter(),
     { block, face } = art;
   hull(art, 8, 1.19, 1.04, tar);
   block(0, 5.43, 0, 0.109, 9.14, 0.109, tar);
   block(1.97, 2, 0, 4.08, 0.13, 0.13, tar);
   block(1.16, 1.27, 0, 2.39, 0.59, 1.4, ivory);
-  block(1.18, 1.38, -0.71, 1.6, 0.25, 0.045, tar);
+  if (close) launch(art);
+  else block(1.18, 1.38, 0, 1.6, 0.25, 1.47, tar);
   block(0, 10.03, 0, 0.2, 0.21, 0.2, glow);
   face([0, 9.76, 0], [1.53, 9.52, 0], [1.53, 9.52, 0], [0, 9.24, 0], copper);
   // A curved belly, tensioned along the luff. The stripe follows the
@@ -197,10 +200,14 @@ void main(){
  vec4 world=modelMatrix*instanceMatrix*vec4(p,1.);
  #else
  vec4 world=modelMatrix*vec4(p,1.);
- cover=1.-smoothstep(155.,192.,abs(modelMatrix[3].x));
+ cover=1.-smoothstep(406.,510.,abs(modelMatrix[3].x));
  if(ink.a>.9)world.y=${seaY}+.13+.12*sin(time*3.+position.x*1.8);
  #endif
  float d=length(world.xyz-cameraPosition);
+ cover*=1.-smoothstep(483.,506.,d);
+ #ifndef GULL
+ cover*=smoothstep(3.2,5.6,distance(cameraPosition,modelMatrix[3].xyz));
+ #endif
  float dark=smoothstep(.41,.98,night);
  float warm=dusk*(1.-rain);
  vec3 sky=mix(vec3(.915,.814,.797),vec3(.878,.533,.533),warm);
@@ -210,7 +217,7 @@ void main(){
  vec3 blue=ink.rgb*vec3(.27,.317,.49)+vec3(.021,.029,.054);
  bool lamp=ink.r>.998&&ink.b<.63;
  if(lamp)blue=vec3(1.,.8,.31);
- float haze=smoothstep(2.,137.,d)*(.59+.34*rain);
+ float haze=smoothstep(10.,290.,d)*(.62+.29*rain);
  if(lamp)haze*=.41;
  paint=mix(mix(day,blue,dark),sky,haze);
  gl_Position=projectionMatrix*viewMatrix*world;
@@ -259,8 +266,8 @@ function steam(steamer, weather) {
     float i=float(gl_InstanceID),t=fract(i*.061803+time*.171);
     vec3 p=vec3(2.+26.*t*t+1.5*t*sin(i*104.),8.+8.*sqrt(t)+1.48*sin(i*2.17)*t,t*sin(i*30.));
     vec4 view=modelViewMatrix*vec4(p,1.);
-    view.xy+=(1.+5.*t)*position.xy*vec2(1.48,1.);
-    spot=position.xy*2.;alpha=(1.-smoothstep(.13,1.,t))*(1.-smoothstep(155.,192.,abs(modelMatrix[3].x)));
+    view.xy+=1.53*(1.+5.*t)*position.xy*vec2(1.48,1.);
+    spot=position.xy*2.;alpha=(1.-smoothstep(.13,1.,t))*(1.-smoothstep(406.,510.,abs(modelMatrix[3].x)))*(1.-smoothstep(483.,506.,length(view.xyz)));
     gl_Position=projectionMatrix*view;
    }`,
       fragmentShader: `uniform float night,rain,dusk;varying float alpha;varying vec2 spot;
@@ -283,18 +290,19 @@ export function strait(group, weather) {
     birds = flock(group, weather);
   steam(steamer, weather);
   const sails = berths.map(([, , tone, scale], i) => {
-    const boat = cutter(tone).mesh(group, material);
+    const boat = cutter(tone, i === 1).mesh(group, material);
     boat.scale.setScalar(scale);
     return (time) => {
       const { x: u, z: v, yaw } = cutterPosition(time, i);
-      boat.position.set(u, waveHeight(u, v, time) * 0.49 + seaY * 0.51, v);
+      boat.position.set(u, waveHeight(u, v, time) * 0.74 + seaY * 0.26, v);
       boat.rotation.set(0.08 * Math.sin(time * 1.24 + i), yaw, 0.041 * Math.cos(time * 1.44 + v), "YXZ");
     };
   });
   return (time) => {
     birds(time);
     for (const sail of sails) sail(time);
-    const { x, z } = shipPosition(time);
+    const { x, z, scale } = shipPosition(time);
+    steamer.scale.setScalar(scale);
     steamer.position.set(x, seaY + 0.07 * Math.sin(time * 1.15), z);
     steamer.rotation.z = 0.009 * Math.cos(time * 1.27);
   };
