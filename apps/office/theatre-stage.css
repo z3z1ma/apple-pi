@@ -1,0 +1,353 @@
+#theatre dialog.th-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: #090a0d;
+  color: #fff9eb;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+  color-scheme: dark;
+}
+#theatre dialog.th-stage[open] {
+  display: grid;
+}
+.th-stage::backdrop {
+  background: #090a0d;
+}
+#theatre .th-stage-screen:focus-visible {
+  outline: none;
+}
+.th-stage:has(.th-stage-bar[hidden]) .th-stage-screen {
+  cursor: none;
+}
+.th-stage-screen {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  position: relative;
+  outline: none;
+  overflow: hidden;
+  cursor: pointer;
+  background: radial-gradient(ellipse at center, #22222a, transparent 82%);
+  touch-action: none;
+  user-select: none;
+}
+.th-stage-frame {
+  display: grid;
+  grid-template: 100%/100%;
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  aspect-ratio: 16/9;
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: 0 14px 45px #0009;
+}
+.th-stage-frame > .th-slide {
+  grid-area: 1/1;
+}
+.th-stage-lit {
+  cursor: none;
+}
+.th-stage-lens {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(64px, 22cqmin, 370px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow:
+    0 0 28px 6px #0706178c,
+    0 0 0 200vmax #07061769;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.th-stage-lens::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 2px #ff3d3d,
+    0 0 5px 3px #f20,
+    0 0 16px 6px #ff322e91;
+}
+.th-stage-hint {
+  position: absolute;
+  pointer-events: none;
+  inset: auto 8px 16px;
+  margin: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  padding: 9px 16px;
+  border: 1px solid #fff3;
+  border-radius: 20px;
+  background: #101017ee;
+  font-size: 13px;
+  text-align: center;
+}
+.th-stage-bar {
+  grid-column: 1/-1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-top: 1px solid #ffffff14;
+  background: linear-gradient(#1b1b22, #13141a);
+  user-select: none;
+}
+.th-stage-bar > :first-child {
+  justify-self: start;
+}
+.th-stage-tools,
+.th-stage-transport {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.th-stage-tools {
+  justify-self: end;
+}
+.th-stage-transport {
+  background: #0b0c11;
+  border: 1px solid #ffffff1c;
+  padding: 2px;
+  border-radius: 23px;
+  box-shadow:
+    inset 0 1px 4px #0008,
+    0 1px #ffffff10;
+}
+#theatre .th-stage-button {
+  border: 0;
+  background: transparent;
+  color: #edeaed;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 24px;
+  font:
+    500 13px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+  box-shadow: none;
+}
+.th-stage-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#theatre .th-stage-button[aria-pressed="true"] {
+  color: var(--th-gold);
+  background: #ecc77b20;
+}
+#theatre .th-stage-button:hover:not(:disabled) {
+  background: #ffffff17;
+}
+#theatre .th-stage-button:active:not(:disabled) {
+  background: #ffffff24;
+}
+#theatre .th-stage-button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+#theatre .th-stage :is(input, button, .th-stage-text):focus-visible {
+  outline: 2px solid var(--th-gold);
+  outline-offset: 1px;
+}
+.th-stage-count {
+  font:
+    500 13px/1 ui-monospace,
+    monospace;
+  white-space: pre;
+  color: #a19fa8;
+}
+.th-stage-number {
+  color: var(--th-gold);
+}
+#theatre .th-stage-track {
+  appearance: none;
+  background: linear-gradient(to right, var(--th-gold) var(--at), #484951 var(--at)) center / 100% 3px no-repeat;
+  width: clamp(60px, 11vw, 200px);
+  border: 0;
+  padding: 0;
+  margin: 0 8px;
+  height: 30px;
+  cursor: pointer;
+  accent-color: var(--th-gold);
+}
+.th-stage-track::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  background: var(--th-gold);
+  box-shadow: 0 1px 4px #0006;
+  border-radius: 50%;
+}
+.th-stage-track:disabled {
+  display: none;
+}
+.th-stage-notes {
+  grid-area: 1/2;
+  min-height: 0;
+  overflow: auto;
+  width: clamp(260px, 27vw, 440px);
+  box-sizing: border-box;
+  padding: clamp(16px, 2vw, 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  border-left: 1px solid #fff2;
+  background: #1b1b22;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.th-stage-notes p {
+  margin: 0;
+  color: #dbd9e3;
+}
+#theatre .th-stage-confirm {
+  border: 0;
+  padding: 12px 16px;
+  border-radius: 11px;
+  cursor: pointer;
+  background: var(--th-gold);
+  color: #231910;
+  font-weight: 600;
+}
+.th-stage-cue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.th-stage-notes strong {
+  font-size: 11px;
+  color: var(--th-gold);
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+}
+.th-stage-cue time {
+  font:
+    600 16px ui-monospace,
+    monospace;
+}
+.th-stage-text {
+  overflow: auto;
+  white-space: pre-wrap;
+  flex: 1 0 3em;
+  font-size: clamp(16px, 1.25vw, 23px);
+  padding-right: 6px;
+  user-select: text;
+}
+.th-stage-upcoming {
+  border-top: 1px solid #fff3;
+  padding-top: 12px;
+  display: grid;
+  gap: 6px;
+}
+.th-stage-upcoming span {
+  font:
+    italic 19px/1.2 Georgia,
+    serif;
+}
+@media (width < 1120px) {
+  .th-stage-bar {
+    grid-template-columns: auto auto auto;
+    justify-content: space-between;
+  }
+}
+@media (width < 790px) {
+  .th-stage-tools span {
+    display: none;
+  }
+  .th-stage-bar {
+    gap: 6px;
+    padding: 6px 8px;
+  }
+}
+@media (width < 550px) {
+  #theatre .th-stage-track,
+  .th-stage-bar > button span {
+    display: none;
+  }
+  .th-stage-tools,
+  .th-stage-transport {
+    gap: 0;
+  }
+  .th-stage-bar {
+    padding: 6px;
+    gap: 2px;
+  }
+  #theatre .th-stage-button {
+    min-width: 32px;
+    padding: 0 7px;
+  }
+  .th-stage-count {
+    font-size: 12px;
+  }
+}
+@media (width < 650px) and (orientation: portrait) {
+  #theatre dialog.th-stage {
+    grid-template: auto minmax(0, 1fr) auto / 100%;
+  }
+  .th-stage-notes {
+    grid-area: 2/1;
+    border-left: none;
+    border-top: 1px solid #fff2;
+  }
+  .th-stage-bar {
+    grid-row: 3;
+  }
+  .th-stage-screen {
+    grid-row: 1/3;
+  }
+  .th-stage:has(.th-stage-notes:not([hidden])) .th-stage-screen {
+    grid-row: 1;
+    height: min(56.25vw, 44vh);
+  }
+  .th-stage-notes {
+    width: 100%;
+    gap: 12px;
+  }
+}
+@media (width < 310px) {
+  .th-stage-bar {
+    grid-template-columns: auto auto;
+    justify-content: space-evenly;
+  }
+  .th-stage-tools {
+    grid-column: 1/-1;
+    justify-self: center;
+  }
+}
+@media (height < 420px) {
+  .th-stage-bar {
+    padding-block: 2px;
+  }
+  .th-stage-notes {
+    gap: 10px;
+  }
+}

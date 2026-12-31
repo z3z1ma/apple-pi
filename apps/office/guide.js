@@ -444,7 +444,7 @@ export const features = {
   ops: "Trace handoffs at the switchboard by the west server bank, or replay the workspace timeline.",
   forum: "Trace the debate behind a decision under the lantern roof.",
   cafe: "Drop the needle on a record at Koharu, under the striped awnings.",
-  gallery: "Look for the winged roof. Compare two images under the skylight.",
+  gallery: "Compare two images under the skylight or give a talk at the projector.",
 };
 export function approachOf(point, kind) {
   const stop = fixtures.get(kind) ?? point;

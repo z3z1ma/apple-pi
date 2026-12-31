@@ -1,0 +1,43 @@
+.th-slide {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  overflow: hidden;
+  isolation: isolate;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  direction: ltr;
+}
+.th-slide-art,
+.th-slide > svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.th-slide-art {
+  object-fit: cover;
+  pointer-events: none;
+}
+.th-slide-title {
+  letter-spacing: -0.035em;
+}
+.th-slide-body {
+  letter-spacing: -0.009em;
+}
+.th-slide-as-chapter .th-slide-art {
+  object-position: center 42%;
+}
+.th-slide:not(:has(canvas))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='153' height='153'%3E%3Cfilter id='p'%3E%3CfeTurbulence baseFrequency='.63' type='fractalNoise' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='black' filter='url(%23p)' d='M0 0H153V153H0Z'/%3E%3C/svg%3E");
+  opacity: 0.18;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}

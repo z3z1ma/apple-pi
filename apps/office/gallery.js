@@ -1,6 +1,7 @@
 import * as T from "./graphics.js";
 import { batch } from "./batch.js";
 import { basin, mobile } from "./gallery-mobile.js";
+import { projector } from "./gallery-projector.js";
 import { lightboxFace, frontispiece, printWall, proofs } from "./gallery-prints.js";
 
 const ink = 0x29343b,
@@ -373,12 +374,14 @@ export function gallery(kit) {
     greenery(kit, f, 7.942 * side, 2.48);
   }
   const runPress = press(kit, f);
+  const turn = projector(kit, f, art);
   studio(kit, f);
   lightTable(kit, f);
   batch(f.base);
   const move = mobile(kit);
   return ({ dt, data, reduced }) => {
     move(dt, reduced);
+    turn(dt, reduced);
     runPress(reduced ? 2 : dt);
     wall.update(data);
   };

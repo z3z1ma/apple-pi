@@ -45,6 +45,12 @@ export const titles = {
 };
 export const experiences = {
   gazette: { key: "y", label: "Campus Gazette", place: "garden" },
+  theatre: {
+    key: "9",
+    label: "Presentation theatre",
+    place: "gallery",
+    approach: { x: 27.16, z: 16.28, yaw: Math.PI + 0.31, pitch: -0.24 },
+  },
   chalk: { key: "k", label: "Whiteboard", place: "atelier" },
   cruise: { key: "1", label: "Canal ferry", place: "garden" },
   wardrobe: { key: "2", label: "Wardrobe", place: "garden" },

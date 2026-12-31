@@ -16,6 +16,7 @@ const descriptions = {
   switchboard: "Trace work between people and follow up on a handoff at the patch panel in the Observatory.",
   bindery: "Make an illustrated book from notes and clippings, or read a volume from the shared shelf.",
   study: "Compare two sources or editions. Gather exact passages and draft a question.",
+  theatre: "Make a slide show from your bag and photos. Present a talk or read a shared edition.",
   chalk: "Arrange evidence and draw connections on a whiteboard before sharing it.",
   coffee: "Visit the café counter to choose a coffee and prepare a drink.",
   vinyl: "Browse the record sleeves, choose a side and listen to music while you work.",

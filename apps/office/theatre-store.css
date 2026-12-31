@@ -1,0 +1,209 @@
+#theatre .th-proof {
+  box-sizing: border-box;
+  width: min(810px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  overflow: auto;
+  margin: auto;
+  padding: 0;
+  color: var(--th-paper);
+  background: linear-gradient(118deg, #323236, #1b1b23 68%);
+  border: 1px solid #edd7b560;
+  border-radius: 14px;
+  box-shadow: 0 18px 90px #060913bd;
+  font:
+    14px/1.5 Geist,
+    system-ui,
+    sans-serif;
+  overscroll-behavior: contain;
+}
+#theatre .th-proof[open] {
+  display: flex;
+  flex-direction: column;
+}
+.th-proof::backdrop {
+  background: #080916b8;
+  backdrop-filter: blur(6px);
+}
+.th-proof-actions,
+.th-proof-head {
+  flex: none;
+}
+.th-proof-head,
+.th-proof-foot,
+.th-proof-status {
+  padding: 18px clamp(16px, 3.5vw, 32px);
+  margin: 0;
+}
+.th-proof-head strong {
+  font:
+    500 clamp(24px, 4.5vw, 34px)/1.1 "Iowan Old Style",
+    Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  color: var(--th-gold);
+}
+.th-proof-head p {
+  margin: 8px 0 0;
+  color: #f5efe5;
+  white-space: normal;
+  text-wrap: pretty;
+}
+.th-proof-status {
+  color: var(--th-gold);
+  font-weight: 550;
+  border-top: 1px solid var(--th-line);
+  white-space: normal;
+}
+.th-proof-status:empty {
+  display: none;
+}
+.th-proof-foot {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  border-top: 1px solid var(--th-line);
+  padding-block: 14px;
+}
+#theatre .th-proof .th-btn {
+  min-height: 40px;
+}
+#theatre .th-proof .th-proof-send {
+  background: var(--th-gold);
+  border-color: transparent;
+  color: var(--th-ink);
+}
+#theatre .th-proof .th-proof-send:enabled:hover {
+  background: #f8db9f;
+}
+#theatre .th-proof .th-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.th-proof-transcript {
+  --proof-serif: "Iowan Old Style", Palatino, Georgia, serif;
+  --proof-rule: #9f84595c;
+  overflow: auto;
+  min-height: 116px;
+  color-scheme: light;
+  color: var(--th-ink);
+  background: linear-gradient(115deg, #f1e9d5, #fff9eb 32%, #fff7e4);
+  overscroll-behavior: contain;
+  scrollbar-color: #a0764cb3 transparent;
+  scrollbar-width: thin;
+  padding: 26px clamp(16px, 3.5vw, 32px);
+  box-shadow: inset 0 2px 7px #86613835;
+  user-select: text;
+}
+.th-proof-transcript:focus-visible {
+  outline: 2px solid #ab5930;
+  outline-offset: -4px;
+}
+.th-proof-words {
+  user-select: text;
+  margin: 5px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  tab-size: 4;
+}
+.th-proof-label {
+  color: #87432c;
+  font-size: 11px;
+  font-weight: 660;
+  line-height: 1.4;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.th-proof-transcript h2.th-proof-words {
+  font: 500 clamp(26px, 4.5vw, 38px)/1.13 var(--proof-serif);
+  letter-spacing: -0.035em;
+  padding-bottom: 18px;
+  border-bottom: 3px double var(--proof-rule);
+}
+.th-proof-row {
+  display: grid;
+  gap: clamp(12px, 2.75vw, 24px);
+  grid-template-columns: 31% minmax(0, 1fr);
+  align-items: start;
+  padding: 22px 0;
+}
+.th-proof-row + .th-proof-row {
+  border-top: 1px solid var(--proof-rule);
+}
+.th-proof-row:last-child {
+  padding-bottom: 0;
+}
+.th-proof-frame {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow:
+    0 1px 1px #493b2d2b,
+    0 4px 14px #493b2d24,
+    0 0 0 1px #493b2d26;
+}
+.th-proof-copy h3.th-proof-words {
+  font: 550 22px/1.2 var(--proof-serif);
+  letter-spacing: -0.02em;
+}
+.th-proof-copy p.th-proof-words {
+  font: 400 17px/1.45 var(--proof-serif);
+}
+.th-proof-cite {
+  border-left: 2px solid #a66845;
+  margin-top: 10px;
+  padding-left: 12px;
+  font:
+    14px/1.35 Geist,
+    system-ui,
+    sans-serif;
+}
+.th-proof-cite code {
+  display: block;
+  color: #31534c;
+  font:
+    12px/1.45 "Geist Mono",
+    ui-monospace,
+    monospace;
+}
+@media (max-width: 570px) {
+  .th-proof-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .th-proof-frame {
+    max-width: 270px;
+  }
+  .th-proof-head,
+  .th-proof-foot {
+    padding-block: 12px;
+  }
+  .th-proof-head p {
+    font-size: 13px;
+  }
+  .th-proof-transcript {
+    padding-block: 18px;
+  }
+  #theatre .th-proof .th-btn {
+    flex: auto;
+  }
+}
+@media (max-height: 495px) {
+  #theatre .th-proof[open] {
+    display: block;
+  }
+  .th-proof-transcript {
+    overflow: visible;
+  }
+  .th-proof-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--th-bg);
+  }
+  .th-proof-status,
+  .th-proof-foot {
+    padding-block: 8px;
+  }
+}

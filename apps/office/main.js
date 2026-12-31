@@ -36,6 +36,7 @@ import { fieldCamera } from "./field-camera.js";
 import { darkroom } from "./darkroom.js";
 import { gazette } from "./gazette.js";
 import { encounter } from "./encounter.js";
+import { theatre } from "./theatre.js";
 import { chalk } from "./chalk.js";
 import { experiences, locate, coastName, mountainName, place, titles } from "./places.js";
 
@@ -252,6 +253,7 @@ const rooms = {
   encounter,
   gazette,
   chalk,
+  theatre,
   replay,
   deliberation,
   vinyl,
