@@ -1,3 +1,4 @@
+import { fileRef } from "./files-project.js";
 import { captureQuote } from "./marginalia.js";
 import { recallReading } from "./workspace.js";
 
@@ -121,4 +122,53 @@ function checkPassage(text, body) {
   if (typeof text !== "string" || !text.trim() || text.length > 4000)
     throw Error("Select up to 4,000 characters in each source.");
   if (typeof body !== "string" || !body.includes(text)) throw Error("Select this passage again in the source text.");
+}
+
+// Mail forwards an already reviewed draft; Files supplies line selections.
+// Validate the whole transfer before any text, chip or focus changes.
+export function prepared({ cards, text }) {
+  if (!Array.isArray(cards) || cards.length > 12 || typeof text !== "string" || !text.trim() || text.length > 32000)
+    return;
+  return { cards: Array.from(cards, (card) => checkedSource({ card }, false)), text };
+}
+function reviewNote(text = "") {
+  if (typeof text !== "string" || text.length > 1000) throw Error("Invalid review note.");
+  return text;
+}
+function excerpt(item) {
+  const { text, startLine: first, endLine: last } = item;
+  const card = checkedSource(item, false);
+  if (
+    !fileRef.exec(card.ref)?.[2] ||
+    typeof card.body !== "string" ||
+    typeof text !== "string" ||
+    !text.trim() ||
+    text.length > 4000
+  )
+    throw Error("Review the pinned file again.");
+  checkLines(card.body, text, first, last);
+  const ref = `${card.ref}#L${first}-L${last}`;
+  const note = reviewNote(item.note);
+  return { card, passage: clipping([{ ref }], [text]) + (note ? `\n\nReview note:\n${note}` : "") };
+}
+export function reviewed({ items, note }) {
+  if (!Array.isArray(items) || !items.length || items.length > 8) return;
+  const selections = Array.from(items, excerpt);
+  return {
+    cards: selections.map((s) => s.card),
+    text: [reviewNote(note), ...selections.map((s) => s.passage)].filter(Boolean).join("\n\n"),
+  };
+}
+
+function checkLines(body, text, first, last) {
+  const lines = body.split(/\r\n?|\n/);
+  if (
+    !Number.isSafeInteger(first) ||
+    !Number.isSafeInteger(last) ||
+    first < 1 ||
+    last < first ||
+    last > lines.length ||
+    lines.slice(first - 1, last).join("\n") !== text
+  )
+    throw Error("Line selection changed.");
 }

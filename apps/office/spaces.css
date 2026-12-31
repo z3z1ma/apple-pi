@@ -211,7 +211,7 @@
 }
 .sp-arrange {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 .sp-arrange button {
@@ -242,7 +242,7 @@
 }
 .sp-apps {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   padding: 14px;
   gap: 4px;
 }
@@ -260,7 +260,7 @@
   background: #a6c7ee30;
   border-color: #ffffff90;
 }
-.sp-apps b {
+.sp-apps button b {
   font-size: 12px;
   font-weight: 500;
   white-space: normal;
@@ -272,7 +272,7 @@
 }
 @media (max-width: 745px) {
   .sp-apps {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .sp-apps button {
     grid-template-rows: clamp(38px, 13vh, 66px) 32px 16px;
@@ -281,7 +281,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 535px) {
+@media (max-width: 610px) {
   .sp-arrange {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;
@@ -315,6 +315,11 @@
   }
   .sp-agents {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 430px) {
+  .sp-apps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 375px) {

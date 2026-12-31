@@ -8,6 +8,9 @@ export function tint(hex, factor) {
   return new T.Color(hex).multiplyScalar(factor);
 }
 export class Model {
+  constructor(fine = false) {
+    this.fine = fine;
+  }
   vertices = [];
   colors = [];
   uv = [];
@@ -48,7 +51,7 @@ export class Model {
   stroke(color, points, width, depth = width, axis = [0, 0, 1], n = 6) {
     const curve = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)));
     const guide = new T.Vector3(...axis);
-    const steps = points.length * 2;
+    const steps = points.length * (this.fine ? 4 : 2);
     let center, side, normal;
     this.surface(n, steps, (a, t) => {
       if (a === -Math.PI) {

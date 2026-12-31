@@ -6,7 +6,7 @@ const directory = `WITH recent AS (
  SELECT id FROM messages WHERE sender_id IS NULL AND kind='message' ORDER BY id DESC LIMIT 160
 ), contacts AS (
  SELECT trajectory_id,count(*) n FROM recent JOIN deliveries ON recent.id=message_id GROUP BY trajectory_id
-) SELECT t.id,name,state,held,
+) SELECT t.id,name,state,held,t.started_by,
  EXISTS(SELECT 1 FROM select_waits w WHERE w.trajectory_id=t.id) waiting,
  (SELECT substr(coalesce(tool,calls),1,60) FROM entry_headers h WHERE h.trajectory_id=t.id ORDER BY seq DESC LIMIT 1) activity
  FROM trajectories t LEFT JOIN contacts ON t.id=trajectory_id

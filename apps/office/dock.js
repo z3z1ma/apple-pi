@@ -288,8 +288,28 @@ export function icon(id) {
       path("M11 79Q11 89 20 89H77", "none", "#b0f0ff88", 2)
     );
   }
+  function mail() {
+    // An alpine postcard in a striped airmail envelope.
+    const sky = shade("0e518f 3199dd 98e9ff fff9cd");
+    const fold = shade("ffffff dce6f9 a9bddc");
+    const stripes = repeat(7, (i) => path(`M${12 * i + 9} 83l4 -7h6l-4 7Z`, i % 2 ? "#1453a0" : "#d32b38"));
+    return group(
+      "rotate(-8 50 50)",
+      path("M5 38L50 6L95 38V86H5Z", shade("8398bc 213762"), "#233361", 1.5) +
+        box(13, 10, 74, 55, 1, "#fffdf3", "#69718d") +
+        box(16, 13, 68, 49, 0, sky) +
+        oval(67, 26, 8, 8, "#fff5b6") +
+        path("M16 48L38 20L55 40L62 32L84 52V61H16Z", shade("84bacc 285796 1b3471")) +
+        path("M38 20L51 35L41 30L38 35L35 30L26 35Z M62 32L72 41L63 38L60 41L57 38Z", "#fff") +
+        path("M5 38L51 67L95 38V84Q95 87 92 87H8Q5 87 5 84Z", fold, "#8294b7", 1.5) +
+        path("M6 83L47 54Q50 52 53 54L94 83V85H6Z", shade("b9cfe7 ffffff e6eeff"), "#839bbd") +
+        path("M8 83L48 55Q50 54 52 55L92 83", "none", "#fff", 1.8) +
+        stripes,
+    );
+  }
   const draw = {
     finder,
+    mail,
     chat,
     files: folder,
     sources,

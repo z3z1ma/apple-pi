@@ -1,12 +1,18 @@
 import "./files.css";
+import { review, readingQueue } from "./files-review.js";
 import { button, el } from "./panes.js";
 import { project, identify, paths, readFile, recorded, digest, titleOf } from "./files-project.js";
-import { action, address, commands, comparison, history, reader, sheet, versions } from "./files-reader.js";
+import { action, address, commands, comparison, history, reader, sheet, versions, heldCopy } from "./files-reader.js";
 const mounted = new Map(),
   desks = new Map();
-export function revealFile(a, api, ref) {
+export function revealFile(a, api, ref, line) {
   api.open("files");
-  mounted.get(api.space)?.(ref);
+  mounted.get(api.space)?.open(ref, { line });
+}
+export function revealFiles(a, api, refs) {
+  if (!Array.isArray(refs) || !refs.length || refs.length > 24) return;
+  api.open("files");
+  mounted.get(api.space)?.queue(refs);
 }
 function desk(key) {
   if (!desks.has(key))
@@ -18,6 +24,9 @@ function desk(key) {
       scope: "",
       list: [],
       offset: 0,
+      marks: [],
+      summary: "",
+      queue: [],
     });
   return desks.get(key);
 }
@@ -81,7 +90,7 @@ function browser(state, ctx) {
         : state.scope === "copies"
           ? " · last 24 in this Space"
           : " · up to 100 matches";
-    summary.textContent = `${state.list.length} file${state.list.length === 1 ? "" : "s"}${cap}`;
+    summary.textContent = `${state.list.length} ${state.list.length === 1 ? "file" : "files"}${cap}`;
     scroll.replaceChildren(...state.list.map(row));
     scroll.scrollTop = state.offset;
     if (!state.list.length) scroll.append(el("p", "fi-tip", state.q ? "No matching files." : empty[state.scope]));
@@ -171,7 +180,11 @@ function intro(api, state, ctx) {
   welcome.append(
     glyph,
     el("strong", "", titleOf(state.root)),
-    el("p", "", "Select a project file to read it here. Compare copies, trace citations or bring a passage into Chat."),
+    el(
+      "p",
+      "",
+      "Select a project file to read it here. Drag over line numbers to mark passages, then collect excerpts from several files in Review.",
+    ),
   );
   if (state.recorded.size && state.scope !== "recorded")
     welcome.append(button("Browse recorded revisions", ctx.showRecorded));
@@ -222,7 +235,8 @@ function preview(view, state, ctx, busy, error) {
   const card = state.copies.get(item.ref);
   if (!card) return view.append(history(state, ctx));
   if (!state.positions.has(item.ref)) state.positions.set(item.ref, {});
-  const content = reader(card, state.positions.get(item.ref));
+  const position = state.positions.get(item.ref);
+  const content = reader(card, position, ctx);
   view.append(content.node, commands(state, card, ctx));
   content.restore();
 }
@@ -232,11 +246,17 @@ export function files(root, a, api) {
     bar = el("div", "fi-bar"),
     view = el("div", "fi-view"),
     body = el("div", "fi-body");
-  const toggle = action("Files", "Show or hide the file list", () => sidebar(!state.side));
+  const toggle = action("Files", "Show or hide the file list", () => sidebar(!state.side || !inspector.panel.hidden));
   const projectName = el("strong", "", a.name);
   const note = el("span", "fi-note", "Read-only");
   note.role = "status";
-  bar.append(toggle, projectName, note);
+  const reviewButton = action(
+    "Review",
+    "Collect marked lines and private comments",
+    () => showReview(inspector.panel.hidden),
+    "fi-review-button",
+  );
+  bar.append(toggle, projectName, note, reviewButton);
   let ready = false,
     closed = false,
     generation = 0,
@@ -244,12 +264,51 @@ export function files(root, a, api) {
     busy = "",
     error = "",
     pending;
-  const ctx = { api, open, browse, latest, refresh, toggleHistory, base, showRecorded };
+  const ctx = {
+    api,
+    open,
+    browse,
+    latest,
+    refresh,
+    toggleHistory,
+    base,
+    showRecorded,
+    marks: state.marks,
+    annotate,
+    showReview,
+    update: draw,
+    jump,
+  };
+  const inspector = review(state, ctx);
+  inspector.panel.hidden = true;
+  const queue = readingQueue(state, ctx);
+  ctx.queue = queue.set;
+  projectName.before(queue.row);
   const list = browser(state, ctx);
-  body.append(list.side, view);
+  body.append(list.side, view, inspector.panel);
   main.append(bar, comparison(state, ctx), body);
   root.replaceChildren(main);
+  function jump(mark) {
+    void open(mark.card.ref, { line: mark.startLine, endLine: mark.endLine });
+  }
+  function annotate(item) {
+    if (!item) return;
+    if (!state.marks.includes(item)) {
+      item.selected = state.marks.filter((m) => m.selected).length < 8;
+      state.marks.push(item);
+      draw();
+    }
+    showReview(true, item);
+  }
+  function showReview(show, mark) {
+    inspector.panel.hidden = !show;
+    main.classList.toggle("fi-reviewing", show);
+    reviewButton.setAttribute("aria-pressed", String(show));
+    toggle.setAttribute("aria-pressed", String(!show && !!state.side));
+    if (show) inspector.draw(mark);
+  }
   function sidebar(show) {
+    showReview(false);
     state.side = show;
     main.classList.toggle("fi-browsing", show);
     toggle.setAttribute("aria-pressed", String(show));
@@ -258,7 +317,9 @@ export function files(root, a, api) {
     sidebar(true);
     list.choose("recorded");
   }
+
   function draw() {
+    reviewButton.textContent = state.marks.length ? `Review · ${state.marks.length}` : "Review";
     main.querySelector(".fi-before").replaceWith(comparison(state, ctx));
     preview(view, state, ctx, busy, error);
   }
@@ -275,7 +336,9 @@ export function files(root, a, api) {
     draw();
   }
   function select(item) {
+    showReview(false);
     state.selected = item;
+    queue.sync(item);
     state.history = false;
     error = "";
     busy = "";
@@ -288,9 +351,17 @@ export function files(root, a, api) {
     state.history = true;
     draw();
   }
-  async function open(ref) {
+  function reveal(ref, { line: startLine, endLine = startLine, sourceLine }) {
+    if (Number.isSafeInteger(startLine) && startLine > 0) {
+      const memory = state.positions.get(ref) ?? {};
+      memory.jump = { startLine, endLine, sourceLine };
+      state.positions.set(ref, memory);
+    }
+    draw();
+  }
+  async function open(ref, position = {}) {
     if (!ready) {
-      pending = ref;
+      pending = { ref, position };
       return;
     }
     const ticket = ++generation;
@@ -300,7 +371,11 @@ export function files(root, a, api) {
       error = "Only visible text files inside this agent’s project can be opened here.";
       return draw();
     }
-    if (state.copies.has(ref)) return draw();
+    const held = heldCopy(state, ref);
+    if (held) {
+      remember(state, held);
+      return reveal(ref, position);
+    }
     busy = "Reading and checking revision…";
     draw();
     try {
@@ -308,6 +383,7 @@ export function files(root, a, api) {
       if (closed || ticket !== generation) return;
       remember(state, card);
       select(identify(state.root, card.ref));
+      return reveal(card.ref, position);
     } catch (err) {
       if (closed || ticket !== generation) return;
       busy = "";
@@ -327,8 +403,9 @@ export function files(root, a, api) {
       ready = true;
       projectName.textContent = `${titleOf(dir)} · ${a.name}`;
       projectName.title = dir;
+      queue.draw();
       if (pending) {
-        void open(pending);
+        void open(pending.ref, pending.position);
         pending = null;
       }
       await refreshIndex(dir, token);
@@ -358,9 +435,17 @@ export function files(root, a, api) {
     else view.querySelector(".fi-head")?.replaceWith(head(state, ctx));
   }
   main.onkeydown = (e) => {
+    if (e.key === "Escape" && !inspector.panel.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      showReview(false);
+      reviewButton.focus();
+      return;
+    }
     if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f") return;
     e.preventDefault();
     e.stopPropagation();
+    showReview(false);
     const search = view.querySelector("input");
     if (!e.shiftKey && search) {
       search.focus();
@@ -370,14 +455,29 @@ export function files(root, a, api) {
       list.focus();
     }
   };
+  // Going into Split View should leave the reader on the same passage,
+  // not replace it with the file list just because the window got narrow.
+  let wide = main.clientWidth > 520;
+  const resize = new ResizeObserver(() => {
+    if (!main.clientWidth) return;
+    const now = main.clientWidth > 520;
+    if (wide && !now && state.selected && state.side) {
+      state.side = false;
+      main.classList.remove("fi-browsing");
+      toggle.setAttribute("aria-pressed", "false");
+    }
+    wide = now;
+  });
+  resize.observe(main);
   sidebar(state.side ?? true);
-  mounted.set(api.space, open);
+  mounted.set(api.space, ctx);
   if (state.root) draw();
   else view.append(el("p", "fi-tip", "Opening project…"));
   void refresh();
   return () => {
     closed = true;
-    if (mounted.get(api.space) === open) mounted.delete(api.space);
+    if (mounted.get(api.space) === ctx) mounted.delete(api.space);
+    resize.disconnect();
     list.stop();
     main.remove();
   };

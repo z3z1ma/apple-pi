@@ -16,7 +16,7 @@ function query(scope, later) {
       FROM json_each(entry,${path}) b
       WHERE (b.type='text' OR (b.type='object' AND b.value->>'$.type'='text'))
        AND (${scope === "Messages" ? "coalesce(b.key,0)=0" : "1"}) LIMIT 1) AS words,
-    json_type(entry,'$.details')='object' AS header
+    json_type(entry,'$.details')='object' AND instr(coalesce(entry->>'$.details.sender',''),'/')=0 AS header
     FROM transcript WHERE trajectory_id=? AND ${filters[scope]} AND seq${later ? ">" : "<"}?
       AND ${scope === "Replies" ? "length(trim(words))>0" : "1"}
     ORDER BY seq ${later ? "ASC" : "DESC"} LIMIT ?`;
@@ -198,8 +198,8 @@ export function trail(desk, a, saved, options, search, cite) {
   }
   function boundary(later) {
     const at = place();
-    const live = latest.hidden && (!selected || selected !== at?.seq);
-    return live ? recent : (at?.seq ?? (later ? 0 : recent));
+    const live = latest.hidden && (selected === undefined || selected !== at?.seq);
+    return live ? recent : (at?.seq ?? (later ? -1 : recent));
   }
   async function step(later) {
     close();

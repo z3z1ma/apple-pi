@@ -12,7 +12,7 @@
 .os-glass-tray {
   position: relative;
   isolation: isolate;
-  font-size: min(9cqw, 75cqh);
+  font-size: min(8.15cqw, 75cqh);
   height: 1.32em;
   padding: 0 0.32em;
   display: flex;

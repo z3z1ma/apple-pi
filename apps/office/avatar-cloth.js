@@ -166,6 +166,10 @@ export function bolt(c, style) {
   c.clip();
   c.fillStyle = style.coat;
   c.fillRect(0, 0, 1024, 1024);
+  if (style.closeup) {
+    // Tone-on-tone jacquard: keep the same dye as the figure on the floor.
+    c.globalAlpha = style.fabric === 2 ? 0.13 : 0.28;
+  }
   [null, gingham, breton, sashiko, garden][style.fabric]?.(c, style.accent);
   c.restore();
 }
@@ -227,7 +231,7 @@ export function cloth(style) {
         return [
           0.119 + 0.018 * x,
           0.389 + 0.018 * y,
-          -0.094 - 0.006 * Math.sin((t * Math.PI) / 2),
+          -0.094 - 0.006 * Math.sin((t * Math.PI) / 2) - (style.closeup ? 0.008 : 0),
           "#ffffff",
           (760 - 194 * x) / 1024,
           (264 + 194 * y) / 1024,

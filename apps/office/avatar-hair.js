@@ -1,5 +1,5 @@
 import { Model, tint } from "./avatar-model.js";
-import { portrait } from "./avatar-face.js";
+import { face } from "./avatar-face.js";
 
 const { sin, cos, abs, PI } = Math;
 const gold = "#ffbc57";
@@ -59,35 +59,73 @@ function crown(m, { hair, cut, part, accessory }) {
   });
 }
 
-function fringe(m, { hair, part, cut, accessory }) {
+function filament(m, hair, points, bend) {
+  // A split end curls away from the parent lock. Its narrower companion
+  // catches a ribbon of light at the point where the lock turns over.
+  const split = points.map(([x, y, z], i) => [
+    x - bend * (0.34 - 0.26 * sin((i * PI) / 4)),
+    y - (i === 4 ? 0.004 : 0),
+    z - 0.014 * sin(i * 0.65),
+  ]);
+  m.stroke(
+    tint(hair, 1.32),
+    split,
+    (t) => 0.0037 * sin(PI * t) ** 0.6,
+    (t) => 0.004 * sin(PI * t),
+  );
+  const glint = points.map(([x, y, z], i) => [x + bend * 0.18, y, z - 0.018 * sin((i * PI) / 4)]);
+  m.stroke(tint(hair, 2.3), glint, (t) => 0.0014 * sin(PI * t), 0.0008);
+}
+
+function fringe(m, { hair, part, cut, accessory, features, closeup }) {
   const count = cuts[cut].fringe;
+  const { curl: turn, lock } = features ?? { curl: 0.5, lock: 0.5 };
+  const curl = turn - 0.5,
+    sweep = lock - 0.5;
   for (let i = 0; i < count; i++) {
     const f = i / (count - 1);
     const x = part * (f - 0.5) * (cut === 0 || cut === 5 ? 0.17 : 0.133);
     const z = -0.146 + 3.6 * x * x;
-    const lift = cut === 0 ? 0.036 * sin(PI * f) : -0.012;
+    const lift = (cut === 0 ? 0.036 * sin(PI * f) : -0.012) + 0.018 * curl;
     const height = [0.061 + 0.019 * cos(f * 5), 0.028, 0.048, 0.016, 0.04, 0.027][cut];
-    const end = Math.max(accessory === 2 ? 0.036 : 0.004, height + 0.023 * sin(i * 3.7));
-    const bend = (cut === 3 || cut === 2 ? Math.sign(x) : cut === 5 ? -part : part) * 0.032;
+    const end = Math.max(accessory === 2 ? 0.036 : 0.004, height + 0.023 * sin(i * 3.7 + sweep * 2));
+    const bend = [part, part, Math.sign(x), Math.sign(x), part, -part][cut] * (0.032 + 0.027 * sweep);
+    const points = [
+      [x * 0.48 - bend, 0.116, -0.033],
+      [x * 0.69 - bend, 0.137 + lift, z + 0.078],
+      [x * 0.88 - bend * 0.48, 0.111 + lift, z + 0.032],
+      [x + curl * 0.014, 0.079 + lift * 0.4, z + 0.007],
+      [x + bend, end, z + 0.011],
+    ];
+    if (closeup && i % 2 === 0) filament(m, hair, points, bend);
     m.stroke(
       tint(hair, 1 + 0.17 * sin(i * 5)),
-      [
-        [x * 0.48 - bend, 0.116, -0.033],
-        [x * 0.69 - bend, 0.137 + lift, z + 0.078],
-        [x * 0.88 - bend * 0.48, 0.111 + lift, z + 0.032],
-        [x, 0.079 + lift * 0.4, z + 0.007],
-        [x + bend, end, z + 0.011],
-      ],
+      points,
       (t) => 0.028 * Math.sin(PI * t) ** 0.62,
       (t) => 0.017 * Math.sin(PI * t) ** 0.64,
     );
   }
 }
 
-function temple(m, { hair, cut }) {
+function temple(m, { hair, cut, features, closeup }) {
   if (cut === 0 || cut === 5) return;
   for (const s of [-1, 1]) {
-    const length = [0, 0.116, 0.084, 0.139, 0.105][cut];
+    const wave = features ? (features.curl - 0.5) * 0.023 : 0;
+    const length = [0, 0.116, 0.084, 0.139, 0.105][cut] + wave;
+    if (closeup && cut === 3) {
+      m.stroke(
+        tint(hair, 1.36),
+        [
+          [s * 0.114, 0.072, -0.074],
+          [s * 0.124, 0.016, -0.087],
+          [s * 0.108, -0.052, -0.09],
+          [s * (0.108 + wave), -length * 0.83, -0.085],
+          [s * (0.116 + wave * 1.6), -length * 1.09, -0.078],
+        ],
+        (t) => 0.005 * sin(t * PI) ** 0.8,
+        (t) => 0.005 * sin(t * PI),
+      );
+    }
     m.stroke(
       hair,
       [
@@ -95,7 +133,7 @@ function temple(m, { hair, cut }) {
         [s * 0.114, 0.058, -0.085],
         [s * 0.116, -0.019, -0.08],
         [s * (cut === 3 ? 0.105 : 0.118), -length * 0.74, -0.068],
-        [s * (cut === 3 ? 0.144 : 0.101), -length, -0.08],
+        [s * ((cut === 3 ? 0.144 : 0.101) + wave), -length, -0.08],
       ],
       (t) => (cut === 2 || cut === 4 ? 0.011 : 0.023) * (1 - t ** 4),
       (t) => 0.014 * (1 - t ** 3),
@@ -202,6 +240,20 @@ function camellia(m, { accent, cut }) {
   m.ball(gold, ...p(0, 0, 0.037), 0.012, 0.012, 0.012);
 }
 
+// A pendant pearl inside a small crescent comb, inset at the temple.
+function crescent(m, { cut, accent, part }) {
+  const r = 0.149 + cuts[cut].volume;
+  const p = (x, y, z) => [part * (r + x + z) * Math.SQRT1_2, 0.067 + y, (-r + x - z) * Math.SQRT1_2];
+  const arch = Array.from({ length: 10 }, (_, i) => {
+    const a = i * 0.49 - 0.55;
+    return p(0.024 * cos(a), 0.027 * sin(a), 0.012);
+  });
+  m.stroke(gold, arch, (t) => 0.007 * sin(PI * t), 0.003, [part, 0, -1]);
+  m.ball(accent, ...p(0.01, 0.018, -0.001), 0.015, 0.016, 0.014);
+  m.ball(gold, ...p(-0.003, -0.003, 0.01), 0.011, 0.011, 0.009);
+  m.ball("#fff6cc", ...p(-0.003, -0.003, 0.015), 0.009, 0.009, 0.009);
+}
+
 function pins(m, { cut, accent }) {
   // Follow the sweep of the temple so a front view shows both barrettes.
   const r = 0.15 + cuts[cut].volume;
@@ -230,8 +282,54 @@ function highlights({ vertices, colors }) {
   }
 }
 
+function spectacles(m, style, s) {
+  const frame = style.features?.frame ?? 0;
+  const material = ["#6d3f36", "#302743", "#ba7a36"][frame];
+  const rounded = (x) => (frame === 1 ? Math.sign(x) * abs(x) ** 0.66 : x);
+  const point = (a) => {
+    const x = rounded(sin(a)),
+      y = rounded(cos(a));
+    return [s * (0.063 + 0.052 * x), -0.011 + [0.041, 0.034, 0.045][frame] * y, -0.132 + 0.013 * x];
+  };
+  m.stroke(
+    material,
+    Array.from({ length: 23 }, (_, i) => point((i * PI) / 11)),
+    frame === 1 ? 0.0037 : 0.0026,
+  );
+  m.stroke(
+    material,
+    [
+      [s * 0.115, -0.006, -0.119],
+      [s * 0.134, -0.002, -0.051],
+      [s * 0.135, -0.017, 0],
+    ],
+    0.002,
+  );
+  if (!style.closeup) return;
+  m.ball(gold, ...point(1.43), 0.004, 0.004, 0.004);
+  m.stroke(
+    "#ffdfa2",
+    [point(-0.77), point(-0.54), point(-0.25)].map(([x, y, z]) => [x, y, z - 0.003]),
+    0.00095,
+  );
+}
+
+function headphones(m, style, s) {
+  m.ball("#302d43", s * 0.147, -0.019, 0.009, 0.037, 0.063, 0.058);
+  m.ball(style.accent, s * 0.167, -0.018, 0.009, 0.026, 0.051, 0.048);
+  m.ball(gold, s * 0.192, -0.018, 0.009, 0.004, 0.014, 0.014);
+  if (!style.closeup) return;
+  const ring = Array.from({ length: 25 }, (_, i) => [
+    s * 0.187,
+    -0.018 + 0.032 * cos((i * PI) / 12),
+    0.009 + 0.029 * sin((i * PI) / 12),
+  ]);
+  m.stroke(gold, ring, 0.002, 0.002, [1, 0, 0]);
+  m.ball("#382b47", s * 0.196, -0.018, 0.009, 0.002, 0.01, 0.01);
+}
+
 function details(m, style) {
-  const { accessory, accent, skin, cut } = style;
+  const { accessory, skin } = style;
   if (accessory === 1) {
     m.stroke(
       "#332b40",
@@ -253,80 +351,24 @@ function details(m, style) {
   for (const s of [-1, 1]) {
     m.ball(skin, s * 0.116, -0.033, -0.018, 0.019, 0.031, 0.02);
     m.ball(gold, s * 0.126, -0.054, -0.03, 0.007, 0.008, 0.007);
-    if (accessory === 1) {
-      m.ball("#302d43", s * 0.147, -0.019, 0.009, 0.037, 0.063, 0.058);
-      m.ball(accent, s * 0.167, -0.018, 0.009, 0.026, 0.051, 0.048);
-      m.ball(gold, s * 0.192, -0.018, 0.009, 0.004, 0.014, 0.014);
-    } else if (accessory === 2) {
-      m.stroke(
-        "#6d3f36",
-        Array.from({ length: 23 }, (_, i) => {
-          const a = (i * PI) / 11;
-          return [s * (0.063 + 0.052 * sin(a)), -0.011 + 0.041 * cos(a), -0.132 + 0.013 * sin(a)];
-        }),
-        0.0026,
-      );
-      m.stroke(
-        "#6d3f36",
-        [
-          [s * 0.115, -0.006, -0.119],
-          [s * 0.134, -0.002, -0.051],
-          [s * 0.135, -0.017, 0],
-        ],
-        0.002,
-      );
-    } else if (accessory === 3) {
-      if (style.player) continue;
-      // Pins bridge a temple lock; bow them over the crown and tuck both ends under.
-      const r = 0.138 + cuts[cut].volume;
-      const y = 0.064 + s * 0.007;
-      m.stroke(
-        s > 0 ? gold : accent,
-        [
-          [0.71 * r, y - 0.011, -0.066],
-          [0.85 * r, y - 0.008, -0.081],
-          [0.96 * r, y - 0.002, -0.06],
-          [r, y, -0.04],
-          [0.83 * r, y, -0.032],
-        ],
-        0.004,
-        0.004,
-        [0, 1, 0],
-      );
-    }
+    if (accessory === 1) headphones(m, style, s);
+    if (accessory === 2) spectacles(m, style, s);
   }
-}
-
-// Stretch only the painted smile. Cache the handful of affected UVs the
-// first time a character emotes; no canvas uploads on expression changes.
-function expression(uv, grin) {
-  const lips = [];
-  for (let i = 0; i < uv.count; i++) {
-    const u = uv.getX(i),
-      v = uv.getY(i);
-    const x = u - 0.5;
-    const distance = Math.abs(x);
-    const falloff = smooth((0.137 - distance) / 0.07) * smooth((0.104 - Math.abs(v - 0.26)) / 0.069);
-    if (!falloff) continue;
-    const lift = (grin ? 0.011 : 0.022) * Math.min(1, (distance / 0.073) ** 2);
-    lips.push({ i, u, v, dx: x * 0.22 * falloff, dy: (lift - 0.002) * falloff });
-  }
-  return (weight) => {
-    for (const { i, u, v, dx, dy } of lips) uv.setXY(i, u - weight * dx, v - weight * dy);
-    uv.needsUpdate = true;
-  };
 }
 
 export function head(parent, style) {
-  const hair = new Model();
+  const hair = new Model(style.closeup);
   crown(hair, style);
   fringe(hair, style);
   temple(hair, style);
-  if (style.player) highlights(hair);
+  highlights(hair);
   tie(hair, style);
   details(hair, style);
-  if (style.player && style.accessory === 3) pins(hair, style);
-  if (style.player && style.accessory === 4) camellia(hair, style);
+  if (style.accessory === 3) pins(hair, style);
+  if (style.accessory === 4) {
+    if (style.player) camellia(hair, style);
+    else crescent(hair, style);
+  }
   // Fit the low locks to the wearer, retaining the length over the cheeks
   // but leaving room to turn and nod above a collar or folded hood.
   const points = hair.vertices;
@@ -337,58 +379,5 @@ export function head(parent, style) {
     points[i] += drop * (2 * (1 - style.height) + 0.72 * collar);
   }
   const scalp = hair.mesh(parent);
-  const face = new Model();
-  const jaw = [
-    [-0.14, 0, 0, -0.069],
-    [-0.136, 0.029, 0.045, -0.046],
-    [-0.127, 0.052, 0.067, -0.034],
-    [-0.111, 0.075, 0.087, -0.024],
-    [-0.084, 0.096, 0.101, -0.015],
-    [-0.062, 0.108, 0.109, -0.009],
-    [-0.048, 0.112, 0.113, -0.006],
-    [-0.036, 0.114, 0.116, -0.003],
-    [-0.022, 0.115, 0.119, 0],
-    [0.014, 0.116, 0.12, 0.001],
-    [0.058, 0.114, 0.116, 0.007],
-    [0.101, 0.088, 0.093, 0.014],
-    [0.136, 0.006, 0.01, 0.016],
-  ];
-  const chin = (style.eyeHeight - 0.9) * 0.44;
-  face.surface(48, jaw.length - 1, (a, t, j) => {
-    const [y, w, d, z] = jaw[j];
-    const nose = Math.exp(-((a * 5.7) ** 2) - ((y + 0.05) * 48) ** 2) * 0.01;
-    return [
-      w * sin(a) * (1 + chin * smooth((-y - 0.045) / 0.08)),
-      y,
-      z - d * cos(a) - nose,
-      tint("#ffffff", y > 0.03 ? 0.85 : 1),
-      0.5 + a / 3.6,
-      0.5 + y / 0.3,
-    ];
-  });
-  const open = portrait(style, false);
-  const closed = portrait(style, true);
-  const skin = face.mesh(scalp, open);
-  // A little reflected light keeps the painted features legible at dusk.
-  skin.material.emissive.setRGB(0.13, 0.11, 0.1);
-  skin.material.emissiveMap = open;
-  skin.material.addEventListener("dispose", () => {
-    if (skin.material.map !== open) open.dispose();
-    if (skin.material.map !== closed) closed.dispose();
-  });
-  let smile,
-    previous = 0;
-  return {
-    scalp,
-    blink: (value, weight = 0) => {
-      // Attention eases asymptotically. Ignore sub-pixel movement once settled.
-      weight = Math.round(weight * 64) / 64;
-      if (previous !== weight) {
-        smile ??= expression(skin.geometry.attributes.uv, style.smile > 391);
-        smile(weight);
-        previous = weight;
-      }
-      skin.material.map = skin.material.emissiveMap = value ? closed : open;
-    },
-  };
+  return { scalp, blink: face(scalp, style) };
 }

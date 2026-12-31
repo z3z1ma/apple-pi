@@ -1,22 +1,10 @@
+import { el, button, projectBar, markMatch, matchLabel, fileTarget, pickedRows } from "./finder-project.js";
 import { project, allowed, readFile } from "./files-project.js";
 import { date, clip, profile, places, empty, limited, contents, readCard } from "./finder-catalog.js";
 import "./finder.css";
+import "./finder-project.css";
 
 const pi = window.applePi;
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text != null) n.textContent = text;
-  return n;
-}
-function button(title, click, text = title) {
-  const b = el("button", "", text);
-  b.type = "button";
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.onclick = click;
-  return b;
-}
 const glyphs = {
   back: "M11 3L4 8l7 5z",
   forward: "M5 3l7 5-7 5z",
@@ -28,7 +16,8 @@ const glyphs = {
 const desks = new Map();
 function desk(api, a) {
   const key = api.space;
-  if (desks.get(key)?.agent !== a.id) desks.set(key, { agent: a.id, history: [{}], index: 0, list: false });
+  if (desks.get(key)?.agent !== a.id)
+    desks.set(key, { agent: a.id, history: [{}], index: 0, list: false, picks: new Map() });
   return desks.get(key);
 }
 function draggable(node, api, card) {
@@ -42,14 +31,31 @@ function countLabel(w, n, total) {
   const cap = limited(w.key) && total === 80 ? " · latest 80" : w.everywhere && total === 100 ? " · top 100" : "";
   return `${n} item${n === 1 ? "" : "s"}${w.query ? " found" : ""}${cap}`;
 }
+function filtered(w, items, q) {
+  if (!q) return items;
+  if (w.everywhere) return items.filter((i) => i.file.path.toLowerCase().includes(q));
+  return items.filter((i) => searchable(i).includes(q));
+}
+function emptyMessage(w, q) {
+  if (q) return "No matches here.";
+  if (w.picked) return "No files selected.";
+  if (w.everywhere) return w.partial ? "No visible matches in partial results." : "No visible matches in project.";
+  return empty[w.key] || "This folder is empty.";
+}
+function resultStatus(w, visible, total) {
+  if (w.everywhere !== "text") return countLabel(w, visible.length, total);
+  const size = new Set(visible.map((i) => i.file.path)).size;
+  return `${visible.length} line${visible.length === 1 ? "" : "s"} in ${size} file${size === 1 ? "" : "s"}${w.partial ? " · partial results" : ""}`;
+}
 function parent(w) {
   if (w.item) return w.from;
-  if (w.everywhere) return { key: "project" };
+  if (w.everywhere || w.picked) return { key: "project" };
   if (w.path) return { key: w.key, root: w.root, path: w.path.split("/").slice(0, -1).join("/") };
   return {};
 }
 function title(w, a) {
-  if (w.everywhere) return `Search: ${w.query}`;
+  if (w.picked) return "Selected files";
+  if (w.everywhere) return `${w.everywhere === "text" ? "Text" : "Paths"}: ${w.query}`;
   return w.item?.title || w.path?.split("/").at(-1) || places[w.key]?.[0] || a.name;
 }
 function group(...kids) {
@@ -63,9 +69,9 @@ function tool(name, label, fn) {
   return b;
 }
 function moveFocus(e, pane) {
-  const b = e.target.closest("button");
-  if (!b || b.parentNode !== pane) return;
-  const buttons = [...pane.children].filter((n) => n.matches("button.fd-object"));
+  const b = e.target.closest(".fd-object");
+  if (!b) return;
+  const buttons = [...pane.querySelectorAll("button.fd-object")];
   const columns = pane.classList.contains("fd-grid") ? getComputedStyle(pane).gridTemplateColumns.split(" ").length : 1;
   const delta = { ArrowUp: -columns, ArrowDown: columns, ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!delta) return;
@@ -78,12 +84,17 @@ function look(item) {
 function tile(item, api, open) {
   const b = button(item.title, open, "");
   b.className = "fd-object";
+  if (item.match) {
+    matchLabel(b, item);
+    return b;
+  }
   b.innerHTML = api.icon(item.icon);
   b.append(el("span", "", item.title), el("small", "", item.info));
   if (item.detail) b.append(el("small", "fd-detail", item.detail));
   if (item.count > 0) b.append(el("b", "fd-count", item.count));
   if (item.card && !item.card.local) draggable(b, api, item.card);
   b.title = [item.title, item.info, item.detail, item.card?.subtitle].filter(Boolean).join("\n");
+
   return b;
 }
 function carryButton(api, card) {
@@ -126,7 +137,15 @@ function actions(api, a, w, card) {
         "Jump",
       ),
     );
-  if (/^file:\/[^#\r\n]+@sha256:[a-f0-9]{64}$/.test(card.ref)) tools.append(send("Files", "files", "Read in Files"));
+  if (/^file:\/[^#\r\n]+@sha256:[a-f0-9]{64}$/.test(card.ref)) {
+    const open = button(
+      "Read in Files",
+      () => api.showCard({ ...card, line: Number(open.dataset.line) || undefined }, "files"),
+      "Files",
+    );
+    open.className = "fd-files";
+    tools.append(open);
+  }
   tools.append(send("Sources", "sources", "Read in Sources"));
   if (!card.local) tools.append(send("Cite", "chat", "Cite in Chat draft"));
   tools.append(send("Notes", "notes", "Append to current note"), carryButton(api, card));
@@ -179,7 +198,15 @@ function findText(pane, status, w, step) {
   const text = w.snapshot.body,
     query = w.query;
   pre.textContent = text || "(empty)";
+  fileTarget(pane);
+  pane.querySelector(".fd-warning")?.remove();
   if (!query) {
+    if (w.item.match) {
+      markMatch(pane, w, status);
+      const mark = pre.querySelector("mark");
+      if (mark) center(pane, mark);
+      return;
+    }
     status.textContent = readingStatus(w);
     return;
   }
@@ -193,8 +220,17 @@ function findText(pane, status, w, step) {
   const { index, 0: value } = hits[w.hit];
   const mark = el("mark", "", value);
   pre.replaceChildren(text.slice(0, index), mark, text.slice(index + value.length));
-  pane.scrollTop += mark.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight * 0.5;
+  center(pane, mark);
+  if (w.item.file) fileTarget(pane, text.slice(0, index).split(/\r\n?|\n/).length);
   status.textContent = `${w.hit + 1} of ${hits.length} matches · ↵ next · ⇧↵ previous`;
+}
+function center(pane, mark) {
+  const tools = pane.querySelector(".fd-tools");
+  pane.scrollTop +=
+    mark.getBoundingClientRect().top -
+    pane.getBoundingClientRect().top -
+    (pane.clientHeight + tools.offsetHeight) * 0.5;
+  mark.center = pane.scrollTop;
 }
 function readingStatus(w) {
   return `${w.at + 1} of ${w.siblings.length} · Read only · Drag title to Dock`;
@@ -261,21 +297,41 @@ export function finder(root, a, api) {
     status = el("div", "fd-foot"),
     search = el("input"),
     trail = el("div", "fd-trail");
-  win.append(bar, side, trail, pane, status);
+
   root.replaceChildren(win);
   const state = desk(api, a),
     history = state.history;
   let seq = 0,
     items = null;
   const current = () => history[state.index];
+  const projectUI = projectBar({ state, api, navigate, draw, search, current, submit: projectSearch, pane, status });
+  win.append(bar, side, trail, projectUI.scope, pane, projectUI.tray, status);
+  state.reveal = navigate;
   const { quote, stop } = quoteButton(api, pane, current, status);
   const placement = position(
     pane,
-    () => current().scroll,
+    () => {
+      const w = current();
+      if (w.scroll == null && w.item) {
+        const mark = pane.querySelector("pre mark");
+        if (mark) {
+          center(pane, mark);
+          return pane.scrollTop;
+        }
+      }
+      return w.scroll;
+    },
     (value) => {
       if (pane.firstChild) current().scroll = value;
     },
   );
+  const tracking = new ResizeObserver(() => {
+    const mark = pane.querySelector("pre mark");
+    if (!pane.clientHeight || !mark || mark.center == null) return;
+    if (Math.abs(pane.scrollTop - mark.center) > 2) return;
+    center(pane, mark);
+  });
+  tracking.observe(pane);
   const save = placement.save;
   function navigate(to) {
     save();
@@ -316,10 +372,11 @@ export function finder(root, a, api) {
     const w = current();
     if (!w.item) {
       save();
+      delete w.results;
       void render();
       return;
     }
-    navigate({ ...w, scroll: 0, previous: w.snapshot, snapshot: null });
+    navigate({ ...w, scroll: undefined, previous: w.snapshot, snapshot: null });
   });
   function mode(value) {
     state.list = value;
@@ -356,11 +413,10 @@ export function finder(root, a, api) {
     trail.replaceChildren(...path);
     trail.scrollLeft = trail.scrollWidth;
   }
-  function projectSearch() {
+  function projectSearch(everywhere) {
     const query = search.value.trim();
-    if (!query) return;
-    mode(true);
-    navigate({ key: "project", everywhere: true, query });
+    if (!query) return search.focus();
+    navigate({ key: "project", everywhere, query, root: current().root });
   }
   function open(item, visible) {
     if (item.app) return api.open(item.app);
@@ -371,25 +427,26 @@ export function finder(root, a, api) {
     navigate({ key: from.key, item, from, siblings, at: siblings.indexOf(item) });
     pane.focus({ preventScroll: true });
   }
-  function searchOffer(w, q, committed) {
-    if (w.key !== "project" || !q || committed) return;
-    const scan = button("Search all project paths", projectSearch, "Search all project paths ↵");
-    scan.className = "fd-scan";
-    pane.append(scan);
+  function activate(e, item, visible) {
+    if (item.file && (e.metaKey || e.ctrlKey || e.shiftKey)) projectUI.toggle(item, e.shiftKey, !e.shiftKey);
+    else open(item, visible);
   }
   function draw() {
+    const w = current();
+    if (w.picked) items = pickedRows(state);
     if (!items) return;
-    const w = current(),
-      q = search.value.toLowerCase().trim();
-    const committed = w.everywhere && q === w.query.toLowerCase();
-    const visible = committed || !q ? items : items.filter((i) => searchable(i).includes(q));
-    pane.className = "fd-pane " + (state.list ? "fd-list" : "fd-grid");
+    const q = (w.everywhere ? w.filter || "" : search.value).toLowerCase().trim();
+    const visible = filtered(w, items, q);
+    pane.className = "fd-pane " + (state.list || w.everywhere || w.picked ? "fd-list" : "fd-grid");
     pane.replaceChildren();
-    searchOffer(w, q, committed);
-    for (const item of visible) pane.append(tile(item, api, () => open(item, visible)));
-    if (!visible.length)
-      pane.append(el("div", "fd-msg", q ? "No matches here." : empty[w.key] || "This folder is empty."));
-    status.textContent = countLabel(w, visible.length, items.length);
+    projectUI.update(w, visible);
+    for (const item of visible) {
+      const b = tile(item, api, (e) => activate(e, item, visible));
+      projectUI.append(item, b);
+    }
+    projectUI.finish();
+    if (!visible.length) pane.append(el("div", "fd-msg", emptyMessage(w, q)));
+    status.textContent = resultStatus(w, visible, items.length);
   }
   search.oninput = () => {
     const w = current();
@@ -401,7 +458,8 @@ export function finder(root, a, api) {
     }
     if (w.everywhere && !search.value) return navigate({ key: "project" });
     if (!w.everywhere) w.query = search.value;
-    draw();
+    if (!items) projectUI.setup(w);
+    else draw();
   };
   search.onkeydown = (e) => {
     if (e.isComposing) return;
@@ -412,9 +470,18 @@ export function finder(root, a, api) {
       }
       return;
     }
-    if (e.key === "Enter" && current().key === "project") projectSearch();
-    else if (e.key === "ArrowDown" || e.key === "Enter") pane.querySelector(".fd-object")?.focus();
+    if (e.key === "Enter" && current().key === "project") projectSearch(e.shiftKey ? "text" : "paths");
+    else if (["ArrowDown", "Enter"].includes(e.key)) pane.querySelector(".fd-object")?.focus();
     else return;
+    e.preventDefault();
+  };
+  win.onkeydown = (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.target.matches("input")) return;
+    if (e.key === "a" && !projectUI.scope.hidden) projectUI.select();
+    else if (e.key === "f") {
+      search.focus();
+      search.select();
+    } else return;
     e.preventDefault();
   };
   pane.tabIndex = -1;
@@ -432,7 +499,7 @@ export function finder(root, a, api) {
     back.disabled = !state.index;
     next.disabled = state.index === history.length - 1;
     up.disabled = !w.key;
-    views.hidden = !!w.item;
+    views.hidden = !!w.item || !!w.everywhere || !!w.picked;
     flip.hidden = !w.item;
     prev.disabled = !w.at;
     after.disabled = !w.siblings?.[w.at + 1];
@@ -441,6 +508,9 @@ export function finder(root, a, api) {
     search.placeholder = w.item ? "Find" : "Search";
     search.setAttribute("aria-label", w.item ? "Find in preview" : "Search this folder");
     search.value = w.query || "";
+    projectUI.setup(w);
+    win.classList.toggle("fd-project", w.key === "project");
+    win.classList.toggle("private-surface", w.key === "project");
     win.classList.toggle("fd-reading", !!w.item);
     for (const [key, b] of links) b.setAttribute("aria-current", key === w.key);
     crumbs(w);
@@ -454,6 +524,13 @@ export function finder(root, a, api) {
   function restore(w) {
     if (document.activeElement === pane) pane.querySelectorAll(".fd-object")[w.focus]?.focus({ preventScroll: true });
   }
+  function showPreview(w, card) {
+    w.snapshot = card;
+    preview(pane, status, api, a, { ...w, reveal: navigate });
+    pane.querySelector(".fd-tools").append(quote);
+    if (w.query) findText(pane, status, w, 0);
+    else if (w.item.match) markMatch(pane, w, status);
+  }
   async function render() {
     const token = ++seq,
       w = current();
@@ -462,12 +539,9 @@ export function finder(root, a, api) {
       if (w.item) {
         const card = w.snapshot ?? (await readCard(w.item, a.id));
         if (token !== seq) return;
-        w.snapshot = card;
-        preview(pane, status, api, a, { ...w, reveal: navigate });
-        pane.querySelector(".fd-tools").append(quote);
-        if (w.query) findText(pane, status, w, 0);
+        showPreview(w, card);
       } else {
-        const result = await contents(a, api, w);
+        const result = w.picked ? [] : await contents(a, api, w);
         if (token !== seq) return;
         items = result;
         draw();
@@ -476,15 +550,24 @@ export function finder(root, a, api) {
       placement.restore();
     } catch (err) {
       if (token !== seq) return;
-      pane.append(el("div", "fd-msg", errorMessage(err, w)), button("Try Again", render));
+      pane.append(
+        el("div", "fd-msg", errorMessage(err, w)),
+        button("Try Again", () => {
+          delete w.results;
+          void render();
+        }),
+      );
       status.textContent = "Unavailable";
     }
   }
   mode(state.list);
-  void render();
+  if (state.pending) navigate(state.pending);
+  else void render();
   return () => {
     seq++;
+    delete state.reveal;
     stop();
+    tracking.disconnect();
     placement.stop();
     win.remove();
   };
@@ -495,9 +578,13 @@ const help = `jobs [n]       recent shell activity without command text
 history [n]    last n calls (1–80); click to inspect
 show ID        command, timing and result status
 status         agent state and project
-pwd  ls [dir]  browse project files
+pwd  ls [dir]  click a file or folder to open
 cd [dir]       change folder (.. goes up)
 cat FILE       read text (first 16k characters)
+open FILE      open in Files
+reveal [dir]   show folder in Finder
+find QUERY     search project paths in Finder
+grep TEXT      search project text in Finder
 clear          clear this display
 ↑ ↓            recall viewer commands`;
 function resolve(cwd, arg) {
@@ -508,6 +595,15 @@ function resolve(cwd, arg) {
   }
   return parts.join("/");
 }
+function checkArg(cmd, arg) {
+  if (cmd !== "reveal" && !arg) throw Error(`usage: ${cmd} ${cmd === "open" ? "FILE" : "QUERY"}`);
+  if (["grep", "find"].includes(cmd) && arg.length > 512) throw Error("Use up to 512 characters.");
+}
+function destination(root, path, cmd, arg) {
+  if (cmd !== "reveal") return { key: "project", root, everywhere: cmd === "grep" ? "text" : "paths", query: arg };
+  if (path && !allowed(path)) throw Error("Choose a visible project directory.");
+  return { key: "project", root, path };
+}
 const calls = `SELECT id,queued_at,started_at,ended_at,state,exit_code,substr(command,1,16001) command FROM commands WHERE trajectory_id=?`;
 function outcome(c) {
   return c.exit_code == null ? c.state : `exit ${c.exit_code}`;
@@ -517,12 +613,14 @@ function details(c) {
 }
 export function terminal(root, a, api) {
   const state = desk(api, a);
-  state.mountTerminal ??= terminalViewer(a);
-  return state.mountTerminal(root);
+  state.mountTerminal ??= terminalViewer(a, state);
+  return state.mountTerminal(root, api);
 }
 // Reuse just this viewer in its Space. A remount must not replay a command
 // (even one that only reads), borrow another Space’s cwd or lose a draft.
-function terminalViewer(a) {
+function terminalViewer(a, state) {
+  let active,
+    opening = 0;
   const win = el("div", "fd-term"),
     log = el("div", "fd-log"),
     prompt = el("div", "fd-prompt"),
@@ -595,19 +693,63 @@ function terminalViewer(a) {
     const { entries, total } = await pi.api.codebaseEntries({ root, path, count: cmd === "cd" ? 1 : 500 });
     if (cmd === "cd") {
       cwd = path;
+      label.classList.toggle("private-surface", !!cwd);
       return;
     }
     display(
+      root,
       entries.filter((r) => allowed(r.path)),
       total,
     );
   }
-  function display(entries, total) {
+  function display(root, entries, total) {
     const list = print("");
-    for (const item of entries)
-      list.append(el("span", item.dir ? "fd-dir" : "", item.name + (item.dir ? "/" : "") + "  "));
+    list.className = "fd-directory";
+    for (const item of entries) {
+      const help = `Show ${item.path} in ${item.dir ? "Finder" : "Files"}`;
+      const entry = button(
+        help,
+        (e) => {
+          e.stopPropagation();
+          if (!busy) inspectPath(root, item);
+        },
+        item.name + (item.dir ? "/" : ""),
+      );
+      if (item.dir) entry.className = "fd-dir";
+      list.append(entry, "  ");
+    }
     if (!total) print("(empty)");
     else if (total > entries.length) print(`Showing ${entries.length} of ${total}.`);
+  }
+  async function inspectPath(root, item) {
+    try {
+      await folderAction(item.dir ? "reveal" : "open", "/" + item.path, root);
+    } catch (err) {
+      print(err.message, "fd-result");
+    }
+  }
+  // Bind the mount before awaiting the project lookup. A close and return
+  // to this same Space while waiting must not launch a window on arrival.
+  async function folderAction(cmd, arg, expected) {
+    const session = active;
+    const ticket = ++opening;
+    checkArg(cmd, arg);
+    const root = await project(a.id);
+    if (!session || session !== active || ticket !== opening) return;
+    if (expected && root !== expected) throw Error("Project changed. List again.");
+    const path = resolve(cwd, arg);
+    if (cmd === "open") {
+      if (!allowed(path)) throw Error("Choose a visible project file.");
+      return session.api.showCard({ ref: `file:${root}/${path}` }, "files");
+    }
+    const target = destination(root, path, cmd, arg);
+    if (state.reveal) state.reveal(target);
+    else state.pending = target;
+    try {
+      session.api.open("finder");
+    } finally {
+      delete state.pending;
+    }
   }
   async function status() {
     const r = await profile(a.id);
@@ -617,6 +759,7 @@ function terminalViewer(a) {
   }
 
   function read(cmd, arg) {
+    if (["grep", "find", "open", "reveal"].includes(cmd)) return folderAction(cmd, arg);
     if (["ls", "cd", "cat"].includes(cmd)) return browse(cmd, arg);
     if (["jobs", "history"].includes(cmd)) return history(cmd, arg);
     switch (cmd) {
@@ -644,6 +787,7 @@ function terminalViewer(a) {
     const text = value.trim();
     print(promptText() + text, "fd-echo");
     input.value = "";
+    if (text !== "jobs") log.classList.add("private-surface");
     if (text && text !== recall.at(-1)) {
       recall.push(text);
       if (recall.length > 100) recall.shift();
@@ -692,10 +836,11 @@ function terminalViewer(a) {
   win.onclick = () => {
     if (!window.getSelection()?.toString()) input.focus();
   };
-  print("Apple Pi · read only · type history or help · click to inspect", "fd-muted");
+  print("Apple Pi · read only · history, grep, open or help", "fd-muted");
 
   void submit("jobs");
-  return (root) => {
+  return (root, api) => {
+    active = { api };
     root.replaceChildren(win);
     const placement = position(
       win,
@@ -706,6 +851,7 @@ function terminalViewer(a) {
     );
     placement.restore();
     return () => {
+      active = null;
       placement.stop();
       win.remove();
     };

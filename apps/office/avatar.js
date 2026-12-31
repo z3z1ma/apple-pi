@@ -12,6 +12,9 @@ export function appearance(id, style) {
   return style ? `${id}:${style}` : id;
 }
 export function wardrobe(name) {
+  return identity(name, true);
+}
+function identity(name, colleague) {
   let seed = 1213;
   for (const char of name) seed = Math.imul(seed ^ char.codePointAt(0), 16777619);
   const random = () => {
@@ -46,7 +49,7 @@ export function wardrobe(name) {
     "#4d3434",
     "#534462",
   );
-  return {
+  const style = {
     coat,
     accent,
     pants,
@@ -67,6 +70,25 @@ export function wardrobe(name) {
     lean: random(),
     stance: choose(1, -1),
   };
+  if (!colleague) return style;
+  // Additions go last: keep every existing colleague's palette, cut and gait.
+  return {
+    ...style,
+    brooch: choose(0, 1, 2, 3),
+    fabric: choose(1, 2, 3, 4),
+    features: {
+      eyeSpan: 69 + random() * 9,
+      eyeWidth: 0.86 + random() * 0.21,
+      eyeTilt: -0.14 + random() * 0.27,
+      cheek: -0.054 + random() * 0.108,
+      brow: choose(0, 1, 2, 3),
+      lips: 0.78 + random() * 0.41,
+      iris: 0.88 + random() * 0.16,
+      lock: random(),
+      curl: random(),
+      frame: choose(0, 1, 2),
+    },
+  };
 }
 
 function swatch(value) {
@@ -76,7 +98,7 @@ function swatch(value) {
 // The mirror may change cosmetics, never the rig's motion or the seed of
 // any other actor. Only player avatars request a bespoke cut of cloth.
 export function dressing(seedString, look = {}) {
-  const style = { ...wardrobe(seedString), fabric: 0, shoes: ink, brooch: 0 };
+  const style = { ...identity(seedString, false), fabric: 0, shoes: ink, brooch: 0 };
   for (const key of ["coat", "accent", "pants", "shoes", "skin", "eye", "hair"]) {
     if (swatch(look[key])) style[key] = look[key];
   }
@@ -171,7 +193,7 @@ function leg(parent, s, { pants, accent, outfit, stance, shoes = ink }) {
     shoe.scale.y = 1 / shin.scale.y;
   };
 }
-function upperSleeve(a, sleeve, outfit, accent, textile, fitted) {
+function upperSleeve(a, sleeve, outfit, accent, textile, fitted, agent) {
   a.loft(
     sleeve,
     [
@@ -189,7 +211,7 @@ function upperSleeve(a, sleeve, outfit, accent, textile, fitted) {
             [0.06, 0.033, 0.03],
           ]
         : [[0.047, 0.053, 0.051]]),
-      [0.066, 0.006, 0.006],
+      agent ? [0.066, 0, 0] : [0.066, 0.006, 0.006],
     ],
     0,
     fitted ? 24 : 12,
@@ -234,7 +256,7 @@ function wrist(b, s, outfit, accent) {
     );
   }
 }
-function makeArm(parent, s, { skin, coat, accent, outfit, cloth }) {
+function makeArm(parent, s, { skin, coat, accent, outfit, cloth, player }) {
   const rolled = outfit === 2;
   const textile = rolled ? {} : (cloth ?? {});
   const a = new Model(),
@@ -242,7 +264,7 @@ function makeArm(parent, s, { skin, coat, accent, outfit, cloth }) {
     c = new Model();
   const trim = tint(coat, 0.7);
   const sleeve = rolled ? ivory : coat;
-  upperSleeve(a, sleeve, outfit, accent, textile, !!cloth);
+  upperSleeve(a, sleeve, outfit, accent, textile, !!cloth, !player);
   b.loft(
     sleeve,
     [
@@ -353,9 +375,18 @@ function arm(parent, s, style) {
   };
 }
 
+// The same sitter as on the floor. Only the portrait gets fine weave,
+// denser facial contours for gaze and individual wisps of hair.
+export function closeup(seedString) {
+  return rig({ ...wardrobe(seedString), closeup: true });
+}
+
 export function avatar(seedString, look) {
-  const style = look ? { ...dressing(seedString, look), player: true } : wardrobe(seedString);
-  if (look) style.cloth = cloth(style);
+  return rig(look ? { ...dressing(seedString, look), player: true } : wardrobe(seedString));
+}
+
+function rig(style) {
+  if (style.player || style.closeup) style.cloth = cloth(style);
   const group = new T.Group();
   const hips = new T.Group();
   group.add(hips);
@@ -367,12 +398,8 @@ export function avatar(seedString, look) {
   const legs = [-1, 1].map((s) => leg(hips, s, style));
   const arms = [-1, 1].map((s) => arm(group, s, style));
   let previous, work;
-  function expression(
-    t,
-    { attention = 0, twist = 0, look = 0, nod = 0, tilt = 0, smile = 0, eyesOpen = false },
-    pitch,
-    w,
-  ) {
+  function expression(t, pose, pitch, w) {
+    const { attention = 0, twist = 0, look = 0, nod = 0, tilt = 0, smile = 0, eyesOpen = false } = pose;
     const idle = 1 - attention;
     const glance = sin(t * 0.58) * max(0, sin(t * 0.31)) ** 3;
     scalp.rotation.set(
@@ -384,7 +411,7 @@ export function avatar(seedString, look) {
     scalp.rotation.y += look;
     scalp.rotation.x += nod;
     scalp.rotation.z += tilt;
-    blink(!eyesOpen && (t % 4.37 < 0.13 || t % 11.13 < 0.1), smile);
+    blink(!eyesOpen && (t % 4.37 < 0.13 || t % 11.13 < 0.1), smile, pose, t);
   }
   function update(seconds, working, walking = 0, stride = 0, pose = {}) {
     const t = seconds + style.phase;

@@ -117,7 +117,9 @@ export function library(api, a, state, ctx) {
       list.prepend(tool(action, ref, () => ctx.load(ref, other), "so-lookup"));
     }
     count.textContent =
-      view === "links" ? `${matches.length} results · up to 32 per group` : `${matches.length} of ${rows.length}`;
+      view === "links"
+        ? `${matches.length} ${matches.length === 1 ? "result" : "results"} · up to 32 per group`
+        : `${matches.length} of ${rows.length}`;
     if (!list.childElementCount) list.append(el("p", "so-help", rows.length ? "No matches" : noMatch[view]));
   }
   async function evidence(token) {

@@ -1,3 +1,4 @@
+import { lines } from "./files-review-lines.js";
 import { el, button } from "./panes.js";
 import { digest, titleOf } from "./files-project.js";
 
@@ -19,9 +20,12 @@ export function address(path) {
   name.title = path;
   return name;
 }
+export function heldCopy(state, ref) {
+  return state.copies.get(ref) ?? state.marks.find((m) => m.card.ref === ref)?.card;
+}
 export function versions(state, path) {
   const editions = new Map(state.recorded.get(path));
-  for (const { ref } of state.copies.values()) {
+  for (const { ref } of [...state.copies.values(), ...state.marks.map((m) => m.card)]) {
     if (ref.startsWith(`file:${state.root}/${path}@`) && !editions.has(ref))
       editions.set(ref, { path, ref, revision: ref.split("@")[1], edges: [] });
   }
@@ -47,13 +51,13 @@ export function history(state, ctx) {
     el(
       "p",
       "",
-      "Links and citations record references, not copies. Files keeps up to 24 opened copies in this Space until Office reloads.",
+      "Links and citations record references, not copies. Files keeps the last 24 opened copies and any marked revisions in this Space until Office reloads.",
     ),
   );
   box.append(action("Read working copy", "Read this path without a revision constraint", ctx.latest, "fi-primary"));
   for (const pin of versions(state, path)) {
     const row = el("div", "fi-event");
-    const held = state.copies.has(pin.ref);
+    const held = heldCopy(state, pin.ref);
     const line = el("div", "fi-row");
     const short = pin.revision ? digest(pin.revision) : "Path only";
     const choice = action(held ? "View copy" : pin.revision ? "Check disk" : "Read disk", pin.ref, () =>
@@ -131,7 +135,7 @@ export function comparison(state, ctx) {
 }
 // Keep source inert and selectable. Only the active hit needs a mark, even for
 // a very common search term. A separate gutter keeps line numbers out of copy.
-export function reader(card, memory) {
+export function reader(card, memory, ctx) {
   const node = el("div", "fi-reader"),
     bar = el("div", "fi-find");
   const search = el("input", "");
@@ -143,7 +147,7 @@ export function reader(card, memory) {
   const prev = action("▲", "Previous match", () => step(-1)),
     next = action("▼", "Next match", () => step(1));
   const count = el("span", "");
-  const text = card.body;
+  const text = card.body.replace(/\r\n?/g, "\n");
   const n = text.split("\n").length;
   const paper = el("div", "fi-code");
   paper.tabIndex = 0;
@@ -151,8 +155,9 @@ export function reader(card, memory) {
   gutter.setAttribute("aria-hidden", "true");
   const body = el("pre", "fi-text", text);
   paper.append(gutter, body);
-  bar.append(search, count, prev, next, el("small", "", `${n.toLocaleString()} lines`));
-  node.append(bar, paper);
+  bar.append(search, count, prev, next, el("small", "", `${n.toLocaleString()} ${n === 1 ? "line" : "lines"}`));
+  const selection = lines({ paper, body, gutter }, card, memory, ctx);
+  node.append(bar, paper, selection.row);
   let hits = [];
   function step(delta, move = true) {
     if (!hits.length) return;
@@ -192,6 +197,7 @@ export function reader(card, memory) {
     restore() {
       paper.scrollTop = memory.top ?? 0;
       paper.scrollLeft = memory.left ?? 0;
+      selection.restore();
     },
   };
 }

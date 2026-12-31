@@ -22,11 +22,12 @@ export function openOriginal(ref, notify) {
 function fileNote(card) {
   return !card.sourceRead && card.ref.startsWith("file:") && (card.kind === "app" || card.body?.includes(card.ref));
 }
-function cover(card, ctx) {
+function cover(card, ctx, origin) {
   const header = el("div", "so-cover");
   const caption = el("div", "so-kind", fileNote(card) ? "File link · not contents" : collection(card));
   const address = el("code", "so-address", card.ref);
   header.append(caption, el("h2", "", card.title), address);
+  if (origin) header.append(el("b", "so-sub", `From Review · lines ${origin.startLine}–${origin.endLine}`));
   if (card.subtitle) header.append(el("div", "so-sub", card.subtitle));
   const warning = ctx.api.getData().errors?.[card.kind];
   if (warning) header.append(el("strong", "so-warning", warning));
@@ -143,14 +144,27 @@ function nameBar(doc, ctx, scroll, mode) {
   }
   return bar;
 }
+// Keep original CRLF bytes in the selected passage even though the Files
+// editor and Chat display normalized line breaks. Do not search by content:
+// many files have the same block in more than one location.
+function restoreSource(plain, { card, origin }) {
+  plain.textContent = card.body;
+  if (!origin) return;
+  const lines = card.body.match(/[^\r\n]*(?:\r\n?|\n)|[^\r\n]+$/g) ?? [];
+  const before = lines.slice(0, origin.startLine - 1).join("");
+  const excerpt = lines.slice(origin.startLine - 1, origin.endLine).join("");
+  const mark = el("mark", "so-from-review", excerpt);
+  plain.replaceChildren(before, mark, card.body.slice(before.length + excerpt.length));
+}
 export function page(doc, ctx) {
   const { card } = doc;
   const frame = el("section", "so-page"),
     scroll = el("div", "so-scroll"),
     paper = el("div", "so-paper");
   const rich = el("div", "so-rich"),
-    plain = el("div", "so-text", card.body);
-  const top = cover(card, ctx);
+    plain = el("div", "so-text");
+  restoreSource(plain, doc);
+  const top = cover(card, ctx, doc.origin);
   const mode = tool("Source", "Switch between formatted reading and original text", () => {
     doc.plain = !doc.plain;
     format();
@@ -232,8 +246,12 @@ export function page(doc, ctx) {
     sync: () => top.sync(),
     showDiff(on) {
       diff = on;
-      if (!on) plain.textContent = card.body;
+      if (!on) restoreSource(plain, doc);
       format();
+    },
+    revealOrigin() {
+      const mark = plain.querySelector(".so-from-review");
+      if (mark) center(scroll, mark.getBoundingClientRect());
     },
     reveal(mark) {
       center(scroll, mark.getBoundingClientRect());

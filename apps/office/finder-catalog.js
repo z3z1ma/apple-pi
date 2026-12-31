@@ -1,4 +1,5 @@
-import { project as projectRoot, paths, readFile, allowed } from "./files-project.js";
+import { project as projectRoot, readFile, allowed } from "./files-project.js";
+import { searchTree } from "./finder-project.js";
 import { names } from "./workspace.js";
 
 const pi = window.applePi;
@@ -136,13 +137,11 @@ function entry(root, r) {
   };
 }
 async function project(a, w) {
-  const { path = "", offset = 0, query } = w;
+  const { path = "", offset = 0 } = w;
   const root = await projectRoot(a.id);
   if (w.root && root !== w.root) throw Error("Project changed. Select Project again.");
-  if (w.everywhere) {
-    const result = await paths(root, query);
-    return result.map((path) => ({ ...entry(root, { path, name: path.split("/").at(-1) }), detail: path }));
-  }
+  w.root = root;
+  if (w.everywhere) return searchTree(root, w);
   const { entries, total } = await pi.api.codebaseEntries({ root, path, offset, count: 200 });
   const items = entries.filter((r) => allowed(r.path)).map((r) => entry(root, r));
   if (entries.length && offset + entries.length < total)

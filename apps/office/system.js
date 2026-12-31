@@ -7,7 +7,8 @@ import { dock, icon } from "./dock.js";
 import { finder, terminal } from "./finder.js";
 import { switchboard } from "./spaces.js";
 import { courier } from "./handoff.js";
-import { files, revealFile } from "./files.js";
+import { mail } from "./mail.js";
+import { files, revealFile, revealFiles } from "./files.js";
 import { sources, revealSource, revealPair } from "./sources.js";
 import { photos, notes, trash } from "./shoebox.js";
 import { capture } from "./scanline.js";
@@ -79,6 +80,7 @@ function icons(root, s, api) {
     ["folder", "Pictures", () => api.open("photos")],
     ["paper", "Notebook", () => api.open("notes")],
     ["folder", "My Bag", api.bag],
+    ["mail", "Mail", () => api.open("mail")],
   ].entries()) {
     const b = button(
       "",
@@ -137,7 +139,7 @@ function computer(root, a, options, chat, s) {
       return () => chat.show(null);
     }
     if (id === "settings") return preferences(node, s, change, api);
-    const app = { files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
+    const app = { mail, files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
     return typeof app === "function" ? app : app?.destroy;
   }
   function refresh(active) {
@@ -160,6 +162,19 @@ function computer(root, a, options, chat, s) {
       manager.open("chat");
       chat.root.querySelector(".dk-search")?.click();
     },
+    prepareChat(id, draft) {
+      if (!wall.isConnected) throw Error("This desk has closed.");
+      return options.prepareChat(id, draft);
+    },
+    reviewFiles(refs) {
+      if (!wall.isConnected) throw Error("This desk has closed.");
+      return revealFiles(a, api, refs);
+    },
+    review(review) {
+      if (!wall.isConnected) throw Error("This desk has closed.");
+      manager.open("chat");
+      return chat.show.review(a.id, review);
+    },
     quote(...args) {
       if (!wall.isConnected) throw Error("This desk has closed.");
       manager.open("chat");
@@ -179,7 +194,7 @@ function computer(root, a, options, chat, s) {
         manager.open("notes");
         api.note(card);
       }
-      if (target === "files" && card.ref?.startsWith("file:")) revealFile(a, api, card.ref);
+      if (target === "files" && card.ref?.startsWith("file:")) revealFile(a, api, card.ref, card.line);
     } catch (error) {
       if (wall.isConnected) api.notice(error.message);
     }
@@ -211,6 +226,7 @@ function computer(root, a, options, chat, s) {
     point,
     showCard,
     source: api.source,
+    reviewFiles: api.reviewFiles,
     open: manager.open,
     snapshot() {
       return capture(root, wall);
@@ -228,7 +244,7 @@ function computer(root, a, options, chat, s) {
 export function system(root, api) {
   void resume();
   const client = el("div", "os-chat");
-  const mail = courier(root);
+  const transfer = courier(root);
   let active, owner, initial, request;
   function go(next) {
     if (owner.id === next.id) {
@@ -249,12 +265,22 @@ export function system(root, api) {
     active.open("chat");
     return chat.show.jump(id, seq);
   }
-  const options = { ...api, go, jumpChat, dragCard: mail.dragCard };
+  function prepareChat(id, draft) {
+    const moving = id !== owner?.id;
+    if (moving) api.visit(id);
+    if (!active || owner.id !== id) return false;
+    active.open("chat");
+    const inserted = chat.show.prepare(id, draft);
+    if (!inserted && moving) api.notice("Chat couldn’t add this draft. Return to Mail on the original desk to resume.");
+    return inserted;
+  }
+  const options = { ...api, go, jumpChat, prepareChat, dragCard: transfer.dragCard };
   const chat = {
     root: client,
     show: desktop(client, {
       ...options,
       source: (card) => active?.source(card),
+      reviewFiles: (refs) => active?.reviewFiles(refs),
       showCard: (...args) => active?.showCard(...args),
     }),
   };
@@ -274,14 +300,14 @@ export function system(root, api) {
   function show(a, next = request) {
     clearTimeout(initial);
     if (active) {
-      mail.receive(null);
+      transfer.receive(null);
       active.stop();
       active = null;
     }
     if (!a) return;
     owner = { id: a.id, agent: a, generation: 0 };
     active = computer(root, a, options, chat, next?.id === a.id ? next : session(a.id));
-    mail.receive(active.showCard);
+    transfer.receive(active.showCard);
     initial = setTimeout(() => {
       if (root.inert && root.style.opacity !== "1" && !owner.generation) snapshot();
     }, 250);

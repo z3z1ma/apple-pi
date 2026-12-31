@@ -5,7 +5,7 @@ import { locateQuote } from "./marginalia.js";
 // attachment payload or private tool argument is an excerpt or even a hit.
 const page = 32;
 const search = `WITH parts AS (
- SELECT e.seq, b.key, e.type='custom_message' AND coalesce(b.key,0)=0 AND json_type(e.entry,'$.details')='object' AS stripHeader,
+ SELECT e.seq, b.key, e.type='custom_message' AND coalesce(b.key,0)=0 AND json_type(e.entry,'$.details')='object' AND instr(coalesce(e.entry->>'$.details.sender',''),'/')=0 AS stripHeader,
  CASE WHEN b.type='text' THEN b.value
       WHEN b.type='object' AND b.value->>'type'='text' THEN b.value->>'text'
       WHEN b.type='object' AND b.value->>'type'='toolCall' AND b.value->>'name' IN ('bash','pipe','monitor')
@@ -187,6 +187,7 @@ export function threadFind(desk, id, locate) {
     if (field.value.trim()) timer = setTimeout(() => void step(), 300);
   }
   function open() {
+    if (desk.classList.contains("dk-writing")) get(".dk-grow").click();
     if (desk.classList.contains("dk-expanded")) get(".dk-info").click();
     trigger.setAttribute("aria-expanded", "true");
     bar.hidden = false;

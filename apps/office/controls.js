@@ -24,71 +24,7 @@ export function buttons() {
     if (el.title) el.setAttribute("aria-label", el.title);
   });
 }
-export function directory(roster, visit, meet) {
-  const dialog = $("directory"),
-    q = $("query"),
-    list = $("choices");
-  let choose;
-  function render() {
-    const term = q.value.toLowerCase().trim();
-    list.replaceChildren();
-    list.classList.toggle("visits", choose === visit);
-    const rows = Array.from(roster.people.values()).filter((a) => a.name.toLowerCase().includes(term));
-    rows.sort((a, b) => Number(b.name.toLowerCase().startsWith(term)) - Number(a.name.toLowerCase().startsWith(term)));
-    for (const agent of rows) {
-      const b = document.createElement("button"),
-        small = document.createElement("small");
-      const i = roster.seats.indexOf(agent.id);
-      b.className = agent.working ? "active" : "";
-      b.textContent = agent.name;
-      small.textContent = (i >= 0 ? `Desk ${i + 1} · ` : "") + (agent.held ? "Held" : agent.state);
-      b.append(small);
-      b.onclick = () => {
-        dialog.close();
-        choose(agent.id);
-      };
-      list.append(b);
-      if (choose === visit) {
-        const talk = document.createElement("button");
-        talk.textContent = "Meet";
-        talk.setAttribute("aria-label", `Meet ${agent.name}`);
-        talk.onclick = () => {
-          dialog.close();
-          meet(agent.id);
-        };
-        list.append(talk);
-      }
-    }
-    if (!rows.length) {
-      const p = document.createElement("p");
-      p.textContent = "No matching people";
-      list.append(p);
-    }
-  }
-  q.oninput = render;
-  dialog.onkeydown = (e) => {
-    if (e.key === "Enter" && e.target === q) {
-      e.preventDefault();
-      list.firstElementChild?.click();
-    }
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      (e.target === q ? list.firstElementChild : e.target.nextElementSibling)?.focus();
-    }
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      (e.target.previousElementSibling ?? q).focus();
-    }
-  };
-  $("cancel").onclick = () => dialog.close();
-  return (fn = visit) => {
-    choose = fn;
-    q.value = "";
-    render();
-    dialog.showModal();
-    q.focus();
-  };
-}
+export { directory } from "./directory.js";
 export function pointer(canvas, nav, room, click, hover, editor) {
   let drag = null;
   canvas.onpointerdown = (e) => {

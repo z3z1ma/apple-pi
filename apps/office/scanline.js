@@ -85,7 +85,11 @@ function still(doc, node, viewport) {
   if (node.matches(".dk-scroll")) viewport = node.getBoundingClientRect();
   if (outsidePage(node, copy, viewport)) return copy;
   for (const child of node.childNodes) {
-    if (child.matches?.(".os-menu-list, details:not([open]) > pre, script, style, link, iframe, object, embed, source"))
+    if (
+      child.matches?.(
+        ".os-menu-list, .private-surface, details:not([open]) > pre, script, style, link, iframe, object, embed, source",
+      )
+    )
       continue;
     copy.append(still(doc, child, viewport));
   }

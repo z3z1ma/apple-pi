@@ -1,8 +1,9 @@
+import { quickLook } from "./desk-look.js";
 import "./desktop.css";
 import { trail } from "./desk-trail.js";
 import { place, places } from "./places.js";
 import { threadFind } from "./desk-find.js";
-import { clipping, notebook, selections, fromSources } from "./desk-clippings.js";
+import { clipping, notebook, selections, prepared, reviewed, fromSources } from "./desk-clippings.js";
 // Read the window under the lens, not a long-running agent’s entire record.
 const page = 36;
 const pi = window.applePi;
@@ -33,12 +34,13 @@ function actor(a, row) {
   if (details?.sender) return details.sender;
   if (row.source === "human") return details?.person_name || "Human";
   if (row.source !== "self") return row.source;
-  return row.seq <= (a.inheritedThrough ?? a.parent_seq) ? "Inherited" : a.name;
+  return row.seq <= (a.inheritedThrough ?? a.parent_seq ?? -1) ? "Inherited" : a.name;
 }
 function picture(part, ref) {
-  const link = reveal("", ref, "dk-picture");
+  const link = button("", null, ref, "dk-picture");
+  link.dataset.imageRef = ref;
   const image = el("img");
-  image.alt = `Image · ${part.mimeType} · open entry to inspect`;
+  image.alt = `Image · ${part.mimeType} · enlarge`;
   image.loading = "lazy";
   image.src = `data:${part.mimeType};base64,${part.data}`;
   link.append(image);
@@ -73,7 +75,7 @@ function delivery(entry) {
   if (entry.type !== "custom_message") return entry.message;
   const parts = [...messageContent(entry)];
   const count = entry.details?.attachments?.length;
-  if (entry.details && parts[0]?.type === "text")
+  if (entry.details && !entry.details.sender?.includes("/") && parts[0]?.type === "text")
     parts[0] = { ...parts[0], text: parts[0].text.replace(/^From: [^\n]*\n\n/, "") };
   if (count)
     return {
@@ -108,10 +110,10 @@ function entryCard(entry, body, markdown) {
 }
 // Read a carried copy beside the conversation. Keeping it on this desk never
 // publishes it, and taking it out of the bag doesn't alter a prepared draft.
-function readingPane(node, saved, source, context) {
+function readingPane(node, saved, options, context) {
   const aside = node.querySelector("aside"),
     tray = node.querySelector(".dk-chips");
-  const page = el("div", null, "dk-sheet");
+  const page = el("div", null, "dk-sheet private-surface");
   const quote = button("Quote selection", null, null, "dk-sheet-quote");
   quote.hidden = true;
   aside.prepend(quote, page);
@@ -139,9 +141,10 @@ function readingPane(node, saved, source, context) {
       el("small", card.subtitle),
       el("p", card.body),
       el("code", card.ref),
-      button("Read in Sources", () => source(card)),
+      button("Read in Sources", () => options.source(card)),
       reveal("Apple Pi ↗", card.ref),
     );
+    if (card.ref.startsWith("file:")) page.append(button("Files", () => options.showCard(card, "files")));
     context(card, page);
     if (card.markdown && pi.render) {
       const mount = el("div", null, "dk-copy");
@@ -158,6 +161,25 @@ function readingPane(node, saved, source, context) {
   }
   function render() {
     tray.replaceChildren();
+    if (saved.undo) {
+      const undo = button(
+        "Undo insert",
+        () => {
+          const before = saved.undo;
+          if (!before) return;
+          saved.refs = before.refs;
+          const text = node.querySelector(".dk-input textarea");
+          text.value = before.text;
+          text.dispatchEvent(new Event("input"));
+          if (!saved.refs.has(saved.reading)) open();
+          render();
+          text.focus({ preventScroll: true });
+        },
+        "Restore the text and references from before this insertion",
+        "dk-undo",
+      );
+      tray.append(undo);
+    }
     for (const [ref, card] of saved.refs) {
       const chip = el("div", null, "dk-chip");
       const read = button(
@@ -175,7 +197,9 @@ function readingPane(node, saved, source, context) {
       const remove = button(
         "×",
         () => {
+          saved.undo = null;
           saved.refs.delete(ref);
+          node.querySelector(".dk-note").textContent = "";
           if (saved.reading === ref) open();
           render();
           node.querySelector(".dk-input textarea").focus({ preventScroll: true });
@@ -298,7 +322,7 @@ function papers(node, options, saved, search, a) {
   const path = trail(node, a, saved, options, search, cite);
   const { carry, getBag, bag } = options;
   const label = node.querySelector(".dk-bag"),
-    attachments = readingPane(node, saved, options.source, path.context),
+    attachments = readingPane(node, saved, options, path.context),
     picker = node.querySelector(".dk-picker"),
     choose = node.querySelector(".dk-choose");
   label.onclick = () => bag();
@@ -313,7 +337,10 @@ function papers(node, options, saved, search, a) {
     picker.replaceChildren();
     choose.setAttribute("aria-expanded", "false");
   }
-  function cite(cards, excerpt) {
+  function cite(cards, excerpt, reversible = false) {
+    node.querySelector(".dk-note").textContent = "";
+    const previous = reversible ? { refs: new Map(saved.refs), text: saved.text } : null;
+    saved.undo = null;
     for (const card of cards) if (!saved.refs.has(card.ref)) saved.refs.set(card.ref, card);
     attachments();
     closePicker();
@@ -325,12 +352,17 @@ function papers(node, options, saved, search, a) {
     text.focus({ preventScroll: true });
     if (excerpt) {
       const at = text.value.length;
-      text.setRangeText(`${at ? "\n\n" : ""}${excerpt}\n\n`, at, at, "end");
+      const gap = at && !text.value.endsWith("\n\n") ? "\n\n" : "";
+      text.setRangeText(`${gap}${excerpt}\n\n`, at, at, "end");
       text.dispatchEvent(new Event("input"));
       text.scrollTop = text.scrollHeight;
     }
     const tray = node.querySelector(".dk-chips");
-    tray.scrollLeft = tray.scrollWidth;
+    if (previous) {
+      saved.undo = previous;
+      attachments();
+      tray.scrollLeft = 0;
+    } else tray.scrollLeft = tray.scrollWidth;
   }
   choose.onclick = () => {
     if (!picker.hidden) return closePicker();
@@ -351,7 +383,8 @@ function papers(node, options, saved, search, a) {
       const tab = node.querySelector(".dk-info");
       tab.click();
       tab.focus();
-    } else if (e.target.matches("textarea")) node.querySelector(".dk-scroll").focus({ preventScroll: true });
+    } else if (node.classList.contains("dk-writing")) node.querySelector(".dk-grow").click();
+    else if (e.target.matches("textarea")) node.querySelector(".dk-scroll").focus({ preventScroll: true });
     else return;
     e.stopPropagation();
   };
@@ -388,7 +421,15 @@ function papers(node, options, saved, search, a) {
   }
   sync();
   const entries = new WeakMap();
-  return { path, controls, sync, entries, cite, quotes: selections(node, saved, entries, cite) };
+  return {
+    look: quickLook(options, cite),
+    path,
+    controls,
+    sync,
+    entries,
+    cite,
+    quotes: selections(node, saved, entries, cite),
+  };
 }
 function entryInfo(msg, body, name, { entry, seq }, a) {
   const source = msg.toolName || body.querySelector("summary")?.textContent.split(" ")[0] || name;
@@ -415,6 +456,8 @@ function fillEntry(row, a, msg, name, article, body, margin) {
   const content = messageContent(msg);
   if (msg.role === "toolResult") {
     resultBody(article, body, msg, content);
+    for (const [i, part] of content.entries())
+      if (part.type === "image") body.append(picture(part, `entry:${a.id}/${row.entry.id}#image=${i}`));
   } else {
     for (const [i, part] of content.entries())
       if (block(part, body, `entry:${a.id}/${row.entry.id}#image=${i}`)) article.classList.add("dk-command");
@@ -447,7 +490,13 @@ function entryNode(row, a, papers) {
   const tools = papers.controls(info.ref, () => card);
   margin.append(stamp, tools);
   if (authored && pi.render) formatReply(article, body, tools);
+  if (authored && /^[ \t]*`{3,}[ \t]*view\b/m.test(card.body)) {
+    const original = reveal("Original view ↗", card.ref, "dk-original-view");
+    original.title = `View choices and recorded responses in Apple Pi · ${card.ref}`;
+    body.append(original);
+  }
   papers.path.decorate(row, card, stamp, tools, article);
+  papers.look.decorate(row, body, card, tools, authored);
   return article;
 }
 // Preserve the actual message beside the host surface. Copying, carrying and
@@ -598,8 +647,23 @@ function compose(node, a, saved) {
   const text = node.querySelector(".dk-input textarea"),
     draft = node.querySelector(".dk-draft"),
     note = node.querySelector(".dk-note");
+  const grow = node.querySelector(".dk-grow");
+  function size() {
+    const large = node.classList.contains("dk-writing");
+    grow.setAttribute("aria-expanded", String(large));
+    grow.title = large ? "Return to conversation · Escape" : "Expand draft";
+    grow.setAttribute("aria-label", grow.title);
+    node.querySelector(".dk-writing-title").textContent =
+      `Private draft to ${a.name} · ${text.value.length.toLocaleString()} characters`;
+  }
+  grow.onclick = () => {
+    node.classList.toggle("dk-writing");
+    size();
+    text.focus({ preventScroll: true });
+  };
   let busy = false;
   const sync = () => {
+    size();
     draft.disabled = busy || !text.value.trim();
     text.rows = Math.max(2, Math.min(6, text.value.split("\n", 6).length));
     note.textContent = "";
@@ -608,6 +672,8 @@ function compose(node, a, saved) {
   text.setAttribute("aria-label", text.placeholder);
   text.value = saved.text;
   text.oninput = () => {
+    saved.undo = null;
+    node.querySelector(".dk-undo")?.remove();
     saved.text = text.value;
     sync();
   };
@@ -635,6 +701,8 @@ function compose(node, a, saved) {
       const recipient = s.trajectories.find((t) => t.id === a.id);
       if (recipient?.name !== a.name) throw new Error("Recipient changed. Reopen this desk.");
       pi.draft(message, { to: [recipient.name], refs });
+      saved.undo = null;
+      node.querySelector(".dk-undo")?.remove();
       note.textContent = `Check Apple Pi’s composer before sending to ${recipient.name}. “Append” keeps existing recipients.`;
     } catch (e) {
       note.textContent = e.message;
@@ -772,6 +840,7 @@ function history(node, a, papers, saved, search) {
     attention();
   };
   function switchTab(tab) {
+    if (node.classList.contains("dk-writing")) node.querySelector(".dk-grow").click();
     anchor = undefined;
     node.classList.remove("dk-expanded");
     node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
@@ -790,11 +859,11 @@ function history(node, a, papers, saved, search) {
       switchTab(tab);
     };
   function tail(rows) {
-    return rows.at(-1)?.seq ?? last ?? 0;
+    return rows.at(-1)?.seq ?? last ?? -1;
   }
   function prependWindow(rows, added) {
     first = rows[0]?.seq ?? first;
-    hasPrevious = rows.length === page && first > 1;
+    hasPrevious = rows.length === page && first > 0;
     for (const row of list.querySelectorAll("[data-early]")) if (Number(row.dataset.early) >= first) row.remove();
     const next = list.querySelector(":scope > article:not([data-early])");
     if (next) next.before(...added);
@@ -932,7 +1001,7 @@ function history(node, a, papers, saved, search) {
   // distant jump reads one centered page and stays there until the human
   // requests a later page or explicitly returns to the live tail.
   async function locate(hit, active) {
-    if (!Number.isSafeInteger(hit.seq) || hit.seq < 1) return;
+    if (!Number.isSafeInteger(hit.seq) || hit.seq < 0) return;
     const from = papers.path.place();
     let target = list.querySelector(`:scope > article[data-seq="${hit.seq}"]:not([data-early],[data-late])`);
     if (!target) {
@@ -944,7 +1013,7 @@ function history(node, a, papers, saved, search) {
       cancel();
       reset();
       prependWindow(rows, articles.filter(Boolean));
-      hasPrevious = first > 1;
+      hasPrevious = first > 0;
       last = tail(rows);
       browsing = last < wanted;
       node.querySelector(".dk-fault").hidden = true;
@@ -957,7 +1026,7 @@ function history(node, a, papers, saved, search) {
     return target;
   }
   function refresh(seq) {
-    wanted = seq ?? 0;
+    wanted = seq ?? -1;
     if (far()) {
       if (browsing && through !== wanted) later.hidden = false;
       attention();
@@ -983,9 +1052,9 @@ function station(a, options, saved) {
       <button class="dk-bag" title="Open bag"></button><button class="dk-info" aria-expanded="false" title="Show desk information"></button></nav>
       <main><button class="dk-fault" hidden></button>
       <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p><button class="dk-later" hidden>↓ Later entries</button></div></div>
-      <footer><button class="dk-quote" hidden>Quote selection</button><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input">
+      <footer><div class="dk-writing-title private-surface"></div><button class="dk-quote" hidden>Quote selection</button><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input">
       <button class="dk-choose" aria-expanded="false" title="Attach from bag, table or notebook" aria-label="Attach from bag, table or notebook"><svg width="18" height="19" viewBox="0 0 18 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 11 13 4a1.6 1.6 0 0 1 2.3 2.3l-8.2 8.2a3 3 0 1 1-4.3-4.3L11 2a4.5 4.5 0 0 1 6.4 6.4L9 17" transform="translate(-1 0)"/></svg></button>
-      <div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-draft" title="Offer draft to Apple Pi for review · ⌘ / Ctrl + Enter · Never sends">Draft…</button></div></footer></main>
+      <div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-grow"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 7v5h5M7 2h5v5M2 12 12 2"/></svg></button><button class="dk-draft" title="Offer draft to Apple Pi for review · ⌘ / Ctrl + Enter · Never sends">Draft…</button></div></footer></main>
       <aside><div class="dk-resources"></div></aside>`;
   const get = (q) => desk.querySelector(q);
   get(".dk-find").onclick = () => find();
@@ -1017,11 +1086,15 @@ function station(a, options, saved) {
     id: a.id,
     desk,
     jump(seq) {
+      if (desk.classList.contains("dk-writing")) get(".dk-grow").click();
       if (!read) pending = { seq };
       else void rack.path.jump({ seq });
     },
     quote(...args) {
       fromSources(rack.cite, ...args);
+    },
+    insert({ cards, text }) {
+      rack.cite(cards, text, true);
     },
     status: get(".dk-status"),
     save() {
@@ -1033,6 +1106,7 @@ function station(a, options, saved) {
       saved.expanded = desk.classList.contains("dk-expanded");
       if (scroll.clientHeight) saved.place = get(".dk-last").hidden ? null : rack.path.place();
       pending = null;
+      rack.look.close();
       rack.path.close();
       search.stop();
       read?.cancel();
@@ -1144,8 +1218,22 @@ export function desktop(root, options) {
     active.restore();
     void refresh();
   }
+  function transfer(id, check, value) {
+    if (!active || active.id !== id || !active.desk.isConnected) return false;
+    let draft;
+    try {
+      draft = check(value);
+    } catch {
+      return false;
+    }
+    if (!draft) return false;
+    active.insert(draft);
+    return true;
+  }
+  show.prepare = (id, value) => transfer(id, prepared, value);
+  show.review = (id, value) => transfer(id, reviewed, value);
   show.jump = (id, seq) => {
-    if (!active || active.id !== id || !Number.isSafeInteger(seq) || seq < 1)
+    if (!active || active.id !== id || !Number.isSafeInteger(seq) || seq < 0)
       throw Error("Open the original Chat to jump to this entry.");
     active.jump(seq);
   };

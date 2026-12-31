@@ -1,164 +1,207 @@
-import { avatar, wardrobe } from "./avatar.js";
+import { wardrobe } from "./avatar.js";
+import { studio } from "./encounter-portrait-studio.js";
 import * as T from "./graphics.js";
 
-const { smoothstep, damp } = T.MathUtils;
+const { smoothstep, damp, clamp, lerp } = T.MathUtils;
 const { sin, cos, PI } = Math;
 
-function studio() {
-  const scene = new T.Scene();
-  const key = new T.DirectionalLight("#fff3dd", 2.05);
-  key.position.set(1.6, 2.9, -2.5);
-  key.target.position.y = 1.5;
-  key.castShadow = true;
-  Object.assign(key.shadow.camera, { left: -0.5, right: 0.5, bottom: -0.6, top: 0.6, near: 1, far: 5 });
-  key.shadow.normalBias = 0.002;
-  key.shadow.bias = -0.0003;
-  key.shadow.intensity = 0.59;
-  key.shadow.radius = 2;
-  const rim = new T.DirectionalLight("#ffe0a6", 5.0);
-  rim.position.set(-2, 1, 2);
-  scene.add(key, key.target, rim, new T.HemisphereLight("#e6edff", "#ffddd2", 1.43));
-  return scene;
-}
-
-// Curl the forearm around its elbow instead of interpolating the hand
-// straight through the shoulder on its way up to a wave.
+// Sweep a constant-length forearm around the moving elbow; the palm
+// unfurls later than the wrist so it doesn't cut through the sleeve.
 function greeting(height) {
-  const wrist = new T.Vector3();
-  const rotation = new T.Quaternion();
-  const elbow = new T.Vector3(0.249, 1.085 + (height - 1) * 0.48, -0.18);
-  const angles = new T.Euler();
+  const elbow = new T.Vector3(),
+    wrist = new T.Vector3();
+  const rotation = new T.Quaternion(),
+    angles = new T.Euler();
   return (time) => {
-    const weight = smoothstep(time, 0, 0.46) * (1 - smoothstep(time, 1.03, 1.53));
-    if (!weight) return;
-    const wave = sin(time * 15) * weight;
-    const angle = weight * 2.92;
+    const lift = smoothstep(time, 0, 0.52) * (1 - smoothstep(time, 1.17, 1.74));
+    if (!lift) return;
+    const wave = sin((time - 0.46) * 14.5) * smoothstep(lift, 0.75, 1);
+    const arc = lerp(0.318, 2.91, lift);
+    elbow.set(0.24 + 0.022 * lift, 1.003 + lift * (0.092 + (height - 1) * 0.48), 0.005 - 0.17 * lift);
     wrist.copy(elbow);
-    wrist.x -= weight * (0.057 + 0.012 * wave);
-    wrist.y -= cos(angle) * 0.277;
-    wrist.z -= sin(angle) * 0.277;
-    rotation.setFromEuler(angles.set(angle + 0.18, 0.12, 0.07 + wave * 0.28, "ZXY"));
-    return { weight, wrist, elbow, rotation };
+    wrist.x -= lift * (0.062 + 0.017 * wave);
+    wrist.y -= cos(arc) * 0.277;
+    wrist.z -= sin(arc) * 0.277;
+    rotation.setFromEuler(angles.set(arc - 0.13 + 0.28 * lift ** 3, 1.25 - 1.14 * lift, wave * 0.32, "ZXY"));
+    return { weight: 1, wrist, elbow, rotation };
   };
 }
 
-function poseFor(style) {
+function sitting(style, stage) {
   const wave = greeting(style.height);
-  const turn = style.part * 0.23;
-  let x = 0,
-    y = 0;
-  return (t, dt, point, tapped) => {
-    x = damp(x, point.x, 8, dt);
-    y = damp(y, point.y, 8, dt);
-    const entrance = 1 - smoothstep(t, 0, 0.66);
-    const hello = smoothstep(tapped, 0, 0.29) * (1 - smoothstep(tapped, 1.1, 1.91));
-    const nod = sin(PI * smoothstep(tapped, 0, 0.53)) + sin(PI * smoothstep(t, 0.36, 0.9));
-    const twist = turn + x * 0.09 + style.part * 0.23 * entrance;
-    return {
+  const gaze = new T.Vector2();
+  let yaw = 0;
+  return (t, dt, view, tapped, still) => {
+    // Eyes lead the head; shoulders follow through on a smaller arc.
+    const x = still ? 0 : view.point.x,
+      y = still ? 0 : view.point.y;
+    gaze.x = damp(gaze.x, x, 7, dt);
+    gaze.y = damp(gaze.y, y, 7, dt);
+    yaw = still ? view.turn : damp(yaw, view.turn, 13, dt);
+    const entrance = 1 - smoothstep(t, 0, 0.77);
+    const hello = smoothstep(tapped, 0, 0.38) * (1 - smoothstep(tapped, 1.31, 1.78));
+    const nod = Math.max(sin(PI * smoothstep(tapped, 0, 0.61)), sin(PI * smoothstep(t, 0.36, 0.94)));
+    const twist = style.part * (0.23 + 0.21 * entrance) + gaze.x * 0.09;
+    // Keep a raised hand clear of the eyes if a drag starts mid-wave.
+    stage.paint(t, yaw * (1 - 0.68 * hello), -0.059 * hello, {
       attention: 1,
       twist,
-      look: x * 0.29 - twist + style.part * 0.38 * entrance,
-      tilt: style.part * (0.043 + 0.088 * hello) + x * 0.058,
-      nod: 0.02 - y * 0.21 - 0.138 * nod,
-      smile: Math.max(hello, 0.8 * sin(PI * smoothstep(t, 0.32, 1.75))),
+      look: gaze.x * 0.23 - twist + style.part * 0.42 * entrance,
+      tilt: style.part * (0.043 + 0.087 * hello) + gaze.x * 0.058,
+      nod: 0.016 - gaze.y * 0.153 - 0.143 * nod,
+      gazeX: x,
+      gazeY: y,
+      eyesOpen: still,
+      smile: Math.max(hello, 0.82 * sin(PI * smoothstep(t, 0.32, 1.83))),
       right: wave(tapped),
-    };
+    });
   };
 }
 
+function controls(canvas, view, onTurn, wave) {
+  canvas.title = "Wave hello · Drag or use ← → to turn · Home to reset";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "button");
+  canvas.setAttribute("aria-description", "Drag or press the left and right arrows to turn. Press Home to reset.");
+  canvas.style.touchAction = "pan-y pinch-zoom";
+  function turn(angle) {
+    view.turn = clamp(angle, -1.09, 1.09);
+    view.point.set(0, 0);
+    onTurn();
+  }
+  let down, dragged;
+  canvas.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button) return;
+    canvas.setPointerCapture(e.pointerId);
+    down = { x: e.clientX, turn: view.turn };
+    dragged = false;
+  };
+  canvas.onpointermove = (e) => {
+    if (!e.isPrimary) return;
+    const r = canvas.getBoundingClientRect();
+    if (down) {
+      const dx = e.clientX - down.x;
+      dragged ||= Math.abs(dx) > 5;
+      if (dragged) turn(down.turn + (dx * 2.8) / r.width);
+    } else {
+      view.activeUntil = performance.now() + 650;
+      // Align a level gaze to the eyes, not the center of the frame.
+      view.point.set((2 * (e.clientX - r.left)) / r.width - 1, 1.65 * ((e.clientY - r.top) / r.height - 0.395));
+    }
+  };
+  canvas.onlostpointercapture = () => {
+    down = null;
+  };
+  canvas.onpointerleave = () => {
+    view.activeUntil = performance.now() + 650;
+    view.point.set(0, 0);
+  };
+  canvas.onclick = (e) => {
+    if (dragged && e.detail) return;
+    view.turn = 0;
+    view.point.set(0, 0);
+    wave();
+  };
+  canvas.onkeydown = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    switch (e.key) {
+      case "ArrowLeft":
+        turn(view.turn - 0.29);
+        break;
+      case "ArrowRight":
+        turn(view.turn + 0.29);
+        break;
+      case "Home":
+        turn(0);
+        break;
+      case "Enter":
+      case " ":
+        if (!e.repeat) canvas.click();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+}
+
+// One disposable canvas per sitting. No live context or animation while
+// the journal is closed, and no animation loop at all in still mode.
 export function portrait(canvas, getReduced) {
-  const scene = studio();
-  const camera = new T.PerspectiveCamera(25, 1, 0.1, 4);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const point = new T.Vector2();
   const isStill = () => reduced.matches || getReduced?.();
-  let renderer, actor, style, pose, frame, start, previous, tap, held;
-  function resize() {
-    if (!actor || !canvas.clientWidth || !canvas.clientHeight) return;
-    const { clientWidth: w, clientHeight: h } = canvas;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    const y = 0.879 + 0.657 * style.height;
-    camera.position.set(0, y, -1.64 * Math.max(1, 0.71 / camera.aspect));
-    camera.lookAt(0, y - 0.098, 0);
-    camera.updateProjectionMatrix();
-    draw(performance.now());
+  const view = { point: new T.Vector2(), turn: 0, activeUntil: 0 };
+  let stage,
+    paint,
+    frame,
+    start,
+    previous,
+    tap = -Infinity,
+    held = false;
+  let visible = true;
+  function animate(now) {
+    // Idle breathing needs fewer frames than a hand or a tracking gaze.
+    const active = now < view.activeUntil || now - tap < 1850 || now - start < 1850;
+    if (now - previous < (active ? 14 : 31)) frame = requestAnimationFrame(animate);
+    else draw(now);
   }
   function draw(now) {
     cancelAnimationFrame(frame);
-    if (!actor) return;
-    const still = isStill();
-    const t = still ? 2 : (now - start) / 1000;
+    if (!stage || !visible) return;
     const dt = Math.max(0, (now - previous) / 1000);
     previous = now;
-    const greetingTime = still ? held : (now - tap) / 1000;
-    const body = pose(t, dt, point, greetingTime);
-    actor.group.position.x = -0.052 * smoothstep(greetingTime, 0, 0.33) * (1 - smoothstep(greetingTime, 1.27, 1.64));
-    actor.update(still ? 2 - style.phase : t, false, 1, 0, body);
-    renderer.render(scene, camera);
-    if (!still) frame = requestAnimationFrame(draw);
+    if (isStill()) paint(2, Infinity, view, held ? 0.71 : Infinity, true);
+    else {
+      paint((now - start) / 1000, dt, view, (now - tap) / 1000, false);
+      frame = requestAnimationFrame(animate);
+    }
   }
-  const observer = new ResizeObserver(resize);
-  canvas.addEventListener("pointermove", (e) => {
-    const r = canvas.getBoundingClientRect();
-    point.set((2 * (e.clientX - r.left)) / r.width - 1, (2 * (e.clientY - r.top)) / r.height - 1);
-  });
-  canvas.addEventListener("pointerleave", () => point.set(0, 0));
-  canvas.title = "Wave hello";
-  canvas.tabIndex = 0;
-  canvas.setAttribute("role", "button");
-  canvas.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault();
-    if (!e.repeat) canvas.click();
-  });
-  canvas.addEventListener("click", () => {
+  function refresh() {
+    draw(performance.now());
+  }
+  function resize() {
+    if (!stage || !canvas.clientWidth || !canvas.clientHeight) return;
+    stage.resize(canvas.clientWidth, canvas.clientHeight);
+    refresh();
+  }
+  function onTurn() {
+    view.activeUntil = performance.now() + 650;
+    if (isStill()) {
+      held = false;
+      refresh();
+    }
+  }
+  function wave() {
     const now = performance.now();
     if (isStill()) {
-      // Toggle two still portraits instead of playing the gesture.
-      held = held === Infinity ? 0.655 : Infinity;
-      point.set(0, 0);
+      held = !held;
       draw(now);
-    } else if (now - tap > 1640) tap = now;
+    } else if (now - tap > 1780) tap = now;
+  }
+  const observer = new ResizeObserver(resize);
+  const visibility = new IntersectionObserver(([entry]) => {
+    if (visible === entry.isIntersecting) return;
+    visible = entry.isIntersecting;
+    refresh();
   });
   function hide() {
-    if (!actor) return;
     cancelAnimationFrame(frame);
     observer.disconnect();
-    reduced.removeEventListener("change", resize);
-    scene.remove(actor.group);
-    actor.group.traverse(({ geometry, material }) => {
-      geometry?.dispose();
-      material?.map?.dispose();
-      material?.dispose();
-    });
-    actor = null;
-    renderer.renderLists.dispose();
-    renderer.clear();
+    visibility.disconnect();
+    reduced.removeEventListener("change", refresh);
+    stage?.dispose();
+    stage = paint = null;
   }
   function show(seed) {
-    hide();
-    renderer ??= new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    renderer.shadowMap.enabled = true;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    style = wardrobe(seed);
-    pose = poseFor(style);
-    actor = avatar(seed);
-    actor.group.traverse((mesh) => {
-      mesh.receiveShadow = true;
-      if (mesh.isMesh && !mesh.material.map) {
-        mesh.material.dispose();
-        mesh.material = new T.MeshPhongMaterial({ vertexColors: true, shininess: 16, specular: 0x353034 });
-      }
-    });
-    scene.add(actor.group);
-    point.set(0, 0);
+    const style = wardrobe(seed);
+    stage = studio(canvas, seed, style);
+    paint = sitting(style, stage);
     start = previous = performance.now();
-    tap = -Infinity;
-    held = Infinity;
+    controls(canvas, view, onTurn, wave);
     observer.observe(canvas);
-    reduced.addEventListener("change", resize);
-    resize();
+    visibility.observe(canvas);
+    reduced.addEventListener("change", refresh);
   }
   return { show, hide };
 }

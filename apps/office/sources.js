@@ -22,6 +22,12 @@ export function revealPair(a, api, left, right) {
   api.open("sources");
   mounted.get(api.space)?.(left, right);
 }
+// Keep the reading location on the visit, never on the source card that
+// can be carried, quoted or shared. No review comment crosses this boundary.
+export function revealEvidence(api, card, startLine, endLine, links) {
+  api.open("sources");
+  mounted.get(api.space)?.(card, null, { startLine, endLine }, links);
+}
 function spot(card) {
   return { card, plain: card.markdown === false };
 }
@@ -79,7 +85,7 @@ function clipping(note, index, ctx) {
   return row;
 }
 function editor(a, state, ctx) {
-  const sheet = el("section", "so-review");
+  const sheet = el("section", "so-review private-surface");
   const body = el("div", "so-form"),
     actions = el("div", "so-actions"),
     error = el("div", "so-error");
@@ -411,7 +417,13 @@ export function sources(root, a, api) {
     for (const p of pages) p.restore();
     sync();
   }
-  function reveal(card, otherCard) {
+  function reveal(card, otherCard, origin, links) {
+    if (origin) {
+      visit([{ card, origin, plain: true }]);
+      pages[0].revealOrigin();
+      if (links) openShelf("links");
+      return;
+    }
     visit(otherCard ? [spot(card), spot(otherCard)] : [spot(card)]);
     if (otherCard) toggleDiff();
   }

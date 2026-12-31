@@ -1,0 +1,523 @@
+#directory.register {
+  --pine: #173f36;
+  --rust: #8d3925;
+  --gold: #b38443;
+  --rule: #9d733c62;
+  --dim: #665740;
+  --leaf:
+    radial-gradient(ellipse at 53% 9%, #fffdf1 0, #fff7df8c 68%, #cfa7673b),
+    repeating-linear-gradient(98deg, #674b2905 0 1px, transparent 1px 4px), #f9edcf;
+  --margin: clamp(21px, 3vw, 36px);
+  box-sizing: border-box;
+  width: min(1000px, 96vw);
+  height: min(750px, 94dvh);
+  max-height: none;
+  max-width: none;
+  padding: 13px 15px 18px;
+  border: 0;
+  border-radius: 15px;
+  color: var(--pine);
+  background: linear-gradient(88deg, #0b211e, #1b4a3e 3%, #122e29 47%, #0b1f19 50%, #1a4537 53%, #10322a 96%, #235745);
+  box-shadow:
+    inset 0 2px 2px #b8d1ac80,
+    inset 0 0 0 5px #112c25,
+    inset 0 0 0 6px #e8bd72bd,
+    0 5px 0 #081f17,
+    0 28px 65px #050e10a1;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  color-scheme: light;
+  overflow: hidden;
+  grid-template: minmax(0, 1fr)/repeat(2, minmax(0, 1fr));
+  &[open] {
+    display: grid;
+  }
+  &::backdrop {
+    background: #0e211e75;
+    backdrop-filter: blur(6px);
+  }
+  & * {
+    box-sizing: border-box;
+    min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: #a68755a1 transparent;
+  }
+  & button {
+    padding: 0 8px;
+    min-width: 0;
+    min-height: 34px;
+    font-weight: 600;
+    border-radius: 5px;
+  }
+  & button:enabled:hover {
+    background-color: #a3844324;
+    color: var(--rust);
+  }
+  & :is(button, input, select):focus-visible {
+    outline: 2px solid var(--rust);
+    outline-offset: -2px;
+  }
+  & button:disabled {
+    opacity: 0.32;
+    cursor: default;
+  }
+  & .reg-close {
+    position: absolute;
+    right: 23px;
+    top: 12px;
+    min-height: 48px;
+    width: 36px;
+    color: #ffe6b2;
+    font:
+      26px Georgia,
+      serif;
+    align-items: start;
+    padding-top: 4px;
+    background: linear-gradient(90deg, #7e2a22, #ad4430 50%, #87311d);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+    border-radius: 1px;
+  }
+  & .reg-close:hover {
+    color: white;
+    filter: brightness(1.2);
+  }
+  & .reg-index,
+  & .reg-plate {
+    position: relative;
+    overflow: auto;
+    padding: 26px var(--margin) 10px;
+    overscroll-behavior: contain;
+  }
+  & .reg-index {
+    display: flex;
+    flex-direction: column;
+    border-radius: 6px 12px 5px 6px;
+    background: linear-gradient(90deg, transparent 84%, #b2894314 92%, #62390a44 99%, #53270161), var(--leaf);
+    box-shadow:
+      -2px 3px #ccba97,
+      -4px 5px #eddfbe,
+      -5px 7px #947752;
+  }
+  & .reg-cap,
+  & .reg-caption {
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    font:
+      650 11px/1.35 system-ui,
+      sans-serif;
+    color: var(--rust);
+  }
+  & .reg-cap {
+    text-align: center;
+    letter-spacing: 0.21em;
+  }
+  & .reg-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 4px 0 14px;
+    font:
+      italic clamp(28px, 4vw, 44px)/1.12 Georgia,
+      serif;
+    letter-spacing: -0.04em;
+    text-align: center;
+  }
+  & .reg-heading::before,
+  & .reg-heading::after {
+    content: "";
+    flex: 1;
+    border-block: 1px solid var(--gold);
+    height: 3px;
+  }
+  & .reg-filters {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  & input,
+  & select {
+    height: 37px;
+    border: 1px solid var(--rule);
+    padding: 0 10px;
+    background: #fffdf58c;
+    font: 14px system-ui;
+    color: var(--pine);
+    border-radius: 5px;
+  }
+  & select {
+    max-width: 42%;
+    padding-inline: 6px;
+    background: #e4c0783b;
+  }
+  & input {
+    flex: 1;
+    font-size: 16px;
+  }
+  & input::placeholder {
+    color: #776854;
+  }
+  & .reg-scope {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--rust);
+    text-align: left;
+    border-bottom: 1px solid var(--rule);
+    border-radius: 0;
+  }
+  & .reg-rows {
+    flex: 1;
+    min-height: 55px;
+    overflow: auto;
+    text-align: center;
+  }
+  & .reg-row {
+    display: flex;
+    position: relative;
+    align-items: center;
+    height: 55px;
+    border-bottom: 1px solid var(--rule);
+  }
+  & .reg-row:has([aria-current]) {
+    background: linear-gradient(90deg, #dfb36559, #dbaa500a);
+    box-shadow: inset 3px 0 var(--rust);
+  }
+  & .reg-read {
+    flex: 1;
+    height: 100%;
+    text-align: left;
+    gap: 10px;
+    justify-content: start;
+  }
+  & .reg-read canvas {
+    flex: none;
+  }
+  & .reg-info {
+    display: grid;
+    gap: 2px;
+  }
+  & .reg-name {
+    font:
+      18px/1.15 Georgia,
+      serif;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .reg-meta {
+    color: var(--dim);
+    font:
+      12px/1.3 system-ui,
+      sans-serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .reg-link {
+    color: var(--rust);
+    font:
+      italic 16px/1.2 Georgia,
+      serif;
+    flex: none;
+  }
+  & .reg-row button:nth-child(3) {
+    color: var(--pine);
+  }
+  & .reg-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 3px double var(--gold);
+  }
+  & .reg-count {
+    font:
+      italic 16px Georgia,
+      serif;
+    color: var(--dim);
+    word-spacing: 0.2em;
+  }
+  & .reg-foot button {
+    font:
+      22px Georgia,
+      serif;
+    width: 45px;
+  }
+  & .reg-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  & .reg-keys {
+    text-align: center;
+    font: 12px/1.5 system-ui;
+    color: var(--dim);
+    word-spacing: 0.06em;
+  }
+  & .reg-warning {
+    color: var(--rust);
+    overflow-wrap: anywhere;
+  }
+  & .reg-empty {
+    padding-top: 24px;
+    font:
+      italic 20px Georgia,
+      serif;
+  }
+  & .reg-plate {
+    border-radius: 12px 6px 6px 5px;
+    text-align: center;
+    background: linear-gradient(90deg, #47280178, #62390a32 2%, #b38e5321 7%, transparent 15%), var(--leaf);
+    box-shadow:
+      2px 3px #ccba97,
+      4px 5px #eddfbe,
+      5px 7px #947752;
+  }
+  & .reg-plate .reg-cap {
+    margin: 0 26px;
+    overflow-wrap: anywhere;
+  }
+  & .reg-portrait {
+    display: grid;
+    place-items: center;
+    isolation: isolate;
+    position: relative;
+    margin: 17px auto 9px;
+  }
+  & .reg-portrait::before {
+    content: "";
+    position: absolute;
+    inset: -10px 0;
+    z-index: -1;
+    background: repeating-conic-gradient(#cfa051ad 0 0.65deg, transparent 0.65deg 5deg);
+    mask: radial-gradient(ellipse closest-side, black 32%, transparent 100%);
+  }
+  & .reg-portrait canvas {
+    filter: drop-shadow(0 4px 3px #67310430);
+  }
+  & .reg-full {
+    margin: 0;
+    color: var(--pine);
+    font:
+      clamp(30px, 3.8vw, 43px)/1.15 Georgia,
+      serif;
+    letter-spacing: -0.04em;
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+  & .reg-full.reg-long {
+    font-size: 22px;
+    line-height: 1.25;
+  }
+  & .reg-id {
+    margin: 7px 0 14px;
+    font:
+      12px/1.5 ui-monospace,
+      monospace;
+    color: var(--dim);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+  & .reg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    justify-content: center;
+    margin-bottom: 8px;
+  }
+  & .reg-actions button {
+    min-height: 40px;
+    min-width: 115px;
+    padding-inline: 16px;
+    border: 1px solid var(--pine);
+    font:
+      18px Georgia,
+      serif;
+  }
+  & .reg-main {
+    background: var(--pine);
+    color: #fff0cd;
+    outline: 1px solid #efc9819c;
+    outline-offset: -4px;
+  }
+  & .reg-main:enabled:hover {
+    background: #245948;
+    color: white;
+  }
+  & .reg-main:focus-visible {
+    outline-color: #ffdb7c;
+  }
+  & .reg-note {
+    font:
+      italic 15px/1.4 Georgia,
+      serif;
+    color: var(--dim);
+  }
+  & .reg-tree {
+    text-align: left;
+    margin: 20px auto 14px;
+    max-width: 382px;
+  }
+  & .reg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 3px double var(--gold);
+    padding: 7px 0;
+  }
+  & .reg-title {
+    font:
+      23px/1.2 Georgia,
+      serif;
+    letter-spacing: -0.03em;
+  }
+  & .reg-tree .reg-link {
+    font-size: 15px;
+  }
+  & .reg-person,
+  & .reg-node {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 0 8px;
+    justify-content: start;
+  }
+  & .reg-person .reg-name {
+    margin-right: auto;
+  }
+  & .reg-node {
+    position: relative;
+    min-height: 36px;
+    margin: 10px 0 0 18px;
+    width: auto;
+    background: #dbc08a35;
+    border-left: 2px solid var(--gold);
+    justify-content: space-between;
+  }
+  & .reg-caption {
+    flex: none;
+    font-size: 10px;
+  }
+  & .reg-person + .reg-node::before,
+  & .reg-twigs .reg-person::before {
+    content: "";
+    position: absolute;
+    right: 100%;
+    width: 11px;
+    height: 100%;
+    bottom: 50%;
+    border: solid var(--gold);
+    border-width: 0 0 1px 1px;
+  }
+  & .reg-twigs {
+    margin-left: 44px;
+  }
+  & .reg-twigs .reg-person {
+    position: relative;
+  }
+  & .reg-twigs .reg-person:first-child::before {
+    height: 50%;
+  }
+  & .reg-plate > canvas {
+    max-width: 100%;
+    margin: 8px auto;
+  }
+  & .reg-back {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  #directory.register {
+    --margin: clamp(12px, 4vw, 24px);
+    width: min(510px, 97vw);
+    height: 96dvh;
+    padding: 10px 12px 14px;
+    grid-template-columns: 100%;
+    & .reg-index,
+    & .reg-plate {
+      padding-top: 17px;
+    }
+    & .reg-close {
+      top: 10px;
+      right: 17px;
+      width: 32px;
+      min-height: 44px;
+    }
+    & .reg-back {
+      display: flex;
+      margin: -9px 0 6px;
+      color: var(--rust);
+    }
+    &:not(.reg-open) .reg-plate,
+    &.reg-open .reg-index {
+      display: none;
+    }
+    & .reg-keys {
+      display: none;
+    }
+    & .reg-read::after {
+      content: "›";
+      font:
+        20px Georgia,
+        serif;
+      padding-left: 1px;
+      margin-left: auto;
+      color: var(--dim);
+    }
+    & .reg-read {
+      padding-inline: 5px;
+      gap: 6px;
+    }
+    & .reg-row .reg-link {
+      padding-inline: 5px;
+    }
+    & .reg-heading {
+      font-size: 34px;
+    }
+    & .reg-name {
+      font-size: 17px;
+    }
+    & .reg-head {
+      flex-wrap: wrap;
+    }
+  }
+}
+@media (max-height: 580px) {
+  #directory.register {
+    & .reg-keys {
+      display: none;
+    }
+    & .reg-heading {
+      font-size: 25px;
+      margin-bottom: 6px;
+    }
+    & .reg-portrait canvas {
+      max-width: 90px;
+      max-height: 90px;
+    }
+    & .reg-full {
+      font-size: 29px;
+    }
+    & .reg-portrait {
+      margin: 10px auto 5px;
+    }
+  }
+}
+
+@media (max-width: 390px) {
+  #directory.register {
+    /* Give names room. A guest visit still lives on the profile alongside
+       its Desk 8 explanation. */
+    & .reg-row .reg-guest {
+      display: none;
+    }
+    & .reg-actions button {
+      min-width: 98px;
+      padding-inline: 10px;
+    }
+  }
+}

@@ -278,6 +278,7 @@ function personCard(a) {
   };
 }
 function update(agents, poses, styles) {
+  search.populate();
   world.populate(agents, poses, styles, model.people);
   const people = [...model.people.values()].map(personCard);
   changed({ people, agents: people.filter((a) => a.subtitle === "running") });

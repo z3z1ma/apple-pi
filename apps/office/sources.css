@@ -829,3 +829,8 @@
 .so-raw .so-chapters {
   display: none;
 }
+.so-text .so-from-review {
+  background: #ffe597;
+  color: inherit;
+  box-decoration-break: clone;
+}

@@ -1,0 +1,274 @@
+.fd-window .fd-scope {
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  padding: 3px 7px;
+  gap: 4px;
+  border-bottom: 1px solid #adb7c4;
+  background: linear-gradient(#f0f4f9, #dce3ec);
+  color: #243a52;
+  font:
+    11px/1.3 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  text-shadow: 0 1px #fffd;
+}
+.fd-window .fd-scope span {
+  font-weight: bold;
+  flex: none;
+}
+.fd-window .fd-scope button {
+  white-space: nowrap;
+  flex: none;
+  border-radius: 11px;
+  padding: 3px 7px;
+  line-height: 15px;
+}
+.fd-window .fd-scope button[disabled] {
+  cursor: default;
+  opacity: 0.9;
+  color: #657484;
+}
+.fd-window .fd-scope:not(.fd-dirty) [aria-pressed="true"],
+.fd-window .fd-scope button:hover:enabled {
+  background: linear-gradient(#58718f, #8b9eb3);
+  box-shadow:
+    inset 0 1px 2px #34485d77,
+    0 1px white;
+  color: white;
+  text-shadow: 0 -1px #0004;
+}
+.fd-window .fd-scope button:last-child {
+  margin-left: auto;
+}
+.fd-window .fd-scope input {
+  height: 20px;
+  border: 1px solid #acb6c2;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 2px #0002;
+  background: white;
+  padding: 1px 6px;
+  max-width: 175px;
+  cursor: text;
+  color: #171c26;
+  width: 100%;
+}
+.fd-window .fd-tray {
+  grid-row: 5;
+  grid-column: 1/-1;
+  position: static;
+  align-items: center;
+  border-top: 1px solid #8c9cb0;
+  border-bottom: none;
+  background: linear-gradient(#e6edf7, #c4d3e6);
+  box-shadow: inset 0 1px #fffc;
+}
+.fd-window .fd-tray button:first-child {
+  margin-right: auto;
+  font-weight: bold;
+  color: #244063;
+  border-color: transparent;
+  background: transparent;
+  text-shadow: 0 1px #fff9;
+  box-shadow: none;
+}
+.fd-window .fd-tray button:last-child {
+  border-color: #285ca6;
+  background: linear-gradient(#b0d5ff, #669eee 49%, #4c88e0 51%, #83b6fe);
+  text-shadow: 0 1px #d3e8ff;
+  color: #052851;
+}
+.fd-pickable {
+  position: relative;
+}
+.fd-window .fd-grid .fd-pickable .fd-object {
+  width: 100%;
+}
+.fd-window .fd-pickable .fd-check:not(.fd-result-head),
+.fd-window .fd-tick {
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  left: 4px;
+  top: 4px;
+  display: grid;
+  place-items: center;
+  color: transparent;
+  border: 1px solid #8996a4;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 2px #0003,
+    0 1px 1px #fff9;
+  background: linear-gradient(#f2f2f2, #fff);
+  font:
+    bold 13px/1 system-ui,
+    sans-serif;
+}
+.fd-window .fd-list .fd-check:not(.fd-result-head),
+.fd-window .fd-list .fd-tick {
+  top: 50%;
+  transform: translateY(-50%);
+  left: 6px;
+}
+.fd-window .fd-check:not(.fd-result-head):hover,
+.fd-window .fd-check:hover .fd-tick {
+  color: #7994b4;
+}
+.fd-window .fd-check[aria-pressed="true"]:not(.fd-result-head),
+.fd-window .fd-check[aria-pressed="true"] .fd-tick {
+  background: linear-gradient(#a7d6ff, #5399ec 49%, #3271ce 51%, #76b8ff);
+  color: #063979;
+  border-color: #185aab;
+}
+.fd-window .fd-grid .fd-pickable:has([aria-pressed="true"]) .fd-object span {
+  background: #4277ba;
+  color: white;
+}
+.fd-window .fd-list .fd-pickable:has([aria-pressed="true"]) {
+  background: #c8ddf9;
+}
+.fd-window .fd-list .fd-pickable .fd-object {
+  padding-left: 28px;
+}
+.fd-window .fd-list .fd-result-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 28px;
+  gap: 5px;
+  height: 25px;
+  width: 100%;
+  background: linear-gradient(#eef3f9, #dce4ec);
+  box-shadow:
+    inset 0 -1px #b7c4d3,
+    inset 0 1px #fafcff;
+}
+.fd-window .fd-result-head:hover {
+  filter: brightness(1.035);
+}
+.fd-window .fd-result-head[aria-pressed="true"] {
+  background: linear-gradient(#cfe5ff, #a9c8ef);
+  box-shadow:
+    inset 0 1px #e5f1ff,
+    inset 0 -1px #94b4da;
+}
+.fd-window .fd-list .fd-name {
+  font-weight: 600;
+  flex-shrink: 0;
+  max-width: 70%;
+}
+.fd-window .fd-list .fd-parent {
+  flex: 1;
+  text-align: right;
+  color: #465770;
+}
+.fd-window .fd-list .fd-pickable .fd-hit {
+  display: flex;
+  align-items: center;
+  padding: 1px 8px 1px 4px;
+  gap: 8px;
+  height: 24px;
+  font:
+    11px/20px Menlo,
+    monospace;
+}
+.fd-window .fd-list .fd-hit:not(:hover) {
+  background: white;
+}
+.fd-window .fd-list .fd-hit.fd-target:not(:hover) {
+  background: #e2efff;
+  box-shadow: inset 3px 0 #629cdb;
+}
+.fd-window .fd-list .fd-hit .fd-number {
+  width: 41px;
+  text-align: right;
+  margin: 0;
+  color: #52687f;
+}
+.fd-window .fd-list .fd-hit:hover .fd-number {
+  color: white;
+}
+.fd-window .fd-list .fd-hit .fd-snippet {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  margin: 0;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+.fd-snippet mark {
+  padding: 1px 0;
+  text-shadow: none;
+}
+.fd-window .fd-warning {
+  margin: 0 12px;
+  padding: 6px;
+  border-radius: 4px;
+  background: #fff2c6;
+  color: #684f04;
+}
+@container finder (width < 520px) {
+  .fd-project .fd-side {
+    display: none;
+  }
+  .fd-project :is(.fd-trail, .fd-pane, .fd-scope) {
+    grid-column: 1/-1;
+  }
+}
+@container finder (width < 565px) {
+  .fd-window .fd-scope {
+    gap: 2px;
+    padding: 3px;
+  }
+  .fd-window .fd-scope button {
+    padding: 3px 5px;
+  }
+}
+@container finder (width < 360px) {
+  .fd-window .fd-scope span {
+    display: none;
+  }
+  .fd-window .fd-tray button {
+    padding: 0 4px;
+  }
+}
+
+.fd-reading .fd-pane:has(pre mark) {
+  overflow-anchor: none;
+}
+.fd-window .fd-snippet span {
+  white-space: pre;
+}
+.fd-window .fd-snippet .fd-prefix {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  max-width: 52%;
+  text-overflow: clip;
+}
+.fd-window .fd-snippet mark {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fd-term .fd-directory button {
+  display: inline;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  vertical-align: top;
+}
+.fd-term .fd-directory button.fd-dir {
+  color: #8ec4ff;
+  font-weight: bold;
+}
+.fd-term .fd-directory button:hover {
+  text-decoration: underline;
+}
