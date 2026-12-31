@@ -10,7 +10,7 @@ const steel = 0x343750,
 function span(box, z) {
   // Parabolic pedestrian arch, with a clear opening from bank to bank.
   const top = (x) => 5.97 - 0.0149 * x * x;
-  for (let i = -20; i < 20; i++) {
+  for (let i = -20; i < (z > 0 ? 11 : 20); i++) {
     const x = i - 54.875,
       y = (top(i) + top(i + 1)) / 2,
       angle = Math.atan(top(i + 1) - top(i)),
@@ -31,6 +31,7 @@ function span(box, z) {
     box(x, 1.8, z, 1, 4.25, 3.19, wood);
     box(x, 0.34, z, 1.33, 1.46, 3.44, steel);
     box(x, 3.62, z, 1.44, 0.41, 3.43, red);
+    if (z > 0 && sign > 0) continue;
     box(x + sign * 3.1, 1.16, z, 0.62, 3.12, 3.14, wood);
     box(x + sign * 1.5, 2.54, z, 0.35, 3.51, 2.97, wood, -sign * 1.04);
   }
@@ -155,8 +156,18 @@ function inn(box, z, floors, k) {
 }
 function landing(box, sign) {
   const x = -44.75;
-  box(-39.8, -0.187, sign * 65, 10, 0.61, 30, 0x6b6373);
-  box(-43.4, -0.13, sign * 45.4, 3.69, 0.44, 10.67, 0x767381);
+  if (sign < 0) {
+    box(-39.8, -0.187, sign * 65, 10, 0.61, 30, 0x6b6373);
+    box(-43.4, -0.13, sign * 45.4, 3.69, 0.44, 10.67, 0x767381);
+  } else {
+    box(-44.41, -0.85, 59, 0.82, 1.8, 42, 0x78717e);
+    // The south arch lands on the elevated gatehouse of the lock.
+    box(-45.4, 1.8, 58, 2.44, 5, 4.1, 0x925b52);
+    box(-45.4, 4.56, 58, 2.58, 0.42, 4.39, steel);
+    box(-45.4, 5.7, 58, 2.28, 2, 3.93, wood);
+    box(-45.4, 6.82, 58, 2.72, 0.38, 4.3, steel);
+    for (let i = -2; i <= 2; i++) box(-44.22, 5.75, 58 + i * 0.65, 0.12, 1, 0.51, light);
+  }
   for (let z = 32; z <= 76; z += 2) {
     if (Math.abs(z - 58) < 4) continue;
     box(x, 0.574, sign * z, 0.106, 0.92, 0.106, steel);
@@ -172,7 +183,8 @@ function landing(box, sign) {
     box(x, h, sign * 43, 0.057, 0.069, 22, steel);
     box(x, h, sign * 69, 0.057, 0.069, 14, steel);
   }
-  for (let lane = -3; lane <= 3; lane++) box(-40.31, -0.214, sign * (46 + lane * 0.92), 2.7, 0.027, 0.42, 0xf6e2c1);
+  if (sign < 0)
+    for (let lane = -3; lane <= 3; lane++) box(-40.31, -0.214, sign * (46 + lane * 0.92), 2.7, 0.027, 0.42, 0xf6e2c1);
 }
 const anchor = (i) => 4.67 - 0.0149 * (i * 1.44) ** 2 - 0.23 * Math.abs(Math.sin((i * Math.PI) / 4));
 function festoon(box) {
@@ -226,6 +238,26 @@ function basin(box, s) {
     }
   }
 }
+function sluice(box) {
+  // The tide sits lower than the canal. Sea-facing piers and shut gates
+  // belong to the same culverts as the archways on the basin side.
+  box(-55.375, -0.2, 80.1, 21.26, 3.13, 0.27, 0x655563);
+  for (let i = -2; i <= 2; i++) {
+    const x = -55.375 + 4.9 * i;
+    box(x, -0.05, 80.25, 0.74, 3.72, 0.64, 0x756573);
+    box(x, 1.76, 80.25, 0.93, 0.25, 0.86, 0xc5ad97);
+    box(x, 0.12, 80.61, 0.36, 2.9, 0.17, wood);
+    for (const h of [-0.41, 0.56, 1.39]) box(x, h, 80.69, 0.42, 0.121, 0.18, brass);
+  }
+  for (const dir of [-1, 1]) {
+    const x = -55.375 + dir * 2.45;
+    box(x, -0.18, 80.26, 3.97, 2.74, 0.1, 0x2f354b);
+    for (let j = -7; j <= 7; j++) box(x + j * 0.24, -0.24, 80.35, 0.209, 2.45, 0.11, wood);
+    for (const y of [-0.29, 0.77]) box(x, y, 80.45, 3.62, 0.24, 0.15, red);
+    for (const j of [-1, 1]) box(x + j * 1.6, 0.21, 80.55, 0.1, 2.02, 0.13, brass);
+  }
+  for (let i = -12; i < 0; i++) box(-66.37 + i * 0.87, -0.54, 80.02, 0.82, 1.16, 0.32, i % 2 ? 0x726272 : 0x827782);
+}
 export function river(box) {
   for (const x of [-66, -44.75]) {
     box(x, -0.17, 0, 0.9, 0.5, 160, 0x73737f);
@@ -242,6 +274,7 @@ export function river(box) {
     landing(box, side);
     basin(box, side);
   }
+  sluice(box);
   festoon(box);
   for (const [k, [z, floors]] of inns.entries()) inn(box, z, floors, k);
 }
@@ -293,7 +326,7 @@ export function halos(group, weather) {
   for (let z = -76; z <= 76; z += 8) points.push(-65.91, 2.39, z);
   for (const [z] of inns) for (const offset of [-2.47, 2.47]) points.push(-68.2, 2.37, z + offset);
   for (const sign of [-1, 1]) {
-    for (let i = -15; i <= 15; i += 5) points.push(-55.375 + i, 7.85 - 0.0149 * i * i, 56.4 * sign);
+    for (let i = -15; i <= (sign > 0 ? 10 : 15); i += 5) points.push(-55.375 + i, 7.85 - 0.0149 * i * i, 56.4 * sign);
   }
   for (let i = -8; i <= 8; i++) points.push(-55.375 + i * 1.44, anchor(i), -55.94);
   const plane = new T.PlaneGeometry(),

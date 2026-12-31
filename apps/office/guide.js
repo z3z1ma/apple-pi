@@ -1,22 +1,19 @@
 import "./guide.css";
 import { panorama, uplands, mountainAir } from "./atlas-mountain.js";
-import { experiences, places, place, locate, mountain, mountainAt, mountainName } from "./places.js";
+import { waterfront, harbour, coastAir } from "./atlas-coast.js";
+import {
+  coastStops,
+  coastAt,
+  coastName,
+  experiences,
+  places,
+  place,
+  locate,
+  mountain,
+  mountainAt,
+  mountainName,
+} from "./places.js";
 import { illustration, atmosphere } from "./atlas-print.js";
-
-// One original per sheet. Reuse these in the pocket locators once painted.
-const campus = { left: -60, top: -42, width: 132, height: 84 };
-const prints = new Map();
-export function printAtlas(paint = true, high = false) {
-  if (!prints.has(high) && paint) {
-    const canvas = document.createElement("canvas");
-    canvas.className = "print";
-    canvas.setAttribute("aria-label", `${high ? "Mountain" : "Campus"} map · North is up`);
-    if (high) panorama(canvas);
-    else illustration(canvas);
-    prints.set(high, canvas);
-  }
-  return prints.get(high);
-}
 
 // These stops belong to the garden, not the architectural coordinate system.
 // Their points are on the public side of each counter, facing the action.
@@ -91,14 +88,47 @@ export const glasshouse = {
 };
 const news = market.find((p) => p.tag === "News");
 const ferry = market.find((p) => p.tag === "Ferry");
-const destinations = [...places, news, glasshouse, ...mountain];
+const destinations = [...places, news, glasshouse, ...mountain, ...coastStops];
 const [gate, falls, tea, , summit] = mountain;
+const [south, nets, press, , , pier] = coastStops;
+
+// A sheet owns a survey, an original print and a set of bookmarks. Its
+// coordinate system is shared with the cropped locator in Spotlight.
+export const campus = {
+  left: -60,
+  top: -42,
+  width: 132,
+  height: 84,
+  name: "Campus",
+  paint: illustration,
+  hit: campusHit,
+  start: place("garden"),
+};
+const heights = { ...uplands, name: "Mountain", paint: panorama, hit: mountainHit, start: falls };
+const coast = { ...waterfront, name: "Coast", paint: harbour, hit: coastHit, start: nets };
+export function sheetOf(p) {
+  if (mountain.includes(p)) return heights;
+  return coastStops.includes(p) ? coast : campus;
+}
+const prints = new Map();
+export function printAtlas(sheet, paint = true) {
+  if (!prints.has(sheet) && paint) {
+    const canvas = document.createElement("canvas");
+    canvas.className = "print";
+    canvas.setAttribute("aria-label", `${sheet.name} map · North is up`);
+    sheet.paint(canvas);
+    prints.set(sheet, canvas);
+  }
+  return prints.get(sheet);
+}
 const counters = new Map([
   ["gazette", news],
   ["cruise", ferry],
   ["wardrobe", market.find((p) => p.tag === "Tailor")],
   ["herbarium", glasshouse],
   ["tea", tea],
+  ["fishing", pier],
+  ["press", press],
   ["telescope", summit],
 ]);
 export function roomPoint(kind) {
@@ -120,18 +150,27 @@ for (const kind of Object.keys(experiences)) {
   }
 }
 // Photo tools are useful at the lookouts, but they're not located there.
-for (const stop of [...market, ...mountain]) if (!rooms.has(stop)) rooms.set(stop, ["camera", "darkroom"]);
+for (const stop of [...market, ...mountain, ...coastStops])
+  if (!rooms.has(stop)) rooms.set(stop, ["camera", "darkroom"]);
 function stopAt(z) {
   return market.reduce((a, b) => (Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b));
 }
 function hereAt(point) {
-  const trail = mountainAt(point);
+  const trail = mountainAt(point) ?? coastAt(point);
   if (trail) return trail;
   if (Math.abs(point.x - 55) <= 9 && Math.abs(point.z) <= 15) return glasshouse;
   return point.x <= -44 ? stopAt(point.z) : locate(point);
 }
+function whereAt(point) {
+  return mountainName(point) ?? coastName(point) ?? hereAt(point).name;
+}
 function caption(p, query = "") {
-  if (p.short) return p === summit || p === tea ? experiences[rooms.get(p)[0]].label : p.hint.split(" · ")[0];
+  if (p.short) {
+    const action = rooms.get(p)[0];
+    return action !== "camera" && experiences[action].label !== p.name
+      ? experiences[action].label
+      : p.hint.split(" · ")[0];
+  }
   const kinds = rooms.get(p);
   const match = kinds.find((k) => fold(experiences[k].label).includes(query));
   return experiences[match ?? kinds[0]].label;
@@ -154,7 +193,7 @@ function setText(node, value) {
 function campusHit(x, z) {
   if (Math.abs(x - 55) <= 10 && Math.abs(z) < 16) return glasshouse;
   if (x < -39 && z < 32) return stopAt(z);
-  if (Math.abs(x) < 8 && z < -33) return gate;
+  if (Math.abs(x) < 8 && Math.abs(z) > 33) return z < 0 ? gate : south;
   // Include the eaves in the hit area, but not when locating a visitor.
   return places.find((p) => p.z && Math.abs(p.x - x) < 10.25 && Math.abs(p.z - z) < 8.3) ?? place("garden");
 }
@@ -162,6 +201,13 @@ function mountainHit(x, z) {
   if (z > -31) return place("garden");
   if (Math.abs(x) < 11 && z > -83 && z < -55) return falls;
   return mountainAt({ x, z }) ?? gate;
+}
+function coastHit(x, z) {
+  if (z < 30) return place("garden");
+  return (
+    coastAt({ x, z }) ??
+    coastStops.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) <= Math.hypot(b.x - x, b.z - z) ? a : b))
+  );
 }
 function overlay(chart, select) {
   const air = chart.querySelector(".air").getContext("2d");
@@ -177,27 +223,26 @@ function overlay(chart, select) {
     label.title = p.short ? p.name : caption(p);
     labels.set(p, label);
   }
-  function open(high) {
-    const next = high ? uplands : campus;
+  function open(next) {
     if (sheet === next) return;
     sheet = next;
     chart.querySelector(".print")?.remove();
-    chart.prepend(printAtlas(true, high));
-    chart.classList.toggle("high", high);
+    chart.prepend(printAtlas(sheet));
+    chart.style.setProperty("--metres", sheet.width);
     const scale = air.canvas.width / (10 * sheet.width);
     air.setTransform(scale, 0, 0, scale, 0, 0);
     air.translate(-sheet.left * 10, -sheet.top * 10);
     for (const [p, label] of labels) {
-      label.hidden = mountain.includes(p) !== high;
+      label.hidden = sheetOf(p) !== sheet;
       if (p.label) position(label, p.label[0], p.label[1], sheet);
     }
   }
   chart.onclick = (e) => {
-    if (e.target !== prints.get(sheet === uplands)) return;
+    if (e.target !== prints.get(sheet)) return;
     const box = chart.getBoundingClientRect();
     const x = ((e.clientX - box.left) * sheet.width) / box.width + sheet.left,
       z = ((e.clientY - box.top) * sheet.height) / box.height + sheet.top;
-    select(sheet === uplands ? mountainHit(x, z) : campusHit(x, z));
+    select(sheet.hit(x, z));
   };
   function visitors(people, points, target) {
     for (const [id, point] of points) if (people.has(id)) mark(id, point, people.get(id), id === target);
@@ -218,7 +263,7 @@ function overlay(chart, select) {
       node.setAttribute("aria-label", person.name);
     }
     if (node.getAttribute("aria-pressed") !== String(active)) node.setAttribute("aria-pressed", String(active));
-    node.hidden = Boolean(mountainAt(point)) !== (sheet === uplands);
+    node.hidden = sheetOf(hereAt(point)) !== sheet;
     if (node.hidden) return;
     position(node, point.x, point.z, sheet);
     // Anchor the name at the same fraction of its width as the dot on
@@ -233,7 +278,7 @@ function overlay(chart, select) {
   }
   function orient(player, zone, target) {
     chart.classList.toggle("compass-left", sheet === campus && player.x > 27 && player.z < -23);
-    chart.classList.toggle("scale-right", player.x < -27 && player.z > 23);
+    chart.classList.toggle("scale-right", sheet === coast || (player.x < -27 && player.z > 23));
     pin.hidden = Boolean(target || !zone?.tag);
     if (!pin.hidden) position(pin, zone.x, zone.z);
   }
@@ -263,12 +308,13 @@ function overlay(chart, select) {
   }
   return (frame, people, points, zone, target) => {
     const { player } = frame;
-    const high = mountain.includes(zone);
-    open(high);
-    me.hidden = high !== Boolean(mountainAt(player));
+    open(sheetOf(zone));
+    me.hidden = sheet !== sheetOf(hereAt(player));
     if (!me.hidden) position(me, player.x, player.z, sheet);
     me.style.transform = `translate(-50%,-50%) rotate(${-player.yaw}rad)`;
-    if (high) mountainAir(air, frame, reduce.matches, target ? null : zone);
+    const selected = target ? null : zone;
+    if (sheet === heights) mountainAir(air, frame, reduce.matches, selected);
+    else if (sheet === coast) coastAir(air, frame, reduce.matches, selected);
     else atmosphere(air, frame, reduce.matches, zone?.id === "library" && !target, zone === ferry && !target);
     captions(me.hidden ? place("garden") : player, zone, target);
     visitors(people, points, target);
@@ -276,7 +322,7 @@ function overlay(chart, select) {
 }
 function matches(p, query) {
   const terms = p.tag ? `West market ${p.tag} ${p === news ? "newspaper gazette" : ""}` : features[p.id];
-  const area = p.short ? `Mountain trail ${p.short}` : "";
+  const area = p.short ? `${sheetOf(p).name} ${p.short} ${mountain.includes(p) ? "trail" : "harbour"}` : "";
   const actions = (rooms.get(p) ?? []).filter((k) => roomPoint(k) === p);
   const haystack = fold(
     `${p.name} ${area} ${p.hint} ${actions.map((k) => `${k} ${experiences[k].label}`).join(" ")} ${terms}`,
@@ -292,7 +338,7 @@ function relevance(p, query) {
   return Number(fold(p.name).includes(query) || fold(p.hint).includes(query));
 }
 function directory(container, input, select) {
-  let previousQuery, placesOnly, high;
+  let previousQuery, placesOnly, sheet;
   const rows = new Map(),
     empty = document.createElement("small");
   empty.textContent = "No matches";
@@ -313,8 +359,8 @@ function directory(container, input, select) {
     for (const node of container.querySelectorAll(".place-result")) node.remove();
     if (!query && !placesOnly) return;
     const options = query
-      ? [...places, ...market, glasshouse, ...mountain]
-      : destinations.filter((p) => mountain.includes(p) === high);
+      ? [...places, ...market, glasshouse, ...mountain, ...coastStops]
+      : destinations.filter((p) => sheetOf(p) === sheet);
     if (query) options.sort((a, b) => relevance(b, query) - relevance(a, query));
     for (const p of options) {
       if (!matches(p, query)) continue;
@@ -332,9 +378,9 @@ function directory(container, input, select) {
     node.append(detail);
   }
   function refreshPlaces(query, noPeople, zone) {
-    const local = !query && noPeople && mountain.includes(zone);
-    if (previousQuery !== query || placesOnly !== noPeople || high !== local) {
-      high = local;
+    const local = !query && noPeople && sheetOf(zone);
+    if (previousQuery !== query || placesOnly !== noPeople || sheet !== local) {
+      sheet = local;
       placesOnly = noPeople;
       for (const { node } of rows.values()) node.remove();
       rows.clear();
@@ -354,7 +400,7 @@ function directory(container, input, select) {
       if (!fold(person.name).includes(query)) continue;
       const { node, name, location } = rows.get(id) ?? row(id);
       const point = points.get(id);
-      const where = point ? (mountainName(point) ?? hereAt(point).name) : "Off map";
+      const where = point ? whereAt(point) : "Off map";
       setText(name, person.name);
       setText(location, where);
       node.title = `${person.name} · ${person.state} · ${where}`;
@@ -369,8 +415,21 @@ function directory(container, input, select) {
     empty.hidden = Boolean(container.querySelector("button"));
   };
 }
-const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const fold = (text) =>
+  text
+    .normalize("NFD")
+    .replace(/[\p{M}’']/gu, "")
+    .toLowerCase();
 export const features = {
+  south: "Follow the flagstones south from the Forum. Look for the fish windsocks above the market.",
+  nets: "Slip between the market stalls towards the sea. Turn west at the waterfront for the print shop.",
+  saltworks: "Look for two red flywheels under the blue sign. Set type, proof a poster and print it to Photos.",
+  boardwalk:
+    "Walk the length of the harbour on timber boards, from the lighthouse in the west to the pine on the point.",
+  beacon: "Follow the stone breakwater to the striped tower. Ring the brass bell beside the door.",
+  pier: "Cast from the wooden pier east of the market. Check your catchbook for species and bottles.",
+  point: "Take the boardwalk east to the compass mosaic. Find a bench under the pines on either side.",
+
   gate: "Follow the flagstones north to the waterfall. The trail splits at the pool.",
   falls: "Face the falls. Turn left for tea or right for the long climb to the telescope.",
   teahouse: "Take the west fork at the falls. Through the indigo curtains, look for the steaming kettle on the right.",
@@ -433,13 +492,13 @@ function entrances(container, explore) {
 export function guide(root, { jump, route, close, visit, getPeople, stroll, explore, jumpTo, routeTo }) {
   root.classList.add("field-guide");
   root.innerHTML = `<div class="map-binding">
-  <header><h2>Atlas</h2><div class="sheets" role="group" aria-label="Atlas sheets"><button class="campus-key">Campus</button><button class="mountain-key" title="Explore the north trails, waterfall, teahouse and summit">Mountain</button></div><button class="fold" aria-label="Close map">×</button></header>
+  <header><h2>Atlas</h2><div class="sheets" role="group" aria-label="Atlas sheets"><button class="campus-key">Campus</button><button class="mountain-key" title="Explore the north trails, waterfall, teahouse and summit">Mountain</button><button class="coast-key" title="Explore the south harbour, fishing pier and print shop">Coast</button></div><button class="fold" aria-label="Close map">×</button></header>
   <div class="plate">
     <div class="chart">
       <canvas class="air" width="1980" height="1260" aria-hidden="true"></canvas>
       <i class="market-pin" hidden></i><i class="bearing" title="You"></i><b class="north">N</b><span class="scale">10 m</span>
     </div>
-    <div class="key"><button class="here"></button><button class="people-key">People</button><button class="ferry-key" title="Preview the Seto River Line at West Market">Canal ferry ↗</button><button class="water-key" title="Preview the walk from Atelier to Library">Water path ↗</button><button class="tea-key" hidden>Mistfall Tea ↗</button><button class="summit-key" hidden>Telescope ↗</button></div>
+    <div class="key"><button class="here"></button><button class="people-key">People</button><button class="ferry-key" title="Preview the Seto River Line at West Market">Canal ferry ↗</button><button class="water-key" title="Preview the walk from Atelier to Library">Water path ↗</button><button class="tea-key" hidden>Mistfall Tea ↗</button><button class="summit-key" hidden>Telescope ↗</button><button class="press-key" hidden>Letterpress ↗</button><button class="pier-key" hidden>Fishing Pier ↗</button></div>
   </div>
   <section class="destination">
     <div class="headings"><h3 aria-live="polite"></h3><small class="distance" title="Straight-line distance and compass bearing"></small></div>
@@ -472,24 +531,48 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     node.title = p.name;
     return { node, p };
   });
-  const bookmarks = new Map();
-  function turn(high) {
-    const here = hereAt(frame.player);
-    const start = high ? falls : place("garden");
-    select(bookmarks.get(high) ?? (mountain.includes(here) === high ? here : start));
+  const pages = [
+    {
+      sheet: campus,
+      links: [
+        ["ferry", ferry],
+        ["water", place("library")],
+      ],
+    },
+    {
+      sheet: heights,
+      links: [
+        ["tea", tea],
+        ["summit", summit],
+      ],
+    },
+    {
+      sheet: coast,
+      links: [
+        ["press", press],
+        ["pier", pier],
+      ],
+    },
+  ];
+  for (const page of pages) {
+    const { sheet, links } = page;
+    page.tab = $(`.${sheet.name.toLowerCase()}-key`);
+    page.tab.onclick = () => {
+      const here = hereAt(frame.player);
+      select(page.bookmark ?? (sheetOf(here) === sheet ? here : sheet.start));
+    };
+    page.buttons = links.map(([key, stop]) => {
+      const node = $(`.${key}-key`);
+      node.onclick = () => select(stop);
+      return { node, stop };
+    });
   }
-  $(".campus-key").onclick = () => turn(false);
-  $(".mountain-key").onclick = () => turn(true);
-  $(".tea-key").onclick = () => select(tea);
-  $(".summit-key").onclick = () => select(summit);
   $(".fold").onclick = close;
   $(".here").onclick = () => select(hereAt(frame.player));
   $(".people-key").onclick = () => {
     input.focus();
     input.select();
   };
-  $(".ferry-key").onclick = () => select(ferry);
-  $(".water-key").onclick = () => select(place("library"));
   $(".stroll").onclick = () => stroll();
   const roomActions = entrances($(".experiences"), explore);
   input.oninput = () => {
@@ -518,17 +601,18 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     return missing;
   }
   function sheetKeys(here) {
-    const high = mountain.includes(zone);
-    if (!target) bookmarks.set(high, zone);
-    $(".campus-key").setAttribute("aria-pressed", String(!high));
-    $(".mountain-key").setAttribute("aria-pressed", String(high));
-    $(".tea-key").hidden = $(".summit-key").hidden = !high;
-    $(".ferry-key").hidden = $(".water-key").hidden = high;
-    $(".tea-key").setAttribute("aria-pressed", String(zone === tea && !target));
-    $(".summit-key").setAttribute("aria-pressed", String(zone === summit && !target));
+    for (const page of pages) {
+      const active = sheetOf(zone) === page.sheet;
+      if (active && !target) page.bookmark = zone;
+      page.tab.setAttribute("aria-pressed", String(active));
+      for (const { node, stop } of page.buttons) {
+        node.hidden = !active;
+        node.setAttribute("aria-pressed", String(!target && zone === stop));
+      }
+    }
     const local = here.tag ? "Market" : (here.short ?? here.name);
     setText($(".here"), `You · ${local}`);
-    $(".here").title = `Return to your position · ${mountainName(frame.player) ?? here.name}`;
+    $(".here").title = `Return to your position · ${whereAt(frame.player)}`;
   }
   function showDestination(people, points) {
     const person = people.get(target),
@@ -543,10 +627,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     sheetKeys(here);
     setText($("h3"), person?.name ?? zone.name);
 
-    setText(
-      $(".notes"),
-      person ? `${point ? (mountainName(point) ?? zone.name) : "Off map"} · ${person.state}` : zone.hint,
-    );
+    setText($(".notes"), person ? `${point ? whereAt(point) : "Off map"} · ${person.state}` : zone.hint);
     setText($(".distance"), person ? distance(frame.player, point) : placeDistance(frame.player, zone, here));
     actions(person, point);
   }
@@ -561,8 +642,6 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     $("h3").title = person ? person.name : "";
     const selected = target ? null : zone;
     roomActions(selected);
-    $(".ferry-key").setAttribute("aria-pressed", String(selected === ferry));
-    $(".water-key").setAttribute("aria-pressed", String(selected?.id === "library"));
     setText($(".feature"), person ? "" : zone.tag ? zone.hint : features[zone.id]);
 
     way.hidden = Boolean(person && !point);
@@ -594,7 +673,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
       return;
     }
     if (tick < 0) {
-      bookmarks.clear();
+      for (const page of pages) page.bookmark = null;
       zone = hereAt(next.player);
       $(".fold").focus({ preventScroll: true });
     }

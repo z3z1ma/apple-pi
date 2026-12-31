@@ -1,0 +1,461 @@
+#fishing-log {
+  --fl-ink: #163f43;
+  --fl-oil: #155a59;
+  --fl-rust: #9c422a;
+  --fl-rule: #416d6940;
+  --fl-paper: #faf4df;
+  --fl-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(940px, 96vw);
+  height: min(630px, 94dvh);
+  max-width: none;
+  max-height: none;
+  padding: 0 11px 15px;
+  box-sizing: border-box;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background:
+    repeating-linear-gradient(39deg, #fdedca07 0 1px, transparent 1px 3px), linear-gradient(112deg, #204e50, #113636);
+  border: 1px solid #c7b88096;
+  border-radius: 13px 15px 16px 13px;
+  box-shadow:
+    inset 0 0 0 3px #0e3235,
+    inset 0 0 0 4px #c2b27050,
+    0 25px 72px #07212580;
+  color: var(--fl-ink);
+  color-scheme: light;
+  text-align: left;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  letter-spacing: normal;
+  user-select: text;
+  pointer-events: auto;
+}
+#fishing-log[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#fishing-log::backdrop {
+  background: #09252f80;
+  backdrop-filter: blur(4px);
+}
+#fishing-log * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+#fishing-log :is(p, h2) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#fishing-log button {
+  height: auto;
+  min-height: 36px;
+  display: block;
+  color: inherit;
+  font:
+    550 13px/1.25 system-ui,
+    sans-serif;
+  white-space: normal;
+  letter-spacing: 0;
+  cursor: pointer;
+  border-radius: 3px;
+  background: none;
+  box-shadow: none;
+  border: 1px solid transparent;
+  padding: 6px 12px;
+}
+#fishing-log button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#fishing-log button:hover:enabled {
+  background: #31756c18;
+}
+#fishing-log :focus-visible {
+  outline: 2px solid #bd632e;
+  outline-offset: -2px;
+}
+#fishing-log :is(.fl-head, .fl-nav, .fl-tools, .fl-tabs, .fl-size, .fl-scale) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#fishing-log .fl-head {
+  color: #ffebbe;
+  padding: 9px 5px 7px;
+  justify-content: start;
+}
+#fishing-log .fl-head span {
+  font: italic 21px var(--fl-serif);
+  margin-right: 14px;
+}
+#fishing-log .fl-head span::before {
+  content: "≋";
+  margin-right: 7px;
+  font-style: normal;
+  color: #dcb679;
+}
+#fishing-log .fl-head button:last-child {
+  margin-left: auto;
+  border-color: #ffebbe66;
+}
+#fishing-log .fl-head button:hover,
+#fishing-log .fl-head [aria-pressed="true"] {
+  background: #ffebbe1a;
+  border-color: #ffebbe66;
+}
+#fishing-log .fl-head :focus-visible {
+  outline-color: #ffdf94;
+}
+#fishing-log :is(.fl-spread, .fl-mail) {
+  display: grid;
+  background: var(--fl-paper);
+  overflow: hidden;
+  border-radius: 3px 8px 7px 3px;
+  box-shadow:
+    0 1px #c8bb93,
+    0 3px #f9edc9,
+    0 4px #b4a074,
+    0 6px #fff1c9,
+    0 7px 5px #041215af;
+}
+#fishing-log .fl-spread {
+  grid-template-columns: 42% 58%;
+  grid-template-rows: minmax(0, 1fr);
+}
+#fishing-log .fl-left {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 21px clamp(15px, 3vw, 37px) 18px 23px;
+  overflow: auto;
+  background: linear-gradient(90deg, #b18d4814, transparent 8%, transparent 87%, #8d6b341b 97%, #66482747);
+}
+#fishing-log .fl-tabs {
+  border-bottom: 1px solid var(--fl-oil);
+  gap: 0;
+}
+#fishing-log .fl-tabs button {
+  flex: auto;
+  border-radius: 0;
+  font:
+    600 14px/1.25 system-ui,
+    sans-serif;
+}
+#fishing-log .fl-tabs [aria-pressed="true"] {
+  color: var(--fl-rust);
+  border-bottom: 3px solid;
+}
+#fishing-log .fl-list {
+  display: grid;
+  grid-auto-rows: minmax(47px, 1fr);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#fishing-log .fl-entry {
+  display: grid;
+  grid-template-columns: minmax(35px, 25%) 1fr auto;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--fl-rule);
+  font: 17px/1.15 var(--fl-serif);
+  padding: 2px 7px;
+}
+#fishing-log .fl-entry[aria-current="true"] {
+  background: #518d7f20;
+  box-shadow: inset 3px 0 var(--fl-oil);
+  color: #103837;
+}
+#fishing-log .fl-entry canvas {
+  display: block;
+  width: 100%;
+  max-width: 87px;
+  height: auto;
+  max-height: 43px;
+  object-fit: contain;
+}
+#fishing-log .fl-entry :is(small, strong) {
+  display: block;
+  font:
+    500 12px/1.25 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #516560;
+}
+#fishing-log .fl-entry strong {
+  color: var(--fl-rust);
+}
+#fishing-log .fl-row {
+  grid-template-columns: 64px 1fr auto;
+  min-height: 56px;
+}
+#fishing-log .fl-list:has(.fl-row) {
+  grid-auto-rows: max-content;
+}
+#fishing-log .fl-caption {
+  text-align: center;
+  padding-top: 14px;
+  font-size: 12px;
+  color: #516560;
+}
+#fishing-log .fl-empty {
+  align-self: center;
+  font: italic 18px/1.5 var(--fl-serif);
+  padding: 16px;
+  text-align: center;
+}
+#fishing-log .fl-right {
+  padding: 19px clamp(23px, 4vw, 46px) 27px;
+  overflow: auto;
+  scrollbar-width: thin;
+  background:
+    linear-gradient(90deg, #78532942, transparent 6%, transparent 97%, #a5813712),
+    radial-gradient(ellipse at center, #fdf9e9, #fffdf106);
+}
+#fishing-log .fl-nav {
+  color: #446861;
+}
+#fishing-log .fl-turn {
+  font-size: 20px;
+  border-color: var(--fl-rule);
+  padding: 3px 13px;
+}
+#fishing-log :is(.fl-folio, .fl-ground, .fl-by) {
+  font:
+    bold 11px/1.4 system-ui,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+#fishing-log .fl-plate {
+  text-align: center;
+}
+#fishing-log h2 {
+  font: 500 clamp(24px, 3.2vw, 36px)/1.1 var(--fl-serif);
+  text-wrap: pretty;
+}
+#fishing-log .fl-latin {
+  display: block;
+  font: italic 17px/1.5 var(--fl-serif);
+  color: #516560;
+}
+#fishing-log .fl-figure {
+  position: relative;
+  margin: 8px 0;
+  border-top: 1px solid var(--fl-rule);
+  background: linear-gradient(#3c736012 1px, transparent 1px), linear-gradient(90deg, #3c736012 1px, transparent 1px);
+  background-size: 19px 19px;
+}
+#fishing-log .fl-figure canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(222px, 35dvh);
+  object-fit: contain;
+}
+#fishing-log .fl-stamp {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  rotate: 9deg;
+  mix-blend-mode: multiply;
+  color: #af4a31;
+  border: 3px double currentcolor;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font:
+    700 10px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  opacity: 0.88;
+}
+#fishing-log .fl-stamp b {
+  display: block;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+#fishing-log .fl-scale {
+  position: relative;
+  border-top: 1px solid currentcolor;
+  color: #55706b;
+  margin-top: -8px;
+  padding-top: 11px;
+  font:
+    11px ui-monospace,
+    monospace;
+  background:
+    repeating-linear-gradient(90deg, currentcolor 0 1px, transparent 1px 10%) left top / 100% 9px no-repeat,
+    repeating-linear-gradient(90deg, #55706b80 0 1px, transparent 1px 2%) left top / 100% 5px no-repeat;
+}
+#fishing-log .fl-scale i {
+  position: absolute;
+  top: -5px;
+  height: 18px;
+  border-left: 2px solid var(--fl-rust);
+}
+#fishing-log .fl-scale i::after {
+  content: "";
+  position: absolute;
+  border: 4px solid transparent;
+  left: -5px;
+  top: -4px;
+  border-top-color: var(--fl-rust);
+}
+#fishing-log .fl-size {
+  font-size: 13px;
+  margin-top: 4px;
+}
+#fishing-log .fl-size strong {
+  color: var(--fl-rust);
+  font-weight: 600;
+}
+#fishing-log .fl-ground {
+  margin-top: 22px;
+  color: var(--fl-oil);
+}
+#fishing-log .fl-note {
+  font: 17px/1.43 var(--fl-serif);
+  margin: 5px auto 0;
+  max-width: 42ch;
+  text-wrap: pretty;
+}
+#fishing-log .fl-mail {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+#fishing-log .fl-tools {
+  padding: 11px clamp(13px, 4vw, 45px);
+  background: #9975330a;
+  font-size: 13px;
+}
+#fishing-log .fl-tools :is(select, button) {
+  background: transparent;
+  color: var(--fl-ink);
+  border: 1px solid var(--fl-rule);
+  padding: 8px 11px;
+  height: auto;
+  border-radius: 4px;
+  min-height: 37px;
+}
+#fishing-log .fl-tools button {
+  flex: none;
+}
+#fishing-log .fl-tools select {
+  flex: 1;
+  width: 0;
+  text-overflow: ellipsis;
+  font: inherit;
+}
+#fishing-log .fl-tools span {
+  margin-right: auto;
+}
+#fishing-log .fl-tools:last-child button:last-child {
+  background: var(--fl-oil);
+  color: #fff9e3;
+}
+#fishing-log .fl-letter {
+  grid-row: 2;
+  overflow: auto;
+  border-block: 1px solid var(--fl-rule);
+  padding: clamp(20px, 5vw, 49px) clamp(17px, 9vw, 110px);
+  overflow-wrap: anywhere;
+  background: radial-gradient(ellipse at top left, #fffdf3, transparent);
+}
+#fishing-log .fl-seal {
+  float: right;
+  width: clamp(60px, 8vw, 95px);
+  margin: -9px 0 4px 12px;
+  transform: rotate(-10deg);
+  color: #397669;
+  opacity: 0.82;
+}
+#fishing-log .fl-by {
+  text-transform: none;
+  font-size: 12px;
+  color: var(--fl-rust);
+  letter-spacing: 0.025em;
+  margin-bottom: 12px;
+}
+#fishing-log .fl-letter code {
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  color: #386262;
+  display: block;
+  margin: 10px 0 23px;
+  user-select: all;
+}
+#fishing-log .fl-letter p {
+  white-space: pre-wrap;
+  font: 18px/1.56 var(--fl-serif);
+}
+@media (max-width: 700px) {
+  #fishing-log {
+    padding: 0 7px 12px;
+    height: 97dvh;
+    width: 98vw;
+  }
+  #fishing-log .fl-head {
+    gap: 1px;
+    padding-inline: 0;
+  }
+  #fishing-log .fl-head button {
+    padding: 6px 9px;
+  }
+  #fishing-log .fl-head span,
+  #fishing-log .fl-tools:first-child span {
+    display: none;
+  }
+  #fishing-log .fl-spread {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  #fishing-log :is(.fl-left, .fl-right) {
+    flex: none;
+    overflow: visible;
+    padding: 14px 19px;
+    background: linear-gradient(#8e613319, transparent 15px);
+  }
+  #fishing-log .fl-right {
+    order: -1;
+  }
+  #fishing-log .fl-list {
+    max-height: 475px;
+  }
+  #fishing-log .fl-ground {
+    margin-top: 13px;
+  }
+  #fishing-log :is(.fl-head button, .fl-tools button, .fl-tabs button, .fl-turn) {
+    min-height: 42px;
+  }
+  #fishing-log .fl-tools select {
+    font-size: 16px;
+  }
+  #fishing-log .fl-tools {
+    padding: 6px;
+  }
+  #fishing-log .fl-warning {
+    font-size: 11px;
+  }
+}
+@media (max-height: 460px) {
+  #fishing-log .fl-head {
+    padding-block: 4px;
+  }
+  #fishing-log .fl-left {
+    padding-block: 6px;
+  }
+  #fishing-log .fl-caption {
+    padding-top: 4px;
+  }
+  #fishing-log .fl-figure canvas {
+    max-height: 176px;
+  }
+}

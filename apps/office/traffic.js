@@ -1,6 +1,7 @@
+import { harborGate, onShore, south, seawall, orchardClip } from "./littoral.js";
 import { trailCompass } from "./highland-waypoint.js";
 import { mountainBounds, mountainClip, onMountain, trailSweep } from "./highland.js";
-import { east, ridgeClip, clearance } from "./garden-ridge.js";
+import { east, clearance } from "./garden-ridge.js";
 import { rampFoot, rampRun, onRamp } from "./garden-plan.js";
 import { deckY, onDeck } from "./promenade-plan.js";
 // All distances are metres. Movement, route smoothing and camera obstruction use
@@ -8,10 +9,15 @@ import { deckY, onDeck } from "./promenade-plan.js";
 const radius = 0.27;
 const skin = 0.0001;
 const west = -52,
-  south = 38,
   north = mountainBounds.north;
 const clampX = (x) => Math.max(west, Math.min(east, x));
 const clampZ = (z) => Math.max(north, Math.min(south, z));
+
+function onLand(x, z) {
+  if (z < mountainBounds.south) return onMountain(x, z);
+  if (z > harborGate.z) return onShore(x, z);
+  return x >= west && x <= east && (x >= rampFoot - rampRun || onDeck(x, z));
+}
 
 function overlaps(b, x, z, r) {
   const u = Math.abs(b.c * x - b.s * z) - b.w;
@@ -122,8 +128,7 @@ export function traffic() {
     routes.invalidate();
   }
   function free(x, z) {
-    if (!(z < mountainBounds.south ? onMountain(x, z) : x >= west && x <= east && z <= south)) return false;
-    if (x < rampFoot - rampRun && !onDeck(x, z)) return false;
+    if (!onLand(x, z)) return false;
     for (const b of cells[row(z) * columns + col(x)]) {
       if (overlaps(b, x - b.x, z - b.z, radius)) return false;
     }
@@ -166,13 +171,13 @@ export function traffic() {
     const delta = to.clone().sub(from);
     const hit = trace(from.x, from.z, delta.x, delta.z, 0.16, from.y, delta.y);
     const t = to.y < clearance ? Math.min(hit.t, (clearance - from.y) / delta.y) : hit.t;
-    const max = mountainClip(from, delta, ridgeClip(from, delta, t));
+    const max = mountainClip(from, delta, orchardClip(from, delta, t));
     return from.clone().lerp(to, Math.max(0, quayClip(from, delta, max)));
   }
   for (const sign of signs) {
     block((sign < 0 ? west : east) + sign * (radius + 1), 0, 2, 100, 0, 100);
   }
-  block((west + east) / 2, south + radius + 1, east - west + 4, 2, 0, 100);
+  seawall(block, west, east);
   return {
     waypoint: trailCompass(routes.path, clear),
     block,

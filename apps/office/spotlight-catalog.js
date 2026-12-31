@@ -1,10 +1,12 @@
-import { experiences, places, titles, mountain } from "./places.js";
-import { market, features, glasshouse, roomPoint, approachOf } from "./guide.js";
+import { experiences, places, titles, mountain, coastStops } from "./places.js";
+import { market, features, glasshouse, roomPoint, approachOf, sheetOf } from "./guide.js";
 import { search } from "./spot-index.js";
 
 // The menu is a snapshot. While the reader is choosing with the keyboard,
 // a live update must not silently put a different destination under Return.
 const descriptions = {
+  fishing: "Cast into the weed beds, sandbar or channel. Fill your catchbook and fish up bottles of ideas.",
+  press: "Set type and design a poster at Saltworks Press. Check a proof, then print to Photos for this visit.",
   telescope: "Climb the mountain to read the night sky through a brass telescope and trace idea constellations.",
   tea: "Brew mountain tea for two, sip by the window and read or write a letter.",
   herbarium: "Explore the collection of ideas in the Glasshouse.",
@@ -24,24 +26,24 @@ const descriptions = {
   gazette: "Read the campus newspaper at the riverside newsstand.",
   post: "Follow correspondence through the post office.",
 };
-export const fold = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+export const fold = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").replaceAll("’", "'").toLowerCase();
 function index(row) {
   return {
     ...row,
     name: fold(row.title),
-    tags: fold([row.label, row.subtitle, row.key].join(" ")),
+    tags: fold([row.label, row.subtitle, row.key, row.point && row.title.replace(/[’']/g, "")].join(" ")),
     prose: fold(row.body || ""),
   };
 }
 function campus() {
-  const rows = [...places, ...market, glasshouse, ...mountain].map((point) =>
+  const rows = [...places, ...market, glasshouse, ...mountain, ...coastStops].map((point) =>
     index({
       key: `place:${point.name}`,
       type: "campus",
       title: point.name,
       point,
       approach: approachOf(point),
-      label: point.tag ? "West Market" : point.short ? "Mountain" : "Place",
+      label: point.tag ? "West Market" : point.short ? sheetOf(point).name : "Place",
       subtitle: point.hint,
       body: features[point.id] || point.hint,
     }),
@@ -107,7 +109,7 @@ export function catalog(api) {
 }
 
 function rank(row, query, words) {
-  if (row.name === query || fold(row.key) === query) return 1000;
+  if (row.name === query || fold(row.key) === query) return row.kind ? 1001 : 1000;
   if (row.name.startsWith(query)) return 800;
   if (row.name.includes(query)) return 700;
   if (row.tags.includes(query)) return 600;

@@ -1,7 +1,21 @@
+import { shops, stallRows } from "./shore-plan.js";
 import { boatPosition } from "./sky-boats.js";
 import * as T from "./graphics.js";
 import { sunPath, moon, evening } from "./atmosphere.js";
 
+// Generate in shop-local coordinates, including the canvas on the front.
+// Bake the dimensions into the shower program; the stalls never move.
+function awning([x, z, w, d, h, yaw]) {
+  const c = Math.round(Math.cos(yaw)),
+    s = Math.round(Math.sin(yaw));
+  return `{
+   vec2 room=mat2(${c}.,${s}.,${-s}.,${c}.)*(xz-vec2(${x},${z}));
+   if(abs(room.x)<${w / 2 + 0.28}){
+    if(abs(room.y)<${d / 2 + 0.28})stop=${(h + 2.2).toFixed(2)};
+    else if(room.y>0.&&room.y<${d / 2 + 1.34})stop=3.36;
+   }
+ }`;
+}
 // World-anchored columns wrap individually in the invisible outer band.
 // Keep both ends of each streak clear of eaves, canopies and arcades; the
 // indoor floor alone is a much smaller footprint than the shelter above it.
@@ -29,6 +43,14 @@ void main(){
  bool tea=abs(xz.x+24.)<6.35&&abs(xz.y+87.)<4.85;
  float stop=stall||paper||tailor?4.7:roof?11.4:(canopy||arcade?4.:0.);
  if(tea)stop=22.;
+ if(xz.y>44.&&xz.y<71.){
+   vec2 press=abs(xz-vec2(-21.,60.));
+   if(press.x<6.14&&press.y<5.11)stop=6.91;
+   if(press.x<14.64&&abs(xz.y-49.5)<3.45)stop=8.2;
+   if(abs(press.x-11.64)<3.44&&abs(xz.y-60.3)<7.85)stop=8.;
+   if(abs(p.x-3.78)<1.41&&(${stallRows.map((z) => `abs(xz.y-${z}.)<2.`).join("||")}))stop=3.1;
+   if(xz.x>5.){${shops.map(awning).join("\n")}}
+ }
  // Rotate the rain column into the launch's frame. The margin includes
  // motion of the roof in pitch and roll, and the slant of the streak.
  vec2 boat=abs(mat2(ferry.z,ferry.w,-ferry.w,ferry.z)*(xz-ferry.xy));
@@ -148,7 +170,8 @@ export function weather(scene, renderer) {
     // The seating plan lifts the camera high above the room, especially in portrait.
     air.near = frame.editing ? eye.y + 5 : 18;
     const ascent = T.MathUtils.smoothstep(-eye.z, 38, 104);
-    air.far = air.near + 100 - rain * 48 + ascent * (120 - 85 * rain);
+    const shore = T.MathUtils.smoothstep(eye.z, 36, 76);
+    air.far = air.near + 100 - rain * 48 + ascent * (120 - 85 * rain) + shore * (36 - 26 * rain);
     hemi.color.copy(warm).lerp(lavender, dusk).lerp(overcast, rain).lerp(blue, dark);
     hemi.groundColor
       .copy(ground)
@@ -159,7 +182,11 @@ export function weather(scene, renderer) {
     // Reuse the room light above the tea table. Keep its source fixed
     // under the rafters, fading it as the visitor leaves the verandah.
     const outsideTea = Math.max(Math.abs(eye.x + 24) - 5, Math.abs(eye.z + 87) - 3.5);
-    if (outsideTea < 3) {
+    const outsidePress = Math.max(Math.abs(eye.x + 21) - 4.7, Math.abs(eye.z - 60) - 3.6);
+    if (outsidePress < 2.6) {
+      bounce.position.set(-21, 3.17, 60.7);
+      bounce.intensity = (3.7 + 4.1 * night + rain) * (1 - T.MathUtils.smoothstep(outsidePress, 0, 2.6));
+    } else if (outsideTea < 3) {
       bounce.position.set(-22.8, 17.45, -87.05);
       bounce.intensity = (1.7 + 4 * night + rain) * (1 - T.MathUtils.smoothstep(outsideTea, 0, 3));
     } else {

@@ -1,3 +1,5 @@
+import { ground as shore } from "./shore-plan.js";
+import { harborGate } from "./littoral.js";
 import { altitude, mountainBounds } from "./highland.js";
 import { foot, ridge } from "./garden-ridge.js";
 import { deckY, onDeck } from "./promenade-plan.js";
@@ -254,6 +256,7 @@ function bridgeHeight(x, z) {
 }
 
 export function ground(x, z) {
+  if (z > harborGate.z) return shore(x, z);
   if (z < mountainBounds.south) return altitude(x, z);
   if (x > foot) return ridge(x);
   if (x <= rampFoot - rampRun) return onDeck(x, z) ? deckY : 0;

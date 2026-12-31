@@ -40,10 +40,12 @@ uniform vec3 solar;
 varying vec3 paint,glass,haze;
 varying vec2 panel;
 varying float mist,walls;
-varying vec2 road;
+varying vec2 road;varying float passage;
 void main(){
  mat4 basis=modelMatrix*instanceMatrix;
  vec4 world=basis*vec4(position,1.);
+ // Cut the traffic and train inside the wooded tunnel.
+ passage=(basis[3].x>70.&&basis[3].x<90.)?world.z:0.;
  road=(normal.y>.99&&abs(basis[3].x-${boulevard}.)<.01&&basis[3].y<-.31)?world.xz:vec2(0.);
  vec3 n=normalize(mat3(basis)*normal);
  vec3 ray=normalize(world.xyz-cameraPosition);
@@ -84,10 +86,11 @@ void main(){
 const fragmentShader = `varying vec3 paint,glass,haze;
 varying vec2 panel;
 varying float mist,walls;
-varying vec2 road;
+varying vec2 road;varying float passage;
 uniform sampler2D windows;
 uniform float night,rain;
 void main(){
+ if(passage>62.)discard;
  vec3 mask=texture2D(windows,panel).rgb*walls;
  vec3 c=mix(paint,glass,mask.r)+mask.b*(.112-.084*night);
  float light=clamp(.042+.94*smoothstep(.28,.84,night)+.26*rain,0.,1.);
@@ -186,11 +189,11 @@ function rooftops(box, x, y, z, w, d) {
 export const deckRise = 15;
 export function railway(base) {
   const box = (x, y, ...args) => base(x, y + deckRise, ...args);
-  box(0, -7, -17, 814, 1.3, 4, 0x787087);
-  for (const r of [-1, 1]) box(0, -6.24, -17 + r * 0.83, 814, 0.24, 0.14, shadow);
-  for (let i = -142; i < 142; i++) box(i, -6.31, -17, 0.29, 0.11, 2.5, 0x60556e);
-  box(0, -6.55, -14.95, 814, 0.25, 0.15, cream);
-  for (let x = -240; x <= 240; x += 10) {
+  box(-173, -7, -17, 466, 1.3, 4, 0x787087);
+  for (const r of [-1, 1]) box(-173, -6.24, -17 + r * 0.83, 466, 0.24, 0.14, shadow);
+  for (let i = -142; i < 60; i++) box(i, -6.31, -17, 0.29, 0.11, 2.5, 0x60556e);
+  box(-173, -6.55, -14.95, 466, 0.25, 0.15, cream);
+  for (let x = -240; x <= 60; x += 10) {
     box(x, -13 - deckRise * 0.5, -17, 1.7, 10.9 + deckRise, 2.7, 0x777392);
     box(x, -8, -17, 3, 0.8, 3.76, 0x79778c);
     box(x, -8.44, -17, 2.5, 0.22, 3.1, 0x564c70);
@@ -201,7 +204,7 @@ export function railway(base) {
     box(x, -1.5, -17.46, 0.15, 0.15, 2.97, shadow);
     box(x, -1.71, -17, 0.14, 0.39, 0.14, shadow);
   }
-  box(0, -1.87, -17, 814, 0.05, 0.05, shadow);
+  box(-173, -1.87, -17, 466, 0.05, 0.05, shadow);
 }
 function trestle(box, x) {
   box(x, -7.72, -15.47, 10, 0.22, 0.27, shadow);
@@ -326,7 +329,7 @@ function eastView(x, z) {
 }
 export function district(box, rand) {
   for (let x = -209; x <= 209; x += 19) {
-    for (let z = -209; z <= 209; z += 19) {
+    for (let z = -209; z <= 55; z += 19) {
       if (Math.abs(z) < 88 && x < -30 && x > -90) continue;
       if (Math.abs(z) < 72 && Math.abs(x) < 89) continue;
       if (eastView(x, z)) continue;
@@ -350,12 +353,6 @@ function flats(box, rand) {
   }
 }
 function outskirts(box, rand) {
-  for (let x = -24; x <= 41; x += 13) {
-    house(box, rand, x, 56);
-  }
-  // Low wooden homes beyond the garden and by the northbound tracks.
-  for (const x of [53, 65]) house(box, rand, x, 59);
-  for (const x of [51, 63]) house(box, rand, x, 73);
   for (let z = -55; z >= -124; z -= 12) house(box, rand, 61, z);
   for (let z = -40; z <= 40; z += 13) {
     if (Math.abs(z) > 12) house(box, rand, -83, z);

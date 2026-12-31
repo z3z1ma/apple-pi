@@ -1,4 +1,6 @@
 import { noise, play, sample, tau } from "./sound-sample.js";
+import { source } from "./sound-spatial.js";
+import { bell, line, roller, trades } from "./sound-trades.js";
 import { covered, lift, surface } from "./sound-place.js";
 const { sin, exp, random, min } = Math;
 
@@ -46,6 +48,8 @@ function contacts(ctx) {
 function voices(ctx) {
   return {
     ...contacts(ctx),
+    line: line(ctx),
+    roller: roller(ctx),
     bubble: sample(ctx, 0.08, (t) => sin(tau * (590 * t + 6200 * t * t)) * exp(-79 * t)),
     motor: sample(ctx, 0.55, (t) => {
       const x = tau * (139 * t + 0.33 * sin(33 * t));
@@ -99,6 +103,7 @@ function needle(note) {
   note("crack", 0.24, 0.063, -3);
 }
 const gestures = {
+  ...trades,
   sit,
   seat: sit,
   paper: page,
@@ -333,8 +338,24 @@ function typing(note) {
   }
 }
 
+function lighthouse(output) {
+  const ctx = output.context;
+  let voice,
+    next = 0;
+  return (state) => {
+    if (ctx.currentTime < next) return;
+    voice ??= bell(ctx);
+    const point = source(state, -31.54, 101.47, 10);
+    const now = ctx.currentTime;
+    next = now + 0.68;
+    play(output, voice, now, 0.086 * point.gain, 0, point.pan);
+    play(output, voice, now + 0.53, 0.066 * point.gain, 0.037, point.pan);
+  };
+}
+
 export function foley(output) {
   const kit = voices(output.context);
+  const ring = lighthouse(output);
   const at = (pan, level = 1) => {
     const start = output.context.currentTime;
     return (name, delay, volume, pitch) =>
@@ -343,6 +364,7 @@ export function foley(output) {
   let keys = 0;
   return {
     play(id, state) {
+      if (id === "fogbell") return ring(state);
       if (id === "left" || id === "right") return footsteps(at(id === "left" ? -0.13 : 0.13), state);
       const note = at(noise() * 0.09);
       (Object.hasOwn(gestures, id) ? gestures[id] : click)(note, state);

@@ -1,8 +1,7 @@
-import { panorama, uplands } from "./atlas-mountain.js";
-import { places, mountain } from "./places.js";
+import { places } from "./places.js";
 import { trails, basins, grove } from "./garden-plan.js";
 import { sections } from "./promenade-plan.js";
-import { printAtlas, market } from "./guide.js";
+import { printAtlas, market, sheetOf, campus } from "./guide.js";
 
 // A pocket plan at six pixels/metre. Making the large print on a cold
 // keystroke can stall WebKit for seconds. Until the atlas is opened, use
@@ -80,23 +79,21 @@ function landmarks(c) {
 }
 // Centre the crop on the chosen bend without ever panning past the
 // edge of the sheet. The long climb won't fit in one wide preview.
-let pocket;
-function trailPreview(c, pin, point) {
-  let source = printAtlas(false, true);
+const pockets = new Map();
+function preview(c, pin, point, sheet) {
+  let source = printAtlas(sheet, false) ?? pockets.get(sheet);
   if (!source) {
-    if (!pocket) {
-      pocket = document.createElement("canvas");
-      panorama(pocket, true);
-    }
-    source = pocket;
+    source = document.createElement("canvas");
+    sheet.paint(source, true);
+    pockets.set(sheet, source);
   }
   const { width, height } = c.canvas;
-  const dy = (uplands.width * height) / width;
-  const top = Math.max(0, Math.min(uplands.height - dy, point.z - uplands.top - dy / 2));
-  const scale = source.width / uplands.width;
+  const dy = (sheet.width * height) / width;
+  const top = Math.max(0, Math.min(sheet.height - dy, point.z - sheet.top - dy / 2));
+  const scale = source.width / sheet.width;
   c.drawImage(source, 0, top * scale, source.width, dy * scale, 0, 0, width, height);
-  pin.style.left = `${((point.x - uplands.left) * 100) / uplands.width}%`;
-  pin.style.top = `${((point.z - uplands.top - top) * 100) / dy}%`;
+  pin.style.left = `${((point.x - sheet.left) * 100) / sheet.width}%`;
+  pin.style.top = `${((point.z - sheet.top - top) * 100) / dy}%`;
 }
 export function chart(point) {
   const tile = document.createElement("div"),
@@ -107,11 +104,12 @@ export function chart(point) {
   canvas.height = 352;
   const c = canvas.getContext("2d");
   tile.append(canvas, pin);
-  if (mountain.includes(point)) {
-    trailPreview(c, pin, point);
+  const page = sheetOf(point);
+  if (page !== campus) {
+    preview(c, pin, point, page);
     return tile;
   }
-  const sheet = printAtlas(false);
+  const sheet = printAtlas(campus, false);
   if (sheet?.width === 2640) c.drawImage(sheet, 0, 840 - (176 * 20) / 6, 2640, (352 * 20) / 6, 0, 0, 792, 352);
   else {
     c.translate(360, 176);

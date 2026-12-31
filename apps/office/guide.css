@@ -404,7 +404,8 @@
 .field-guide .scale {
   bottom: 3.5%;
   left: 3.5%;
-  width: calc(100% * 10 / 132);
+  width: max-content;
+  min-width: calc(100% * 10 / var(--metres));
   white-space: nowrap;
   font: 650 clamp(10px, 1.85cqw, 16px) system-ui;
   padding-bottom: 2px;
@@ -413,7 +414,8 @@
 .field-guide .scale:after {
   content: "";
   display: block;
-  width: 100%;
+  margin-inline: auto;
+  width: calc(100cqw * 10 / var(--metres));
   height: 4px;
   background: linear-gradient(90deg, #1b373c 50%, #c76f34 50%);
 }
@@ -709,9 +711,9 @@
   border-radius: 5px;
   white-space: nowrap;
   line-height: 30px;
-  padding-inline: 8px;
+  padding-inline: 6px;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12px;
 }
 .field-guide .sheets button:hover {
   background: #e7d4ab;
@@ -724,13 +726,10 @@
 .field-guide .sheets [aria-pressed="true"]:hover {
   background: #27524e;
 }
-.field-guide .chart.high .scale {
-  width: calc(100% * 10 / 154);
-}
-.field-guide .key .tea-key {
+.field-guide .key :is(.tea-key, .press-key) {
   color: #963419;
 }
-.field-guide .key .summit-key {
+.field-guide .key :is(.summit-key, .pier-key) {
   color: #254c6e;
 }
 .field-guide .key .tea-key:before,
@@ -743,20 +742,15 @@
   vertical-align: middle;
 }
 @container plate (max-width:415px) {
-  .field-guide .key .tea-key {
+  .field-guide .key :is(.tea-key, .press-key) {
     display: none;
   }
 }
 @container atlas (max-width:730px) or (max-height:560px) {
   .field-guide .sheets button {
-    padding-inline: 5px;
-    font-size: 11px;
     line-height: 27px;
   }
-  .field-guide header {
-    gap: 4px;
-    padding-inline: 8px;
-  }
+
   .field-guide .fold {
     width: 30px;
     height: 31px;
@@ -765,14 +759,6 @@
     font-size: 11px;
     white-space: normal;
     text-align: right;
-  }
-}
-@container atlas (min-width:465px) and (max-width:530px) {
-  .field-guide .sheets button {
-    padding-inline: 3px;
-  }
-  .field-guide header {
-    padding-inline: 5px;
   }
 }
 @container atlas (min-width:465px) and (max-width:550px) and (max-height:340px) {
@@ -787,5 +773,47 @@
   }
   .field-guide .ways {
     margin-top: 4px;
+  }
+}
+
+.field-guide header {
+  gap: 6px;
+  padding-inline: 12px;
+}
+
+.field-guide .key :is(.press-key, .pier-key):before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border: 2px solid #bc4d2f;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+@container atlas (max-width:1150px) or (max-height:560px) {
+  .field-guide header {
+    padding-inline: 9px;
+    gap: 5px;
+  }
+  .field-guide h2 {
+    font-size: 25px;
+  }
+  .field-guide .sheets button {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}
+@container atlas ((min-width:465px) and (max-width:730px)) or (max-width:290px) {
+  .field-guide header {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .field-guide h2 {
+    font-size: 18px;
+  }
+  .field-guide .sheets button {
+    padding-inline: 3px;
+    font-size: 10.5px;
   }
 }

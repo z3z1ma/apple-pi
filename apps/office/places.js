@@ -50,6 +50,8 @@ export const experiences = {
   wardrobe: { key: "2", label: "Wardrobe", place: "garden" },
   telescope: { key: "4", label: "Summit Telescope", place: "garden" },
   tea: { key: "5", label: "Mistfall Tea", place: "garden" },
+  fishing: { key: "6", label: "Fishing Pier", place: "garden" },
+  press: { key: "7", label: "Letterpress", place: "garden" },
   study: { key: "r", label: "Reading room", place: "library" },
   bindery: { key: "q", label: "Bindery", place: "library" },
   replay: { key: "t", label: "Flight recorder", place: "ops" },
@@ -141,5 +143,109 @@ export function mountainName(point) {
   if (!p) return;
   if (p.id === "teahouse" && point.z > -78) return "Teahouse trail";
   if (p.id === "summit" && point.z > -100) return "Summit trail";
+  return p.name;
+}
+
+// As in the highlands, a destination is a safe approach, not necessarily
+// the centre of the building. The pier and the breakwater face out to sea.
+export const coastStops = [
+  {
+    id: "south",
+    name: "South Gate",
+    short: "Gate",
+    x: 0,
+    z: 38,
+    yaw: Math.PI,
+    pitch: -0.04,
+    hint: "Coast · Behind the Forum",
+    label: [-20, 27],
+  },
+  {
+    id: "nets",
+    name: "Net Market",
+    short: "Market",
+    x: 0,
+    z: 69,
+    yaw: 0,
+    pitch: 0.07,
+    hint: "Quayside · Central lane",
+    label: [20, 27],
+  },
+  {
+    id: "saltworks",
+    name: "Saltworks Press",
+    short: "Press",
+    x: -21,
+    z: 63.2,
+    yaw: 0,
+    pitch: -0.12,
+    hint: "Print shop · West quarter",
+    label: [-60, 60],
+  },
+  {
+    id: "boardwalk",
+    name: "Boardwalk",
+    short: "Walk",
+    x: 0,
+    z: 79,
+    yaw: Math.PI,
+    pitch: -0.07,
+    hint: "Timber walk · Waterfront",
+    label: [-6, 93.5],
+  },
+  {
+    id: "beacon",
+    name: "Lighthouse",
+    short: "Light",
+    x: -33,
+    z: 87.46,
+    yaw: Math.PI,
+    pitch: 0.37,
+    hint: "Breakwater · West harbour",
+    label: [-54, 101],
+  },
+  {
+    id: "pier",
+    name: "Fishing Pier",
+    short: "Pier",
+    x: 21,
+    z: 109,
+    yaw: Math.PI,
+    pitch: -0.02,
+    hint: "Casting deck · Open sea",
+    label: [45, 110],
+  },
+  {
+    id: "point",
+    name: "Mariner’s Point",
+    short: "Point",
+    x: 42,
+    z: 75,
+    yaw: Math.PI,
+    pitch: -0.1,
+    hint: "Headland · East quarter",
+    label: [67, 95],
+  },
+];
+function onCoast(x, z) {
+  return z >= 38 && (z >= 39 || Math.abs(x) <= 4) && x >= -44 && x <= 60;
+}
+export function coastAt({ x, z }) {
+  if (!onCoast(x, z)) return;
+  const [south, nets, press, walk, light, pier, point] = coastStops;
+  if (z < 46) return south;
+  if (z < 70) return x < -8 ? press : nets;
+  if (x > 31) return point;
+  if (z >= 83 && x < -27) return light;
+  if (z >= 82 && x >= 15) return pier;
+  return walk;
+}
+export function coastName(point) {
+  const p = coastAt(point);
+  if (!p) return;
+  const { x, z } = point;
+  if (p.id === "saltworks" && (Math.abs(x + 21) > 5.5 || Math.abs(z - 60) > 4.5)) return "West quarter";
+  if (p.id === "nets" && x > 7) return "East quarter";
+  if (p.id === "beacon" && z < 86) return "Breakwater";
   return p.name;
 }

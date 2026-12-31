@@ -27,6 +27,9 @@ export function buttons() {
 export { directory } from "./directory.js";
 export function pointer(canvas, nav, room, click, hover, editor) {
   let drag = null;
+  // Pointerup already handles taps. Don't let a synthetic click land on
+  // a control in the panel that the tap just opened.
+  canvas.addEventListener("touchend", (e) => e.cancelable && e.preventDefault(), { passive: false });
   canvas.onpointerdown = (e) => {
     if (nav.busy && !nav.inspecting) return;
     hover(null);

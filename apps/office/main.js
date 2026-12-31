@@ -1,3 +1,5 @@
+import { fishing } from "./fishing.js";
+import { press as letterpress } from "./press.js";
 import { telescope } from "./telescope.js";
 import { tea } from "./tea.js";
 import { switchboard } from "./switchboard.js";
@@ -33,7 +35,7 @@ import { darkroom } from "./darkroom.js";
 import { gazette } from "./gazette.js";
 import { encounter } from "./encounter.js";
 import { chalk } from "./chalk.js";
-import { experiences, locate, mountainName, place, titles } from "./places.js";
+import { experiences, locate, coastName, mountainName, place, titles } from "./places.js";
 
 import { waterWalk } from "./water-walk.js";
 import { studyRoom } from "./study-room.js";
@@ -112,7 +114,7 @@ function aboard(time) {
 function locationName() {
   if (passage) return "Canal ferry";
   const p = nav.player;
-  const mountain = mountainName(p);
+  const mountain = mountainName(p) ?? coastName(p);
   if (mountain) return mountain;
   if (p.x <= -44) return "West Market";
   if (Math.abs(p.x - 55) <= 9 && Math.abs(p.z) <= 15) return "Glasshouse";
@@ -231,6 +233,8 @@ const showStudy = studyRoom($("study"), api, book);
 const showBoard = board($("board"), { ...api, find, paint: world.paint });
 const rooms = {
   telescope,
+  fishing,
+  press: letterpress,
   tea,
   switchboard,
   wardrobe,
@@ -300,6 +304,8 @@ function volume(id) {
 }
 function listener(time) {
   if (passage) return aboard(time);
+  if (mode === "fishing") return { x: 21, y: 0, z: 109, yaw: Math.PI };
+  if (mode === "press") return { x: -21, y: 0, z: 63.2, yaw: 0 };
   if (mode === "tea") return { x: -24, y: 15, z: -87, yaw: 0 };
   if (mode === "telescope") return { x: 24, y: 30, z: -109, yaw: 0 };
   return mode === "vinyl" || mode === "coffee"
@@ -312,6 +318,7 @@ function mix(time = performance.now() / 1000) {
   const p = listener(time),
     zone = locate(p).id;
   audio.mix({
+    activity: mode,
     ...p,
     ferry: passage?.seat,
     time,
@@ -357,7 +364,7 @@ function sit(item) {
   if (world.actors.some((a) => Math.hypot(a.group.position.x - item.x, a.group.position.z - item.z) < 0.41))
     return notice("This seat is taken");
   nav.sit(item.seat);
-  notice("Space to stand");
+  notice(standHint());
 }
 const handlers = {
   music: (item) => explore("vinyl", item),
@@ -388,7 +395,7 @@ function choose(obj) {
   interact(item, obj);
 }
 function interactionSound(kind = "inspect") {
-  if (kind !== "telescope") audio.play(kind === "tea" ? "set-tea" : kind);
+  if (kind !== "telescope" && kind !== "press") audio.play(kind === "tea" ? "set-tea" : kind);
 }
 function interact(item, obj) {
   $("mix").hidden = true;
@@ -595,6 +602,9 @@ function waypoint() {
   const angle = Math.atan2(aim.dx, -aim.dz) + p.yaw;
   const i = (Math.round((angle * 4) / Math.PI) + 16) % 8;
   b.textContent = `${"↑↗→↘↓↙←↖"[i]} ${to.name} · ${Math.round(aim.distance)} m`;
+}
+function standHint() {
+  return matchMedia("(pointer:coarse)").matches ? "Move to stand" : "Space to stand";
 }
 function offscreen(p) {
   return p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;
@@ -828,7 +838,7 @@ function render(time, dt) {
   if (paused()) return;
   atmosphere(dt);
   view(dt, time);
-  if (!nav.player.seated && $("notice").textContent === "Space to stand") notice("");
+  if (!nav.player.seated && $("notice").textContent === standHint()) notice("");
   frameData = {
     ferry: passage?.seat,
     time,

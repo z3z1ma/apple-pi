@@ -7,6 +7,10 @@ const templeX = -57,
   terrace = 42;
 const { smoothstep, lerp } = T.MathUtils;
 function hill(x, z) {
+  if (x > 68 && z > 32) {
+    const bluff = Math.hypot((x - 86) * 0.83, z - 64);
+    return (26 + 2 * Math.cos(x * 0.38)) * (1 - smoothstep(bluff, 7, 23)) - 1.5;
+  }
   const west = smoothstep(-x, 86, 158);
   const north = smoothstep(-z, 133, 197);
   const basin = smoothstep(-z, 81, 114) * smoothstep(-x, 48, 115);
@@ -19,7 +23,7 @@ function hill(x, z) {
   const saddle = smoothstep(Math.abs(z), 9, 79);
   const crest = lerp(5, 17 + 14 * west + 17 * north + ripple, saddle);
   const summit = Math.hypot(x - templeX, z - templeZ);
-  return lerp(terrace - 1, ridge * crest - 1, smoothstep(summit, 13, 40));
+  return lerp(terrace - 1, ridge * crest * (1 - smoothstep(z, 73, 96)) - 1.5, smoothstep(summit, 13, 40));
 }
 function forest(quad, bush, rand) {
   const knot = (x, z) => [x, hill(x, z), z];
@@ -36,6 +40,10 @@ function forest(quad, bush, rand) {
     }
   }
 }
+function crossesQuay(x, z, size) {
+  // Leave whole tree cards, not just their roots, beyond the quayside rail.
+  return z > 36 && x > 0 && x - size * 0.75 < 60.5;
+}
 function understory(a, b, c, d, bush, rand, count) {
   for (let j = 0; j < count; j++) {
     const u = rand(),
@@ -47,6 +55,7 @@ function understory(a, b, c, d, bush, rand, count) {
     const clearing = smoothstep(Math.hypot(x - templeX, z - templeZ), 9, 25);
     const size = (5.8 + rand() * 5.2) * (0.39 + 0.61 * clearing);
     const kind = rand() < 0.45 ? 1 : rand() < 0.12 ? 3 : 2;
+    if (crossesQuay(x, z, size)) continue;
     bush(
       x,
       y + size * 0.41,
@@ -129,6 +138,38 @@ function pagoda(quad) {
   }
   box(0, 33.5, 0, 0.68, 0.86, 0.68, gold);
 }
+// The sea stacks frame the open channel. Build their stepped walls and
+// leaning caps in the same two batches as the inland forest and temple.
+function island(quad, bush, rand, x, z, r, h) {
+  const ring = (scale, level) => {
+    const points = [];
+    for (let i = 0; i < 21; i++) {
+      const a = (i * Math.PI * 2) / 21,
+        width = r * scale * (0.83 + rand() * 0.28),
+        y = level * h * (0.93 + 0.12 * Math.sin(3 * a) + 0.17 * rand()) - 1.7;
+      points.push([x + width * Math.cos(a) + level * r * 0.23, y, z + width * Math.sin(a) * 0.48]);
+    }
+    return points;
+  };
+  let previous = ring(1, 0);
+  for (const [scale, level] of [
+    [0.8, 0.39],
+    [0.52, 0.86],
+    [0.33, 0.97],
+    [0, 1],
+  ]) {
+    const current = ring(scale, level);
+    for (let i = 0; i < 21; i++) {
+      const n = (i + 1) % 21;
+      quad(previous[i], previous[n], current[n], current[i], scale > 0.42 ? 0x364361 : 0x1c4a57);
+      if (scale !== 0.33) continue;
+      const [u, y, v] = current[i],
+        s = 2.1 + rand() * 2.9;
+      bush(u, y + s * 0.23, v, s * 1.45, s * 1.54, rand() < 0.42 ? 1 : 2, 0x528092);
+    }
+    previous = current;
+  }
+}
 const vertexShader = `attribute vec3 ink;
 varying vec3 color;
 uniform float dusk,rain,night;
@@ -159,6 +200,15 @@ export function foothills(group, weather, bush, rand) {
   }
   forest(quad, bush, rand);
   pagoda(quad);
+  for (const [x, z, r, h] of [
+    [-138, 218, 44, 23],
+    [-109, 215, 21, 9],
+    [-89, 203, 11, 6],
+    [144, 211, 36, 17],
+    [128, 217, 24, 25],
+    [92, 208, 13, 8],
+  ])
+    island(quad, bush, rand, x, z, r, h);
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(points, 3));
   geo.setAttribute("ink", new T.Uint8BufferAttribute(ink, 3, true));

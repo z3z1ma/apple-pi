@@ -1,3 +1,5 @@
+import { foliage } from "./garden-lens.js";
+import { shore } from "./shore.js";
 import { highlands } from "./mountain.js";
 import { tailor } from "./tailor.js";
 import { boarding } from "./ferry.js";
@@ -193,32 +195,50 @@ function signFace(g, x, z, direction) {
   panel.rotation.y = yaw;
   g.group.add(panel);
 }
-function endWall(g, j) {
-  const spans =
-    j < 0
-      ? [
-          [-44, -3],
-          [3, foot],
-        ]
-      : [[-44, foot]];
-  for (const [left, right] of spans) {
-    const x = (left + right) / 2,
-      w = right - left;
-    g.box(x, 0.46, 38.75 * j, w, 0.92, 0.45, stone);
-    g.box(x, 0.94, 38.75 * j, w, 0.075, 0.53, ink);
-    g.block(x, 38.75 * j, w, 0.5);
-  }
+// Shift the same trees to the jambs, preserving the random stream for
+// the orchard and the rest of the garden beyond the two openings.
+function gateGrove(g, j) {
   for (let k = -5; k <= 5; k++) {
-    const offset = k * 7.3 + g.r() * 2,
-      x = j < 0 && k === 0 ? -4.1 : offset,
-      z = (34 + g.r() * 2) * j;
+    let x = k * 7.3 + g.r() * 2;
+    const z = (34 + g.r() * 2) * j;
+    if (k === 0) x = j < 0 ? -4.1 : 7;
+    else if (j > 0) x = k < 0 ? Math.min(x, -7) : Math.max(x, 10.7);
     tree(g, x, z, 1 + g.r() * 0.7, k % 4 === 1 ? g.pink : g.green, false);
     bank(g, x, z, 2.6);
   }
 }
+// Long warm flagstones bridge the garden loop and the granite streets.
+// Two threads of blue glazed tile run out to the harbour wall.
+function southWalk(g) {
+  for (let i = 0; i < 10; i++) {
+    const z = 32.015 + i * 0.63;
+    const widths = i % 2 ? [0.79, 1.58, 0.79] : [1.58, 1.58];
+    let left = -1.58;
+    for (const [j, w] of widths.entries()) {
+      g.box(left + w / 2, -0.023, z, w - 0.021, 0.056, 0.608, [0xc7b296, 0xd9c5a4, 0xbcafa0][(i + j) % 3]);
+      left += w;
+    }
+    for (const side of both) {
+      g.box(side * 1.693, -0.024, z, 0.19, 0.056, 0.61, i % 2 ? 0x2e696a : 0x40827c);
+      g.box(side * 1.693, 0.005, z, 0.043, 0.009, 0.61, 0xffc572);
+    }
+  }
+}
 function edge(g) {
   for (const j of both) {
-    endWall(g, j);
+    const opening = j < 0 ? 3 : 4;
+    const spans = [
+      [-44, -opening],
+      [opening, foot],
+    ];
+    for (const [left, right] of spans) {
+      const x = (left + right) / 2,
+        w = right - left;
+      g.box(x, 0.46, 38.75 * j, w, 0.92, 0.45, stone);
+      g.box(x, 0.94, 38.75 * j, w, 0.075, 0.53, ink);
+      g.block(x, 38.75 * j, w, 0.5);
+    }
+    gateGrove(g, j);
     for (const i of both) {
       // Keep the west canopy off the vendor roofs and three crossings.
       const row = i < 0 ? [7.8, 12.2, 17.4, 28.8, 32.7] : [6.3, 12, 20.75, 24.1, 31];
@@ -359,6 +379,7 @@ export function garden(kit) {
     for (const i of both) sideGarden(g, i, j);
   }
   edge(g);
+  southWalk(g);
   const wind = chimes(g),
     water = ponds(g),
     fall = petals(g);
@@ -369,7 +390,10 @@ export function garden(kit) {
   const tailorShop = tailor(g);
   const terrace = ridgeGarden(g, tree, bank);
   const glass = glasshouse(g);
+  g.plant();
+  foliage(g.group);
   const mountain = highlands(g);
+  const coast = shore(g);
   return (frame) => {
     g.lamp.opacity = frame.night * 0.72;
     bulb.emissiveIntensity = 0.54 + frame.night * 1.9;
@@ -379,6 +403,7 @@ export function garden(kit) {
     tailorShop(frame);
     glass(frame);
     mountain(frame);
+    coast(frame);
     terrace(frame);
     fall(frame.time);
   };

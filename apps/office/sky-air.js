@@ -178,7 +178,13 @@ void main(){
  sky=mix(sky,vec3(1.,.77,.487),glow);
  sky+=vec3(.67,.376,.16)*glow+vec3(1.,.56,.27)*exp(-sun*19.)*direct;
  sky=mix(sky,vec3(1.,1.,.918),(1.-smoothstep(.046,.048,sun))*direct);
- sky=mountains(sky,uv,dark,glow);
+ // The alpine ridge recedes to either side of the strait.
+ float coast=smoothstep(.07,.43,d.z);
+ vec3 peaks=mountains(sky,uv,dark,glow);
+ vec3 sea=mix(vec3(.344,.637,.784),vec3(.764,.447,.451),dusk);
+ sea=mix(sea,vec3(.133,.222,.397),dark);
+ sea=mix(sea,mix(vec3(.62,.719,.814),vec3(.17,.213,.298),dark),rain);
+ sky=mix(peaks,mix(sea,sky,smoothstep(-.003,0.,d.y)),coast);
  gl_FragColor=vec4(sky,1.);
 }`;
 export function air(group, weather, rand) {

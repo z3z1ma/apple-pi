@@ -7,26 +7,21 @@ const steel = 0x374053,
   ivory = 0xe6d6b9,
   light = 0xffebac;
 function street(box) {
-  box(0, -0.61, 0, 520, 0.42, 520, 0x4e6667);
-  box(13.25, -0.33, 46, 115.5, 0.18, 8, 0x575869);
-  for (let x = -42; x <= 68; x += 6) box(x, -0.21, 46, 3, 0.038, 0.13, ivory);
-  for (let x = -42; x <= 56; x += 14) {
-    const z = 50.8;
-    box(x, 3.4, z, 0.162, 7.6, 0.162, steel);
-    box(x, 6.77, z, 0.14, 0.14, 1.7, steel);
-    box(x, 6.4, z, 0.14, 0.13, 1.4, steel);
-    box(x, 5.65, z, 0.29, 0.6, 0.32, steel);
-    box(x, 4.2, z - 0.7, 0.13, 0.12, 1.46, steel);
-    box(x, 4.1, z - 1.43, 0.34, 0.14, 0.64, light);
-    if (x < 56) wires(box, x, z);
-  }
+  // The city stops short at the coast. The canal is a lock above
+  // sea level; set the two return walls well below the wave troughs.
+  box(0, -1.3, -111, 520, 1.8, 298, 0x4e6667);
+  box(-150, -1.3, 59, 212, 1.8, 42, 0x4e6667);
+  box(160, -1.3, 60, 200, 1.8, 44, 0x4e6667);
+  box(65, -1.05, 60, 10, 2.05, 44, 0x696678);
+  box(65, -0.11, 81.9, 10.1, 0.18, 0.46, 0xddbea1);
+  for (let x = 60.5; x < 70; x += 1.5) box(x, -0.7, 82, 0.44, 1.6, 0.48, steel);
   avenue(box);
 }
 function avenue(box) {
   const x = boulevard;
-  box(x, -0.35, 0, 8, 0.16, 364, 0x454958);
-  for (const lane of [-3.4, 3.4]) box(x + lane, -0.25, 0, 0.12, 0.036, 143, ivory);
-  for (let z = -69; z <= 69; z += 6) box(x, -0.22, z, 0.15, 0.034, 3, ivory);
+  box(x, -0.35, -60, 8, 0.16, 244, 0x454958);
+  for (const lane of [-3.4, 3.4]) box(x + lane, -0.25, 0, 0.12, 0.036, 117, ivory);
+  for (let z = -69; z <= 57; z += 6) box(x, -0.22, z, 0.15, 0.034, 3, ivory);
   for (const curb of [-5.6, 5, 8]) box(x + curb, -0.24, 0, 0.62, 0.26, 82, 0x797885);
   for (let z = -41; z <= 41; z += 10) {
     box(x + 5, 2.3, z, 0.12, 5, 0.12, steel);
@@ -35,20 +30,6 @@ function avenue(box) {
   }
   for (const z of [-43, 43]) {
     for (let lane = -3; lane <= 3; lane += 0.86) box(x + lane, -0.193, z, 0.51, 0.03, 2.85, ivory);
-  }
-}
-function wires(box, x, z) {
-  for (const [y, offset] of [
-    [6.77, 0.79],
-    [6.77, -0.79],
-    [6.4, -0.61],
-  ]) {
-    const dip = (t) => y - 1.38 * t * (1 - t);
-    for (let i = 0; i < 6; i++) {
-      const a = dip(i / 6),
-        b = dip((i + 1) / 6);
-      box(x + ((i + 0.5) * 14) / 6, (a + b) / 2, z + offset, 2.38, 0.042, 0.042, steel, Math.atan(((b - a) * 6) / 14));
-    }
   }
 }
 function crown(c, rand, blossom) {
@@ -147,18 +128,19 @@ function woodline(weather, rand) {
 function ridgeTrees(grove, rand, sign) {
   // Deep tree line on the two ends of the ridge. The express
   // and the tower remain in view from the raised garden walk.
-  for (let x = sign < 0 ? 52 : 39; x <= 69; x += 1.3) grove(x, sign * (52 + rand() * 0.93), 2.1 + rand() ** 2 * 4.1);
-  for (let z = 56; z < 154; z += 2.5) {
-    grove(67 + rand() * 2, sign * z, 2.7 + rand() * 4);
-    grove(81 + rand() * 1.4, sign * z, 1.7 + rand() * 3.1);
+  if (sign < 0) {
+    for (let x = 52; x <= 69; x += 1.3) grove(x, -52 - rand() * 0.93, 2.1 + rand() ** 2 * 4.1);
+    for (let z = 56; z < 154; z += 2.5) {
+      grove(67 + rand() * 2, -z, 2.7 + rand() * 4);
+      grove(81 + rand() * 1.4, -z, 1.7 + rand() * 3.1);
+    }
+    for (let x = 52; x <= 66; x += 2.3) grove(x, -80 - rand() * 7, 3.1 + rand() * 5.6);
+  } else {
+    for (let z = 39; z < 82; z += 1.1) grove(65 + rand(), z, 2.6 + rand() * 5);
+    for (let z = 46; z < 81; z += 1.36) grove(63.15 + rand(), z, 1.1 + rand() * 2.8);
   }
-  for (let x = sign < 0 ? 52 : 44; x <= 66; x += 2.3) grove(x, sign * (80 + rand() * 7), 3.1 + rand() * 5.6);
   for (let z = 1; z < 59; z += 1.9) grove(105 + rand() * 3, sign * z, 3 + rand() * 4.5);
   for (let i = 0; i < 175; i++) grove(116 + rand() * 91, sign * (rand() * 60), 4 + rand() * 6.5);
-}
-function bridgeTrees(grove, rand) {
-  for (let z = 61; z < 80; z += 1.34) grove(-42.7 + rand(), z, 2.5 + rand() * 3.6);
-  for (let z = 33; z <= 40; z += 1.77) grove(-43.3, z, 1.1 + rand() ** 2 * 2.1);
 }
 function stationTrees(grove, rand) {
   for (let i = 0; i < 250; i++) grove(92 + rand() * 81, -113 - rand() * 91, 4 + rand() * 7.4);
@@ -185,17 +167,14 @@ function trees(group, weather, rand) {
         grove(81 + rand(), z, 1.32 + rand() * 3.8);
         if (Math.abs(z) > 12) grove(69.6, z, 0.8 + rand() ** 2 * 2.5);
       }
-      for (let x = -40; x <= 48; x += 1.3) {
-        grove(x, 51.3 + rand() * 0.45, 1.1 + rand() ** 3 * 4.2);
-      }
       for (let z = -50; z <= 50; z += 2) grove(-78 - rand() * 16, z, 2 + rand() * 5);
       for (const sign of [-1, 1]) {
         ridgeTrees(grove, rand, sign);
         for (let z = 0; z < 30; z += 1.2) grove(-71, sign * z, 1.63 + rand() * 0.74);
-        for (let x = -72; x <= (sign < 0 ? -48 : -34); x += 1.4) grove(x, sign * (81 + rand() * 2), 2 + rand() * 5);
+        for (let x = -82; x <= (sign < 0 ? -48 : -67); x += 1.4) grove(x, sign * (77 + rand() * 2), 2 + rand() * 5);
         for (const z of [7.7, 6.6, 27, 28, 52, 54, 62, 63, 69, 71, 73]) grove(-69, sign * z, 2.9 + rand() * 3.5);
       }
-      bridgeTrees(grove, rand);
+
       stationTrees(grove, rand);
       foothills(group, weather, bush, rand);
     },

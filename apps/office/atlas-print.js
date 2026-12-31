@@ -683,10 +683,14 @@ export function illustration(canvas) {
   terrace(c, r);
   conservatory(c, r);
   trailhead(c);
+  harbourGate(c);
   grain(c, r);
 }
 function lights(c) {
-  for (const side of both) bud(c, side * 19, -368, 26);
+  for (const side of both) {
+    bud(c, side * 19, -368, 26);
+    bud(c, side * 26, 380, 26);
+  }
   const palm = c.createRadialGradient(550, 0, 8, 550, 0, 85);
   palm.addColorStop(0, "#ffde7e9c");
   palm.addColorStop(1, "#ffbb4000");
@@ -812,3 +816,29 @@ export function trailhead(c) {
   c.restore();
 }
 export { oval, rect, shape, stroke, grain, tree, bud, trace, ink, paper, vermilion, gold, shadow, brick, honey, both };
+
+// The south gate appears on both sides of the fold. Two carp streamers
+// pick out the market road even at the scale of the full campus sheet.
+export function harbourGate(c) {
+  rect(c, ink, -23, 310, 46, 110);
+  rect(c, paper, -21, 310, 42, 110);
+  for (const side of both) {
+    c.save();
+    c.translate(side * 26, 380);
+    rect(c, ink, -2, -58, 4, 60);
+    oval(c, ink, 0, 0, 7);
+    oval(c, gold, 0, 0, 4);
+    c.scale(side, 1);
+    c.translate(0, -46);
+    shape(c, side > 0 ? vermilion : "#207381", 0, -10, 20, -11, 40, -4, 54, -10, 49, 0, 54, 11, 38, 4, 20, 11, 0, 10);
+    stroke(c, ink, 2);
+    oval(c, paper, 10, -2, 6);
+    oval(c, ink, 10, -2, 3);
+    for (let i = 0; i < 3; i++) {
+      c.beginPath();
+      c.arc(16 + 6 * i, 0, 8 - i, -1, 1);
+      stroke(c, paper, 2);
+    }
+    c.restore();
+  }
+}
