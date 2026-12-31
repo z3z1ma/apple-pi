@@ -42,6 +42,60 @@ function rayAt(p, eye, x, y) {
   return new Ray(new Vector3(p.x, eye.y - origin.y, p.z), dir.applyEuler(turn).normalize());
 }
 
+// Walk clearance would hide a clear arch and miss its projecting trim.
+// Keep the actual solid faces in reach of a ray to the instrument. Index
+// their vertical spans once so a hover needn't raycast the whole village.
+const street = new WeakMap();
+const a = new Vector3(),
+  b = new Vector3(),
+  c = new Vector3(),
+  hit = new Vector3();
+function streetFaces(group) {
+  group.updateWorldMatrix(true, true);
+  const faces = [];
+  group.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.isInstancedMesh || mesh.material.transparent) return;
+    const {
+      index,
+      attributes: { position },
+    } = mesh.geometry;
+    const vertex = (i, v) =>
+      v
+        .fromBufferAttribute(position, index ? index.getX(i) : i)
+        .applyMatrix4(mesh.matrixWorld)
+        .sub(origin);
+    for (let i = 0; i < (index ?? position).count; i += 3) {
+      vertex(i, a);
+      vertex(i + 1, b);
+      vertex(i + 2, c);
+      const lo = Math.min(a.y, b.y, c.y),
+        hi = Math.max(a.y, b.y, c.y);
+      if (lo <= keys.max.y && hi > 0) faces.push(lo, hi, a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    }
+  });
+  const data = new Float32Array(faces);
+  street.set(group, data);
+  return data;
+}
+function visibleKeys(ray) {
+  if (!ray.intersectBox(keys, hit)) return false;
+  const group = movingKeys?.register.parent;
+  if (!group) return true;
+  const faces = street.get(group) ?? streetFaces(group);
+  const reach = ray.origin.distanceToSquared(hit);
+  const low = Math.min(ray.origin.y, hit.y),
+    high = Math.max(ray.origin.y, hit.y);
+  // Two bounds followed by the three local-space vertices of each triangle.
+  for (let i = 0; i < faces.length; i += 11) {
+    if (faces[i] > high || faces[i + 1] < low) continue;
+    a.fromArray(faces, i + 2);
+    b.fromArray(faces, i + 5);
+    c.fromArray(faces, i + 8);
+    if (ray.intersectTriangle(a, b, c, true, hit) && ray.origin.distanceToSquared(hit) < reach) return false;
+  }
+  return true;
+}
+
 // The lever tops are tilted, the bell lips curved, and both move in
 // response to the score. Pick their rendered instances, not a proxy plane.
 const picker = new Raycaster();
@@ -157,7 +211,7 @@ export function walker(reduced) {
     const ray = rayAt(p, view(), x, y);
     const pitch = near() ? noteAt(ray) : behind() ? starAt(ray) : null;
     if (pitch) return { pitch };
-    if (ray.intersectsBox(keys)) return { bells: true };
+    if (visibleKeys(ray)) return { bells: true };
     if (Math.abs(p.x) < 3 && p.z < 0 && ray.intersectsBox(tower)) return { bells: true };
     return { ray };
   }

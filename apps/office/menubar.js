@@ -59,6 +59,7 @@ function commands(api, a, s) {
     file: () => [
       run("projects"),
       run("threads"),
+      run("tables"),
       run("mail"),
       run("files"),
       run("sources"),

@@ -1,0 +1,210 @@
+.tg-port {
+  --tg-blue: #126dcd;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background: white;
+  color: #1e3447;
+  outline: 0;
+  user-select: none;
+  overscroll-behavior: contain;
+  font:
+    13px/1.3 "Helvetica Neue",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  scrollbar-color: #9baaba #e8edf2;
+}
+.tg-port * {
+  box-sizing: border-box;
+}
+.tg-plane {
+  position: relative;
+}
+.tg-heads,
+.tg-row {
+  width: 100%;
+  height: var(--tg-row);
+}
+.tg-heads {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.tg-row {
+  position: absolute;
+  left: 0;
+}
+.tg-column,
+.tg-cell {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+.tg-index,
+.tg-corner {
+  position: sticky;
+  left: 0;
+  width: var(--tg-side);
+  height: 100%;
+  z-index: 4;
+}
+.tg-index,
+.tg-column,
+.tg-corner {
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #4d5e70;
+  background: linear-gradient(#f8fafd, #d9e0e8);
+  border-right: 1px solid #b8c2cd;
+  border-bottom: 1px solid #afbbc7;
+  box-shadow: inset 1px 1px #ffffffb3;
+  text-shadow: 0 1px white;
+}
+.tg-index {
+  background: linear-gradient(90deg, #f5f7fa, #dfe6ec);
+  cursor: e-resize;
+}
+.tg-column {
+  cursor: s-resize;
+}
+.tg-corner {
+  cursor: pointer;
+  background: linear-gradient(145deg, #dce4ed, #becbd9);
+}
+.tg-corner::before {
+  content: "";
+  position: absolute;
+  right: 7px;
+  bottom: 5px;
+  border: 5px solid transparent;
+  border-right-color: #758aa0;
+  border-bottom-color: #758aa0;
+}
+.tg-resize {
+  position: absolute;
+  right: -4px;
+  top: 0;
+  width: 8px;
+  height: 100%;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+.tg-resize:hover {
+  background: linear-gradient(90deg, transparent 2px, #146cca 2px 5px, transparent 5px);
+}
+.tg-column.tg-selected,
+.tg-index.tg-selected {
+  color: #09386d;
+  background: linear-gradient(#d9edff, #a8cff6);
+  border-color: #709bc6;
+}
+.tg-cell {
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  line-height: calc(var(--tg-row) - 1px);
+  cursor: cell;
+  border-right: 1px solid #d5dfe8;
+  border-bottom: 1px solid #dce4eb;
+  background: #fff;
+}
+.tg-even .tg-cell {
+  background: #f5f9fd;
+}
+.tg-cell.tg-field {
+  font-weight: 600;
+  color: #16563f;
+  background: #dcefe7;
+  border-color: #bfded2;
+}
+.tg-number {
+  text-align: right;
+}
+.tg-formula {
+  color: #126343;
+}
+.tg-formula::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  border-top: 5px solid #2d976a;
+  border-left: 5px solid transparent;
+}
+.tg-cell.tg-error {
+  color: #a43b12;
+  background: #fff2e6;
+}
+.tg-error::after {
+  border-top-color: #c75419;
+}
+.tg-cell.tg-selected:not(.tg-active) {
+  box-shadow: inset 0 0 0 500px #2688ec21;
+}
+.tg-cell.tg-active {
+  box-shadow: inset 0 0 0 1px var(--tg-blue);
+}
+.tg-selection,
+.tg-guide {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  border: 2px solid var(--tg-blue);
+}
+.tg-guide {
+  border-style: dashed;
+  background: #338ded12;
+}
+.tg-handle {
+  position: absolute;
+  height: 15px;
+  width: 15px;
+  right: -8px;
+  bottom: -8px;
+  cursor: crosshair;
+  touch-action: none;
+  pointer-events: auto;
+}
+.tg-handle::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: var(--tg-blue);
+  border: 1px solid white;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px #06284a55;
+}
+.tg-handle:hover::before {
+  inset: 1px;
+}
+.tg-port .tg-input {
+  position: absolute;
+  z-index: 3;
+  padding: 3px 6px;
+  margin: 0;
+  outline: none;
+  resize: none;
+  font: inherit;
+  color: inherit;
+  border: 2px solid var(--tg-blue);
+  border-radius: 2px;
+  background: white;
+  box-shadow: 0 2px 6px #1a45604d;
+  user-select: text;
+}
+.tg-guide.tg-reference {
+  border-color: #197950;
+  background: #2d976a26;
+}
+.tg-port:has(.tg-input:not([hidden])) .tg-handle,
+.tb-shell:has(.tb-entry:focus) .tg-handle {
+  visibility: hidden;
+}

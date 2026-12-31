@@ -1,0 +1,281 @@
+.ti-rail {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  width: 100%;
+  container-type: inline-size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(#f5f8fa, #e3eaf1);
+  color: #1e3447;
+  font:
+    12px/1.4 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.ti-rail * {
+  box-sizing: border-box;
+}
+.ti-content {
+  padding: 14px;
+  max-width: 540px;
+  margin-inline: auto;
+}
+.ti-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ti-title {
+  font-size: 15px;
+  line-height: 1.3;
+  margin: 0;
+  text-shadow: 0 1px 0 white;
+  letter-spacing: -0.25px;
+}
+.ti-note {
+  color: #4c6276;
+  font-size: 11.5px;
+}
+.ti-copy {
+  min-width: 0;
+}
+.ti-copy strong {
+  font-size: 13px;
+}
+.ti-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 33px;
+  height: 33px;
+  border-radius: 8px;
+  border: 1px solid #25415b4d;
+  background: linear-gradient(#70bcff, #3175c1);
+  box-shadow:
+    inset 0 1px 1px #fff9,
+    inset 0 -2px 2px #163d7033,
+    0 1px 2px #1c344a33;
+}
+.ti-badge svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: white;
+  stroke-width: 1.85;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 1px 0 #13376055);
+}
+.ti-hours {
+  background: linear-gradient(#45bec9, #116488);
+}
+.ti-tasks {
+  background: linear-gradient(#52c59d, #1c8360);
+}
+.ti-budgets {
+  background: linear-gradient(#df9f4f, #ba5724);
+}
+.ti-runs {
+  background: linear-gradient(#a497df, #6558af);
+}
+.ti-rail button {
+  font:
+    600 11.5px/1.4 system-ui,
+    sans-serif;
+  background: linear-gradient(white, #e4e9ed);
+  color: #22394d;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 3px 9px;
+  border: 1px solid #9cadba;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 0 #fffb,
+    0 1px 1px #1233;
+}
+.ti-rail .ti-add {
+  background: linear-gradient(#40a87f, #16754e);
+  border-color: #105f41;
+  color: white;
+  text-shadow: 0 -1px #1235;
+  box-shadow:
+    inset 0 1px 0 #ffffff61,
+    0 1px 1px #1233;
+}
+.ti-rail .ti-link {
+  background: none;
+  border-color: transparent;
+  padding: 2px 4px;
+  color: #145eac;
+  box-shadow: none;
+}
+.ti-rail button:hover {
+  filter: brightness(1.07);
+}
+.ti-rail .ti-link:hover {
+  text-decoration: underline;
+}
+.ti-rail button:active {
+  filter: brightness(0.92);
+}
+.ti-rail :is(button, summary):focus-visible {
+  outline: 2px solid #146cca;
+  outline-offset: 1px;
+}
+.ti-catalog,
+.ti-source,
+.ti-preview,
+.ti-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.ti-list,
+.ti-group,
+.ti-comparison {
+  background: white;
+  border-radius: 9px;
+  border: 1px solid #bdc9d4;
+  box-shadow:
+    0 1px white,
+    0 1px 3px #1937550d;
+}
+.ti-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  padding: 10px;
+}
+.ti-choice + .ti-choice {
+  border-top: 1px solid #dce4ec;
+}
+.ti-choice > .ti-line:last-child {
+  flex-direction: column-reverse;
+  gap: 3px;
+}
+.ti-choice:first-child {
+  background: linear-gradient(#f7fcff, #fff);
+  border-radius: inherit;
+}
+.ti-source {
+  margin-bottom: 15px;
+  border-bottom: 1px solid #bbcbd8;
+  padding-bottom: 14px;
+  box-shadow: 0 1px white;
+}
+.ti-source > .ti-line {
+  flex-wrap: wrap;
+}
+.ti-source .ti-copy {
+  flex: 1;
+}
+.ti-preview {
+  margin-top: 10px;
+}
+.ti-preview > .ti-add {
+  justify-self: start;
+}
+.ti-comparison {
+  padding: 10px;
+  background: #f5fbff;
+  gap: 5px;
+}
+.ti-comparison > strong {
+  color: #154e79;
+}
+.ti-label {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #4c6276;
+}
+.ti-group {
+  padding: 6px 9px;
+}
+.ti-group > summary {
+  font-weight: 600;
+}
+.ti-rail summary {
+  cursor: pointer;
+}
+.ti-rail summary:hover {
+  color: #146cca;
+}
+.ti-detail {
+  border-top: 1px solid #dde5ec;
+}
+.ti-group > .ti-detail:first-of-type {
+  margin-top: 6px;
+}
+.ti-detail > summary {
+  padding: 5px 0;
+  font-variant-numeric: tabular-nums;
+}
+.ti-detail > summary span {
+  float: right;
+  margin-left: 6px;
+  color: #146046;
+}
+.ti-fields {
+  display: grid;
+  grid-template-columns: minmax(60px, 35%) 1fr;
+  gap: 3px 7px;
+  padding: 7px 0;
+  margin: 2px 0;
+  user-select: text;
+  font-size: 11.5px;
+}
+.ti-fields dt {
+  color: #4c6276;
+}
+.ti-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+}
+.ti-fields del {
+  color: #9e3e13;
+}
+.ti-status:not(:empty) {
+  background: #fff6e4;
+  color: #953507;
+  border-bottom: 1px solid #dfa660;
+  padding: 10px 14px;
+}
+@container (width < 300px) {
+  .ti-content {
+    padding: 10px;
+  }
+  .ti-choice {
+    padding: 8px;
+  }
+  .ti-badge {
+    width: 29px;
+    height: 29px;
+  }
+}
+@container (width > 410px) {
+  .ti-choice > .ti-line:last-child {
+    flex-direction: row;
+    gap: 9px;
+  }
+  .ti-choice {
+    padding: 12px;
+  }
+}
+.ti-content {
+  position: relative;
+}
+.ti-rail .ti-close {
+  position: absolute;
+  right: 11px;
+  top: 11px;
+  padding: 0;
+  width: 21px;
+  height: 21px;
+  line-height: 17px;
+  border-radius: 50%;
+  color: #4c6276;
+  font-size: 15px;
+}

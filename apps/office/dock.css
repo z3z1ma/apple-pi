@@ -12,11 +12,15 @@
 .os-glass-tray {
   position: relative;
   isolation: isolate;
-  font-size: min(6.9cqw, 75cqh);
+  /* Account for each button plus the two glass margins and the Trash divider. */
+  --slot: 1.12;
+  --edge: 0.32;
+  --divider: 0.27;
+  font-size: min(calc(99cqw / (var(--launchers) * var(--slot) + var(--edge) * 2 + var(--divider))), 75cqh);
   height: 1.32em;
-  padding: 0 0.32em;
+  padding: 0 calc(var(--edge) * 1em);
   display: flex;
-  align-items: start;
+  align-items: end;
   filter: drop-shadow(0 0.045em 0.05em #09152b99);
 }
 .os-glass-tray::before,
@@ -41,11 +45,12 @@
 .os-dock .os-glass-tray button {
   position: relative;
   display: grid;
-  place-items: center;
-  width: 1.12em;
+  place-items: end center;
+  width: calc(var(--slot) * 1em);
   height: 1.2em;
+  min-height: min(44px, calc(100cqh - 0.12em));
   padding: 0 0 0.2em;
-  margin: 0;
+  margin: 0 0 0.12em;
   border: none;
   box-sizing: border-box;
   font: inherit;
@@ -56,13 +61,13 @@
   -webkit-tap-highlight-color: transparent;
 }
 .os-dock .os-glass-tray button:last-child {
-  margin-left: 0.27em;
+  margin-left: calc(var(--divider) * 1em);
 }
 .os-glass-tray button:last-child::before {
   content: "";
   position: absolute;
-  left: -0.15em;
-  top: 0.71em;
+  left: calc(var(--divider) * -0.5em);
+  bottom: 0.02em;
   height: 0.47em;
   width: 0.035em;
   transform: skewX(23deg);
@@ -104,7 +109,7 @@
 }
 .os-glass-tray button > span {
   position: absolute;
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + min(20px, 1.9cqw));
   background: #10131bce;
   border: 1px solid #ffffff8c;
   box-shadow: 0 2px 4px #0004;
@@ -132,15 +137,19 @@
   }
 }
 
-@container (width < 485px) {
-  .os-glass-tray button:nth-last-child(2) > span {
+/* Keep long drag and minimized labels inside the desk at either end. */
+@container (width < 1120px) {
+  .os-glass-tray button:nth-last-child(-n + 4) > span {
     right: 0;
   }
-  .os-glass-tray button:last-child > span {
-    right: 0;
-  }
-  .os-glass-tray button:first-child > span {
+  .os-glass-tray button:nth-child(-n + 3) > span {
     left: 0;
+  }
+}
+@container (width < 360px) {
+  .os-glass-tray {
+    --edge: 0.03;
+    --divider: 0.1;
   }
 }
 .os-carry .os-glass-tray :is([data-launch="chat"], [data-launch="sources"], [data-launch="notes"]) svg,

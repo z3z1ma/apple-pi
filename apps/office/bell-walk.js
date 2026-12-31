@@ -258,7 +258,7 @@ export function walk(root, api) {
   function tick(time, dt, composing, performing) {
     if (scene.hidden !== composing) {
       scene.hidden = composing;
-      if (!composing && document.activeElement === document.body) surface.focus({ preventScroll: true });
+      if (!composing && !document.querySelector("dialog[open]")) surface.focus({ preventScroll: true });
     }
     if (composing) return performing ? person.performanceView() : person.closeup();
     if (!document.querySelector("dialog[open]")) controls.tick(dt);

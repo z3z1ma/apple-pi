@@ -341,7 +341,41 @@ export function icon(id) {
       path("M59 33L67 27", "none", "#77410d", 2)
     );
   }
+  function tables() {
+    // A gilt-edged ledger with a ruled worksheet and three cut-glass columns.
+    const ledger = group(
+      "rotate(-8 44 48)",
+      box(9, 9, 70, 82, 4, shade("186544 104335 082d26"), "#062d23", 1.6) +
+        box(12, 12, 65, 75, 2, shade("fff5a5 b36a19 ffd35a", "slant"), "#4d3913") +
+        box(9, 6, 70, 79, 3, shade("72eb9d 1a9463 046045", "slant"), "#124f37", 1.5) +
+        box(10, 7, 8, 77, 2, shade("15875b 79ffb8 065b3c", "across")) +
+        box(19, 9, 57, 72, 1, "none", shade("fff5bd f4b14a fff8af", "slant"), 1.5) +
+        box(22, 13, 50, 65, 1, shade("ffffff f3fffb b7d8d3"), "#0a5948") +
+        box(22, 13, 50, 10, 0, shade("2ab583 086942")) +
+        repeat(5, (i) => path(`M22 ${23 + i * 11}H72`, "none", "#749e94", 1.1)) +
+        path("M39 13V78M56 13V78", "none", "#749e94", 1.1) +
+        repeat(3, (i) => path(`M${25 + i * 17} 18h9`, "none", "#ebfff3", 2.3)),
+    );
+    function column(x, y, face, side, cap) {
+      return group(
+        `translate(${x} ${y})`,
+        path(`M-5 0L13 -4V${89 - y}H-5Z`, "#16393e4d") +
+          path(`M0 0H15V${94 - y}H0Z`, shade(face, "across"), side, 1.5) +
+          path(`M15 0L21 -5V${89 - y}L15 ${94 - y}Z`, side, side, 1.5) +
+          path("M0 0L6 -5H21L15 0Z", cap, side, 1.3) +
+          path(`M2 ${91 - y}V1H15L20 -4`, "none", "#fff9", 1.6) +
+          path(`M2 ${92 - y}H14`, "none", cap, 1.2),
+      );
+    }
+    return (
+      ledger +
+      column(28, 65, "e68711 fff755 ffaf02 ef7211", "#a3480b", "#fff99a") +
+      column(51, 48, "097bc2 55ebff 149ffa 174dc1", "#103988", "#b2ffff") +
+      column(74, 28, "108552 a8ff64 4fe42a 0caa44", "#086337", "#d5ff93")
+    );
+  }
   const draw = {
+    tables,
     projects,
     finder,
     mail,
@@ -377,6 +411,7 @@ export function dock(root, open) {
     shelf.append(b);
     return [id, b];
   });
+  shelf.style.setProperty("--launchers", String(buttons.length));
   return (windows, activeId) => {
     for (const [id, b] of buttons) {
       b.classList.toggle("os-running", !!windows[id]);

@@ -1,0 +1,504 @@
+.tb-shell {
+  container: tables / size;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color-scheme: light;
+  display: flex;
+  flex-direction: column;
+  background: #f5f7fa;
+  color: #1e3447;
+  font:
+    13px/1.4 "Lucida Grande",
+    "Helvetica Neue",
+    system-ui,
+    sans-serif;
+  text-align: left;
+}
+.tb-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.tb-pane,
+.tb-body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+.tb-pane {
+  flex: 1;
+  position: relative;
+  isolation: isolate;
+}
+.tb-shell:not(.tb-full) .tb-pane:not([data-view="grid"]) {
+  flex: 0 0 clamp(332px, 33cqw, 402px);
+  border-left: 1px solid #7b8a94;
+  box-shadow: -2px 0 6px #1e34471c;
+}
+.tb-status:not(:empty) {
+  position: absolute;
+  left: 50%;
+  bottom: 38px;
+  transform: translateX(-50%);
+  z-index: 6;
+  background: #1e3447;
+  color: #fff;
+  box-shadow: 0 1px 8px #0004;
+  border-radius: 7px;
+  padding: 7px 12px;
+  pointer-events: none;
+  max-width: 92%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.tb-bar,
+.tb-formula,
+.tb-foot,
+.tb-status,
+.tb-dialog,
+.tb-dialog *,
+.tb-bar *,
+.tb-formula *,
+.tb-foot * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.tb-bar,
+.tb-formula,
+.tb-foot,
+.tb-group,
+.tb-tabs {
+  display: flex;
+  align-items: center;
+  user-select: none;
+}
+.tb-shell :is(.tb-bar, .tb-formula, .tb-foot) button {
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  white-space: nowrap;
+  font: inherit;
+  border: none;
+  background: none;
+  height: auto;
+  box-shadow: none;
+  border-radius: 0;
+  text-shadow: 0 1px #fffc;
+}
+.tb-shell :is(.tb-bar, .tb-formula, .tb-foot, .tb-dialog) :is(button, input, textarea, select):focus-visible {
+  outline: 2px solid #146cca;
+  outline-offset: -2px;
+}
+.tb-bar {
+  flex: none;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 4px 10px;
+  background: linear-gradient(#e8ebee, #c1c6cc);
+  box-shadow:
+    inset 0 1px #fffa,
+    inset 0 -1px #fff6;
+  border-bottom: 1px solid #89939a;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tb-group {
+  flex: none;
+  gap: 2px;
+}
+.tb-shell .tb-bar .tb-tool {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex-direction: column;
+  min-width: 49px;
+  padding: 2px 6px 3px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font:
+    500 11px/14px "Helvetica Neue",
+    system-ui,
+    sans-serif;
+  color: #1c2e3b;
+}
+.tb-tool svg {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 1px 0.5px #18375050) drop-shadow(0 1px 0 #fff9);
+}
+.tb-shell .tb-tool:disabled {
+  filter: grayscale(0.9);
+  opacity: 0.47;
+  cursor: default;
+}
+.tb-shell .tb-tool:hover:enabled {
+  background: linear-gradient(#ffffffe8, #fff4);
+  border-color: #8b969e;
+  box-shadow: 0 1px #fff7;
+}
+.tb-shell .tb-tool:is([aria-pressed="true"], :enabled:active) {
+  background: linear-gradient(#8798a657, #f5f9fc96);
+  box-shadow:
+    inset 0 2px 4px #36485c3d,
+    0 1px #fff8;
+  border-color: #788997;
+}
+.tb-shell .tb-bar [data-id="more"],
+.tb-shell:not(.tb-full) .tb-bar [data-id="grid"],
+.tb-full .tb-edit {
+  display: none;
+}
+.tb-formula {
+  flex: none;
+  gap: 5px;
+  background: linear-gradient(#e2e6eb, #f5f6f7);
+  padding: 4px 9px;
+  border-bottom: 1px solid #a7b3bd;
+}
+.tb-formula :is(.tb-address, .tb-entry) {
+  color: #1e3447;
+  background: white;
+  height: 25px;
+  margin: 0;
+  padding: 3px 7px;
+  border: 1px solid #95a4b1;
+  font:
+    12px/17px Menlo,
+    monospace;
+  user-select: text;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 3px #142c4519,
+    0 1px #fff;
+  scrollbar-width: none;
+}
+.tb-shell .tb-formula .tb-address {
+  width: 108px;
+  text-align: center;
+}
+.tb-shell .tb-formula .tb-entry {
+  flex: 1;
+  resize: none;
+}
+.tb-shell .tb-formula .tb-entry.tb-large {
+  height: clamp(38px, 22cqh, 96px);
+  scrollbar-width: thin;
+}
+.tb-shell .tb-formula .tb-grow {
+  color: #4b6478;
+  width: 20px;
+  height: 23px;
+  flex: none;
+  font-weight: 700;
+  border-radius: 4px;
+}
+.tb-shell .tb-formula .tb-grow:hover {
+  background: #cadce9;
+}
+.tb-entry::placeholder {
+  font-family: system-ui, sans-serif;
+  color: #6a7784;
+}
+.tb-shell .tb-formula .tb-fx {
+  font:
+    bold italic 17px/23px Georgia,
+    serif;
+  color: #216255;
+  width: 26px;
+  border-radius: 4px;
+}
+.tb-shell .tb-formula .tb-fx:hover {
+  background: #e1f4ec;
+}
+.tb-foot {
+  flex: none;
+  gap: 4px;
+  border-top: 1px solid #8794a1;
+  background: linear-gradient(#e9edf0, #c5cbd0);
+  box-shadow: inset 0 1px #fff;
+  font-size: 11px;
+  padding: 0 16px 0 5px;
+  min-height: 33px;
+}
+.tb-shell .tb-foot :is(.tb-add, .tb-manage) {
+  flex: none;
+  font-size: 16px;
+  line-height: 21px;
+  font-weight: 600;
+  width: 26px;
+  color: #455968;
+  background: linear-gradient(white, #ebeff1 45%, #dadee3 48%, #f7f8fb);
+  border: 1px solid #8b969e;
+  border-radius: 5px;
+  box-shadow: 0 1px #fff9;
+}
+.tb-shell .tb-foot .tb-manage {
+  font-size: 11px;
+}
+.tb-tabs {
+  flex: 1;
+  gap: 1px;
+  overflow: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  align-self: stretch;
+  padding: 0 4px;
+}
+.tb-shell .tb-tabs button {
+  flex: none;
+  min-width: 64px;
+  max-width: min(152px, 100%);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+.tb-shell .tb-tabs button[aria-pressed="true"] {
+  background: linear-gradient(#47b994, #209374 45%, #157354 48%, #138967);
+  border-color: #0a6949;
+  color: white;
+  font-weight: bold;
+  box-shadow:
+    inset 0 1px #ffffff78,
+    0 1px #fff8;
+  text-shadow: 0 -1px #103d37;
+}
+.tb-shell .tb-foot .tb-local,
+.tb-shell .tb-foot .tb-stats {
+  font-variant-numeric: tabular-nums;
+  border-radius: 4px;
+  padding: 4px 6px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.tb-shell .tb-foot .tb-stats {
+  max-width: 42%;
+  white-space: pre;
+}
+.tb-shell .tb-foot .tb-error {
+  color: #8e3003;
+}
+.tb-shell .tb-foot .tb-local {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.tb-local svg {
+  width: 15px;
+  height: 15px;
+}
+.tb-shell .tb-foot button:hover {
+  background-color: #fff9;
+  filter: brightness(1.07);
+}
+@container tables (width < 820px) {
+  .tb-bar {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .tb-shell .tb-bar .tb-tool {
+    min-width: 42px;
+    padding-inline: 4px;
+  }
+  .tb-local span {
+    display: none;
+  }
+}
+@container tables (width < 780px) {
+  .tb-edit,
+  .tb-shell .tb-bar [data-id="help"] {
+    display: none;
+  }
+  .tb-shell .tb-bar [data-id="more"] {
+    display: flex;
+  }
+}
+@container tables (width < 620px) {
+  .tb-shell .tb-foot .tb-stats {
+    display: none;
+  }
+}
+@container tables (width < 505px) {
+  .tb-history,
+  .tb-shell .tb-bar [data-id="organize"] {
+    display: none;
+  }
+  .tb-shell .tb-formula .tb-address {
+    width: 76px;
+  }
+  .tb-shell .tb-bar .tb-tool {
+    padding-inline: 2px;
+    min-width: 38px;
+    font-size: 10px;
+  }
+  .tb-tool svg {
+    width: 26px;
+    height: 26px;
+  }
+}
+@container tables (width < 320px) {
+  .tb-shell.tb-full .tb-bar [data-id="text"] {
+    display: none;
+  }
+  .tb-shell .tb-formula .tb-address {
+    width: 65px;
+  }
+}
+@container tables (height < 385px) {
+  .tb-tool svg {
+    width: 19px;
+    height: 19px;
+  }
+  .tb-bar {
+    padding-block: 2px;
+  }
+  .tb-shell .tb-bar .tb-tool {
+    gap: 0;
+    padding-block: 1px;
+  }
+  .tb-foot {
+    min-height: 29px;
+  }
+}
+@container tables (height < 265px) {
+  .tb-tool svg {
+    display: none;
+  }
+  .tb-shell .tb-bar .tb-tool {
+    height: 23px;
+    border-color: #9aa6b0;
+    background: linear-gradient(white, #dedede);
+  }
+  .tb-formula {
+    padding-block: 1px;
+  }
+}
+.tb-dialog {
+  color-scheme: light;
+  color: #203b4a;
+  background: linear-gradient(#f2f5f7, #e2e6ea);
+  width: min(424px, 94vw);
+  max-width: 94vw;
+  max-height: 90vh;
+  margin: auto;
+  border: 1px solid #64727e;
+  border-radius: 10px;
+  padding: 0;
+  box-shadow: 0 15px 50px #0c23314f;
+  font:
+    13px/1.5 "Helvetica Neue",
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.tb-dialog::backdrop {
+  background: #0a182932;
+}
+.tb-dialog :is(header, footer) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 16px;
+}
+.tb-dialog header {
+  font-size: 15px;
+  background: linear-gradient(#f8fafc, #d4dbe1);
+  border-bottom: 1px solid #b3bec6;
+  text-shadow: 0 1px white;
+}
+.tb-dialog footer {
+  position: sticky;
+  bottom: 0;
+  background: #e2e6ea;
+  justify-content: flex-end;
+  padding-bottom: 12px;
+}
+.tb-dialog .tb-content {
+  padding: 14px 16px 4px;
+}
+.tb-dialog p {
+  margin: 4px 0 10px;
+}
+.tb-dialog input,
+.tb-dialog button,
+.tb-dialog select {
+  height: auto;
+  padding: 5px 9px;
+  min-height: 29px;
+  border: 1px solid #8794a0;
+  border-radius: 5px;
+  background: linear-gradient(white, #e4e9ee 50%, #d3dae2 52%, #fafbfd);
+  color: inherit;
+  font: inherit;
+  box-shadow:
+    inset 0 1px #fffb,
+    0 1px #fff;
+}
+.tb-dialog :is(input, select) {
+  width: 100%;
+  margin: 4px 0;
+  color: #1e3447;
+  background: white;
+}
+.tb-dialog button {
+  cursor: pointer;
+}
+.tb-dialog button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.tb-dialog button:enabled:hover {
+  filter: brightness(1.06);
+}
+.tb-dialog .tb-primary {
+  color: white;
+  background: linear-gradient(#53abed, #2885db 48%, #166ac4 50%, #2685df);
+  border-color: #226298;
+  text-shadow: 0 -1px #256ab4;
+}
+.tb-dialog .tb-delete {
+  margin-right: auto;
+  color: #9d341e;
+}
+.tb-dialog .tb-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.tb-dialog code {
+  display: block;
+  color: #135d43;
+  margin: 8px 0;
+  font-size: 15px;
+}
+.tb-dialog .tb-fault:not(:empty) {
+  color: #9d341e;
+  padding: 0 16px 8px;
+}
+.tb-dialog .tb-chooser {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.tb-dialog .tb-chooser button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 6px;
+}
+.tb-dialog .tb-chooser svg {
+  width: 26px;
+  height: 26px;
+}

@@ -242,7 +242,7 @@
 }
 .sp-apps {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   padding: 14px;
   gap: 4px;
 }
@@ -274,9 +274,6 @@
   .sp-arrange {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .sp-apps {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
   .sp-apps button {
     grid-template-rows: clamp(38px, 13vh, 66px) 32px 16px;
   }
@@ -285,6 +282,9 @@
   }
 }
 @media (max-width: 610px) {
+  .sp-apps {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
   .sp-arrange {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;

@@ -1,0 +1,315 @@
+.tsi-frame {
+  container: tsi / size;
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font:
+    12px/1.4 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  color: #1e3447;
+  background: linear-gradient(#dde5ed, #f3f7fa 65%, #e2e8ee);
+}
+.tsi-frame *,
+.tsi-frame {
+  box-sizing: border-box;
+}
+.tsi-designer,
+.tsi-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 11px;
+  min-height: 100%;
+  align-content: start;
+}
+.tsi-designer {
+  grid-template-rows: auto minmax(240px, 1fr) auto;
+}
+.tsi-canvas {
+  min-width: 0;
+  position: relative;
+}
+.tsi-plot,
+.tsi-hint {
+  position: absolute;
+  inset: 0;
+}
+.tsi-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: auto;
+  border: 1px solid #a4b2c2;
+  border-radius: 6px;
+  background: linear-gradient(#fff, #f9fbfd);
+  box-shadow:
+    inset 0 1px 4px #20344a1a,
+    0 1px #fff;
+  padding: 16px;
+  color: #42576d;
+  text-align: center;
+}
+.tsi-hint strong {
+  color: #1e3447;
+  font-size: 14px;
+}
+.tsi-hint span {
+  max-width: 270px;
+}
+.tsi-row,
+.tsi-field,
+.tsi-option,
+.tsi-family {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.tsi-row {
+  justify-content: space-between;
+}
+.tsi-tools {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tsi-frame :is(button, select, input, textarea) {
+  min-width: 0;
+  font: inherit;
+  color: #1e3447;
+  margin: 0;
+  min-height: 26px;
+  border: 1px solid #92a1b1;
+  border-radius: 5px;
+  padding: 3px 7px;
+  background: white;
+  box-shadow:
+    inset 0 1px 2px #18375022,
+    0 1px #fff;
+}
+.tsi-frame :is(button, select) {
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: linear-gradient(#fff, #edf0f4 52%, #dfe5eb 53%, #f2f5f7);
+  font-weight: 550;
+  text-shadow: 0 1px #fff;
+  box-shadow:
+    inset 0 1px #fff,
+    0 1px 1px #18375018;
+}
+.tsi-frame :is(button, select):enabled:hover {
+  border-color: #6186a6;
+  filter: brightness(1.025);
+}
+.tsi-frame button:enabled:active {
+  filter: brightness(0.935);
+}
+.tsi-frame button:disabled {
+  cursor: default;
+  opacity: 0.56;
+}
+.tsi-frame :is(button, select, input, textarea):focus-visible {
+  outline: 2px solid #146cca;
+  outline-offset: 1px;
+}
+.tsi-frame input[aria-invalid] {
+  border-color: #b34d18;
+  background: #fff9f3;
+}
+.tsi-frame select,
+.tsi-field,
+.tsi-field input,
+.tsi-share button {
+  flex: 1;
+}
+.tsi-frame .tsi-strong:enabled {
+  background: linear-gradient(#3490dd, #146cca 52%, #115fb1 53%, #1675cf);
+  border-color: #0f5fa3;
+  color: white;
+  text-shadow: 0 -1px #154877;
+  box-shadow:
+    inset 0 1px #ffffff70,
+    0 1px 1px #18375020;
+}
+.tsi-frame .tsi-span,
+.tsi-id {
+  font:
+    11px/1.45 "SF Mono",
+    Menlo,
+    monospace;
+}
+.tsi-label {
+  min-width: 41px;
+  font-weight: 600;
+  color: #4d6176;
+}
+.tsi-field + button {
+  max-width: 51%;
+}
+.tsi-option {
+  cursor: pointer;
+  gap: 5px;
+}
+.tsi-option input[type="checkbox"] {
+  min-height: auto;
+  accent-color: #146cca;
+  cursor: pointer;
+}
+.tsi-commit {
+  justify-content: end;
+}
+.tsi-commit button:first-child {
+  margin-right: auto;
+  color: #9a421b;
+}
+.tsi-share {
+  padding-top: 8px;
+  border-top: 1px solid #b5c1cd;
+  box-shadow: inset 0 1px #fff;
+}
+.tsi-family {
+  gap: 0;
+}
+.tsi-family button {
+  border-radius: 0;
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  min-height: 32px;
+}
+.tsi-family button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.tsi-family button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.tsi-family button + button {
+  margin-left: -1px;
+}
+.tsi-family button[aria-pressed="true"] {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(#abc8e6, #dbeeff);
+  border-color: #5888b4;
+  color: #163e66;
+  box-shadow:
+    inset 0 1px 3px #10395e42,
+    0 1px #fff;
+}
+.tsi-family i {
+  width: 19px;
+  height: 16px;
+  display: block;
+  flex: none;
+}
+.tsi-bar {
+  background:
+    linear-gradient(#42aa99, #16754e) 0 bottom/5px 65%,
+    linear-gradient(#368ee5, #165aaf) center bottom/5px 100%,
+    linear-gradient(#eaab57, #d6741e) right bottom/5px 48%;
+  background-repeat: no-repeat;
+}
+.tsi-family .tsi-donut {
+  width: 16px;
+  border-radius: 50%;
+  background: conic-gradient(#146cca 0 44%, #239671 44% 74%, #df8729 74%);
+  mask: radial-gradient(transparent 33%, #000 39%);
+}
+.tsi-line {
+  background: linear-gradient(#11639f, #147866);
+  clip-path: polygon(0 87%, 38% 26%, 62% 58%, 91% 0, 100% 8%, 64% 78%, 39% 47%, 9% 100%);
+}
+.tsi-status,
+.tsi-caption,
+.tsi-id {
+  font-size: 11px;
+  color: #485f74;
+  overflow-wrap: anywhere;
+}
+.tsi-status {
+  text-align: center;
+}
+.tsi-badge {
+  color: #16754e;
+  font-size: 11px;
+  font-weight: 600;
+}
+.tsi-review {
+  height: 100%;
+  max-width: 720px;
+  margin: auto;
+  grid-template-rows: auto auto auto auto auto minmax(116px, 1fr) auto auto auto;
+}
+.tsi-review strong {
+  font-size: 15px;
+}
+.tsi-review select {
+  width: 100%;
+}
+.tsi-review textarea {
+  height: 56px;
+  resize: vertical;
+  user-select: text;
+}
+.tsi-paper {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font:
+    12px/1.55 "SF Mono",
+    Menlo,
+    monospace;
+  background: white;
+  border: 1px solid #a8b7c6;
+  border-radius: 5px;
+  box-shadow: inset 0 1px 3px #20344a14;
+}
+@container tsi (width >= 660px) {
+  .tsi-designer {
+    grid-template-columns: minmax(0, 1fr) 272px;
+    grid-template-rows: auto minmax(265px, 1fr);
+    gap: 13px;
+    padding: 14px;
+  }
+  .tsi-designer > .tsi-row {
+    grid-column: 1/-1;
+  }
+  .tsi-tools {
+    gap: 12px;
+  }
+}
+@container tsi (height < 530px) or (width < 310px) {
+  .tsi-tools,
+  .tsi-designer,
+  .tsi-review {
+    gap: 6px;
+  }
+  .tsi-designer,
+  .tsi-review {
+    padding: 8px;
+  }
+  .tsi-frame button {
+    padding-inline: 5px;
+  }
+}
+.tsi-frame .tsi-close {
+  flex: none;
+  font-size: 16px;
+  line-height: 1;
+  width: 26px;
+  padding: 0;
+}

@@ -1,0 +1,104 @@
+.tb-dialog.tbo {
+  width: min(520px, 94vw);
+  overflow: auto;
+}
+.tbo-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.tbo-row > * {
+  flex: 1;
+}
+.tbo-row > .tbo-count {
+  flex: 2;
+}
+.tbo-row > label {
+  font-size: 12px;
+}
+.tbo .tbo-pin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tbo .tbo-pin input {
+  width: auto;
+  min-height: 0;
+  accent-color: #16754e;
+}
+.tbo > .tbo-row {
+  padding: 10px 16px 0;
+}
+.tbo .tbo-row button[aria-pressed="true"] {
+  color: white;
+  background: linear-gradient(#258a70, #146449);
+  border-color: #15534a;
+  box-shadow: inset 0 2px 3px #0002;
+}
+.tbo .tbo-title {
+  display: block;
+  margin: 8px 0 5px;
+  color: #15534a;
+}
+.tbo .tbo-preview,
+.tbo .tbo-found {
+  background: white;
+  overflow: auto;
+  border: 1px solid #b4c0ca;
+  border-radius: 5px;
+  margin-bottom: 9px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.tbo .tbo-preview:empty {
+  display: none;
+}
+.tbo table {
+  border-collapse: collapse;
+  font-size: 12px;
+  width: 100%;
+}
+.tbo td {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 130px;
+  padding: 3px 7px;
+  border: 1px solid #d4dfea;
+  overflow: hidden;
+}
+.tbo tr:nth-child(even) {
+  background: #f5f8fd;
+}
+.tbo .tbo-header {
+  color: #11644a;
+  background: #d9efe8;
+  font-weight: 600;
+}
+.tbo .tbo-found {
+  height: min(230px, 32vh);
+  margin-top: 6px;
+}
+.tbo .tbo-found button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  border-radius: 0;
+  background: white;
+  border: 0;
+  border-bottom: 1px solid #d4dfea;
+  text-align: left;
+}
+.tbo .tbo-found b {
+  flex: none;
+  width: 60px;
+  color: #126956;
+}
+.tbo .tbo-found bdi {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tbo .tbo-found button:hover {
+  background: #deedff;
+}

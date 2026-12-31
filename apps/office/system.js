@@ -7,6 +7,7 @@ import { dock, icon } from "./dock.js";
 import { finder, terminal } from "./finder.js";
 import { switchboard } from "./spaces.js";
 import { courier } from "./handoff.js";
+import { tables } from "./tables.js";
 import { threads, revealThread } from "./threads.js";
 import { projects } from "./projects.js";
 import { mail } from "./mail.js";
@@ -27,7 +28,7 @@ function preferences(root, s, apply, api) {
     el(
       "p",
       "",
-      "Window positions and stock pictures stay with this session. Photos and notes stay in this open copy of Office.",
+      "Window positions and stock pictures stay with this session. Photos, notes and spreadsheets stay in this open copy of Office.",
     ),
   );
   const status = el("p", "");
@@ -85,6 +86,7 @@ function icons(root, s, api) {
     ["mail", "Mail", () => api.open("mail")],
     ["projects", "Projects", () => api.open("projects")],
     ["threads", "Threads", () => api.open("threads")],
+    ["tables", "Tables", () => api.open("tables")],
   ].entries()) {
     const b = button(
       "",
@@ -143,7 +145,11 @@ function computer(root, a, options, chat, s) {
       return () => chat.show(null);
     }
     if (id === "settings") return preferences(node, s, change, api);
-    const app = { projects, threads, mail, files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
+    const app = { projects, threads, tables, mail, files, finder, sources, terminal, notes, photos, trash }[id](
+      node,
+      a,
+      api,
+    );
     return typeof app === "function" ? app : app?.destroy;
   }
   function refresh(active) {
