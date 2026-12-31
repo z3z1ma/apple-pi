@@ -1,6 +1,6 @@
 import { locate } from "./places.js";
 import { campus } from "./sound-scene.js";
-import { record } from "./sound-score.js";
+import { player, silent } from "./sound-player.js";
 
 function channel(ctx) {
   const bus = ctx.createGain();
@@ -26,7 +26,7 @@ function studio(ctx, onClose) {
 
   function schedule() {
     const now = ctx.currentTime;
-    if (state.music) song(now, state);
+    song?.schedule();
     // The walking controller can stop ticking when the view is hidden.
     if (state.ambient && now - updated < 0.5) world.tick(now, state);
   }
@@ -36,15 +36,16 @@ function studio(ctx, onClose) {
     updated = ctx.currentTime;
     music.gain.setTargetAtTime(state.music, updated, 0.036);
     room.gain.setTargetAtTime(state.ambient, updated, 0.036);
-    if (state.music) song ??= record(music);
+    if (state.music) song ??= player(music);
+    song?.mix(state);
     if (state.ambient) {
       world ??= campus(room);
       world.ambience(updated, state);
     }
-    transport(state.music || state.ambient);
+    run(state.music || state.ambient);
   }
 
-  function transport(enabled) {
+  function run(enabled) {
     if (enabled) {
       clearTimeout(pause);
       if (ctx.state !== "running" && navigator.userActivation.isActive) void ctx.resume();
@@ -60,6 +61,8 @@ function studio(ctx, onClose) {
   }
   return {
     mix,
+    transport: () => song?.transport() ?? silent(state.track),
+    seek: (progress) => song?.seek(progress) ?? false,
     play(id, pose) {
       if (!state.ambient) return;
       if (!pose) return world.play(id, state);
@@ -72,9 +75,12 @@ function studio(ctx, onClose) {
 }
 
 export function sound() {
-  let audio;
+  let audio, track;
   return {
+    transport: () => audio?.transport() ?? silent(track),
+    seek: (progress) => audio?.seek(progress) ?? false,
     mix(state) {
+      track = state.track;
       if (!audio) {
         if (!(state.music || state.ambient) || !navigator.userActivation.isActive || !window.AudioContext) return;
         audio = studio(new AudioContext(), () => {

@@ -1,7 +1,10 @@
 import "./guide.css";
-import { places, place, locate } from "./places.js";
-
+import { experiences, places, place, locate } from "./places.js";
 import { illustration, atmosphere } from "./atlas-print.js";
+const rooms = new Map(Object.entries(experiences).map(([kind, room]) => [room.place, { ...room, kind }]));
+function caption(p) {
+  return rooms.get(p.id)?.label ?? p.hint.split(" · ")[0];
+}
 function position(node, x, z) {
   node.style.left = `${50 + (x * 100) / 96}%`;
   node.style.top = `${50 + (z * 100) / 84}%`;
@@ -27,7 +30,7 @@ function overlay(chart, select) {
     me = chart.querySelector(".bearing");
   for (const p of places) {
     const label = button(chart, "landmark", p.name, () => select(p));
-    label.title = p.hint;
+    label.title = caption(p);
     labels.set(p, label);
   }
   chart.querySelector(".print").onclick = (e) => {
@@ -50,14 +53,28 @@ function overlay(chart, select) {
     }
     if (node.getAttribute("aria-pressed") !== String(active)) node.setAttribute("aria-pressed", String(active));
     position(node, point.x, point.z);
+    // Anchor the name at the same fraction of its width as the dot on
+    // the chart, so even the two distant overlooks have room for a label.
+    node.style.setProperty("--anchor", node.style.left);
+  }
+  // Keep the player's arrow visible even on the narrowest sheet. The
+  // reader can stand anywhere along the outer walks, behind the captions.
+  function captionDepth(z) {
+    if (z < 20.5 || z > 37.5) return 29;
+    return z < 28 ? 36.5 : z - 8.5;
   }
   function captions(player, zone, target) {
+    chart.classList.toggle("compass-left", player.x > 27 && player.z < -23);
+    chart.classList.toggle("scale-right", player.x < -27 && player.z > 23);
     for (const [p, label] of labels) {
       label.setAttribute("aria-pressed", String(p === zone && !target));
       // A courtyard label belongs on open ground; move it to the opposite
       // side of the crossing when the reader passes underneath.
-      if (!p.z) position(label, player.x > 11 ? -24 : 24, 0);
-      else position(label, p.x, Math.sign(p.z) * (Math.abs(player.z - Math.sign(p.z) * 29) < 5 ? 35 : 29));
+      if (!p.z) position(label, player.x > 0 ? -24 : 24, 0);
+      else {
+        const side = Math.sign(p.z);
+        position(label, p.x, side * captionDepth(side * player.z));
+      }
     }
   }
   return (frame, people, points, zone, target) => {
@@ -96,14 +113,14 @@ function directory(container, input, select) {
     for (const node of container.querySelectorAll(".place-result")) node.remove();
     if (!query && !placesOnly) return;
     for (const p of places) {
-      const haystack = fold(`${p.name} ${p.hint} ${features[p.id]}`);
+      const haystack = fold(`${p.name} ${p.hint} ${caption(p)} ${rooms.get(p.id)?.kind ?? ""} ${features[p.id]}`);
       if (!query.split(/\s+/).every((q) => haystack.includes(q))) continue;
       const node = button(container, "person place-result", p.name, () => select(p));
       node.title = p.hint;
       node.dataset.place = p.id;
-      const caption = document.createElement("small");
-      caption.textContent = p.hint.split(" · ")[0];
-      node.append(caption);
+      const detail = document.createElement("small");
+      detail.textContent = caption(p);
+      node.append(detail);
     }
   }
   function refreshPlaces(query, noPeople, zone) {
@@ -144,11 +161,11 @@ const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(
 const features = {
   library: "Follow the water path to a reading desk beneath the copper vaults.",
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
-  atelier: "Look for the sawtooth roof. Inside, pull up a chair at a teammate’s desk.",
-  ops: "Find the telescope above the dome and the working orrery below.",
-  forum: "Meet under the moon window to read and compare papers.",
-  cafe: "Step under the striped awnings for a record and a cup of coffee.",
-  gallery: "Three gables mark the way to the exhibition and app collection.",
+  atelier: "Sketch ideas beside the team desks under the sawtooth roof.",
+  ops: "Replay the history of the workspace beneath the telescope.",
+  forum: "Trace the debate behind a decision under the lantern roof.",
+  cafe: "Drop the needle on a record at Koharu, under the striped awnings.",
+  gallery: "Look for the winged roof. Compare two images under the skylight.",
 };
 function placeDistance(player, zone, here) {
   if (zone === here && zone.id !== "garden") return "Here";
@@ -163,7 +180,7 @@ function distance(from, to) {
   const bearing = Math.round((Math.atan2(x, -z) * 4) / Math.PI);
   return `${d} m ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][(bearing + 8) % 8]}`;
 }
-export function guide(root, { jump, route, close, visit, getPeople, stroll, study }) {
+export function guide(root, { jump, route, close, visit, getPeople, stroll, explore }) {
   root.classList.add("field-guide");
   root.innerHTML = `<div class="map-binding">
   <header><h2>Campus atlas</h2><button class="fold" aria-label="Close map">×</button></header>
@@ -179,9 +196,9 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, stud
     <div class="headings"><h3 aria-live="polite"></h3><small class="distance" title="Straight-line distance and compass bearing"></small></div>
     <div class="notes"></div><p class="feature"></p>
     <div class="ways"><button class="route">Set waypoint</button><button class="jump">Go now ↗</button></div>
-    <div class="ways reading"><button class="stroll" title="From Atelier to the Library reading desk">Walk the water path</button><button class="study">Read now</button></div>
+    <div class="ways experiences"><button class="stroll" title="From Atelier to the Library reading desk">Walk the water path</button><button class="enter-room"></button></div>
   </section>
-  <div class="finder"><input type="search" aria-label="Find a person or place" placeholder="Find a person or place…" autocomplete="off"></div><div class="names"></div></div>`;
+  <div class="finder"><input type="search" aria-label="Find people, places or rooms" placeholder="Person, place or room…" autocomplete="off"></div><div class="names"></div></div>`;
   const $ = (s) => root.querySelector(s);
   const input = $("input"),
     way = $(".route"),
@@ -195,6 +212,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, stud
     target = id;
     last = -Infinity;
     update();
+    $(".destination").scrollIntoView({ block: "nearest" });
   }
   const map = overlay($(".chart"), select),
     list = directory($(".names"), input, select);
@@ -206,7 +224,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, stud
   };
   $(".water-key").onclick = () => select(place("library"));
   $(".stroll").onclick = () => stroll();
-  $(".study").onclick = () => study();
+  $(".enter-room").onclick = () => explore(rooms.get(zone.id).kind);
   input.oninput = () => {
     last = -Infinity;
     update();
@@ -216,7 +234,11 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, stud
   function unavailable(person) {
     const missing = Boolean(target && !person);
     if (go.disabled !== missing) way.disabled = go.disabled = missing;
-    if (missing) setText($(".notes"), "No longer listed · Choose another destination");
+    if (missing) {
+      $(".experiences").hidden = true;
+      setText($(".feature"), "");
+      setText($(".notes"), "No longer listed · Choose another destination");
+    }
     return missing;
   }
   function showDestination(people, points) {
@@ -230,14 +252,25 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, stud
     zone = point ? locate(point) : (zone ?? here);
     setText($(".here"), `You · ${here.name}`);
     setText($("h3"), person?.name ?? zone.name);
+    $("h3").title = person ? person.name : "";
     setText($(".notes"), person ? `${point ? zone.name : "Off map"} · ${person.state}` : zone.hint);
     setText($(".distance"), person ? distance(frame.player, point) : placeDistance(frame.player, zone, here));
     actions(person, point);
   }
-  function actions(person, point) {
-    const reading = zone.id === "library" && !target;
-    $(".reading").hidden = !reading;
+  function roomActions() {
+    const room = target ? null : rooms.get(zone.id);
+    const reading = room?.kind === "study";
+    $(".experiences").hidden = !room;
+    $(".stroll").hidden = !reading;
+    if (room) {
+      const enter = $(".enter-room");
+      setText(enter, reading ? "Read now" : `Open ${room.label} ↗`);
+      enter.title = `From campus · ${room.key.toUpperCase()}`;
+    }
     $(".water-key").setAttribute("aria-pressed", String(reading));
+  }
+  function actions(person, point) {
+    roomActions();
     setText($(".feature"), person ? "" : features[zone.id]);
 
     way.hidden = Boolean(person && !point);
@@ -266,6 +299,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, stud
       input.value = "";
       last = tick = -Infinity;
       $(".names").scrollTop = 0;
+      $(".map-binding").scrollTop = 0;
       return;
     }
     if (tick < 0) {

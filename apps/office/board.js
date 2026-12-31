@@ -180,7 +180,7 @@ function details(root, options) {
   return { open, refresh, dialog, current: () => (dialog.open ? selected.id : null) };
 }
 
-function controls(root, close, find, change) {
+function controls(root, { close, find, explore }, change) {
   const head = el("header", "pb-head");
   const search = el("input", "");
   search.type = "search";
@@ -194,6 +194,7 @@ function controls(root, close, find, change) {
     el("h1", "", "Project board"),
     search,
     filter,
+    action("Whiteboard", () => explore("chalk")),
     action("People", () => find()),
     action("← Campus", () => close()),
   );
@@ -225,7 +226,7 @@ function showNotes(grid, hits, open) {
 }
 
 export function board(root, options) {
-  const { close, find, paint } = options;
+  const { paint } = options;
   root.classList.add("pinboard");
   const tile = cork();
   root.style.setProperty("--cork", `url(${tile.toDataURL()})`);
@@ -237,7 +238,7 @@ export function board(root, options) {
     timer,
     failed = false,
     painted;
-  const { grid, msg, search, filter } = controls(root, close, find, () => {
+  const { grid, msg, search, filter } = controls(root, options, () => {
     grid.scrollTop = 0;
     if (filter.value === "closed" && !archive) void read();
     draw();

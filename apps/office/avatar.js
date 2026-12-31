@@ -1,12 +1,15 @@
+import { torso } from "./avatar-tailor.js";
 import * as T from "./graphics.js";
 import { Model, tint } from "./avatar-model.js";
 import { head } from "./avatar-hair.js";
 
 const { sin, cos, abs, max } = Math;
-const mix = T.MathUtils.lerp;
+const { lerp: mix, smoothstep } = T.MathUtils;
 const ivory = "#fff0d8";
 const ink = "#28273a";
-const gold = "#e9ad62";
+export function appearance(id, style) {
+  return style ? `${id}:${style}` : id;
+}
 export function wardrobe(name) {
   let seed = 1213;
   for (const char of name) seed = Math.imul(seed ^ char.codePointAt(0), 16777619);
@@ -59,109 +62,13 @@ export function wardrobe(name) {
     phase: random() * 100,
     width: 0.89 + random() * 0.21,
     height: 0.94 + random() * 0.13,
+    tempo: 0.83 + random() * 0.34,
+    lean: random(),
+    stance: choose(1, -1),
   };
 }
 
-function jacket(m, { coat, accent, outfit }) {
-  const trim = tint(coat, 0.62);
-  if (outfit === 0) {
-    m.ball(trim, 0, 0.398, 0.089, 0.169, 0.101, 0.071);
-    m.ball(coat, 0, 0.423, 0.098, 0.174, 0.092, 0.07);
-    for (const s of [-1, 1]) {
-      m.stroke(
-        ivory,
-        [
-          [s * 0.04, 0.456, -0.083],
-          [s * 0.044, 0.405, -0.105],
-          [s * 0.046, 0.325 + s * 0.027, -0.126],
-        ],
-        0.003,
-      );
-      m.ball(gold, s * 0.046, 0.325 + s * 0.027, -0.126, 0.005, 0.011, 0.005);
-    }
-    return;
-  }
-  if (outfit === 1) {
-    m.loft(trim, [
-      [0.451, 0.082, 0.073],
-      [0.485, 0.077, 0.072],
-      [0.508, 0.077, 0.072],
-      [0.508, 0.045, 0.045],
-    ]);
-    for (let i = 0; i < 3; i++) {
-      const y = 0.183 + i * 0.032;
-      m.loft([ivory, accent, ivory][i], [
-        [y, 0.16, 0.105],
-        [y + 0.018, 0.163, 0.109],
-      ]);
-    }
-    return;
-  }
-  m.loft(ivory, [
-    [0.23, 0.005, 0.008, -0.106],
-    [0.367, 0.072, 0.025, -0.097],
-    [0.447, 0.084, 0.032, -0.078],
-    [0.49, 0.065, 0.066, -0.015],
-  ]);
-  for (const s of [-1, 1]) {
-    m.stroke(
-      trim,
-      [
-        [s * 0.071, 0.478, -0.044],
-        [s * 0.091, 0.412, -0.09],
-        [s * 0.044, 0.326, -0.12],
-        [0, 0.213, -0.103],
-      ],
-      (t) => 0.024 * (1 - t ** 3),
-      0.011,
-    );
-  }
-  for (let i = 0; i < 4; i++) m.ball(gold, 0, 0.066 + i * 0.048, -0.112, 0.007, 0.007, 0.005);
-  if (outfit === 3) {
-    m.stroke(
-      accent,
-      [
-        [0, 0.449, -0.104],
-        [0, 0.366, -0.128],
-        [0, 0.259, -0.117],
-      ],
-      (t) => 0.012 + 0.01 * t,
-      0.005,
-    );
-    m.ball(accent, 0, 0.44, -0.108, 0.018, 0.019, 0.012);
-  }
-}
-function torso(parent, style) {
-  const { coat, skin, pants, accent } = style;
-  const m = new Model();
-  m.ball(pants, 0, 0.007, 0, 0.173, 0.095, 0.117);
-  m.loft(coat, [
-    [-0.02, 0.149, 0.103, 0, 0.5],
-    [-0.018, 0.18, 0.124, 0, 0.65],
-    [0.01, 0.187, 0.125],
-    [0.046, 0.177, 0.116],
-    [0.07, 0.183, 0.119],
-    [0.156, 0.155, 0.1],
-    [0.242, 0.16, 0.104],
-    [0.332, 0.183, 0.114, -0.006],
-    [0.398, 0.201, 0.105],
-    [0.438, 0.193, 0.089],
-    [0.473, 0.083, 0.077],
-    [0.477, 0.047, 0.05],
-  ]);
-  m.loft(skin, [
-    [0.455, 0.061, 0.056, 0, 0.68],
-    [0.552, 0.049, 0.049, -0.007, 0.83],
-    [0.599, 0.062, 0.054, -0.016, 0.62],
-  ]);
-  jacket(m, style);
-  // Small enamel sunrise lapel pin.
-  m.ball(accent, 0.116, 0.387, -0.092, 0.018, 0.018, 0.007);
-  m.ball(ivory, 0.116, 0.39, -0.097, 0.009, 0.009, 0.004);
-  return m.mesh(parent);
-}
-
-function leg(parent, s, { pants, accent }) {
+function leg(parent, s, { pants, accent, outfit, stance }) {
   const a = new Model(),
     b = new Model(),
     c = new Model();
@@ -170,14 +77,17 @@ function leg(parent, s, { pants, accent }) {
     [-0.41, 0.064, 0.066],
     [-0.357, 0.069, 0.07],
     [-0.334, 0.066, 0.068],
-    [-0.151, 0.087, 0.085],
-    [-0.02, 0.094, 0.096],
-    [0.042, 0.072, 0.071],
+    [-0.151, 0.082, 0.07],
+    [-0.042, 0.085, 0.081],
+    [0.016, 0.075, 0.071],
+    [0.055, 0.062, 0.052],
+    [0.071, 0.015, 0.012],
   ]);
+  const cuff = outfit === 0 ? 0.071 : 0.056;
   b.loft(pants, [
-    [-0.389, 0.056, 0.063],
-    [-0.35, 0.059, 0.064],
-    [-0.314, 0.053, 0.057],
+    [-0.389, cuff, cuff + 0.006],
+    [-0.35, cuff + 0.003, cuff + 0.008],
+    [-0.314, cuff - 0.003, cuff + 0.002],
     [-0.276, 0.062, 0.064],
     [-0.132, 0.069, 0.072],
     [-0.06, 0.064, 0.067],
@@ -185,13 +95,36 @@ function leg(parent, s, { pants, accent }) {
     [0.041, 0.036, 0.034],
   ]);
   b.loft(tint(pants, 1.4), [
-    [-0.383, 0.059, 0.067],
-    [-0.352, 0.062, 0.068],
+    [-0.39, 0.04, 0.04, 0, 0.4],
+    [-0.389, cuff + 0.002, cuff + 0.009],
+    [-0.362, cuff + 0.006, cuff + 0.011],
   ]);
-  c.ball(ivory, 0, -0.059, -0.047, 0.063, 0.027, 0.137);
+  c.loft(ivory, [
+    [-0.086, 0, 0, -0.046, 0.45],
+    [-0.086, 0.059, 0.128, -0.046, 0.7],
+    [-0.08, 0.064, 0.136, -0.046],
+    [-0.06, 0.064, 0.136, -0.046],
+    [-0.057, 0.055, 0.123, -0.046],
+  ]);
+  c.loft(ink, [
+    [-0.062, 0.062, 0.131, -0.046],
+    [-0.041, 0.062, 0.134, -0.046],
+    [-0.019, 0.055, 0.111, -0.038],
+  ]);
   c.ball(ink, 0, -0.036, -0.045, 0.06, 0.035, 0.133);
   c.ball(ink, 0, -0.011, 0, 0.056, 0.065, 0.077);
-  c.ball(accent, 0, -0.018, -0.119, 0.056, 0.017, 0.047);
+  c.ball(outfit === 3 ? ink : accent, 0, -0.025, -0.119, 0.048, 0.023, 0.047);
+  c.stroke(
+    accent,
+    [
+      [s * 0.045, -0.013, 0.029],
+      [s * 0.061, -0.032, -0.037],
+      [s * 0.05, -0.042, -0.117],
+    ],
+    0.006,
+    0.006,
+    [0, 1, 0],
+  );
   for (let i = 0; i < 3; i++) c.ball(ivory, 0, 0.016 - i * 0.006, -0.065 - i * 0.014, 0.034, 0.005, 0.004);
   const thigh = a.mesh(parent),
     shin = b.mesh(thigh),
@@ -199,35 +132,57 @@ function leg(parent, s, { pants, accent }) {
   thigh.position.x = 0.084 * s;
   shin.position.y = -0.402;
   shoe.position.y = -0.402;
-  return (hip, w, stride, beat) => {
+  return (hip, w, stride, beat, elevation) => {
     // Solve from ankle targets, so even halfway out of the chair feet stay grounded.
-    const z = mix(-0.335 + s * 0.036, -0.202 * sin(beat) * stride * s, w);
+    const phase = sin(beat) * s;
+    const step = phase * (0.82 + 0.18 * phase * phase);
+    const z = mix(-0.39 + s * stance * 0.039, -0.211 * step * stride, w);
     const lift = max(0, cos(beat) * s) * 0.07 * w * abs(stride);
-    const dy = hip - 0.085 - lift;
+    const dy = hip - 0.086 - lift;
     const bend = Math.acos(Math.min(1, Math.hypot(dy, z) / 0.804));
     thigh.rotation.x = Math.atan2(-z, dy) + bend;
     shin.rotation.x = -2 * bend;
-    shoe.rotation.x = bend - Math.atan2(-z, dy);
+    shoe.rotation.x = bend - Math.atan2(-z, dy) + lift * phase * 1.9;
+    shoe.rotation.y = -s * (0.109 - 0.047 * w);
+    // A slightly higher cushion shouldn't leave both soles hanging in midair.
+    shin.scale.y = 1 + elevation / 0.402;
+    shoe.scale.y = 1 / shin.scale.y;
   };
 }
-function arm(parent, s, { skin, coat, accent, outfit }) {
-  const a = new Model(),
-    b = new Model(),
-    c = new Model();
-  const trim = tint(coat, 0.7);
-  a.loft(coat, [
-    [-0.331, 0.018, 0.018],
-    [-0.293, 0.062, 0.062],
+function upperSleeve(a, sleeve, outfit, accent) {
+  a.loft(sleeve, [
+    [-0.331, 0.005, 0.005],
+    [-0.293, 0.057, 0.057],
     [-0.244, 0.071, 0.072],
     [-0.21, 0.065, 0.064],
+    [-0.101, 0.07, 0.07],
     [-0.085, 0.074, 0.074],
     [0, 0.071, 0.072],
     [0.047, 0.053, 0.051],
     [0.066, 0.006, 0.006],
   ]);
-  const rolled = outfit >= 2;
+  if (outfit === 0 || outfit === 1) {
+    const band = outfit === 0 ? accent : ivory;
+    a.loft(band, [
+      [-0.158, 0.07, 0.07],
+      [-0.12, 0.074, 0.074],
+    ]);
+    a.loft(outfit === 0 ? ivory : accent, [
+      [-0.184, 0.069, 0.069],
+      [-0.17, 0.07, 0.07],
+    ]);
+  }
+}
+function arm(parent, s, { skin, coat, accent, outfit, tempo }) {
+  const a = new Model(),
+    b = new Model(),
+    c = new Model();
+  const trim = tint(coat, 0.7);
+  const sleeve = outfit === 2 ? ivory : coat;
+  upperSleeve(a, sleeve, outfit, accent);
+  const rolled = outfit === 2;
   b.loft(
-    coat,
+    sleeve,
     [
       [-0.28, 0.042, 0.044],
       [-0.23, 0.059, 0.059],
@@ -239,33 +194,62 @@ function arm(parent, s, { skin, coat, accent, outfit }) {
       [0.051, 0.02, 0.02],
     ].filter(([y]) => !rolled || y >= -0.134),
   );
-  const cuff = rolled ? -0.132 : -0.275;
+  const cuff = rolled ? -0.132 : -0.264;
   const r = rolled ? 0.069 : 0.047;
-  b.loft(rolled ? ivory : trim, [
-    [cuff - 0.011, r * 0.58, r * 0.58, 0, 0.6],
+  b.loft(rolled ? tint(ivory, 0.8) : trim, [
+    [cuff - 0.011, 0.027, 0.027, 0, 0.6],
     [cuff - 0.01, r, r],
-    [cuff + 0.026, r + 0.002, r + 0.002],
+    [cuff + 0.026, r + 0.004, r + 0.004],
+    [cuff + 0.028, r - 0.004, r - 0.004],
   ]);
   b.loft(skin, [
-    [-0.291, 0.03, 0.028],
+    [-0.301, 0.016, 0.015],
+    [-0.288, 0.03, 0.028],
     [-0.251, 0.032, 0.032],
     [-0.13, 0.047, 0.046],
   ]);
-  if (s === 1) {
+  if (outfit === 3) {
+    b.loft(ivory, [
+      [-0.286, 0.026, 0.026],
+      [-0.285, 0.043, 0.043],
+      [-0.27, 0.045, 0.045],
+    ]);
+    b.ball("#e2ac6b", s * 0.046, -0.252, 0, 0.007, 0.007, 0.007);
+  }
+  if (s === 1 && outfit !== 3) {
     b.loft(ink, [
       [-0.293, 0.037, 0.036],
       [-0.27, 0.037, 0.036],
     ]);
-    b.ball(accent, 0, -0.281, -0.034, 0.016, 0.016, 0.005);
+    b.ball(accent, 0, -0.281, -0.037, 0.016, 0.016, 0.006);
+    b.ball(ink, 0, -0.281, -0.042, 0.012, 0.012, 0.003);
+    b.stroke(
+      ivory,
+      [
+        [0, -0.29, -0.045],
+        [0, -0.281, -0.045],
+        [0.006, -0.279, -0.045],
+      ],
+      0.001,
+    );
   }
-  c.ball(skin, 0, -0.039, 0, 0.043, 0.057, 0.024);
-  c.ball(skin, -s * 0.034, -0.052, 0.009, 0.016, 0.037, 0.013);
+  c.ball(skin, 0, -0.004, 0, 0.028, 0.028, 0.024, 8);
+  c.ball(skin, 0, -0.039, 0, 0.042, 0.057, 0.022);
+  c.ball(skin, -s * 0.035, -0.052, 0.008, 0.014, 0.037, 0.013);
   for (let i = 0; i < 4; i++)
-    c.ball(skin, (i - 1.5) * 0.019, -0.097 + 0.005 * abs(1 - i), 0.004, 0.01, 0.042 - 0.004 * abs(i - 1), 0.012);
+    c.ball(
+      skin,
+      (i - 1.5) * 0.018,
+      -0.096 + 0.005 * abs(1.5 - s * 0.5 - i),
+      0.005,
+      0.0097,
+      0.04 - 0.004 * abs(i - 1),
+      0.011,
+    );
   const upper = a.mesh(parent),
     lower = b.mesh(parent),
     hand = c.mesh(parent);
-  const shoulder = new T.Vector3(s * 0.186, 0.398, 0);
+  const shoulder = new T.Vector3(s * 0.18, 0.398, 0);
   const shoulderPos = new T.Vector3(),
     delta = new T.Vector3();
   const elbow = new T.Vector3(),
@@ -282,17 +266,26 @@ function arm(parent, s, { skin, coat, accent, outfit }) {
     const reach = work * (1 - w);
     const arc = 4 * reach * (1 - reach);
     const rest = (1 - work) * (1 - w);
-    const tap = work * max(0, sin(t * 1.7 + s) * 1.5) * sin(t * 18 + s * 7);
+    // A cluster of keystrokes, a pause to read, sometimes a reach to the mouse.
+    const mouse = s === 1 ? reach * smoothstep(sin(t * 0.61 * tempo), 0.59, 0.86) : 0;
+    const tap = (reach - mouse) * max(0, sin(t * 1.7 * tempo + s)) * sin(t * 22 * tempo + s * 7);
+    const lift = mouse * (1 - mouse);
     shoulderPos.copy(shoulder).multiply(body.scale).applyQuaternion(body.quaternion).add(body.position);
     elbow.set(
-      s * 0.219,
-      mix(0.755, hip + 0.121, w) - 0.021 * rest,
-      mix(-0.067 + 0.097 * rest, -0.031 + s * swing * 0.085, w),
+      s * (0.223 + mouse * 0.034 + 0.017 * w),
+      mix(0.79, hip + 0.124, w) - 0.052 * rest + w * (1 - w) * 0.104,
+      mix(-0.071 + 0.09 * rest, 0.005 + s * swing * 0.091, w),
     );
     palm.set(
-      s * (mix(0.113 + work * 0.015 * sin(t * 3 + s), 0.225, w) - 0.046 * rest + 0.036 * arc),
-      mix(0.808 + 0.009 * tap, hip - 0.143 + 0.019 * abs(swing), w) - 0.145 * rest + 0.122 * arc,
-      mix(-0.331 - 0.016 * tap, -0.088 + s * swing * 0.176, w) + 0.219 * rest + 0.031 * arc,
+      s * (mix(0.104 + (reach - mouse) * 0.019 * sin(t * 3 + s), 0.239, w) - 0.031 * rest + 0.036 * arc) +
+        0.193 * mouse,
+      mix(0.807 + 0.006 * tap, hip - 0.143 + 0.026 * abs(swing), w) -
+        0.142 * rest +
+        0.182 * w * (1 - w) +
+        0.122 * arc +
+        0.011 * mouse +
+        0.116 * lift,
+      mix(-0.327 - 0.011 * tap, -0.083 + s * swing * 0.186, w) + 0.195 * rest + 0.061 * arc - 0.026 * mouse,
     );
     const grip = s === 1 ? pose?.right : pose?.left;
     if (grip) {
@@ -303,9 +296,10 @@ function arm(parent, s, { skin, coat, accent, outfit }) {
     link(lower, elbow, palm);
     hand.position.copy(palm);
     hand.rotation.set(
-      mix(1.422 + 0.088 * tap, 0.19 - s * swing * 0.29, w),
-      s * (mix(0.179, 1.25, w) + 0.074 * rest),
+      mix(1.418 + 0.04 * tap, 0.19 - s * swing * 0.29, w),
+      s * (mix(0.155, 1.25, w) + 0.074 * rest) - 0.193 * mouse,
       0,
+      "YXZ",
     );
     if (grip) hand.quaternion.slerp(grip.rotation, grip.weight);
   };
@@ -324,12 +318,12 @@ export function avatar(seedString) {
   const legs = [-1, 1].map((s) => leg(hips, s, style));
   const arms = [-1, 1].map((s) => arm(group, s, style));
   let previous, work;
-  function expression(t, pose) {
+  function expression(t, pose, pitch, w) {
     const glance = sin(t * 0.58) * max(0, sin(t * 0.31)) ** 3;
     scalp.rotation.set(
-      -0.071 + 0.044 * sin(t * 1.19) + 0.105 * work,
+      -pitch - 0.045 + 0.034 * sin(t * 1.19) - 0.146 * work * smoothstep(cos(t * 1.27), 0.64, 1),
       -0.046 * sin(t * 1.42) + (0.53 - 0.39 * work) * glance,
-      0.036 * sin(t * 0.87),
+      0.037 * sin(t * 0.87) + (1 - w) * style.stance * 0.041 * (1 - work),
     );
     if (pose) {
       scalp.rotation.y += pose.look ?? 0;
@@ -337,7 +331,7 @@ export function avatar(seedString) {
     }
     blink(t % 4.37 < 0.13 || t % 11.13 < 0.1);
   }
-  function update(seconds, working = false, walking = 0, stride = 1, pose) {
+  function update(seconds, working = false, walking = 0, stride = 0, pose) {
     const t = seconds + style.phase;
     const w = walking;
     const target = Number(working);
@@ -346,13 +340,17 @@ export function avatar(seedString) {
     previous = seconds;
     const beat = pose?.beat ?? t * 6;
     const swing = sin(beat) * stride;
-    const hip = mix(0.546, 0.88 - 0.024 * swing * swing, w);
-    const breathing = sin(t * 1.69);
+    const hip = mix(0.556, 0.879 - 0.028 * swing * swing, w);
+    const breathing = sin(t * 1.69 * style.tempo);
+    const shift = style.stance * sin(0.54 * t * style.tempo);
+    const lean = 0.038 + 0.045 * style.lean + work * (0.061 + style.lean * 0.027) + 0.01 * breathing;
+    const pitch = mix(-lean, -0.018 - 0.056 * stride, w) - 0.092 * w * (1 - w);
     hips.position.y = hip;
-    body.position.set(0.011 * cos(beat) * w * stride, hip + 0.003 * breathing, 0);
-    body.rotation.set(mix(0.035 - 0.16 * work, -0.045, w) + 0.009 * breathing, 0.082 * swing * w, 0.01 * sin(t));
-    expression(t, pose);
-    for (const move of legs) move(hip, w, stride, beat);
+    body.position.set(0.011 * cos(beat) * w * stride, hip + 0.002 * breathing, 0);
+    body.rotation.set(pitch, mix(shift * 0.063, -0.102 * swing, w), 0.011 * sin(t) + 0.027 * shift * (1 - work));
+    expression(t, pose, pitch, w);
+    const elevation = (1 - w) * group.position.y;
+    for (const move of legs) move(hip, w, stride, beat, elevation);
     for (const move of arms) move(hip, body, t, work, w, swing, pose);
   }
   update(0);

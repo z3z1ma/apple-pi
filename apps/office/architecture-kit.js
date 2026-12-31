@@ -75,8 +75,11 @@ function glazing() {
       float streak=smoothstep(.985,1.,cos(25.*r.y-10.*(r.x+r.z)));
       vec3 color=mix(vec3(.055,.24,.23),vec3(.47,.79,.93),sky);
       color+=vec3(.35,.22,.08)*(1.-smoothstep(0.,.19,abs(r.y)));
-      color=mix(color,vec3(.16,.24,.33),rain*.62);
-      color=mix(color,vec3(.03,.07,.14),night);
+      float dusk=smoothstep(0.,.52,night)*(1.-smoothstep(.52,.93,night));
+      vec3 skyInk=mix(vec3(1.,.31,.108),vec3(.281,.158,.42),smoothstep(.09,.56,r.y));
+      color=mix(color,skyInk,dusk*(.28+.66*sky));
+      color=mix(color,vec3(.16,.24,.33),rain*.76);
+      color=mix(color,vec3(.03,.07,.14),smoothstep(.43,1.,night));
       gl_FragColor=vec4(color,.105+.36*edge+.07*sky+.075*streak+.05*rain);
       #include <colorspace_fragment>
     }`,

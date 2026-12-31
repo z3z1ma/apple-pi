@@ -98,12 +98,17 @@ function annotation(card, text, comparing) {
   slip.append(button("Find quote ↓", () => mark.scrollIntoView({ block: "center" }), "link"));
   return slip;
 }
+function sourceLinks(head, card, ctx) {
+  if (card.local) return;
+  const decision = /^decision:(\d+)@(\d+)$/.exec(card.ref);
+  if (decision) head.append(button("Decision table", () => ctx.decision(+decision[1], +decision[2]), "link"));
+  if (window.applePi?.open) head.append(button("Open source ↗", () => window.applePi.open(card.ref), "link"));
+}
 function leaf(card, ctx, comparing) {
   const page = el("article", "page");
   const head = el("header");
   head.append(el("span", "caption", source(card)));
-  if (!card.local && window.applePi?.open)
-    head.append(button("Open source ↗", () => window.applePi.open(card.ref), "link"));
+  sourceLinks(head, card, ctx);
   const text = el("div", "body", card.body);
   page.tabIndex = 0;
   const warning = ctx.getData().errors?.[card.kind];
@@ -558,6 +563,9 @@ export function paper(root, ctx) {
       second ? "Draft with both" : "Draft",
       withQuote((value) => panel("Message draft", ...letter(ctx, second ? [first, second] : [first], value, drafts))),
     );
+    const bundle = second ? [first, second] : [first];
+    const layOut = button(second ? "Lay out both" : "Whiteboard", () => ctx.layOut(bundle));
+    layOut.title = "Place titles and references in a whiteboard draft · Not published";
     const pinLabel = ctx.getPins().some((p) => p.ref === first.ref) ? "Edit pin" : "Pin";
     const attach = button(pinLabel, withQuote(pin));
     for (const b of [attach, draft])
@@ -568,14 +576,26 @@ export function paper(root, ctx) {
       actions.replaceChildren(
         button("Done", () => read(first)),
         button("Replace", compare),
+        layOut,
         draft,
       );
-      markComparison(pages, actions, status);
+      // Adjacent editions benefit from a diff. Unrelated sources deserve a
+      // clean first read rather than a page full of highlighted punctuation.
+      const edition = (c) => c.ref.replace(/@\d+$/, "");
+      if (edition(first) === edition(second)) markComparison(pages, actions, status);
+      else {
+        const diff = button("Mark changes", () => {
+          diff.remove();
+          markComparison(pages, actions, status);
+        });
+        actions.insertBefore(diff, draft);
+      }
     } else {
       actions.replaceChildren(
         bag(),
         attach,
         button("Compare", compare),
+        layOut,
         draft,
         ...(reading ? [reading.toggle] : []),
         el("span", "hint", "Select text to quote in a pin or draft."),

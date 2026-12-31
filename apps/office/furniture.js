@@ -312,5 +312,5 @@ export function furniture(seedString, screenTexture) {
     seat.rotation.y = swivel * 0.51;
   }
   update(0, false);
-  return { group, update, props, toggle, screen };
+  return { group, update, props, toggle, screen, seat };
 }

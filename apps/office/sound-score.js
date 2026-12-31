@@ -1,4 +1,24 @@
-import { sample, noise, tau, play } from "./sound-sample.js";
+import { noise } from "./sound-sample.js";
+import { eddy, kite } from "./sound-sides.js";
+
+// A side runs to its last bar, then loops. The sleeve, tonearm and
+// scheduler all use the same clock and the same measure count.
+function side(id, title, description, bpm, beatsPerBar, bars) {
+  const beat = 60 / bpm;
+  const measure = beat * beatsPerBar;
+  return { id, title, description, bpm, beatsPerBar, bars, beat, measure, duration: bars * measure };
+}
+export const tracks = [
+  side("local", "Last Local", "Swung electric piano, brushed metal and the last train home.", 76, 4, 48),
+  side("eddy", "Glass Eddy", "A harp waltz in three. Glass mallets answer from the far bank.", 96, 3, 64),
+  side("kite", "Kite Weather", "Clipped guitar, handclaps and a bass line tugging at the string.", 112, 4, 64),
+];
+export const trackFor = (id) => tracks.find((track) => track.id === id) ?? tracks[0];
+export function arrange(track, strike, kit, bar, state) {
+  const part = { local, eddy, kite }[track.id];
+  part(strike, kit, bar % track.bars, track.beat, state);
+}
+
 // Last Local • 76 BPM. Bass note followed by the right hand voicing.
 const changes = [
   [41, 57, 60, 64, 67],
@@ -94,44 +114,16 @@ const phrases = [
   ],
   [[0, 69]],
 ];
-const beat = 60 / 76;
-const { sin, exp, random } = Math;
-function instruments(ctx) {
-  const keys = sample(ctx, 4, (t) => {
-    const x = tau * 261.63 * t + 0.06 * sin(tau * 4 * t);
-    const tine = sin(x + 0.62 * exp(-5 * t) * sin(x * 2.01));
-    return (tine + 0.2 * sin(x * 1.003)) * exp(-1.48 * t) * (1 - exp(-140 * t));
-  });
-  const silk = sample(ctx, 3, (t) => {
-    const x = tau * 659.25 * (t + 0.00012 * (1 - exp(-60 * t)));
-    const pick = 0.35 * sin(2.002 * x) + 0.24 * sin(3.005 * x) + 0.08 * noise();
-    return (0.72 * sin(x) + 0.25 * sin(x * 0.996) + pick * exp(-9 * t)) * exp(-2.65 * t);
-  });
-  const bass = sample(ctx, 3, (t) => {
-    const x = tau * 82.41 * t;
-    return (sin(x) + 0.38 * sin(2 * x) + 0.18 * sin(3 * x) * exp(-4 * t)) * exp(-1.85 * t) * (1 - exp(-90 * t));
-  });
-  let last = 0;
-  const hat = sample(ctx, 0.16, (t) => {
-    const n = noise();
-    const high = n - last;
-    last = n;
-    return high * exp(-38 * t);
-  });
-  const kick = sample(ctx, 0.55, (t) => sin(tau * (52 * t + 1.9 * (1 - exp(-52 * t)))) * exp(-10 * t));
-  const rim = sample(ctx, 0.3, (t) => (noise() + 0.6 * sin(1240 * t) + 0.4 * sin(2540 * t)) * exp(-23 * t));
-  return { keys, silk, bass, hat, kick, rim };
-}
-
-function rhythm(bus, kit, start, bar) {
+const { random } = Math;
+function rhythm(strike, kit, bar, beat) {
   const fill = bar % 8 === 7;
   for (const step of fill ? [0, 3] : [0, 3, 5]) {
-    play(bus, kit.kick, start + beat * (step / 2 + (step % 2) * 0.055), step ? 0.17 : 0.23);
+    strike(kit.kick, beat * (step / 2 + (step % 2) * 0.055), step ? 0.17 : 0.23);
   }
-  for (const step of [1, 3]) play(bus, kit.rim, start + beat * step + 0.029, 0.088, noise() * 0.4, -0.1);
+  for (const step of [1, 3]) strike(kit.rim, beat * step + 0.029, 0.088, noise() * 0.4, -0.1);
   for (let step = 0; step < (fill ? 5 : 8); step++) {
-    const at = start + beat * (step / 2 + (step % 2) * 0.061);
-    play(bus, kit.hat, at + random() * 0.013, step % 2 ? 0.023 : 0.014, noise(), 0.3);
+    const at = beat * (step / 2 + (step % 2) * 0.061);
+    strike(kit.hat, at + random() * 0.013, step % 2 ? 0.023 : 0.014, noise(), 0.3);
   }
 }
 
@@ -147,20 +139,21 @@ const coda = [
   [38, 53, 57, 60, 64],
   [43, 53, 56, 59, 62],
 ];
-function interlude(bus, kit, start, bar, rain) {
+function interlude(strike, kit, bar, beat, rain) {
   const [root, ...notes] = coda[bar % 8];
-  play(bus, kit.bass, start, 0.129, root - 40);
+  strike(kit.bass, 0, 0.129, root - 40);
   const picking = bar < 8 ? [0, 1, 2, 3, 2, 1] : [0, 2, 3, 1, 3, 2];
   for (const [step, finger] of picking.entries()) {
-    const time = start + beat * (step / 2 + (step % 2) * 0.055);
-    play(bus, kit.keys, time, step === 0 ? 0.075 : 0.053, notes[finger] - 60, (finger - 2) * 0.18);
+    const time = beat * (step / 2 + (step % 2) * 0.055);
+    strike(kit.keys, time, step === 0 ? 0.075 : 0.053, notes[finger] - 60, (finger - 2) * 0.18);
   }
-  if (bar >= 8) rhythm(bus, kit, start, bar);
+  if (bar >= 8) rhythm(strike, kit, bar, beat);
   if (bar % 2 === 0)
     melody(
-      bus,
+      strike,
       kit,
-      (step) => start + (beat * step) / 2,
+      beat,
+      (step) => (beat * step) / 2,
       [
         [1, notes[3] + 12],
         [4, notes[2] + 12],
@@ -171,52 +164,31 @@ function interlude(bus, kit, start, bar, rain) {
     );
 }
 
-function score(bus, kit, start, bar, { night, rain }) {
-  if (bar >= 32) return interlude(bus, kit, start, bar - 32, rain);
+function local(strike, kit, bar, beat, { night, rain }) {
+  if (bar >= 32) return interlude(strike, kit, bar - 32, beat, rain);
   const section = Math.floor(bar / 8) % 4;
   const index = (section === 2 ? 8 : 0) + (bar % 8);
   const [root, ...chord] = changes[index];
-  const at = (step) => start + beat * (step / 2 + (step % 2) * 0.055);
-  accompaniment(bus, kit, start, bar, at, root, chord);
-  if (bar % 32 >= 2 && bar % 32 !== 31 && (night < 0.5 || section === 1)) rhythm(bus, kit, start, bar);
-  if (section !== 1) melody(bus, kit, at, phrases[index], section === 3 || night > 0.5, rain);
+  const at = (step) => beat * (step / 2 + (step % 2) * 0.055);
+  accompaniment(strike, kit, bar, at, root, chord);
+  if (bar % 32 >= 2 && bar % 32 !== 31 && (night < 0.5 || section === 1)) rhythm(strike, kit, bar, beat);
+  if (section !== 1) melody(strike, kit, beat, at, phrases[index], section === 3 || night > 0.5, rain);
 }
 
-function accompaniment(bus, kit, start, bar, at, root, chord) {
+function accompaniment(strike, kit, bar, at, root, chord) {
   for (const [i, note] of chord.entries()) {
-    play(bus, kit.keys, start + i * 0.017, 0.067, note - 60, (i - 2) * 0.17);
-    if (i > 0) play(bus, kit.keys, at(bar % 2 ? 5 : 3) + i * 0.013, 0.035, note - 60, -0.25);
+    strike(kit.keys, i * 0.017, 0.067, note - 60, (i - 2) * 0.17);
+    if (i > 0) strike(kit.keys, at(bar % 2 ? 5 : 3) + i * 0.013, 0.035, note - 60, -0.25);
   }
-  play(bus, kit.bass, start + 0.022, 0.145, root - 40);
-  play(bus, kit.bass, at(5), 0.089, root - 28);
+  strike(kit.bass, 0.022, 0.145, root - 40);
+  strike(kit.bass, at(5), 0.089, root - 28);
 }
 
-function melody(bus, kit, at, notes, soft, rain) {
+function melody(strike, kit, beat, at, notes, soft, rain) {
   for (const [step, note] of notes) {
     const time = at(step) + random() * 0.022;
-    if (soft) play(bus, kit.keys, time, 0.08, note - 60, 0.3);
-    else play(bus, kit.silk, time, 0.074, note - 76, 0.24);
-    if (rain > 0.05) play(bus, kit.silk, time + beat * 0.75, 0.024 * rain, note - 76, -0.45);
+    if (soft) strike(kit.keys, time, 0.08, note - 60, 0.3);
+    else strike(kit.silk, time, 0.074, note - 76, 0.24);
+    if (rain > 0.05) strike(kit.silk, time + beat * 0.75, 0.024 * rain, note - 76, -0.45);
   }
-}
-
-export function record(output) {
-  const ctx = output.context;
-  const kit = instruments(ctx);
-  const tape = ctx.createBiquadFilter();
-  tape.connect(output);
-  const reverb = ctx.createConvolver();
-  reverb.buffer = sample(ctx, 1.6, (t) => noise() * exp(-4 * t), 2, ctx.sampleRate);
-  const wet = ctx.createGain();
-  wet.gain.value = 0.22;
-  tape.connect(reverb).connect(wet).connect(output);
-  let nextBar = 0,
-    bar = 0;
-  return (now, state) => {
-    if (nextBar >= now + 0.45) return;
-    tape.frequency.setTargetAtTime(4850 - 1800 * state.night, now, 0.4);
-    nextBar = Math.max(now + 0.04, nextBar);
-    score(tape, kit, nextBar, bar++ % 48, state);
-    nextBar += beat * 4;
-  };
 }

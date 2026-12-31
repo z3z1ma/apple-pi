@@ -32,51 +32,70 @@ function facade(rand) {
   return tex;
 }
 const vertexShader = `attribute vec2 repeats;
-uniform float night,rain;
-varying vec3 day;
-varying vec3 afterDark;
+uniform float night,rain,dusk;
+uniform vec3 solar;
+varying vec3 paint,glass,haze;
 varying vec2 panel;
-varying float mist;
-varying float walls;
+varying float mist,walls;
+varying vec2 road;
 void main(){
  mat4 basis=modelMatrix*instanceMatrix;
  vec4 world=basis*vec4(position,1.);
+ road=(normal.y>.99&&abs(basis[3].x-54.)<.01&&basis[3].y<-.31)?world.xz:vec2(0.);
  vec3 n=normalize(mat3(basis)*normal);
- float sun=max(0.,dot(n,normalize(vec3(-.62,1.,-.79))));
+ vec3 ray=normalize(world.xyz-cameraPosition);
+ float sun=max(0.,dot(n,solar));
  float light=dot(instanceColor,vec3(.29,.55,.16));
  bool lamp=instanceColor.r>.99 && instanceColor.g>.68;
  bool signal=instanceColor.r>.82 && instanceColor.g<.34;
  float dist=length(basis[3].xz-cameraPosition.xz);
- float shade=clamp(world.y*.043,0.,1.);
- day=instanceColor*mix(.79,1.,shade)+vec3(.22,.163,.08)*sun-vec3(.084,.069,.035)*n.z;
- float gradient=clamp(world.y*.018,0.,1.);
- afterDark=vec3(.035,.05,.115)+light*vec3(.14,.20,.31)+gradient*.049;
+ float shade=smoothstep(-3.,23.,world.y);
+ float dark=smoothstep(.48,.99,night);
+ float warm=.81*dusk*(1.-rain);
+ float glow=exp(-length(ray-solar)*3.)*warm;
+ vec3 lit=mix(vec3(1.,.824,.606),vec3(1.,.49,.235),warm);
+ vec3 bounce=mix(vec3(.846,.84,.904),vec3(.72,.585,.72),warm);
+ vec3 day=instanceColor*bounce*(.77+.27*shade)+lit*(.295+.22*warm)*sun;
+ day-=vec3(.084,.075,.051)*n.z;
+ day+=glow*.15;
+ day=mix(day,vec3(dot(day,vec3(.32)))*vec3(.73,.91,1.05),rain*.79);
+ vec3 afterDark=vec3(.029,.05,.115)+light*vec3(.159,.211,.31)+shade*.06;
  if(lamp)afterDark=instanceColor;
  if(signal)afterDark=vec3(1.,.37,.18);
- mist=clamp((dist-20.)*.0039+.136-.104*shade+rain*.21,0.,.83);
- if(lamp||signal)mist*=.5;
+ paint=mix(day,afterDark,dark);
+ if(lamp)paint+=vec3(.214,.159,.08)*(.54+warm);
+ float flash=pow(max(0.,dot(reflect(ray,n),solar)),12.);
+ vec3 tint=mix(vec3(.147,.249,.389),vec3(.378,.212,.35),warm);
+ glass=tint+day*.24+lit*(.127*shade+flash*.59)*(1.-rain);
+ glass=mix(glass,afterDark-.046,dark);
+ mist=clamp((dist-18.)*.0036+.115-.09*shade+rain*(.045+.003*dist),0.,.91);
+ if(lamp||signal)mist*=.45;
+ haze=mix(vec3(1.,.86,.811),vec3(.93,.508,.485),warm);
+ haze=mix(haze,vec3(.588,.671,.79),rain);
+ haze=mix(haze,vec3(.222,.304,.494),dark);
+ haze+=glow*vec3(.87,.58,.18);
  walls=repeats.y>0. && normal.y==0.?1.:0.;
  panel=(uv*repeats+floor(abs(basis[3].xz)))/vec2(16.,32.);
  gl_Position=projectionMatrix*viewMatrix*world;
 }`;
-const fragmentShader = `varying vec3 day;
-varying vec3 afterDark;
+const fragmentShader = `varying vec3 paint,glass,haze;
 varying vec2 panel;
-varying float mist;
-varying float walls;
+varying float mist,walls;
+varying vec2 road;
 uniform sampler2D windows;
 uniform float night,rain;
 void main(){
  vec3 mask=texture2D(windows,panel).rgb*walls;
- vec3 paint=day+mask.b*.112;
- vec3 glass=vec3(.18,.274,.42)+day*.25;
- vec3 c=mix(paint,glass,mask.r);
- c=mix(c,vec3(dot(c,vec3(.33)))*vec3(.69,.83,1.02),rain*.83);
- vec3 dark=afterDark+mask.b*.026-mask.r*.046;
- c=mix(c,dark,night);
- c=mix(c,vec3(1.,.825,.54),mask.g*(.085+.85*night+.17*rain));
- float wet=rain*.89;
- vec3 haze=mix(mix(vec3(1.,.817,.773),vec3(.71,.776,.854),wet),vec3(.185,.248,.422),night);
+ vec3 c=mix(paint,glass,mask.r)+mask.b*(.112-.084*night);
+ float light=clamp(.042+.94*smoothstep(.28,.84,night)+.26*rain,0.,1.);
+ c=mix(c,vec3(1.,.83,.528),mask.g*light);
+ if(road.x>0.){
+   float d=mod(road.y+46.,10.)-5.;
+   vec2 path=vec2((road.x-58.)*.59,d);
+   float pool=exp(-.19*dot(path,path))*(1.-smoothstep(39.,45.,abs(road.y)));
+   c+=pool*vec3(.377,.215,.094)*(night+.3*rain);
+   c+=rain*(.035+.085*night)*vec3(.67,.84,1.);
+ }
  gl_FragColor=vec4(mix(c,haze,mist),1.);
 }`;
 export function pigment(weather, rand) {
@@ -136,9 +155,10 @@ export function tower(box) {
     box(x, y, z, w, 1.5, w * 0.55, cream);
     box(x, y, z, w + 0.12, 0.7, w * 0.55 + 0.15, shadow);
     box(x, y + 0.85, z, w + 0.4, 0.28, w * 0.7, red);
+    box(x, y + 0.43, z, w + 0.18, 0.16, w * 0.55 + 0.25, amber);
   }
   for (let i = 0; i < 8; i++) box(x, 18 + i * 1.3, z, 0.64 - i * 0.054, 1.31, 0.55, i % 2 ? cream : red);
-  box(x, 28, z, 0.29, 0.34, 0.3, amber);
+  box(x, 28, z, 0.49, 0.49, 0.49, amber);
 }
 function rooftops(box, x, y, z, w, d) {
   const left = x - w * 0.26;
@@ -163,10 +183,10 @@ function rooftops(box, x, y, z, w, d) {
 export const deckRise = 15;
 export function railway(base) {
   const box = (x, y, ...args) => base(x, y + deckRise, ...args);
-  box(0, -7, -17, 580, 1.3, 4, 0x787087);
-  for (const r of [-1, 1]) box(0, -6.24, -17 + r * 0.83, 580, 0.24, 0.14, shadow);
+  box(0, -7, -17, 814, 1.3, 4, 0x787087);
+  for (const r of [-1, 1]) box(0, -6.24, -17 + r * 0.83, 814, 0.24, 0.14, shadow);
   for (let i = -142; i < 142; i++) box(i, -6.31, -17, 0.29, 0.11, 2.5, 0x60556e);
-  box(0, -6.55, -14.95, 490, 0.25, 0.15, cream);
+  box(0, -6.55, -14.95, 814, 0.25, 0.15, cream);
   for (let x = -240; x <= 240; x += 10) {
     box(x, -13 - deckRise * 0.5, -17, 1.7, 13.7 + deckRise, 2.7, 0x777392);
     box(x, -8, -17, 3, 0.8, 3.76, 0x79778c);
@@ -176,7 +196,7 @@ export function railway(base) {
     box(x, -4, -18.8, 0.16, 5, 0.2, shadow);
     box(x, -1.5, -17, 0.15, 0.15, 3.7, shadow);
   }
-  box(0, -1.6, -17, 500, 0.05, 0.05, shadow);
+  box(0, -1.6, -17, 814, 0.05, 0.05, shadow);
 }
 export function train(box) {
   for (let i = 0; i < 5; i++) {

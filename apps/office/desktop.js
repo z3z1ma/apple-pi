@@ -1,4 +1,6 @@
 import "./desktop.css";
+import { place, places } from "./places.js";
+import { clipping, notebook, selections } from "./desk-clippings.js";
 // Read the window under the lens, not a long-running agent’s entire record.
 const page = 36;
 const pi = window.applePi;
@@ -82,7 +84,7 @@ function isChat(row, msg) {
   return row.source === "human" || msg.role === "assistant" || row.entry.details?.sender?.endsWith("/human");
 }
 // Keep only a reading copy in the bag. The reference, not the transcription,
-// is what goes into a draft; the original stays available in the record.
+// goes into a citation; excerpts are only added by an explicit Quote action.
 function entryCard(entry, body, markdown) {
   const selector = markdown ? ".dk-words, .dk-picture" : ".dk-words, pre, .dk-error:not(details), .dk-picture";
   const text = Array.from(body.querySelectorAll(selector), (n) => n.querySelector("img")?.alt ?? n.textContent).join(
@@ -101,8 +103,13 @@ function readingPane(node, saved) {
   const aside = node.querySelector("aside"),
     tray = node.querySelector(".dk-chips");
   const page = el("div", null, "dk-sheet");
-  aside.prepend(page);
+  const quote = button("Quote selection", null, null, "dk-sheet-quote");
+  quote.hidden = true;
+  aside.prepend(quote, page);
   function open(card) {
+    quote.hidden = true;
+    const previous = page.querySelector(".dk-copy");
+    if (previous) pi.render(previous, null);
     saved.reading = card?.ref;
     node.classList.toggle("dk-reading", !!card);
     if (!card) {
@@ -127,6 +134,11 @@ function readingPane(node, saved) {
     );
     if (card.markdown && pi.render) {
       const mount = el("div", null, "dk-copy");
+      const toggle = button("Source", () => {
+        mount.hidden = !mount.hidden;
+        toggle.textContent = mount.hidden ? "Formatted" : "Source";
+      });
+      back.after(toggle);
       page.querySelector("p").before(mount);
       pi.render(mount, { type: "Markdown", props: { text: card.body, external: true } });
     }
@@ -157,7 +169,7 @@ function readingPane(node, saved) {
           render();
           node.querySelector(".dk-input textarea").focus({ preventScroll: true });
         },
-        `Remove ${ref}`,
+        `Detach reference only · ${ref}. Quoted text stays in your message.`,
       );
       remove.setAttribute("aria-label", `Remove ${card.title}`);
       chip.append(read, remove);
@@ -168,12 +180,27 @@ function readingPane(node, saved) {
   render();
   return render;
 }
-function choice(card, options, cite, saved) {
+function choice(card, options, cite, saved, room) {
   const line = el("div", null, "dk-choice");
-  const attach = button(card.title, () => cite(card), card.ref);
+  const attach = button(card.title, () => cite([card]), card.ref);
   const detail = el("small", card.ref);
   attach.append(detail);
   attach.disabled = saved.refs.has(card.ref);
+  if (room) {
+    line.append(attach);
+    if (card.note) {
+      const preview = el("details");
+      preview.append(
+        el("summary", "Table note"),
+        el("p", card.note),
+        button("Insert note & reference", () =>
+          cite([card], `${room} · Shared table note\n${clipping([card], [card.note])}`),
+        ),
+      );
+      line.append(preview);
+    }
+    return line;
+  }
   const shared = () => options.getPins().some((c) => c.ref === card.ref);
   const pin = button(
     "Shared pin",
@@ -196,6 +223,66 @@ function choice(card, options, cite, saved) {
   line.append(attach, pin);
   return line;
 }
+function clippingRow({ cards, quotes, note }, insert) {
+  const preview = el("details"),
+    label = cards.map((c) => c.title).join(" ↔ ");
+  const excerpt = clipping(cards, quotes);
+  const action = cards.length === 2 ? "Insert comparison" : "Insert quote";
+  const heading = el("summary", label);
+  heading.append(el("small", quotes[0].slice(0, 110)));
+  preview.append(heading, el("p", excerpt));
+  if (note) preview.append(el("p", `Private note:\n${note}`, "dk-private"));
+  preview.append(button(action, () => insert(cards, excerpt)));
+  if (note) preview.append(button("Insert with private note", () => insert(cards, clipping(cards, quotes, note))));
+  return preview;
+}
+function fillPicker(picker, options, saved, insert) {
+  const tabs = el("div", null, "dk-tabs"),
+    rows = el("div");
+  picker.replaceChildren(tabs, rows);
+  function showBag() {
+    const cards = options.getBag().filter((c) => !c.local && c.ref);
+    const room = place(options.zone()).name;
+    rows.replaceChildren(...cards.map((c) => choice(c, options, insert, saved)));
+    if (!cards.length) rows.append(el("p", "Carry an entry, task or paper to attach its reference."));
+    else
+      rows.append(
+        el("small", `Choose a title to attach it privately. Shared pins publish the title and reference in ${room}.`),
+      );
+  }
+  function showTables() {
+    rows.replaceChildren();
+    for (const room of places) {
+      const pins = options.getPins(room.id).filter((c) => !c.local && c.ref);
+      if (pins.length)
+        rows.append(el("h3", room.name), ...pins.map((c) => choice(c, options, insert, saved, room.name)));
+    }
+    if (!rows.childElementCount) rows.append(el("p", "No shared references pinned yet."));
+  }
+  async function showNotes() {
+    const wait = el("p", "Reading notebook…");
+    rows.replaceChildren(wait);
+    const notes = await notebook(options, saved);
+    if (!wait.isConnected) return;
+    const hint = notes.length
+      ? "Open to preview. Inserts include source references."
+      : "No matching passages. Annotate or compare papers in the Reading Room. Carry the originals if they leave the shelf.";
+    rows.replaceChildren(el("p", hint), ...notes.map((n) => clippingRow(n, insert)));
+  }
+  function tab(title, run) {
+    const item = button(title, () => {
+      for (const b of tabs.children) b.setAttribute("aria-pressed", String(b === item));
+      run();
+      picker.scrollTop = 0;
+    });
+    tabs.append(item);
+    return item;
+  }
+  const bag = tab("Bag", showBag);
+  tab("Tables", showTables);
+  tab("Notebook", showNotes);
+  bag.click();
+}
 function papers(node, options, saved) {
   const { carry, getBag, bag } = options;
   const label = node.querySelector(".dk-bag"),
@@ -211,27 +298,40 @@ function papers(node, options, saved) {
   }
   function closePicker() {
     picker.hidden = true;
+    picker.replaceChildren();
     choose.setAttribute("aria-expanded", "false");
   }
-  function cite(card) {
-    saved.refs.set(card.ref, card);
+  function cite(cards, excerpt) {
+    for (const card of cards) if (!saved.refs.has(card.ref)) saved.refs.set(card.ref, card);
     attachments();
     closePicker();
-    node.classList.remove("dk-expanded");
-    node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
-    node.querySelector(".dk-input textarea").focus({ preventScroll: true });
+    const text = node.querySelector(".dk-input textarea");
+    if (getComputedStyle(text).visibility === "hidden") {
+      node.classList.remove("dk-expanded");
+      node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
+    }
+    text.focus({ preventScroll: true });
+    if (excerpt) {
+      const at = text.value.length;
+      text.setRangeText(`${at ? "\n\n" : ""}${excerpt}\n\n`, at, at, "end");
+      text.dispatchEvent(new Event("input"));
+      text.scrollTop = text.scrollHeight;
+    }
+    const tray = node.querySelector(".dk-chips");
+    tray.scrollLeft = tray.scrollWidth;
   }
   choose.onclick = () => {
     if (!picker.hidden) return closePicker();
-    const refs = getBag().filter((c) => !c.local && c.ref);
-    picker.replaceChildren(el("strong", "Attach from bag"), ...refs.map((c) => choice(c, options, cite, saved)));
-    if (refs.length) picker.append(el("small", "Pins share the title and reference with everyone here."));
-    if (!refs.length) picker.append(el("p", "Carry an entry, task or app to attach its reference."));
     picker.hidden = false;
     choose.setAttribute("aria-expanded", "true");
+    fillPicker(picker, options, saved, cite);
   };
   node.onkeydown = (e) => {
-    if (e.key !== "Escape" || e.isComposing) return;
+    if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+    if (e.target.closest("[data-apple-pi-part]")) {
+      e.stopPropagation();
+      return;
+    }
     if (!picker.hidden) {
       closePicker();
       choose.focus();
@@ -244,7 +344,7 @@ function papers(node, options, saved) {
     e.stopPropagation();
   };
   node.addEventListener("focusin", (e) => {
-    if (e.target !== choose && !picker.contains(e.target)) closePicker();
+    if (!picker.hidden && e.target !== choose && !picker.contains(e.target)) closePicker();
   });
   let held;
   function sync() {
@@ -266,12 +366,13 @@ function papers(node, options, saved) {
     );
     take.dataset.reference = ref;
     paint(take, held);
-    const attach = button("Cite", () => cite(card()), `Attach ${ref} to your draft`);
+    const attach = button("Cite", () => cite([card()]), `Attach ${ref} to your draft`);
     row.append(take, attach);
     return row;
   }
   sync();
-  return { controls, sync };
+  const entries = new WeakMap();
+  return { controls, sync, entries, quotes: selections(node, saved, entries, cite) };
 }
 function entryInfo(msg, body, name, { entry, seq }, a) {
   const source = msg.toolName || body.querySelector("summary")?.textContent.split(" ")[0] || name;
@@ -325,6 +426,7 @@ function entryNode(row, a, papers) {
   const info = entryInfo(msg, body, name, row, a);
   const authored = isChat(row, msg) && !entry.details?.sender?.includes("/");
   const card = entryCard(info, body, authored);
+  papers.entries.set(article, card);
   const tools = papers.controls(info.ref, () => card);
   margin.append(stamp, tools);
   if (authored && pi.render) formatReply(article, body, tools);
@@ -480,6 +582,7 @@ function compose(node, a, saved) {
   let busy = false;
   const sync = () => {
     draft.disabled = busy || !text.value.trim();
+    text.rows = Math.max(2, Math.min(6, text.value.split("\n", 6).length));
     note.textContent = "";
   };
   text.placeholder = `Write to ${a.name}…`;
@@ -492,7 +595,7 @@ function compose(node, a, saved) {
   text.onkeydown = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
-      draft.click();
+      if (!e.repeat) draft.click();
     }
   };
   sync();
@@ -505,6 +608,7 @@ function compose(node, a, saved) {
       const s = await pi.state();
       if (
         visit !== saved.visit ||
+        node.closest("[hidden], [inert]") ||
         text.value !== message ||
         JSON.stringify(refs) !== JSON.stringify(Array.from(saved.refs.keys()))
       )
@@ -512,7 +616,7 @@ function compose(node, a, saved) {
       const recipient = s.trajectories.find((t) => t.id === a.id);
       if (recipient?.name !== a.name) throw new Error("Recipient changed. Reopen this desk.");
       pi.draft(message, { to: [recipient.name], refs });
-      note.textContent = `To switch to ${recipient.name}, choose Use. Append keeps the existing recipients. Check the recipient before sending.`;
+      note.textContent = `Review in Apple Pi. “Use” drafts to ${recipient.name}; “Append” keeps your previous recipients.`;
     } catch (e) {
       note.textContent = e.message;
     } finally {
@@ -573,6 +677,8 @@ function history(node, a, papers, saved) {
     }
     latest.hidden = bottom();
     if (latest.hidden) {
+      pinnedTop = scroller.scrollTop;
+      pinnedRange = scroller.scrollHeight - scroller.clientHeight;
       delete tab.dataset.new;
       tab.removeAttribute("aria-label");
     }
@@ -590,10 +696,10 @@ function history(node, a, papers, saved) {
         chat: "No conversation in these entries. Check the transcript or load earlier entries.",
       }[node.dataset.mode] ?? "No messages in these entries.";
   }
-  let pinnedTop = 0;
+  let pinnedTop = 0,
+    pinnedRange = 0;
   function jump() {
     scroller.scrollTop = scroller.scrollHeight;
-    pinnedTop = scroller.scrollTop;
     check();
   }
   latest.onclick = () => {
@@ -601,10 +707,11 @@ function history(node, a, papers, saved) {
     else jump();
   };
   // A scroll event from our jump can arrive after a chart changed the
-  // document height but before ResizeObserver. Only moving up leaves the tail.
+  // document height but before ResizeObserver. A temporary shrink in WebKit
+  // can even clamp scrollTop before the native view finishes mounting.
   scroller.onscroll = () => {
-    if (latest.hidden && scroller.scrollTop >= pinnedTop && !bottom()) return;
-    pinnedTop = scroller.scrollTop;
+    const range = scroller.scrollHeight - scroller.clientHeight;
+    if (latest.hidden && (scroller.scrollTop >= pinnedTop || range !== pinnedRange) && !bottom()) return;
     attention();
   };
   for (const tab of modes)
@@ -625,7 +732,7 @@ function history(node, a, papers, saved) {
     first = rows[0]?.seq ?? first;
     hasPrevious = rows.length === page && first > 1;
     for (const row of list.querySelectorAll("[data-early]")) if (Number(row.dataset.early) >= first) row.remove();
-    const next = list.querySelector("article:not([data-early])");
+    const next = list.querySelector(":scope > article:not([data-early])");
     if (next) next.before(...added);
     else list.append(...added);
   }
@@ -722,8 +829,8 @@ function station(a, options, saved) {
       <button class="dk-bag" title="Open bag"></button><button class="dk-info" aria-expanded="false" title="Show desk information"></button></nav>
       <main><button class="dk-fault" hidden></button>
       <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p></div></div>
-      <footer><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input">
-      <button class="dk-choose" aria-expanded="false" title="Attach from bag" aria-label="Attach from bag"><svg width="18" height="19" viewBox="0 0 18 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 11 13 4a1.6 1.6 0 0 1 2.3 2.3l-8.2 8.2a3 3 0 1 1-4.3-4.3L11 2a4.5 4.5 0 0 1 6.4 6.4L9 17" transform="translate(-1 0)"/></svg></button>
+      <footer><button class="dk-quote" hidden>Quote selection</button><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input">
+      <button class="dk-choose" aria-expanded="false" title="Attach from bag, table or notebook" aria-label="Attach from bag, table or notebook"><svg width="18" height="19" viewBox="0 0 18 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 11 13 4a1.6 1.6 0 0 1 2.3 2.3l-8.2 8.2a3 3 0 1 1-4.3-4.3L11 2a4.5 4.5 0 0 1 6.4 6.4L9 17" transform="translate(-1 0)"/></svg></button>
       <div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-draft" title="Review in Apple Pi · ⌘ / Ctrl + Enter">Draft…</button></div></footer></main>
       <aside><div class="dk-resources"></div></aside>`;
   const get = (q) => desk.querySelector(q);
@@ -755,6 +862,7 @@ function station(a, options, saved) {
       if (scroll.clientHeight) saved.top = scroll.scrollTop;
       saved.side = get(".dk > aside").scrollTop;
       saved.expanded = desk.classList.contains("dk-expanded");
+      rack.quotes.stop();
       replies.stop();
     },
     restore() {
@@ -766,6 +874,7 @@ function station(a, options, saved) {
       const copy = get(".dk-copy:empty");
       if (copy)
         pi.render(copy, { type: "Markdown", props: { text: copy.nextElementSibling.textContent, external: true } });
+      rack.quotes.start();
       replies.start();
       resize.observe(scroll);
       resize.observe(get(".dk-list"));

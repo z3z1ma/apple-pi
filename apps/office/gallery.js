@@ -1,7 +1,7 @@
 import * as T from "./graphics.js";
 import { batch } from "./batch.js";
 import { basin, mobile } from "./gallery-mobile.js";
-import { frontispiece, printWall, proofs } from "./gallery-prints.js";
+import { lightboxFace, frontispiece, printWall, proofs } from "./gallery-prints.js";
 
 const ink = 0x29343b,
   jade = 0x196665,
@@ -374,6 +374,7 @@ export function gallery(kit) {
   }
   const runPress = press(kit, f);
   studio(kit, f);
+  lightTable(kit, f);
   batch(f.base);
   const move = mobile(kit);
   return ({ dt, data, reduced }) => {
@@ -381,4 +382,36 @@ export function gallery(kit) {
     runPress(reduced ? 2 : dt);
     wall.update(data);
   };
+}
+
+// Clamp to the rear lip, outside the flat pinboard and the pendant shade.
+function lightTable(kit, { base, box, lamp, lathe }) {
+  const x = 5.65,
+    z = 3.115,
+    y = 1.638;
+  const panel = part(base, x, y, z);
+  for (const sign of [-1, 1]) {
+    box(panel, walnut, sign * 0.853, -0.57, 0, 0.085, 0.363, 0.083, 0.01);
+    box(panel, gold, sign * 0.853, -0.716, 0, 0.16, 0.052, 0.104, 0.01);
+    box(panel, ink, sign * 1.097, 0, 0, 0.091, 1.207, 0.167, 0.021);
+    lathe(panel, gold, sign * 1.17, 0, 0, 0.102, 0.085).rotation.z = Math.PI / 2;
+    lathe(panel, vermilion, sign * 1.221, 0, 0, 0.068, 0.026).rotation.z = Math.PI / 2;
+  }
+  box(panel, jade, 0, 0, -0.018, 2.158, 1.237, 0.138, 0.04);
+  box(panel, lamp, 0, 0, 0.06, 2.103, 1.16, 0.03, 0.008);
+  const face = new T.Mesh(new T.PlaneGeometry(2.048, 1.12), new T.MeshBasicMaterial({ map: lightboxFace() }));
+  face.position.z = 0.076;
+  panel.add(face);
+  kit.action({
+    id: "lightbox",
+    kind: "lightbox",
+    label: "Review lightbox · G",
+    x,
+    y,
+    z: z + 0.06,
+    w: 2.29,
+    h: 1.24,
+    d: 0.14,
+  });
+  kit.block(x, z, 2.25, 0.17, 0, 2.26);
 }

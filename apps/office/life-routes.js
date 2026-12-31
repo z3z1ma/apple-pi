@@ -36,7 +36,7 @@ const starts = [
   [19, -0.8],
   [12, 1],
 ];
-const { abs, sin, cos, atan2, hypot, PI } = Math;
+const { abs, sin, cos, atan2, hypot } = Math;
 export const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
 export const face = (a, b) => atan2(a.x - b.x, a.z - b.z);
 export const delta = (a, b) => atan2(sin(b - a), cos(b - a));
@@ -83,15 +83,16 @@ function seatDestination(ctx, a, x, z) {
   const available = ctx.seats.filter(
     (s) => abs(s.x - x) < 9 && abs(s.z - z) < 7 && vacant(ctx, s, 0.68) && !ctx.actors.some((b) => b.seat === s),
   );
-  const seat = pick(a, available);
-  if (!seat) return null;
-  // Walk to the closest open point before easing into the seat.
-  for (const angle of [0, PI / 2, -PI / 2, PI]) {
-    const yaw = seat.yaw + angle;
-    const p = { x: seat.x - 0.5 * sin(yaw), z: seat.z - 0.5 * cos(yaw), seat };
-    if (ctx.free(p.x, p.z)) return p;
+  // A free point behind the backrest isn't a way into a seat. Prefer a
+  // different seat over sliding through a table or the arms of a sofa.
+  while (available.length) {
+    const [seat] = available.splice(Math.floor(a.random() * available.length), 1);
+    for (const d of [0.57, 0.64, 0.72, 0.8]) {
+      const p = { x: seat.x - d * sin(seat.yaw), z: seat.z - d * cos(seat.yaw), seat };
+      if (ctx.free(p.x, p.z) && vacant(ctx, p, 0.67)) return p;
+    }
   }
-  return { x: seat.x, z: seat.z, seat };
+  return null;
 }
 function indoors(ctx, a, index) {
   const [x, z] = rooms[index];
@@ -142,7 +143,7 @@ export function depart(ctx, a) {
   const path = ctx.path(p, goal);
   if (!path.length) return;
   const end = path.at(-1);
-  if (goal.seat && dist(end, goal.seat) > 0.99) return;
+  if (goal.seat && dist(end, goal) > 0.01) return;
   if (!vacant(ctx, end, 0.58)) return;
   a.route = path;
   a.goal = goal;
@@ -167,19 +168,24 @@ function steer(p, other, v, clearance) {
 }
 function crowds(p, next, other) {
   const gap = dist(next, other);
-  return gap < 0.48 && gap < dist(p, other);
+  return gap < 0.61 && gap < dist(p, other);
+}
+function occupied(ctx, a, p, next) {
+  if (crowds(p, next, ctx.player) || ctx.extra.some((q) => crowds(p, next, q))) return true;
+  return ctx.actors.some((b) => b !== a && (crowds(p, next, b.group.position) || (b.sit && crowds(p, next, b.anchor))));
 }
 function step(ctx, a, target, dt) {
   const p = a.group.position;
   const d = dist(p, target);
   const v = { x: (target.x - p.x) / d, z: (target.z - p.z) / d, speed: 1, turn: 0 };
-  for (const b of ctx.actors) if (a !== b) steer(p, b.group.position, v, a.open + b.open > 0.9 ? 1.14 : 0.68);
+  for (const b of ctx.actors) if (a !== b) steer(p, b.group.position, v, a.open + b.open > 0.9 ? 1.28 : 0.79);
   steer(p, ctx.player, v, 0.87);
+  for (const q of ctx.extra) steer(p, q, v, 0.85);
   const length = Math.min(d, (a.speed * dt * v.speed) / hypot(1, v.turn));
   const dx = length * (v.x - v.z * v.turn),
     dz = length * (v.z + v.x * v.turn);
   const next = ctx.move(p.x, p.z, dx, dz);
-  if (crowds(p, next, ctx.player) || ctx.actors.some((b) => a !== b && crowds(p, next, b.group.position))) {
+  if (occupied(ctx, a, p, next)) {
     a.stuck += dt;
     return 0;
   }

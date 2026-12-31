@@ -1,3 +1,6 @@
+import { labels } from "./vinyl-art.js";
+import { trackFor } from "./sound-score.js";
+import { easel } from "./cafe-print.js";
 import { service } from "./cafe-sparrow.js";
 import * as T from "./graphics.js";
 import { part, ink, jade, leaf, honey, walnut, brass, paper, red } from "./cafe-craft.js";
@@ -195,6 +198,40 @@ function speaker(k, x) {
     k.oval(g, 0x1f2227, 0, y, 0.236, r * 0.4, r * 0.4, 0.035);
   }
 }
+function amplifier(k) {
+  const { room, box, round, mobile } = k;
+  box(room, jade, 6.4, 1, -2.668, 1.15, 0.15, 0.74, 0.026);
+  box(room, walnut, 6.4, 0.942, -2.668, 1.16, 0.034, 0.749, 0.014);
+  box(room, brass, 6.4, 0.967, -2.297, 1.1, 0.005, 0.004);
+  for (const x of [5.93, 6.87]) {
+    round(room, ink, x, 1.014, -2.288, 0.039, 0.034).rotation.x = Math.PI / 2;
+    round(room, brass, x, 1.014, -2.267, 0.036, 0.014).rotation.x = Math.PI / 2;
+    box(room, ink, x, 1.033, -2.258, 0.004, 0.023, 0.004);
+  }
+  const meters = [6.297, 6.503].map((x) => {
+    box(room, ink, x, 1.015, -2.297, 0.195, 0.085, 0.014, 0.006);
+    box(room, k.glow, x, 1.015, -2.288, 0.178, 0.068, 0.008);
+    for (let i = -4; i <= 4; i++)
+      box(room, i > 2 ? red : ink, x + 0.015 * i, 1.039 - 0.001 * i * i, -2.282, 0.003, 0.009, 0.003).rotation.z =
+        -i * 0.2;
+    const hand = mobile(x, 0.987, -2.279);
+    box(hand, red, 0, 0.024, 0, 0.005, 0.049, 0.003);
+    return hand;
+  });
+  const label = round(room, paper, 6.31, 1.104, -2.622, 0.109, 0.005, 0.109, 32);
+  label.material = new T.MeshLambertMaterial();
+  const led = round(room, k.glow, 6.64, 1.014, -2.295, 0.01, 0.009);
+  led.rotation.x = Math.PI / 2;
+  // The live light must not be merged with the rest of the amplifier.
+  led.material = led.material.clone();
+  return (status, reduced) => {
+    label.material.color.set(labels[status.id]);
+    led.visible = status.playing;
+    meters.forEach((hand, i) => {
+      hand.rotation.z = 0.92 - (reduced ? 0 : 1.84 * status.levels[i]);
+    });
+  };
+}
 export function records(k) {
   const { kit, room, box, random, mobile, round, timers, occlusion } = k;
   kit.block(6.4, -2.76, 2.4, 0.94, 0, 1.15);
@@ -219,21 +256,23 @@ export function records(k) {
   speaker(k, 7.315);
   box(room, walnut, 6.42, 1.06, -3.043, 0.58, 0.32, 0.077);
   box(room, ink, 6.42, 1.61, -3.008, 0.894, 0.894, 0.05);
-  box(room, ink, 6.4, 1, -2.668, 1.15, 0.15, 0.74, 0.026);
+  const amp = amplifier(k);
   const disc = mobile(6.31, 1.087, -2.622);
   round(disc, 0x131625, 0, 0, 0, 0.323, 0.03, 0.323, 42);
-  round(disc, red, 0, 0.017, 0, 0.112, 0.007, 0.112, 32);
+  round(disc, brass, 0, 0.021, 0, 0.012, 0.021);
   round(disc, paper, 0, 0.021, 0.073, 0.021, 0.005);
   for (let i = 0; i < 5; i++) k.hoop(disc, 0x313039, 0, 0.014, 0, 0.153 + 0.035 * i, 0.0026).rotation.x = Math.PI / 2;
   const arm = mobile(6.817, 1.145, -2.84);
   round(arm, brass, 0, -0.028, 0, 0.049, 0.09);
   box(arm, paper, 0, 0, 0.242, 0.029, 0.029, 0.48);
-  box(arm, brass, 0, -0.022, 0.476, 0.054, 0.067, 0.075);
-  let playing = false;
+  box(arm, brass, 0, -0.012, 0.476, 0.054, 0.047, 0.075);
+  round(arm, ink, 0, -0.039, 0.476, 0.003, 0.008);
+  const display = easel(room);
+  let playing;
   kit.action({
     id: "record",
-    kind: "music",
-    label: () => (playing ? "Lift the needle" : "Play Last Local"),
+    kind: "vinyl",
+    label: () => (playing ? `Turntable · ${playing.title}` : "Browse records & focus"),
     x: 6.4,
     y: 1.33,
     z: -2.668,
@@ -241,10 +280,15 @@ export function records(k) {
     h: 1.37,
     d: 0.86,
   });
-  timers.push(({ music = 0, dt, reduced }) => {
-    playing = music > 0;
-    if (playing && !reduced) disc.rotation.y -= dt * 3.49;
-    arm.rotation.y += (Number(playing) * -0.668 - arm.rotation.y) * Math.min(1, dt * 4);
+  timers.push(({ dt, reduced }) => {
+    const status = kit.transport();
+    display(status.id);
+    playing = status.playing && trackFor(status.id);
+    amp(status, reduced);
+    k.beat = playing ? status.beat : null;
+    if (!reduced) disc.rotation.y = (-status.elapsed * Math.PI) / 0.9;
+    arm.rotation.y +=
+      ((playing ? -0.61 - status.progress * 0.26 : 0) - arm.rotation.y) * (reduced ? 1 : Math.min(1, dt * 4));
   });
 }
 const cans = [

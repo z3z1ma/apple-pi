@@ -1,8 +1,7 @@
-import { ground, nearWalk } from "./garden-plan.js";
+import { ground, landing, nearWalk } from "./garden-plan.js";
 import { place, places, relative } from "./places.js";
 
 const { abs, hypot, min, max } = Math;
-const library = place("library");
 const unit = (x) => min(1, max(0, x));
 
 // In the garden, rain hits the passage roofs and entrance canopies
@@ -12,14 +11,16 @@ export function covered({ x, z }) {
   return places.some((p) => p.z && abs(p.x - x) < 3.2 && abs(z - p.z + Math.sign(p.z) * 8) < 1.1);
 }
 
+function rug({ zone, x, z }) {
+  const p = relative(place(zone), x, z);
+  if (zone === "library") return hypot((p.x - 4.73) / 2.61, (p.z - 3.92) / 2.27) < 1;
+  return zone === "cafe" && abs(p.x - 5.5) < 2.3 && abs(p.z - 4) < 1.94;
+}
+
 export function surface(state) {
+  if (state.indoors) return rug(state) ? "rug" : "floor";
   const { x, z } = state;
-  if (state.zone === "library") {
-    const p = relative(library, x, z);
-    if (hypot((p.x - 4.73) / 2.61, (p.z - 3.92) / 2.27) < 1) return "rug";
-  }
-  if (state.indoors) return "floor";
-  const crossing = abs(x) < 1.975 && abs(z) > 2 && abs(z) < 7.6;
+  const crossing = abs(x) <= landing.half && abs(z) >= landing.start && abs(z) <= landing.end;
   return crossing || (nearWalk(x, z) && !covered(state)) ? "cedar" : "stone";
 }
 

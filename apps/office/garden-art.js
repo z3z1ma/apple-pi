@@ -1,3 +1,4 @@
+import { nearDeck } from "./garden-plan.js";
 import * as T from "./graphics.js";
 
 export function paint(w, h, draw, repeat = 1) {
@@ -164,7 +165,10 @@ export function nursery(kit) {
   }
   const matte = new T.MeshLambertMaterial();
   const box = form(new T.BoxGeometry(), matte),
-    rock = form(new T.IcosahedronGeometry(0.5), matte);
+    facet = form(new T.IcosahedronGeometry(0.5), matte);
+  function rock(x, y, z, w, h, d, ...finish) {
+    if (!nearDeck(x, z, Math.max(w, h, d) * 0.5)) facet(x, y, z, w, h, d, ...finish);
+  }
   const taper = new T.CylinderGeometry(0.34, 0.5, 1, 6);
   const branch = limb(form(taper, new T.MeshLambertMaterial({ map: paint(256, 256, (c) => bark(c, random)) })));
   const stem = limb(form(taper, matte, false));
@@ -189,7 +193,10 @@ export function nursery(kit) {
       emissiveMap: map,
       emissive: 0x35363a,
     });
-    return form(plane, material, cast, false);
+    const leaves = form(plane, material, cast, false);
+    return (x, y, z, w, h, ...finish) => {
+      if (y > 2 || !nearDeck(x, z, 0.5 * Math.hypot(w, h))) leaves(x, y, z, w, h, ...finish);
+    };
   }
   const red = card(maple, true);
   const green = card((c) => spray(c, random, false), true),
@@ -226,6 +233,7 @@ export function nursery(kit) {
     form,
     box,
     rock,
+    facet,
     branch,
     stem,
     green,

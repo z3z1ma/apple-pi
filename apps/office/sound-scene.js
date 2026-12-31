@@ -7,7 +7,7 @@ const { sin, cos, random } = Math;
 
 // Camera right projected onto the horizontal plane. Keep sounds in both
 // ears, even when standing right beside an emitter.
-function source({ x = 0, z = 0, yaw = 0 }, sx, sz, radius) {
+export function source({ x = 0, z = 0, yaw = 0 }, sx, sz, radius) {
   const dx = sx - x,
     dz = sz - z;
   const distance = Math.hypot(dx, dz);

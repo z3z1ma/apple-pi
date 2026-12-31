@@ -32,6 +32,7 @@
   .dk button {
     font: inherit;
     font-size: 11px;
+    height: auto;
     color: inherit;
     border: 0;
     background: none;
@@ -73,6 +74,8 @@
   .dk .dk-draft,
   .dk .dk-choose,
   .dk .dk-last,
+  .dk .dk-quote,
+  .dk .dk-sheet-quote,
   .dk .dk-open,
   .dk .dk-sheet button {
     flex: none;
@@ -224,7 +227,7 @@
   }
   .dk article {
     display: grid;
-    grid-template-columns: 95px minmax(0, 1fr);
+    grid-template-columns: 116px minmax(0, 1fr);
     gap: 0 10px;
     margin-block: 5px;
   }
@@ -241,6 +244,9 @@
   }
   .dk .dk-stamp {
     white-space: pre;
+    max-width: 100%;
+    text-overflow: ellipsis;
+    overflow: hidden;
     text-align: right;
     font-size: 10px;
   }
@@ -249,6 +255,7 @@
     gap: 2px;
   }
   .dk .dk-tools button {
+    white-space: nowrap;
     font-size: 10px;
     padding: 2px 4px;
   }
@@ -383,6 +390,7 @@
   .dk[data-mode="chat"] .dk-margin {
     grid-area: 2/2;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     gap: 3px;
     padding-left: 4px;
@@ -456,6 +464,11 @@
     box-shadow: inset 0 1px #fffc;
     padding: 7px 9px;
   }
+  .dk .dk-quote:not([hidden]) + .dk-last,
+  .dk footer:has(.dk-picker:not([hidden])) .dk-last {
+    display: none;
+  }
+  .dk .dk-quote,
   .dk .dk-last {
     position: absolute;
     bottom: calc(100% + 5px);
@@ -463,6 +476,24 @@
     transform: translateX(-50%);
     border-radius: 12px;
     box-shadow: 0 1px 4px #0004;
+  }
+  .dk .dk-quote,
+  .dk .dk-sheet-quote {
+    background: linear-gradient(#fffce2, #f3d681);
+    border-color: #ae8a3e;
+    color: #493612;
+    z-index: 1;
+    height: 26px;
+  }
+  .dk .dk-sheet-quote:disabled {
+    pointer-events: none;
+  }
+  .dk .dk-sheet-quote {
+    position: sticky;
+    top: 0;
+    display: block;
+    margin: 0 auto -26px;
+    box-shadow: 0 1px 5px #613c0c40;
   }
   .dk .dk-input {
     display: flex;
@@ -473,6 +504,7 @@
     flex: 1;
     resize: none;
     min-height: 33px;
+    max-height: 26cqh;
     padding: 4px 6px;
     background: white;
     color: black;
@@ -565,10 +597,17 @@
     color: #425566;
     margin: 5px 0;
   }
+  /* Use the whole Chat client, not just the space above a long draft. */
+  .dk footer:has(.dk-picker:not([hidden])) {
+    position: static;
+  }
+  .dk .dk-picker:not([hidden]) ~ textarea {
+    height: 41px;
+  }
   .dk .dk-picker {
     position: absolute;
     left: 6px;
-    bottom: calc(100% - 3px);
+    bottom: 53px;
     z-index: 2;
     background: #fffffff5;
     border: 1px solid #777;
@@ -576,12 +615,52 @@
     box-shadow: 0 4px 14px #0005;
     padding: 10px;
     width: min(360px, calc(100% - 12px));
-    max-height: 50cqh;
+    max-height: min(420px, calc(100% - 59px));
     text-shadow: none;
   }
-  .dk .dk-picker strong {
-    display: block;
-    margin: 0 5px 7px;
+  .dk .dk-tabs {
+    display: flex;
+    gap: 3px;
+    background: #dce4ed;
+    border-radius: 6px;
+    padding: 2px;
+    margin-bottom: 7px;
+  }
+  .dk .dk-picker .dk-tabs button {
+    text-align: center;
+    font-weight: bold;
+    min-height: 24px;
+  }
+  .dk .dk-tabs [aria-pressed="true"] {
+    background: white;
+    color: #1a416c;
+    box-shadow: 0 1px 2px #0004;
+  }
+  .dk .dk-picker details {
+    grid-column: 1/-1;
+    margin: 3px 0 6px;
+  }
+  .dk .dk-picker summary {
+    white-space: normal;
+    font:
+      bold 12px/1.3 Helvetica,
+      Arial,
+      sans-serif;
+  }
+  .dk .dk-picker p {
+    margin: 5px;
+    white-space: pre-wrap;
+    color: #46586a;
+  }
+  .dk .dk-picker .dk-private {
+    color: #624314;
+    background: #fff5cf;
+    padding: 6px;
+  }
+  .dk .dk-picker details button {
+    color: #0054ac;
+    font-weight: bold;
+    min-height: 24px;
   }
   .dk .dk-picker button {
     text-align: left;
@@ -599,16 +678,18 @@
     align-items: center;
     gap: 4px;
   }
+  .dk .dk-picker summary small,
   .dk .dk-choice small {
     display: block;
     white-space: nowrap;
     text-overflow: ellipsis;
     overflow: hidden;
   }
+  .dk .dk-choice:has(details) > button,
   .dk .dk-choice span {
     grid-column: 1/-1;
   }
-  .dk .dk-picker > small {
+  .dk .dk-picker div > small {
     display: block;
     border-top: 1px solid #bbb;
     padding: 6px 5px 0;
@@ -644,7 +725,7 @@
     text-decoration: underline;
   }
   .dk .dk-sheet,
-  .dk.dk-reading aside > :not(.dk-sheet) {
+  .dk.dk-reading aside > :not(.dk-sheet, .dk-sheet-quote) {
     display: none;
   }
   .dk.dk-reading aside {
@@ -654,14 +735,24 @@
   .dk.dk-reading .dk-sheet {
     display: block;
   }
+  .dk .dk-sheet > button + button {
+    margin-left: 6px;
+  }
   .dk .dk-sheet h2 {
     font:
       600 18px/1.25 Georgia,
       serif;
     margin: 14px 0 5px;
   }
-  .dk-copy:has(.view-md) + p {
+  .dk-copy:not([hidden]):has(.view-md) + p {
     display: none;
+  }
+  .dk small {
+    color: #435770;
+    font:
+      11px/1.4 Helvetica,
+      Arial,
+      sans-serif;
   }
   .dk .dk-sheet p {
     white-space: pre-wrap;
@@ -728,6 +819,54 @@
       justify-content: start;
     }
   }
+  /* A landscape phone can have less than 200px below the window title.
+     Keep a single tool row and put status beside the attachment shelf. */
+  @container desk (height < 240px) {
+    .dk nav {
+      flex-wrap: nowrap;
+      gap: 3px;
+      padding: 3px;
+    }
+    .dk nav button {
+      padding-inline: 4px;
+    }
+    .dk .dk-status {
+      display: none;
+    }
+    .dk .dk-segments {
+      order: 0;
+      width: auto;
+    }
+    .dk .dk-segments button {
+      flex: none;
+    }
+    .dk footer {
+      padding-block: 4px;
+    }
+    .dk .dk-chips {
+      max-height: 32px;
+    }
+    .dk footer:has(.dk-chips:not(:empty)):has(.dk-note:not(:empty)) {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 5px;
+    }
+    .dk .dk-input {
+      grid-column: 1/-1;
+    }
+    .dk main {
+      overflow: auto;
+    }
+    .dk .dk-scroll {
+      min-height: 32px;
+    }
+    .dk .dk-note {
+      max-height: 28px;
+    }
+    .dk textarea {
+      height: 36px;
+    }
+  }
   @media (pointer: coarse) {
     .dk nav button,
     .dk .dk-draft,
@@ -774,7 +913,7 @@
       linear-gradient(#fffd, transparent 9px),
       linear-gradient(var(--base), white 48px, white calc(100% - 12px), #edf1f4);
   }
-  .dk-talk:not(.dk-source) .dk-native:not(:empty) + .dk-words {
+  .dk-talk:not(.dk-source) .dk-native:has(.view-md) + .dk-words {
     display: none;
   }
   .dk-source .dk-words {

@@ -199,17 +199,17 @@ function sideWall(g) {
   box(g, gold, 0, 4.398, 0, 14.54, 0.043, 0.47);
 }
 function frontWall(g) {
-  pane(g, 0, 4.24, 0, 7.88, 2.62);
+  pane(g, 0, 4.24, 0, 8.24, 2.62);
   for (let i = -3; i <= 3; i++) box(g, iron, i, 4.24, 0, 0.103, 2.61, 0.185);
-  for (const y of [3.47, 4.97]) box(g, iron, 0, y, 0, 7.96, 0.084, 0.163);
+  for (const y of [3.47, 4.97]) box(g, iron, 0, y, 0, 8.25, 0.084, 0.163);
   for (const s of sides) {
     sash(g, s * 6.5, 4.62, 4.3, 5);
     pier(g, s * 8.86, 4.3);
-    sash(g, s * 2.96, 1.92, 2.96, 2);
-    pier(g, s * 4.13, 4.3);
-    box(g, brick, s * 3.93, 4.95, 0, 0.48, 1.3, 0.42);
-    box(g, ashlar, s * 3.93, 5.32, 0, 0.55, 0.18, 0.48);
-    box(g, iron, s * 2.11, 1.5, 0, 0.209, 3, 0.224);
+    sash(g, s * 3.07, 2.14, 2.96, 2);
+    pier(g, s * 4.35, 4.3);
+    box(g, brick, s * 4.017, 4.95, 0, 0.654, 1.3, 0.42);
+    box(g, ashlar, s * 4.017, 5.32, 0, 0.691, 0.18, 0.48);
+    box(g, iron, s * 2.11, 1.5, 0, 0.209, 3, 0.181);
   }
 }
 function clerestory(g) {
@@ -266,8 +266,8 @@ function marquee(g) {
   for (const s of sides) {
     box(g, materials().glow, s * 1.921, 3.44, 7.898, 0.094, 0.055, 1.7);
     beam(g, iron, [s * 2.55, 4.94, 7], [s * 2.55, 3.541, 8.815], 0.055);
-    box(g, iron, s * 4.13, 2.018, 7.267, 0.195, 0.86, 0.15);
-    luminaire(g, s * 4.13, 2.02, 7.404, 0.173, 0.76);
+    box(g, iron, s * 4.35, 3.218, 7.267, 0.195, 0.86, 0.15);
+    luminaire(g, s * 4.35, 3.22, 7.404, 0.173, 0.76);
     const side = place(g, s * 9, 3.055, 0, (s * pi) / 2);
     box(side, gold, 0, 0, 0.21, 2.42, 0.438, 0.105);
     mesh(side, new T.PlaneGeometry(2.36, 0.392), lettering, 0, 0, 0.268);

@@ -8,6 +8,7 @@ import { gallery } from "./gallery.js";
 import { cafe } from "./cafe.js";
 import { forum } from "./forum.js";
 import { skyline } from "./skyline.js";
+import { chalkDisplay } from "./chalk-display.js";
 import { office } from "./room.js";
 import { screen, pinboard } from "./displays.js";
 import { places, relative, absolute, locate } from "./places.js";
@@ -26,7 +27,7 @@ function layer(scene, p) {
 function kitFor(scene, p, api) {
   const { actions, seats, traffic, sound, carry } = api;
   const displays = [];
-  const kit = { zone: p.id, group: layer(scene, p), roof: layer(scene, p), sound, carry };
+  const kit = { transport: api.transport, zone: p.id, group: layer(scene, p), roof: layer(scene, p), sound, carry };
   kit.block = (x, z, w, d, yaw = 0, h) => {
     const pos = absolute(p, x, z);
     traffic.block(pos.x, pos.z, w, d, yaw + p.yaw, h);
@@ -133,7 +134,9 @@ export function campus(canvas, camera, api) {
     seats = [],
     actions = [];
   const rooms = new Map(places.map((p) => [p.id, pavilion(scene, p, { ...api, seats, actions })]));
-  const work = office(rooms.get("atelier").kit, api.traffic);
+  const studio = rooms.get("atelier").kit;
+  const work = office(studio, api.traffic);
+  chalkDisplay(studio);
   const crowd = life(scene, { ...api.traffic, seats });
   const me = traveller(scene, api.getBag);
   const pick = picker(canvas, camera, actions, work.desks, crowd, api);
@@ -150,6 +153,7 @@ export function campus(canvas, camera, api) {
     crowd.update(
       people,
       agents.map((a) => a?.id),
+      styles,
     );
   }
   function draw(frame) {
@@ -159,8 +163,8 @@ export function campus(canvas, camera, api) {
     const params = { ...frame, eye: camera.position, indoors: indoor };
     sky(params);
     me(params);
-    work.tick(params);
-    crowd.tick(params);
+    work.tick(params, crowd.actors);
+    crowd.tick(params, work.desks);
     actors = visitors(crowd, work.desks);
     for (const room of rooms.values()) room.tick(params, actors);
     renderer.render(scene, camera);

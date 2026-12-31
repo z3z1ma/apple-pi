@@ -13,7 +13,12 @@ import { records } from "./records.js";
 import { collections } from "./collections.js";
 import { paper } from "./paper.js";
 import { guide } from "./guide.js";
-import { locate, place, titles } from "./places.js";
+import { replay } from "./orrery.js";
+import { deliberation } from "./deliberation.js";
+import { vinyl } from "./vinyl.js";
+import { lightbox } from "./lightbox.js";
+import { chalk } from "./chalk.js";
+import { experiences, locate, place, titles } from "./places.js";
 
 import { waterWalk } from "./water-walk.js";
 import { studyRoom } from "./study-room.js";
@@ -32,7 +37,8 @@ let mode = "",
 let rain = 0,
   night = 0,
   raining = false,
-  dark = false,
+  sunset = 0,
+  track = "local",
   names = false;
 function notice(text) {
   $("notice").textContent = text;
@@ -65,7 +71,27 @@ const zone = () => selected?.zone ?? locate(nav.player).id;
 const getData = () => data;
 const bag = () => browse("bag", null, selected);
 const items = collections({ getData, zone, notice, changed });
-const api = { close, visit, find, bag, getPeople, getData, zone, ...items };
+function tune(id, volume) {
+  track = id;
+  $("radio").value = volume;
+  mix();
+}
+const api = {
+  close,
+  visit,
+  bag,
+  getPeople,
+  getData,
+  zone,
+  ...items,
+  notice,
+  explore,
+  tune,
+  transport: audio.transport,
+  seek: audio.seek,
+  layOut: (cards) => explore("chalk", null, cards),
+  decision: (id, revision) => explore("deliberation", null, id, revision),
+};
 const machine = system($("desk"), {
   ...api,
   find,
@@ -98,7 +124,7 @@ function photo() {
   notice("Photo taken · Open Photos on a computer");
 }
 const showPaper = paper($("papers"), api);
-const showMap = guide($("atlas"), { jump, route, close, visit, getPeople, stroll, study });
+const showMap = guide($("atlas"), { jump, route, close, visit, getPeople, stroll, explore });
 function take(card) {
   if (!items.getBag().some((c) => card.ref === c.ref)) items.carry(card);
   else notice(`Already carrying ${card.title}`);
@@ -111,7 +137,14 @@ try {
 }
 const book = world.actions.find((a) => a.kind === "study");
 const showStudy = studyRoom($("study"), api, book);
-const showBoard = board($("board"), { ...api, paint: world.paint });
+const showBoard = board($("board"), { ...api, find, paint: world.paint });
+const rooms = { chalk, replay, deliberation, vinyl, lightbox };
+const panels = Object.fromEntries(Object.entries(rooms).map(([id, create]) => [id, create($(id), api)]));
+function explore(kind, item, ...args) {
+  if (kind === "study") return study();
+  const target = item ?? world.actions.find((a) => a.kind === kind);
+  start(kind, target, () => panels[kind](true, ...args));
+}
 const layout = editor(model, world, nav, search, notice);
 const tags = [];
 function changed(patch) {
@@ -155,12 +188,13 @@ function volume(id) {
   return +$(id).value / 100;
 }
 function mix(time = performance.now() / 1000) {
-  const p = mode === "study" ? book : nav.player,
+  const p = mode === "vinyl" ? { x: -30.4, z: 18, yaw: Math.PI } : mode === "study" ? book : nav.player,
     zone = locate(p).id;
   audio.mix({
     ...p,
     time,
     zone,
+    track,
     indoors: zone !== "garden",
     rain,
     night,
@@ -195,11 +229,6 @@ function localAction(item) {
   const response = item.run();
   if (typeof response === "string") notice(response);
 }
-function useMusic() {
-  $("radio").value = volume("radio") ? 0 : 42;
-  mix();
-  notice(volume("radio") ? "Now playing · Last Local" : "Record stopped");
-}
 function sit(item) {
   if (nav.player.seated) return nav.stand();
   if (world.actors.some((a) => Math.hypot(a.group.position.x - item.x, a.group.position.z - item.z) < 0.41))
@@ -209,12 +238,12 @@ function sit(item) {
 }
 const handlers = {
   person: (o) => visit(o.actor.id),
+  music: (item) => explore("vinyl", item),
   desk: (o) => (o.target.agent ? visit(o.target.agent.id) : find()),
   map: openMap,
   board: (o) => start("board", o?.kind === "board" ? o : world.board, () => showBoard(true)),
   people: find,
-  music: useMusic,
-  study,
+  ...Object.fromEntries(Object.keys(experiences).map((kind) => [kind, (item) => explore(kind, item)])),
   sit,
 };
 function useProp(obj) {
@@ -312,7 +341,8 @@ function hide() {
   if (!mode) return;
   const views = { desk: showDesk, board: showBoard, papers: showPaper, atlas: showMap, study: showStudy.dismiss };
   $("perch").hidden = true;
-  views[mode](null);
+  if (panels[mode]) panels[mode](false);
+  else views[mode](null);
   $(mode).hidden = true;
   mode = "";
   selected = null;
@@ -330,11 +360,36 @@ function close() {
     canvas.focus();
   } else hide();
 }
+// Keep the doorway and the first few steps in view, even if a passer-by
+// is standing on the normal arrival point. Never shift into furniture.
+function arrival(p) {
+  const sign = p.yaw ? -1 : 1;
+  let best,
+    score = -Infinity;
+  for (const offset of [0, -0.82, 0.82, -1.46, 1.46]) {
+    if (!nav.onFoot && offset > 1) continue;
+    const dx = sign * offset;
+    const x = p.x + dx,
+      z = p.z + sign * 5.4;
+    if (!roads.free(x, z)) continue;
+    let space = 1.48;
+    for (const { group } of world.actors) {
+      const across = group.position.x - x;
+      const ahead = (z - group.position.z) * sign;
+      space = Math.min(space, Math.hypot(across, ahead), Math.hypot(across, ahead - 0.93));
+    }
+    if (space > score) {
+      best = { x, z };
+      score = space;
+    }
+  }
+  return best ?? roads.nearest(p.x, p.z + sign * 5.4);
+}
 function jump(id) {
   const p = place(id);
   hide();
   goal = null;
-  const to = roads.nearest(p.x, p.z + (p.yaw ? -5.4 : 5.4));
+  const to = arrival(p);
   nav.teleport(to.x, to.z, p.yaw);
 }
 function route(id, person) {
@@ -443,11 +498,17 @@ function bind() {
     () => names,
     () => (names = !names),
   );
-  toggle(
-    "dusk",
-    () => dark,
-    () => (dark = !dark),
-  );
+  for (const [id, level] of [
+    ["day", 0],
+    ["golden", 0.52],
+    ["dusk", 1],
+  ]) {
+    $(id).onclick = () => {
+      sunset = level;
+      for (const name of ["day", "golden", "dusk"]) press(name, name === id);
+    };
+  }
+  $("listen").onclick = () => explore("vinyl");
   toggle(
     "weather",
     () => raining,
@@ -469,7 +530,7 @@ function bind() {
 }
 const shortcuts = {
   l: stroll,
-  r: study,
+  ...Object.fromEntries(Object.entries(experiences).map(([kind, { key }]) => [key, () => explore(kind)])),
   c: () => {
     shutter = true;
   },
@@ -506,7 +567,7 @@ function keyboard(e) {
 }
 function handleKey(e) {
   if (e.key === "Escape") return escape();
-  if (layout.active || e.target.matches("input,textarea,[contenteditable]")) return;
+  if (layout.active || panels[mode] || e.target.matches("input,textarea,select,[contenteditable]")) return;
   if (e.key === "/") {
     e.preventDefault();
     find();
@@ -547,6 +608,10 @@ function perchHint() {
         hover?.id
       ] ?? "Drag to look · Scroll to zoom";
 }
+function atmosphere(dt) {
+  rain += (Number(raining) - rain) * (nav.reduced ? 1 : 1 - Math.exp(-3 * dt));
+  night += (sunset - night) * (nav.reduced ? 1 : 1 - Math.exp(-0.45 * dt));
+}
 function render(time, dt) {
   if (time - lastSound > 0.2) {
     mix(time);
@@ -557,9 +622,7 @@ function render(time, dt) {
     return;
   }
   if (mode && !$(mode).inert) return;
-  const alpha = nav.reduced ? 1 : 1 - Math.exp(-3 * dt);
-  rain += (Number(raining) - rain) * alpha;
-  night += (Number(dark) - night) * alpha;
+  atmosphere(dt);
   nav.tick(dt);
   if (!nav.player.seated && $("notice").textContent === "Space to stand") notice("");
   frameData = {

@@ -290,3 +290,57 @@ export function frontispiece(c, rows, failed) {
   }
   c.restore();
 }
+
+// Two pulls of the same plate make a registered comparison even on an
+// empty campus. Keep the blocks and inks identical to the working press.
+export function colourStudies() {
+  return [0, 4, 1, 2, 3, 4, 5].map((dye, i) => {
+    const plate = Math.max(0, i - 1);
+    return {
+      id: `study:${plate}:${dye}`,
+      title: `${names[plate]} · ${papers[dye]}`,
+      detail: `Waterline · Woodblock ${plate + 1} in ${papers[dye]} ink`,
+      draw: (c) => {
+        print(c, plate, dye);
+        caption(c, papers[dye]);
+      },
+    };
+  });
+}
+
+// The lightbox on the workbench shows the opening pair, printed from the
+// same blocks. Its artwork is static, not a screenshot of somebody’s work.
+export function lightboxFace() {
+  const { map, c } = canvas(1024, 560);
+  c.fillStyle = "#193237";
+  c.fillRect(0, 0, 1024, 560);
+  const proof = document.createElement("canvas");
+  proof.width = 480;
+  proof.height = 640;
+  const prints = colourStudies();
+  for (let i = 0; i < 2; i++) {
+    prints[i].draw(proof.getContext("2d"));
+    c.drawImage(proof, 12 + i * 293, 12, 279, 370);
+  }
+  c.fillStyle = "#fff2d0";
+  c.font = "italic 102px Georgia,serif";
+  c.fillText("Lightbox", 600, 145, 394);
+  c.font = "bold 34px monospace";
+  c.fillText("DESIGN REVIEW", 610, 216);
+  c.fillStyle = "#ff8960";
+  c.fillRect(608, 264, 80, 80);
+  c.fillStyle = "#152937";
+  c.font = "bold 61px monospace";
+  c.fillText("G", 629, 325);
+  for (let i = 0; i < 18; i++) {
+    c.fillStyle = ["#f3dcab", "#ff7f53", "#419289", "#d6dacc", "#6d7b90", "#1a2232"][i % 6];
+    c.fillRect(712 + i * 15, 264, 13, 80);
+  }
+  c.fillStyle = "#fceccf";
+  c.fillRect(0, 399, 1024, 161);
+  c.fillStyle = "#183539";
+  c.font = "bold 44px monospace";
+  c.fillText("A   /   B      IMAGE COMPARISON", 28, 479);
+  for (let i = 0; i < 100; i++) c.fillRect(16 + i * 10, 553 - (i % 5 ? 19 : 39), 3, i % 5 ? 19 : 39);
+  return map;
+}

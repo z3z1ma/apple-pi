@@ -85,6 +85,7 @@ function hosts(c, rows) {
   if (!peers.length) text(c, "None listed", 406, 335, 27, muted);
   peers.slice(0, 3).forEach((r, i) => text(c, r.title, 406, 335 + 45 * i, 28, white, 441));
 }
+// Keep the scope and all five rows above the recorder in the doorway sightline.
 function usage(c, rows) {
   const shown = rows.slice(0, 5),
     max = Math.max(0, ...shown.map((r) => (Number.isFinite(r.cost) ? r.cost : 0)));
@@ -93,10 +94,10 @@ function usage(c, rows) {
   tone.addColorStop(1, sea);
   for (let x = 297; x <= 661; x += 91) {
     c.fillStyle = "#a9d6cc36";
-    c.fillRect(x, 126, 2, 306);
+    c.fillRect(x, 124, 2, 235);
   }
   shown.forEach(({ title, cost }, i) => {
-    const y = 161 + 61 * i;
+    const y = 153 + 46 * i;
     text(c, title, 45, y + 5, 30, white, 224);
     c.fillStyle = "#bfd6df1a";
     c.fillRect(297, y - 15, 364, 18);
@@ -106,7 +107,7 @@ function usage(c, rows) {
     }
     text(c, Number.isFinite(cost) ? `$${cost.toFixed(3)}` : "—", 849, y + 4, 28, white, 174, "right");
   });
-  text(c, "Lifetime USD by agent  ·  running first", 45, 475, 24, muted);
+  text(c, "Lifetime USD by agent  ·  running first", 45, 382, 24, muted);
 }
 function services(c, rows) {
   const shown = rows.slice(0, 5);

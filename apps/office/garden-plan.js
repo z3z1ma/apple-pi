@@ -173,6 +173,16 @@ export function curve(points, closed = false) {
 }
 export const bridge = curve(trails[0].points);
 export const centres = bridge.getSpacedPoints(104);
+export const landing = { half: 2, start: 2, end: 8.54 };
+// Leave the entire footprint clear, not just the roots: at water level
+// even a few leaves or the shoulder of a stone can poke through a plank.
+export function nearDeck(x, z, margin) {
+  const { half, start, end } = landing;
+  return (
+    (Math.abs(x) < half + margin && Math.abs(z) > start - margin && Math.abs(z) < end + margin) ||
+    nearWalk(x, z, margin + 0.06)
+  );
+}
 export function nearWalk(x, z, margin = 0) {
   if (z > 0) return false;
   return centres.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 <= (trails[0].width / 2 + margin + 1e-7) ** 2);
@@ -267,31 +277,31 @@ export const basins = [
 
 export const grove = [
   [-9.8, -3.3, 0.91, "pink"],
-  [-14.9, -8.29, 0.95, "red"],
+  [-13.61, -7.85, 0.72, "red"],
   [-19.8, -2.04, 0.87, "green"],
   [-28.59, -4.74, 0.76, "pink"],
-  [-31.7, -7.74, 0.77, "green"],
+  [-31.7, -7.86, 0.49, "green"],
   [-34.35, -3.22, 0.82, "red"],
   [7.38, -2.12, 0.78, "pink"],
   [14.34, -6.08, 0.91, "green"],
-  [19.27, -6.55, 0.8, "red"],
-  [22.02, -2.54, 0.69, "green"],
-  [27.43, -4.71, 0.76, "green"],
+  [18.84, -6.55, 0.76, "red"],
+  [19.48, -2.37, 0.69, "green"],
+  [28.18, -4.35, 0.73, "green"],
   [31.86, -3.12, 1.23, "pink"],
   [35, -8.5, 0.78, "green"],
   [3.91, 6.48, 0.84, "pink"],
   [10.28, 2.67, 0.73, "green"],
   [14.76, 7.34, 0.91, "red"],
-  [19.53, 3.63, 1.07, "green"],
-  [26.49, 4.87, 0.83, "green"],
-  [29.9, 7.59, 0.69, "red"],
+  [18.42, 3.27, 0.92, "green"],
+  [31.86, 3.61, 0.92, "green"],
+  [32.74, 8.16, 0.58, "red"],
   [34.3, 3.13, 1.1, "green"],
   [-6.96, 6.24, 0.97, "pink"],
   [-14.27, 7.23, 0.96, "pink"],
   [-17.91, 2.34, 0.72, "green"],
-  [-21.7, 7.65, 0.79, "green"],
-  [-27.28, 3.23, 1.12, "red"],
-  [-31.27, 7.9, 0.69, "green"],
+  [-19.66, 7.88, 0.68, "green"],
+  [-28.66, 2.31, 0.91, "red"],
+  [-31.27, 7.74, 0.64, "green"],
   [-34.21, 4.51, 0.88, "green"],
 ];
 export const waterfall = { x: -17.8, z: -7.7 };

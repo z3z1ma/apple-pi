@@ -2,7 +2,7 @@ import * as T from "./graphics.js";
 import { Model, tint } from "./avatar-model.js";
 
 // Distant figures keep the same silhouette and palette, down to the hair ties.
-function silhouette(m, { skin, coat, hair, cut, width, height, accent }) {
+function silhouette(m, { skin, coat, hair, cut, width, height, accent, outfit, accessory }) {
   const h = 0.657 * height;
   m.loft(
     coat,
@@ -38,11 +38,35 @@ function silhouette(m, { skin, coat, hair, cut, width, height, accent }) {
   });
   for (const s of [-1, 1]) m.ball("#3f3041", s * 0.045, h - 0.01, -0.142, 0.016, 0.011, 0.006, 5);
   if (cut === 2) m.ball(hair, 0, h + 0.13, 0.11, 0.079, 0.079, 0.072, 6);
-  if ([1, 3, 4].includes(cut)) m.ball(hair, 0, h - 0.106, 0.114, cut === 4 ? 0.069 : 0.135, 0.177, 0.075, 7);
+  if (cut === 4) m.ball(hair, 0, h + 0.063, 0.139, 0.071, 0.121, 0.062, 7);
+  if ([1, 3].includes(cut)) m.ball(hair, 0, h - 0.033, 0.051, 0.139, 0.106, 0.1, 7);
+  if (accessory === 1) for (const s of [-1, 1]) m.ball(accent, s * 0.152, h - 0.019, -0.024, 0.031, 0.056, 0.051, 6);
+  if (outfit === 0) m.ball(coat, 0, 0.39 * height, 0.091, 0.16, 0.079, 0.061, 7);
+  if (outfit === 1)
+    m.loft(
+      accent,
+      [
+        [0.266 * height, 0.19 * width, 0.117],
+        [0.309 * height, 0.198 * width, 0.119],
+      ],
+      0,
+      8,
+    );
+  if (outfit >= 2)
+    m.loft(
+      "#fff0d8",
+      [
+        [0.24 * height, 0.003, 0.003, -0.116],
+        [0.43 * height, 0.088, 0.043, -0.088],
+        [0.47 * height, 0.06, 0.06, -0.012],
+      ],
+      0,
+      8,
+    );
   m.ball(accent, 0.113, 0.38, -0.097, 0.021, 0.021, 0.012, 5);
 }
 
-function limb(parent, s, { pants, skin, coat }) {
+function limb(parent, s, { pants, skin, coat, outfit }) {
   const a = new Model(),
     b = new Model(),
     c = new Model();
@@ -68,7 +92,7 @@ function limb(parent, s, { pants, skin, coat }) {
   );
   b.ball("#302a3d", 0, -0.426, -0.049, 0.068, 0.055, 0.142, 7);
   c.loft(
-    coat,
+    outfit === 2 ? "#fff0d8" : coat,
     [
       [-0.5, 0.042, 0.042, -0.044],
       [-0.266, 0.065, 0.065],
@@ -90,8 +114,9 @@ function limb(parent, s, { pants, skin, coat }) {
     leg.rotation.x = 1.43 * sit + s * swing * 0.25;
     shin.rotation.x = -1.43 * sit;
     arm.position.y = hip + 0.398;
-    arm.rotation.x = carry ? 0.84 : 0.41 * sit - s * swing * 0.3;
-    arm.scale.y = carry ? 0.63 : 1;
+    const reach = carry ? (s < 0 ? 0.15 + sit * 0.68 : 0.91) : 0.62 * sit - s * swing * 0.3;
+    arm.rotation.x = reach;
+    arm.scale.y = carry ? (s < 0 ? 0.81 - 0.29 * sit : 0.62) : 1 - 0.44 * sit;
   };
 }
 
@@ -109,9 +134,9 @@ export function distant(parent, style) {
   return {
     group,
     update(sit, swing, book, umbrella) {
-      const hip = 0.88 - 0.334 * sit - 0.024 * swing * swing;
+      const hip = 0.879 - 0.323 * sit - 0.028 * swing * swing;
       body.position.y = hip;
-      body.rotation.y = 0.082 * swing;
+      body.rotation.y = -0.102 * swing;
       left(hip, sit, swing, book);
       right(hip, sit, swing, umbrella);
     },

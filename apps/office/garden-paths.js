@@ -1,6 +1,6 @@
 import * as T from "./graphics.js";
 import { paint } from "./garden-art.js";
-import { trails, basins, ground, curve, bridge, centres } from "./garden-plan.js";
+import { trails, basins, ground, curve, bridge, centres, landing } from "./garden-plan.js";
 
 // The same closed banks cut the lawn, contain the fish, and bound movement.
 export const banks = basins.map(({ outline }) => curve(outline, true).getSpacedPoints(88).slice(0, -1));
@@ -74,29 +74,53 @@ export function earth(g, lawn, grit) {
     g.group.add(mesh);
   }
 }
+// Both arms terminate on the same butt line. The north-west newel is
+// shared: two rails enter adjacent faces, never two posts in one place.
+const { half, start, end } = landing;
+const inset = 0.09,
+  railX = half - inset,
+  y = 0,
+  junction = -7.35,
+  radius = trails[0].width / 2;
+const cornerZ = junction + radius - inset;
 function section(i, offset) {
   const p = centres[i].clone(),
     t = bridge.getTangentAt(i / (centres.length - 1));
   p.x += offset * t.z;
   p.z -= offset * t.x;
-  p.y = ground(p.x, p.z) + (i > 99 ? 0.001 : 0.012);
+  // Ease off the skew at the landing to keep both end cuts square.
+  if (i < 12) {
+    const mix = (12 - i) / 4;
+    p.x = T.MathUtils.lerp(p.x, -half - (i - 8) * 0.25, mix);
+    p.z = T.MathUtils.lerp(p.z, junction + offset, mix);
+  }
+  if (i > 91) {
+    const mix = (i - 91) / 13;
+    p.x -= offset * (1 + t.z) * mix;
+    p.z += offset * t.x * mix;
+  }
+  p.y = ground(p.x, p.z) + y;
   return p;
 }
-// Each plank spans one pair of surveyed sections; texture coordinates run
-// with the grain around the turn. A continuous fascia closes off the rise.
-export function causeway(g, boards) {
+function boardsMesh(g, boards) {
   const xyz = [],
     uv = [],
     index = [];
-  for (let i = 0; i < centres.length; i++) {
-    const n = 8 * i;
+  function row(at, v, first) {
+    const n = xyz.length / 3;
     for (const u of [-0.12, 0, 0.2, 0.4, 0.6, 0.8, 1, 1.12]) {
-      const p = section(i, trails[0].width * (T.MathUtils.clamp(u, 0, 1) - 0.5));
+      const p = at(T.MathUtils.clamp(u, 0, 1));
       xyz.push(p.x, u < 0 || u > 1 ? -0.26 : p.y, p.z);
-      uv.push(u, i / 28);
+      uv.push(u, v / 28);
     }
-    if (!i) continue;
-    for (let j = n; j < n + 7; j++) index.push(j - 8, j, j - 7, j, j + 1, j - 7);
+    if (!first) for (let j = n; j < n + 7; j++) index.push(j - 8, j, j - 7, j, j + 1, j - 7);
+  }
+  for (let i = 8; i < centres.length; i++) row((u) => section(i, radius * (2 * u - 1)), i, i === 8);
+  for (const s of [-1, 1]) {
+    const a = s < 0 ? -end : start,
+      b = s < 0 ? -start : end;
+    row((u) => new T.Vector3(half * (2 * u - 1), y, a), 0, true);
+    row((u) => new T.Vector3(half * (2 * u - 1), y, b), 28, false);
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
@@ -106,51 +130,102 @@ export function causeway(g, boards) {
   const mesh = new T.Mesh(geo, new T.MeshLambertMaterial({ map: boards, side: T.DoubleSide, flatShading: true }));
   mesh.receiveShadow = mesh.castShadow = true;
   g.group.add(mesh);
-  for (const side of [-1, 1]) {
-    railing(g, side, 8, 40);
-    railing(g, side, 56, 84);
-  }
 }
-function railing(g, side, start, end) {
-  const timber = 0x9c3d24,
-    black = 0x2f4241;
-  let prev;
-  for (let i = start; i <= end; i += 2) {
-    const p = section(i, 1.12 * side),
-      { x, y, z } = p;
-    if ((i - start) % 8 === 0 || i === end) {
-      g.box(x, y + 0.26, z, 0.139, 1.08, 0.139, timber);
-      g.box(x, y + 0.8, z, 0.177, 0.081, 0.177, black);
-      g.glow(x, y + 0.89, z, 0.117, 0.13, 0.117);
-      g.rock(x, y + 0.986, z, 0.252, 0.119, 0.252, black);
-      g.rock(x, y + 1.05, z, 0.073, 0.085, 0.073, 0xf0b852);
-      const up = ground(x + 0.01, z) - ground(x - 0.01, z);
-      const glow = g.shine(x, z, 1.8, y + 0.035);
-      glow.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.atan2(up, 0.02)));
-    }
-    if (prev) {
-      const dx = x - prev.x,
-        dz = z - prev.z,
-        dy = y - prev.y;
-      const len = Math.hypot(dx, dz),
-        yaw = Math.atan2(dx, dz);
-      const mid = prev.clone().lerp(p, 0.5);
-      g.block(mid.x, mid.z, 0.103, len, yaw, mid.y + 0.8);
-      for (const h of [0.34, 0.72]) {
-        const w = h > 0.5 ? 0.108 : 0.044;
-        g.box(
-          mid.x,
-          mid.y + h,
-          mid.z,
-          w,
-          w,
-          Math.hypot(len, dy) + 0.017,
-          h > 0.5 ? timber : black,
-          yaw,
-          -Math.atan2(dy, len),
-        );
+const wood = 0x9e4528,
+  iron = 0x2a3a3a,
+  brass = 0xd7a55b;
+function newel(g, { x, y, z }) {
+  // Mortised collar, brass ferrule and a paper lantern above the handrail.
+  g.box(x, y + 0.398, z, 0.158, 0.796, 0.158, wood);
+  g.box(x, y + 0.034, z, 0.178, 0.14, 0.178, iron);
+  g.box(x, y + 0.115, z, 0.174, 0.022, 0.174, brass);
+  g.box(x, y + 0.827, z, 0.198, 0.062, 0.198, iron);
+  g.glow(x, y + 0.938, z, 0.128, 0.16, 0.128);
+  g.box(x, y + 1.037, z, 0.194, 0.038, 0.194, iron);
+  g.facet(x, y + 1.079, z, 0.176, 0.081, 0.176, iron);
+  g.facet(x, y + 1.136, z, 0.063, 0.077, 0.063, brass);
+  const glow = g.shine(x, z, 1.8, y + 0.035);
+  const rise = ground(x + 0.01, z) - ground(x - 0.01, z);
+  glow.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.atan2(rise, 0.02)));
+  g.block(x, z, 0.174, 0.174, 0, y + 1.1);
+}
+// Shared cross sections instead of overlapping boxes: a continuous arris
+// even looking along the rail at grazing incidence.
+function extrusion(g, color, h, w, d) {
+  const xyz = [],
+    index = [];
+  function run(line) {
+    line.forEach((p, i) => {
+      const dir = (line[i + 1] ?? p).clone().sub(line[i - 1] ?? p);
+      dir.y = 0;
+      dir.normalize();
+      const n = xyz.length / 3;
+      for (const [u, v] of [
+        [-1, -1],
+        [-1, 1],
+        [1, 1],
+        [1, -1],
+      ])
+        xyz.push(p.x + (u * dir.z * w) / 2, p.y + h + (v * d) / 2, p.z - (u * dir.x * w) / 2);
+      if (!i) return;
+      for (let k = 0; k < 4; k++) {
+        const j = n + k,
+          l = n + ((k + 1) % 4);
+        index.push(j - 4, j, l - 4, j, l, l - 4);
       }
-    }
-    prev = p;
+    });
   }
+  function finish() {
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const mesh = new T.Mesh(geo, new T.MeshLambertMaterial({ color, flatShading: true, side: T.DoubleSide }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    g.group.add(mesh);
+  }
+  return { run, finish };
+}
+function curvedPosts(g, side, start, end) {
+  const line = [];
+  for (let i = start; i <= end; i++) {
+    const p = section(i, (radius - inset) * side);
+    if (i === 8) p.x = -railX;
+    const shared = i === 8 && side === 1;
+    if (!shared && ((i - start) % 8 === 0 || i === end)) newel(g, p);
+    line.push(p);
+  }
+  return line;
+}
+function balustrade(g) {
+  const rails = [extrusion(g, wood, 0.714, 0.114, 0.094), extrusion(g, iron, 0.357, 0.046, 0.044)];
+  function run(line) {
+    for (const rail of rails) rail.run(line);
+    for (let i = 1; i < line.length; i++) {
+      const p = line[i],
+        a = line[i - 1],
+        mid = a.clone().lerp(p, 0.5),
+        dx = p.x - a.x,
+        dz = p.z - a.z;
+      g.block(mid.x, mid.z, 0.114, Math.hypot(dx, dz), Math.atan2(dx, dz), mid.y + 0.77);
+    }
+  }
+  for (const s of [-1, 1])
+    for (const j of [-1, 1]) {
+      const line = [2.18, 4.215, -cornerZ].map((v) => new T.Vector3(s * railX, y, j * v));
+      line.forEach((p) => newel(g, p));
+      run(line);
+    }
+  for (const side of [-1, 1])
+    for (const [start, end] of [
+      [8, 40],
+      [56, 84],
+    ]) {
+      run(curvedPosts(g, side, start, end));
+    }
+  for (const rail of rails) rail.finish();
+}
+export function causeway(g, boards) {
+  boardsMesh(g, boards);
+  balustrade(g);
 }

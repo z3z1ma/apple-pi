@@ -112,25 +112,45 @@ function turn(pose, yaw, dt) {
   pose.yaw += Math.sign(angle) * Math.min(Math.abs(angle), 5 * dt);
   return Math.abs(angle);
 }
-function step(pose, target, dt) {
+function step(pose, target, dt, blocked) {
   const angle = turn(pose, Math.atan2(pose.x - target.x, pose.z - target.z), dt);
   const gap = distance(pose, target);
   const speed = Math.max(0, Math.cos(angle));
   const move = Math.min(gap, dt * speed);
   const fraction = gap ? move / gap : 1;
-  pose.x += (target.x - pose.x) * fraction;
-  pose.z += (target.z - pose.z) * fraction;
+  const x = pose.x + (target.x - pose.x) * fraction,
+    z = pose.z + (target.z - pose.z) * fraction;
+  if (blocked(x, z)) {
+    pose.stride = 0;
+    return false;
+  }
+  pose.beat += move * 7.4;
+  pose.x = x;
+  pose.z = z;
   pose.stride += (speed - pose.stride) * Math.min(1, dt * 10);
   return move === gap;
 }
-function stroll(desk, desks) {
+function stroll(desk, desks, people) {
   const spaces = desks.map((d) => frame(d.group));
   const space = spaces[desks.indexOf(desk)];
   const path = route(spaces, space);
   if (!path) return;
+  const origin = desk.group.parent.position;
+  function world(x, z) {
+    const p = space.world(x, z);
+    p.x += origin.x;
+    p.z += origin.z;
+    return p;
+  }
+  const rollback = world(0.29, 1.02);
+  if (people.some((p) => distance(p, rollback) < 0.94)) return;
+  function blocked(x, z) {
+    const next = world(x, z);
+    return people.some((p) => distance(p, next) < 0.64 && distance(p, next) < distance(p, desk.tag));
+  }
   const look = path.at(-1).yaw - desk.group.rotation.y;
   const points = path.map((p) => space.local(p));
-  const pose = { x: 0, z: 0.7, yaw: 0, away: 0, stride: 0 };
+  const pose = { x: 0, z: 0.7, yaw: 0, away: 0, stride: 0, beat: 0 };
   desk.pose = pose;
   let index = 1,
     wait = 4 + Math.random() * 5,
@@ -144,7 +164,7 @@ function stroll(desk, desks) {
   function home(dt) {
     if (index === points.length) index--;
     if (index > 0) {
-      if (step(pose, points[index - 1], dt)) index--;
+      if (step(pose, points[index - 1], dt, blocked)) index--;
       return;
     }
     pose.stride = 0;
@@ -155,7 +175,7 @@ function stroll(desk, desks) {
     if (pose.away < 1) rise(returning ? -dt : dt);
     else if (returning) home(dt);
     else if (index < points.length) {
-      if (step(pose, points[index], dt)) index++;
+      if (step(pose, points[index], dt, blocked)) index++;
     } else {
       pose.stride = 0;
       turn(pose, look + 0.23 * Math.sin(t * 1.19), dt);
@@ -174,7 +194,14 @@ export function breaks() {
   let active,
     delay = 3,
     next = 0;
-  return (desks, t, dt, paused) => {
+  const people = [];
+  function nearby(player, actors) {
+    people.length = 0;
+    if (player) people.push(player);
+    for (const a of actors) people.push(a.group.position);
+  }
+  return (desks, t, dt, paused, player, actors) => {
+    nearby(player, actors);
     if (active) {
       if (!paused && active.valid(desks) && active.tick(t, dt)) return;
       active.desk.pose = null;
@@ -185,7 +212,7 @@ export function breaks() {
     delay -= dt;
     if (delay > 0) return;
     const desk = desks[next++ % desks.length];
-    if (idle(desk)) active = stroll(desk, desks);
+    if (idle(desk)) active = stroll(desk, desks, people);
     delay = 0.24;
   };
 }

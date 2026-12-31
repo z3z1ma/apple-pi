@@ -44,14 +44,19 @@
       </div>
       <section id="mix" hidden>
         <div class="row">
-          <strong>Campus</strong><button id="dusk" data-icon="moon">Night</button
-          ><button id="weather" data-icon="rain">Rain</button>
+          <strong>Atmosphere</strong><button id="weather" data-icon="rain" aria-pressed="false">Rain</button>
+        </div>
+        <div class="row light" role="group" aria-label="Time of day">
+          <button id="day" aria-pressed="true">Day</button><button id="golden" aria-pressed="false">Golden hour</button
+          ><button id="dusk" aria-pressed="false" data-icon="moon">Night</button>
         </div>
         <label>Lo-fi radio <input type="range" id="radio" min="0" max="100" value="0" /></label>
         <label>World sound <input type="range" id="ambient" min="0" max="100" value="0" /></label>
         <label>Look speed <input type="range" id="sense" min="30" max="235" value="115" /></label>
         <label>Instant transitions <input id="instant" type="checkbox" /></label>
-        <button id="arrange" data-icon="names">Arrange desks</button>
+        <div class="row">
+          <button id="listen">Records ↗</button><button id="arrange" data-icon="names">Arrange desks</button>
+        </div>
         <small
           >Drag to look · WASD to walk · Shift to run · Space to jump or stand · E to interact · V to change camera · H
           to go home · L for the water walk · R for the reading desk · P for a clean view · C to take a photo</small
@@ -65,6 +70,11 @@
     </div>
     <div id="shade"></div>
     <div id="study" hidden></div>
+    <div id="chalk" hidden></div>
+    <div id="replay" hidden></div>
+    <div id="deliberation" hidden></div>
+    <div id="vinyl" hidden></div>
+    <div id="lightbox" hidden></div>
     <div id="papers" hidden></div>
     <div id="atlas" hidden></div>
     <div id="desk" tabindex="-1" hidden></div>

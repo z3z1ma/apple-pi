@@ -1,73 +1,133 @@
 import * as T from "./graphics.js";
-import { locate } from "./places.js";
+import { sunPath, moon, evening } from "./atmosphere.js";
+
+// World-anchored columns wrap individually in the invisible outer band.
+// Keep both ends of each streak clear of eaves, canopies and arcades; the
+// indoor floor alone is a much smaller footprint than the shelter above it.
+const rainfall = `uniform float time,rain,night;
+varying float opacity;
+void main(){
+ float head=mod(float(gl_VertexID),2.);
+ float speed=8.5+3.*fract(position.y*27.);
+ float fall=fract(time*(speed/16.)+position.y);
+ vec2 xz=mod(position.xz-cameraPosition.xz+27.,54.)-27.+cameraPosition.xz;
+ xz.x+=1.6*(fall-.5);
+ float height=16.*(1.-fall);
+ vec2 p=abs(xz);
+ float bay=min(p.x,abs(p.x-24.));
+ bool roof=bay<10.64&&abs(p.y-17.)<8.64;
+ bool canopy=bay<3.46&&abs(p.y-9.)<1.49;
+ bool arcade=abs(p.x-12.)<3.13&&abs(p.y-17.)<2.39;
+ float stop=roof?11.4:(canopy||arcade?4.:0.);
+ vec3 point=vec3(xz.x+.025*head,height-.25*head,xz.y);
+ float dist=distance(cameraPosition,point);
+ opacity=(.29-.08*night)*rain*(.54+.46*head)*smoothstep(.55,2.5,dist)*(1.-smoothstep(14.,26.,dist));
+ opacity*=smoothstep(stop+.26,stop+.43,height);
+ gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+}`;
 function drops(scene) {
-  const count = 1650;
-  const positions = new Float32Array(count * 6);
+  const seeds = [];
+  for (let i = 0; i < 4100; i++) {
+    const x = Math.random() * 54,
+      y = Math.random(),
+      z = Math.random() * 54;
+    seeds.push(x, y, z, x, y, z);
+  }
   const geo = new T.BufferGeometry();
-  const attr = new T.BufferAttribute(positions, 3).setUsage(T.DynamicDrawUsage);
-  geo.setAttribute("position", attr);
+  geo.setAttribute("position", new T.Float32BufferAttribute(seeds, 3));
+  const uniforms = { time: { value: 0 }, rain: { value: 0 }, night: { value: 0 } };
   const lines = new T.LineSegments(
     geo,
-    new T.LineBasicMaterial({ transparent: true, opacity: 0.23, depthWrite: false, color: 0xd0e8ff }),
+    new T.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: rainfall,
+      fragmentShader: `uniform float night;varying float opacity;
+    void main(){gl_FragColor=vec4(mix(vec3(.84,.94,1.),vec3(.57,.76,.96),night),opacity);}`,
+    }),
   );
   lines.frustumCulled = false;
   scene.add(lines);
-  const seeds = Array.from({ length: count }, () => [
-    Math.random() * 36 - 18,
-    Math.random() * 36 - 18,
-    Math.random() * 14,
-  ]);
-  return ({ eye, rain, time }) => {
-    lines.visible = rain > 0.03;
-    if (!lines.visible) return;
-    lines.material.opacity = 0.22 * rain;
-    for (let i = 0; i < count; i++) {
-      const [u, v, t] = seeds[i];
-      const x = u + Math.round(eye.x / 3) * 3,
-        z = v + Math.round(eye.z / 3) * 3;
-      const cover = Math.abs(Math.abs(x) - 12) < 3 && Math.abs(Math.abs(z) - 17) < 2.24;
-      const y = !cover && locate({ x, z }).id === "garden" ? (t + time * 10) % 14 : -5;
-      attr.setXYZ(2 * i, x, 14 - y, z);
-      attr.setXYZ(2 * i + 1, x + 0.045, 13.71 - y, z);
-    }
-    attr.needsUpdate = true;
+  return ({ rain, time, night, editing }) => {
+    lines.visible = rain > 0.01 && !editing;
+    uniforms.time.value = time;
+    uniforms.rain.value = rain;
+    uniforms.night.value = night;
   };
 }
-export function weather(scene, renderer) {
-  const hemi = new T.HemisphereLight(0xfff2e1, 0xc9b6df, 1.85);
-  const sun = new T.DirectionalLight(0xffd497, 2.1);
+function sunLamp(scene, renderer) {
+  const sun = new T.DirectionalLight();
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 20, bottom: -20, near: 1, far: 113 });
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.026;
   sun.shadow.bias = -0.00014;
   sun.shadow.radius = 2;
-  scene.add(hemi, sun, sun.target);
-  const rainField = drops(scene);
-  const warm = new T.Color(0xfff3dd),
-    blue = new T.Color(0x9db6ff),
-    light = new T.Color(0xffd69b);
-  const bounce = new T.PointLight(0xffca85, 0, 12, 1.6);
-  scene.add(bounce);
+  scene.add(sun, sun.target);
   renderer.shadowMap.autoUpdate = false;
-  let last = -5;
-  return (frame) => {
-    const { time, rain, night, eye, indoors } = frame;
-    const wet = Math.max(night, 0.78 * rain);
-    hemi.color.copy(warm).lerp(blue, wet);
-    hemi.intensity = 1.88 - 0.98 * night - 0.33 * rain;
-    sun.color.copy(light).lerp(blue, wet);
-    sun.intensity = 2.24 * (1 - 0.9 * night) * (1 - 0.75 * rain);
-    bounce.position.set(eye.x, 3.3, eye.z);
-    bounce.intensity = indoors ? 2 + night * 5 : 0;
-    if (time - last > 0.06) {
-      const x = Math.round(eye.x),
-        z = Math.round(eye.z);
-      sun.position.set(x - 22, 36, z - 28);
-      sun.target.position.set(x, 0, z);
+  let last = -5,
+    lastNight = 0;
+  const day = new T.Color(0xffdcab),
+    gold = new T.Color(0xff9a50),
+    blue = new T.Color(0xa1beff);
+  return ({ time, night, rain, eye }, dusk) => {
+    const dark = T.MathUtils.smoothstep(night, 0.56, 0.9);
+    sun.color
+      .copy(day)
+      .lerp(gold, dusk)
+      .lerp(blue, Math.max(dark, 0.8 * rain));
+    sun.intensity = (2.16 + 0.42 * dusk) * (1 - 0.86 * dark) * (1 - 0.85 * rain);
+    if (
+      time - last > 0.06 ||
+      Math.abs(night - lastNight) > 0.1 ||
+      Math.abs(sun.target.position.x - eye.x) > 6 ||
+      Math.abs(sun.target.position.z - eye.z) > 6
+    ) {
+      sun.target.position.set(Math.round(eye.x), 0, Math.round(eye.z));
+      sunPath(sun.position, night).lerp(moon, dark).normalize().multiplyScalar(52).add(sun.target.position);
       renderer.shadowMap.needsUpdate = true;
       last = time;
+      lastNight = night;
     }
+  };
+}
+export function weather(scene, renderer) {
+  const hemi = new T.HemisphereLight();
+  const bounce = new T.PointLight(0xffca85, 0, 12, 1.6);
+  scene.add(hemi, bounce);
+  const rainField = drops(scene),
+    light = sunLamp(scene, renderer);
+  const warm = new T.Color(0xfff6ed),
+    blue = new T.Color(0x9db9ff),
+    lavender = new T.Color(0xd9ccff),
+    overcast = new T.Color(0xcadeef),
+    ground = new T.Color(0xd0bbda),
+    reflected = new T.Color(0xffad89),
+    shade = new T.Color(0x9b98d6);
+  const air = new T.Fog(0, 18, 118);
+  scene.fog = air;
+  const pearl = new T.Color(0xffe5d4),
+    blush = new T.Color(0xffa47c),
+    mist = new T.Color(0xadc3d6),
+    ink = new T.Color(0x314470);
+  return (frame) => {
+    const { rain, night, eye, indoors } = frame;
+    const dusk = evening(night),
+      dark = T.MathUtils.smoothstep(night, 0.48, 1);
+    air.color.copy(pearl).lerp(blush, dusk).lerp(mist, rain).lerp(ink, dark);
+    // The seating plan lifts the camera high above the room, especially in portrait.
+    air.near = frame.editing ? eye.y + 5 : 18;
+    air.far = air.near + 100 - rain * 48;
+    hemi.color.copy(warm).lerp(lavender, dusk).lerp(overcast, rain).lerp(blue, dark);
+    hemi.groundColor
+      .copy(ground)
+      .lerp(reflected, 0.63 * dusk * (1 - rain))
+      .lerp(shade, dark);
+    hemi.intensity = 1.84 - 0.76 * night - 0.24 * rain;
+    light(frame, dusk);
+    bounce.position.set(eye.x, 3.3, eye.z);
+    bounce.intensity = indoors ? 2 + night * 5 : 0;
     rainField(frame);
   };
 }

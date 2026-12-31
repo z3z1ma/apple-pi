@@ -1,3 +1,4 @@
+import { jacket } from "./vinyl-art.js";
 import * as T from "./graphics.js";
 
 // One sheet of café stationery, including the long screen print over the bar.
@@ -71,19 +72,6 @@ function chalk(c) {
     type(c, kana[i], 390, 677 + i * 69, 27, "#ffca90");
   });
 }
-function sleeve(c) {
-  c.fillStyle = "#244457";
-  c.fillRect(640, 512, 512, 512);
-  circle(c, 900, 740, 183, "#d55847");
-  for (let i = 0; i < 15; i++) {
-    c.fillStyle = i % 2 ? "#3e6873" : ink;
-    c.fillRect(640, 763 + 16 * i, 512, 17);
-    c.fillStyle = "#ffb474";
-    c.fillRect(785 + i * 7, 763 + 16 * i, 240 - 14 * i, 5);
-  }
-  type(c, "Last Local", 672, 617, 83, cream, 600, "Georgia");
-  type(c, "終 電     /     S T E R E O", 675, 989, 25, cream);
-}
 function decals(c) {
   c.fillStyle = vermillion;
   c.fillRect(1152, 512, 896, 190);
@@ -103,7 +91,7 @@ export function prints(parent, random) {
   const c = sheet.getContext("2d");
   mural(c, random);
   chalk(c);
-  sleeve(c);
+
   decals(c);
   const grain = document.createElement("canvas");
   grain.width = grain.height = 128;
@@ -132,8 +120,27 @@ export function prints(parent, random) {
   }
   print(0, 2.37, -6.49, 7.6, 1.9, 0, 0, 2048, 512);
   print(-2.23, 2.37, -3.35, 1.51, 1.17, 0, 512, 640, 512);
-  print(6.42, 1.61, -2.98, 0.85, 0.85, 640, 512, 512, 512);
+
   print(-6.3, 2, -2.32, 1.37, 0.29, 1152, 512, 896, 190);
   print(0.45, 1.61, -2.397, 0.79, 0.133, 1152, 702, 896, 160);
   print(-1.87, 1.066, -2.237, 1.79, 0.176, 1152, 862, 896, 162);
+}
+
+// A separate plate lets the record change without uploading the whole bar mural.
+export function easel(parent) {
+  let id = "local";
+  const map = new T.CanvasTexture(jacket(id));
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 4;
+  const mat = new T.MeshLambertMaterial({ map, emissiveMap: map, emissive: 0x61584b });
+  const panel = new T.Mesh(new T.PlaneGeometry(0.85, 0.85), mat);
+  panel.position.set(6.42, 1.61, -2.98);
+  parent.add(panel);
+  return (next) => {
+    if (next !== id) {
+      id = next;
+      map.image = jacket(id);
+      map.needsUpdate = true;
+    }
+  };
 }

@@ -3,7 +3,7 @@ import { breaks } from "./break.js";
 
 import { furniture } from "./furniture.js";
 import { monitor, loadDesktop } from "./workspace.js";
-import { avatar } from "./avatar.js";
+import { avatar, appearance } from "./avatar.js";
 
 const axis = new T.Vector3(0, 1, 0);
 function display(width = 768) {
@@ -39,24 +39,26 @@ function station(scene, index, agent, style) {
   }
   if (agent) void loadDesktop(agent.id).then(() => setTimeout(warm, 40 * index));
   else setTimeout(warm, 40 * index);
-  const seed = style ? `${agent.id}:${style}` : agent?.id;
+  const seed = appearance(agent?.id, style);
   const desk = furniture(seed ?? `desk${index}`, texture);
   group.add(desk.group);
   const person = agent ? avatar(seed) : null;
   if (person) group.add(person.group);
   const point = { center: new T.Vector3(), yaw: 0, width: 0.78, height: 0.43875, index };
-  const tag = new T.Vector3();
+  const tag = new T.Vector3(),
+    chair = new T.Vector3();
   function place([x, z, yaw]) {
     group.position.set(x, 0, z);
     group.rotation.y = yaw;
     point.yaw = yaw;
     point.center.set(0, 1.19, -0.23).applyAxisAngle(axis, yaw).add(group.position).add(scene.position);
   }
-  const obj = { zone: "atelier", point, group, agent, tag, texture, style, place, desk };
+  const obj = { zone: "atelier", point, group, agent, tag, chair, texture, style, place, desk };
   obj.tick = (t, focus) => {
     const working = !!obj.agent?.working;
     const { x, z, yaw, away, stride } = obj.pose ?? { x: 0, z: 0.7, yaw: 0, away: 0, stride: 0 };
     desk.update(t, working, away);
+    chair.copy(desk.seat.position).applyAxisAngle(axis, point.yaw).add(group.position).add(scene.position);
     tag
       .set(x, 1.55 + away * 0.34, z)
       .applyAxisAngle(axis, point.yaw)
@@ -66,7 +68,7 @@ function station(scene, index, agent, style) {
     person.group.visible = focus !== index;
     person.group.position.set(x, 0, z);
     person.group.rotation.y = yaw;
-    person.update(t, working, away, stride);
+    person.update(t, working && !away, away, stride, obj.pose);
   };
   return obj;
 }
@@ -153,8 +155,8 @@ export function office(kit, traffic) {
     board.texture.image = canvas;
     board.texture.needsUpdate = true;
   }
-  function tick({ time, dt, editing, reduced, station }) {
-    wander(desks, time, dt, editing || reduced);
+  function tick({ time, dt, editing, reduced, station, player }, actors) {
+    wander(desks, time, dt, editing || reduced, player, actors);
     for (const d of desks) d.tick(time, station);
   }
   function desktop(id, image) {

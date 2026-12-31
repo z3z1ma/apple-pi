@@ -252,7 +252,7 @@
   line-height: 1.62;
   margin: 22px 0;
 }
-@container (max-width:820px) {
+@container (max-width:980px) {
   .pb-head {
     flex-wrap: wrap;
     gap: 8px;

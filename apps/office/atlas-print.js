@@ -245,56 +245,140 @@ function atelier(c) {
   rect(c, shadow, 64, -91, 12, 3);
 }
 function dome(c) {
-  roof(c, [-99, -72, 99, -72, 99, 47, -99, 47], "#405c61");
-  c.translate(18, -12);
-  oval(c, shadow, 3, 6, 58, 54);
-  oval(c, "#377d80", 0, 0, 56, 53);
-  for (let i = 0; i < 32; i++) {
-    c.rotate(Math.PI / 16);
-    rect(c, honey, 0, 40, 2, 13);
+  const blue = "#213855";
+  rect(c, blue, -95, -74, 190, 120);
+  rect(c, paper, -93, -72, 186, 113);
+  rect(c, "#457080", -88, -67, 176, 100);
+  for (const s of both) {
+    for (let i = 0; i < 4; i++) rect(c, gold, s * 71 - 11, -49 + i * 5, 22, 2);
+    oval(c, blue, s * 74, 2, 11);
+    stroke(c, honey, 3);
+    oval(c, "#82cdcf", s * 74 - 1, 1, 6);
+    oval(c, paper, s * 74 - 3, -1, 2);
   }
-  oval(c, shadow, 0, -6, 52, 48);
-  oval(c, honey, 0, -6, 48, 45);
-  oval(c, "#79989a", 0, -7, 41);
-  oval(c, "#dedabc", -4, -11, 36);
-  oval(c, paper, -10, -15, 29);
-  c.rotate(0.34);
-  rect(c, shadow, -9, -12, 18, 54);
-  rect(c, "#68968d", -7, 1, 14, 36);
-  oval(c, shadow, 0, 39, 13, 11);
-  oval(c, "#4cb6bb", 0, 39, 9, 7);
-  oval(c, paper, -3, 36, 3);
+  c.translate(0, -12);
+  oval(c, shadow, 4, 6, 58, 54);
+  oval(c, blue, 0, 0, 56);
+  for (let i = 0; i < 36; i++) {
+    c.rotate(Math.PI / 18);
+    rect(c, honey, 0, 44, 2, 11);
+  }
+  oval(c, gold, 0, 0, 50);
+  oval(c, "#79989a", 0, 0, 48);
+  oval(c, "#dedabc", -4, -4, 42);
+  oval(c, paper, -10, -9, 35);
+  c.beginPath();
+  c.arc(0, 0, 48, 0, 2 * Math.PI);
+  c.rotate(0.62);
+  c.save();
+  c.clip();
+  for (const s of both) for (const x of [22, 34]) rect(c, "#52797980", s * x, -50, 1.6, 100);
+  c.restore();
+  rect(c, shadow, -11, -47, 22, 94);
+  for (const s of both) rect(c, gold, s * 11 - 1.5, -47, 3, 94);
+  rect(c, honey, -8, 23, 16, 36);
+  rect(c, brick, 3, 23, 4, 36);
+  for (const y of [23, 36, 52]) rect(c, blue, -9, y, 18, 4);
+  oval(c, blue, 0, 58, 12, 9);
+  stroke(c, gold, 2);
+  oval(c, "#4cb6bb", 0, 58, 8, 5);
+  oval(c, paper, -3, 56, 3);
 }
-function peak(c, x, w, h, color) {
-  for (const s of both) roof(c, [x, -81, x + s * w, -69, x + s * w, 47, x, 47 - h], s === 1 ? "#383c48" : color);
-  shape(c, "#c47444", x - w, 47, x, 47 - h, x + w, 47);
-  stroke(c, shadow, 3);
-  rect(c, honey, x - 1, -81, 2, 128 - h);
+function eaves(c, w, ridge, y, h) {
+  // Lift both corners away from the low, curved line of the eaves.
+  const rake = (x) => y - 17 * (x / w) ** 6;
+  shape(c, "#202739", -w, rake(w), -ridge, y - h, ridge, y - h, w, rake(w), 0, y);
+  for (const s of both) {
+    for (let i = 0; i < w; i += 5) {
+      const x = i * s,
+        next = (i + 5) * s;
+      shape(
+        c,
+        s > 0 ? "#37435e" : "#496080",
+        x,
+        rake(x),
+        (ridge * x) / w,
+        y - h,
+        (ridge * next) / w,
+        y - h,
+        next,
+        rake(next),
+      );
+      stroke(c, "#243147", 1);
+      rect(c, gold, x - 1, rake(x), 3, 3);
+    }
+    shape(c, "#182337", s * w, rake(w), s * ridge, y - h, s * w, y - h + 14);
+    const end = y > 0 ? 67 : 9;
+    rect(c, vermilion, s * (w - 12) - 3, y - 4, 6, end - y);
+    rect(c, gold, s * (w - 12) - 2, y - 4, 1.5, end - y);
+  }
+  rect(c, honey, -ridge, y - h - 2, 2 * ridge, 4);
 }
 function forum(c) {
-  peak(c, 0, 100, 53, "#8e503c");
-  oval(c, shadow, 0, 24, 18);
-  oval(c, paper, 0, 24, 15);
-  for (let i = -1; i <= 1; i++) {
-    rect(c, brick, i * 7 - 1, 11, 2, 26);
-    rect(c, brick, -13, 23 + i * 7, 26, 2);
-  }
+  eaves(c, 105, 50, 44, 115);
+  rect(c, vermilion, -54, -49, 108, 59);
+  rect(c, "#f4a754", -50, -36, 100, 42);
+  oval(c, paper, 0, -12, 16);
+  shape(c, brick, -50, 6, -50, -14, -22, -8, -9, -13, 23, 2, 44, -10, 50, -9, 50, 6);
+  for (let i = -50; i <= 50; i += 10) rect(c, shadow, i - 1, -43, 2, 50);
+  eaves(c, 65, 22, -25, 59);
+  for (const s of both) oval(c, gold, s * 22, -85, 5);
 }
 function cafe(c) {
-  roof(c, [-101, -74, 101, -74, 101, 45, -101, 45], "#884737");
-  roof(c, [-101, 45, -40, -41, 40, -41, 101, 45], "#ac6244");
-  for (const s of both) roof(c, [s * 101, 45, s * 40, -41, s * 101, -74], s > 0 ? "#532f30" : "#d08a56");
-  rect(c, gold, -41, -44, 82, 4);
+  const jade = "#256259",
+    mint = "#92d6b4";
+  function tier(w, y, h) {
+    c.beginPath();
+    c.roundRect(-w, y, 2 * w, h, 20);
+    c.fillStyle = jade;
+    c.fill();
+    stroke(c, shadow, 6);
+    stroke(c, mint, 3);
+  }
+  tier(102, -75, 118);
+  for (let k = -11; k <= 11; k++) rect(c, "#73b190", k * 8, -67, 2, 104);
+  windows(c, -71, -38, 142, 42, 16);
+  tier(79, -64, 49);
+  for (let i = -3; i <= 3; i++) rect(c, shadow, -69 + i * i, -40 + 6 * i, 138 - 2 * i * i, 2);
   for (const s of both)
     for (let k = -5; k <= 5; k++) {
       const x = s * 57 + k * 5,
-        color = k % 2 ? "#cf472c" : paper;
+        color = k % 2 ? vermilion : paper;
       rect(c, color, x - 2.5, 44, 5, 13);
       oval(c, color, x, 57, 2.5);
     }
+  for (let i = 0; i < 3; i++) rect(c, vermilion, -39 + i * 4, 14 + i * 7, 78 - i * 8, 5);
+  oval(c, shadow, 0, 22, 23);
+  stroke(c, gold, 2);
+  oval(c, vermilion, 0, 22, 15);
+  c.beginPath();
+  c.arc(0, 22, 9, 0, Math.PI);
+  c.fillStyle = paper;
+  c.fill();
+  for (const x of [-5, 0, 5]) rect(c, paper, x - 1, 13, 2, 6);
 }
 function gallery(c) {
-  for (const x of [-66, 0, 66]) peak(c, x, 33, 26, "#8098a1");
+  const teal = "#245963";
+  const rise = (x) => 0.0035 * x * x;
+  windows(c, -89, 0, 178, 44, 16);
+  for (let x = -104; x < 104; x += 8) {
+    const y = rise(x),
+      next = rise(x + 8);
+    shape(c, x < 0 ? paper : "#c6deda", x, -52 - y, x + 8, -52 - next, x + 8, 43 - next, x, 43 - y);
+    stroke(c, "#849e98", 1.3);
+    shape(c, teal, x, 43 - y, x + 8, 43 - next, x + 8, 50 - next, x, 50 - y);
+    shape(c, honey, x, 43 - y, x + 8, 43 - next, x + 8, 45 - next, x, 45 - y);
+  }
+  rect(c, teal, -27, -45, 54, 80);
+  for (let x = -2; x < 2; x++)
+    for (let y = -4; y < 4; y++) rect(c, x < 0 ? "#82c9bf" : "#5c9e9d", x * 12, -4 + y * 9, 10, 7);
+  for (const s of both) {
+    const x = s * 64;
+    rect(c, s > 0 ? teal : vermilion, x - 11, 25, 22, 41);
+    oval(c, paper, x, 44, 6, 11, s * 0.3);
+    oval(c, vermilion, x - s * 2, 42, 4, 5);
+    shape(c, paper, x - 2 * s, 51, x - 8, 61, x + 6, 60);
+  }
 }
 const engravings = { library, atelier, ops: dome, cafe, forum, gallery };
 function print(c, p) {

@@ -95,10 +95,10 @@ function sideGarden(g, i, j) {
   }
   for (let k = -13; k <= 13; k++) g.box(x + k * 0.222, 3.37, z, 0.074, 0.18, 4.4, wood);
   g.box(x, 3.49, z, 6, 0.07, 4.51, ink);
-  const side = i * 13.52;
+  const side = i * 13.38;
   for (const dz of [12.3, 21.55]) {
-    tree(g, side, dz * j, 0.57, dz === 12.3 ? g.red : g.green);
-    bank(g, side, dz * j, 1.85);
+    tree(g, side, dz * j, 0.32, dz === 12.3 ? g.red : g.green);
+    bank(g, side, dz * j, 1.48);
     light(g, i * 13.4, (dz + 1.39) * j);
   }
 }
@@ -125,25 +125,6 @@ function deck(g) {
     }
   });
   causeway(g, boards);
-  const walkway = g.form(new T.PlaneGeometry(), new T.MeshLambertMaterial({ map: boards }), false);
-  for (const j of both) {
-    walkway(0, 0.008, 4.8 * j, 3.95, 5.6, 1, 0xffffff, 0, -Math.PI / 2);
-    for (const i of both) {
-      const x = i * 1.91,
-        z = j * 4.33;
-      const junction = i < 0 && j < 0;
-      const span = junction ? 3.55 : 4.45;
-      const center = junction ? z + 0.45 : z;
-      for (const d of [0.14 - span / 2, 0, span / 2 - 0.14]) {
-        g.box(x, 0.36, center + d, 0.128, 0.72, 0.128, ink);
-        g.shine(x, center + d, 2.86);
-        g.glow(x, 0.762, center + d, 0.141, 0.083, 0.141);
-        g.box(x, 0.824, center + d, 0.168, 0.046, 0.168, ink);
-      }
-      g.box(x, 0.673, center, 0.169, 0.08, span, wood);
-      g.box(x, 0.39, center, 0.044, 0.035, span - 0.14, ink);
-    }
-  }
 }
 function sign(g, x, z) {
   for (const direction of both) signFace(g, x, z, direction);
@@ -231,9 +212,7 @@ function court(g) {
   }
   for (const pair of [
     [-26.38, -7.63],
-    [2.31, -6.31],
-    [2.04, 7.32],
-    [-2.14, 7.35],
+
     [-11.08, -2.15],
     [10.47, -2.09],
     [-10.46, 2.43],

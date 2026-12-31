@@ -1,3 +1,4 @@
+import { recorder } from "./ops-recorder.js";
 import { charts } from "./ops-charts.js";
 import { foliage, inlay, detailing } from "./ops-finish.js";
 import { model, part, pose, ink, iron, jade, brass, flame, paper } from "./ops-model.js";
@@ -12,6 +13,11 @@ function viewer(m, g, x, y, z, w, kind) {
   box(g, iron, x, y, z - edge * 1.36, w + edge * 1.84, h + edge * 1.83, edge * 2.3, edge * 0.48);
   box(g, ink, x, y, z - edge * 0.29, w + edge * 2, h + edge * 2, edge * 0.5, edge * 0.21);
   strip(g, 0xbbffdf, x + w * 0.462, y - h / 2 - edge * 0.5, z - edge * 0.025, edge * 0.95, edge * 0.17, edge * 0.045);
+  // A thin, continuous brass gasket around the glass.
+  for (const s of [-1, 1]) {
+    box(g, brass, x, y + s * (h * 0.5 + edge * 0.19), z, w + 0.6 * edge, 0.22 * edge, 0.09 * edge);
+    box(g, brass, x + s * (w * 0.5 + edge * 0.19), y, z, 0.22 * edge, h + 0.6 * edge, 0.09 * edge);
+  }
   kit.display({
     ...pose(g, x, y, z),
     id: `monitor-${kind}`,
@@ -34,16 +40,22 @@ function videoWall(m, side, kind) {
   m.shade(g, 0, 0.11, pitch * 1.42, 1.43);
   kit.block(x, z, pitch, 0.65, yaw, 4.12);
   box(g, ink, 0, 2.065, -0.21, pitch, 4.13, 0.205);
-  for (let i = 0; i < 34; i++) {
-    const tint = [0xa35938, 0xc57444, 0xb96b43, 0xd68044][i % 4];
-    box(g, tint, ((i - 16.5) * pitch) / 34, 2.063, -0.08, 0.103, 4.124, 0.064);
+  // The three instruments share the recorder’s fluted plinth and dial scale.
+  for (let i = -17; i <= 17; i++) {
+    const tick = i % 5 === 0;
+    box(g, iron, i * 0.145, 0.31, -0.069, 0.064, 0.405, 0.086);
+    box(g, tick ? brass : paper, i * 0.145, 0.774, -0.092, tick ? 0.032 : 0.018, tick ? 0.247 : 0.09, 0.051);
+  }
+  for (const s of [-1, 1]) {
+    box(g, paper, s * 2.497, 2.237, 0.025, 0.078, 3.404, 0.104, 0.032);
+    box(g, brass, s * 2.497, 1.014, 0.079, 0.078, 0.342, 0.033);
   }
   box(g, ink, 0, 0.063, 0, pitch, 0.123, 0.534);
   box(g, brass, 0, 0.526, 0.085, pitch, 0.047, 0.395);
   strip(g, 0xffca82, 0, 0.477, 0.175, pitch, 0.027, 0.037);
   box(g, iron, 0, 4.104, -0.027, pitch, 0.09, 0.4);
   strip(g, 0xffe7b1, 0, 4.037, 0.111, pitch, 0.051, 0.04);
-  viewer(m, g, 0, 2.297, 0.153, w, kind);
+  viewer(m, g, 0, 2.525, 0.153, w, kind);
 }
 function chair(m, g) {
   const { kit, post, box, orb } = m;
@@ -102,7 +114,7 @@ function input(m, g, x, kind) {
 }
 function desk(m, side, device, kinds) {
   const { kit, root, box, path, strip } = m;
-  const x = side * 3.08,
+  const x = side * 3.72,
     z = -2.485,
     yaw = -side * 0.169;
   const g = part(root, x, 0, z, yaw);
@@ -117,7 +129,8 @@ function desk(m, side, device, kinds) {
   for (const s of [-1, 1]) {
     m.shade(g, s * 1.278, 0, 1.22, 1.69);
     box(g, iron, s * 1.278, 0.362, 0, 0.45, 0.679, 0.866, 0.032);
-    box(g, jade, s * 1.278, 0.39, 0.432, 0.408, 0.539, 0.036, 0.015);
+    box(g, 0x193754, s * 1.278, 0.39, 0.432, 0.408, 0.539, 0.036, 0.015);
+    m.detail.badge(g, s * 1.278, 0.394, 0.453, 0.298);
     box(g, brass, s * 1.278, 0.598, 0.466, 0.156, 0.025, 0.045, 0.011);
     const center = s * 0.535;
     box(g, ink, center, 0.799, -0.249, 0.396, 0.038, 0.273, 0.017);
@@ -170,7 +183,8 @@ export function ops(kit) {
   videoWall(m, 1, "services");
   desk(m, -1, device, ["work", "agents"]);
   desk(m, 1, device, ["commands", "decisions"]);
-  const racks = vault(m);
+  const racks = vault(m),
+    transport = recorder(m);
   inlay(m);
   foliage(m, -1);
   foliage(m, 1);
@@ -178,5 +192,6 @@ export function ops(kit) {
   return (state) => {
     device.tick(state);
     racks(state);
+    transport(state);
   };
 }

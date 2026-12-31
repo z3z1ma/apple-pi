@@ -273,7 +273,7 @@
   position: absolute;
   left: 50%;
   bottom: calc(100% + 8px);
-  transform: translateX(-50%);
+  transform: translateX(calc(0% - var(--anchor)));
   font-size: 12px;
   font-weight: 600;
   border-radius: 4px;
@@ -419,15 +419,19 @@
 .field-guide .feature:empty {
   display: none;
 }
-.field-guide .reading {
+.field-guide .experiences {
   margin-top: 9px;
 }
-.field-guide .reading .stroll {
+.field-guide .experiences .stroll {
   flex: 1.6;
+}
+.field-guide .experiences .stroll,
+.field-guide .stroll[hidden] + .enter-room {
   background: #ffe6b5;
   color: #203938;
 }
-.field-guide .reading .stroll:hover {
+.field-guide .experiences .stroll:hover,
+.field-guide .stroll[hidden] + .enter-room:hover {
   background: white;
 }
 .field-guide .place-result small {
@@ -475,10 +479,28 @@
     height: 100cqh;
     border: none;
     border-radius: 0;
-    grid-template-columns: minmax(0, 1fr) 254px;
+    grid-template-columns: minmax(0, 1fr) clamp(220px, 48cqw, 254px);
   }
 }
-@container atlas ((max-width:730px) and (orientation:portrait)) or (max-width:510px) {
+@container atlas (max-height:340px) {
+  .field-guide .map-binding {
+    height: 100cqh;
+    border: none;
+    border-radius: 0;
+    grid-template-rows: auto auto auto minmax(41px, 1fr);
+  }
+}
+@container atlas (max-height:300px) or ((max-width:464px) and (max-height:450px)) {
+  .field-guide .destination,
+  .field-guide header,
+  .field-guide .finder {
+    padding-block: 4px;
+  }
+  .field-guide .ways button {
+    min-height: 31px;
+  }
+}
+@container atlas ((max-width:730px) and (max-aspect-ratio: 9 / 10) and (min-height: 566px)) or (max-width:464px) {
   .field-guide .map-binding {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(260px, min(calc(87.5cqw + 35px), 100cqh - 306px)) auto auto minmax(50px, 1fr);
@@ -494,8 +516,23 @@
     font-size: 16px;
   }
 }
+@container atlas (max-width:464px) and (max-height:565px) {
+  .field-guide header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff6de;
+  }
+  .field-guide .map-binding {
+    scroll-padding-top: 48px;
+    grid-template-rows: auto minmax(250px, min(calc(87.5cqw + 35px), 100cqh - 198px)) auto auto auto;
+  }
+  .field-guide .names {
+    overflow: visible;
+  }
+}
 @container plate (max-width:305px) {
-  .field-guide .key button:before {
+  .field-guide .plate .key button:before {
     display: none;
   }
 }
@@ -507,6 +544,14 @@
   .field-guide .north {
     right: 0.5%;
     top: 0.5%;
-    width: 26px;
+    width: 23px;
   }
+}
+.field-guide .chart.compass-left .north {
+  left: 2%;
+  right: auto;
+}
+.field-guide .chart.scale-right .scale {
+  left: auto;
+  right: 3.5%;
 }

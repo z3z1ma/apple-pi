@@ -23,7 +23,7 @@ function street(box) {
   avenue(box);
 }
 function avenue(box) {
-  box(54, -0.35, 0, 8, 0.16, 294, 0x454958);
+  box(54, -0.35, 0, 8, 0.16, 364, 0x454958);
   for (const x of [50.6, 57.4]) box(x, -0.25, 0, 0.12, 0.036, 143, ivory);
   for (let z = -69; z <= 69; z += 6) box(54, -0.22, z, 0.15, 0.034, 3, ivory);
   for (const x of [48.4, 59, 62]) box(x, -0.24, 0, 0.62, 0.26, 82, 0x797885);
@@ -55,6 +55,13 @@ function river(box) {
     box(x, -0.17, 0, 0.9, 0.5, 109, 0x73737f);
     box(x, 0.114, 0, 1.08, 0.108, 109, ivory);
   }
+  for (let z = -40; z <= 40; z += 8) {
+    box(-59, 1.21, z, 0.086, 2.2, 0.086, steel);
+    box(-59, 2.39, z, 0.31, 0.48, 0.31, light);
+    box(-59, 2.69, z, 0.52, 0.118, 0.52, steel);
+    box(-59, 2.11, z, 0.38, 0.102, 0.38, steel);
+    if (z < 40) box(-59, 0.77, z + 4, 0.079, 0.082, 8, steel);
+  }
   for (const z of [-45, 45]) {
     box(-51.6, 0.3, z, 16, 0.53, 4.7, 0x653746);
 
@@ -65,9 +72,42 @@ function river(box) {
     }
   }
 }
-function needles(rand) {
+function crown(c, rand, blossom) {
+  const palette = blossom
+    ? ["#653748", "#9d4f5d", "#c56579", "#f39994", "#ffc0a9", "#ffe2b9"]
+    : ["#214545", "#285947", "#537456", "#709953", "#a9bb5b", "#d7da77"];
+  c.fillStyle = "#443741";
+  c.fillRect(125, 107, 7, 277);
+  for (let t = 0; t < 23; t++) {
+    const x = 128 + (rand() - 0.5) * 165,
+      y = 49 + rand() * 202;
+    c.strokeStyle = "#443741";
+    c.lineWidth = 2 + rand() * 4;
+    c.beginPath();
+    c.moveTo(127, 334);
+    c.quadraticCurveTo(128, y + 55, x, y);
+    c.stroke();
+  }
+  for (let n = 0; n < 132; n++) {
+    const t = rand() * Math.PI * 2,
+      radius = Math.sqrt(rand());
+    const x = 128 + radius * 90 * Math.cos(t),
+      y = 161 + radius * 111 * Math.sin(t);
+    const tone = 3.2 - y / 87 + (x - 123) * 0.011 + rand() * 1.6;
+    for (let j = 0; j < 57; j++) {
+      const a = rand() * Math.PI * 2,
+        r = rand() * 31;
+      const dy = r * Math.sin(a);
+      c.fillStyle = palette[T.MathUtils.clamp(Math.floor(tone - dy * 0.063 + rand() * 1.7), 0, 5)];
+      c.beginPath();
+      c.ellipse(x + r * Math.cos(a), y + dy, 4 + rand() * 6, 3 + rand() * 5, a, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+}
+function foliage(rand) {
   const paper = document.createElement("canvas");
-  paper.width = 256;
+  paper.width = 768;
   paper.height = 384;
   const c = paper.getContext("2d");
   c.fillStyle = "#3f5550";
@@ -91,27 +131,32 @@ function needles(rand) {
       c.fill();
     }
   }
+  c.translate(256, 0);
+  crown(c, rand, false);
+  c.translate(256, 0);
+  crown(c, rand, true);
   return new T.CanvasTexture(paper);
 }
-function cedars(weather, rand) {
+function woodline(weather, rand) {
   return new T.ShaderMaterial({
-    uniforms: { ...weather, foliage: { value: needles(rand) } },
+    uniforms: { ...weather, foliage: { value: foliage(rand) } },
     vertexShader: `
  varying vec2 leaf;varying float fade;varying vec3 tint;
  void main(){
  vec4 center=modelViewMatrix*instanceMatrix[3];
  center.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
- leaf=uv;tint=instanceColor;fade=smoothstep(3.,135.,-center.z);
+ leaf=vec2((uv.x+instanceMatrix[2].z-1.)/3.,uv.y);tint=instanceColor;fade=smoothstep(3.,135.,-center.z);
  gl_Position=projectionMatrix*center;
  }`,
     fragmentShader: `varying vec2 leaf;varying float fade;varying vec3 tint;
- uniform sampler2D foliage;uniform float rain,night;
+ uniform sampler2D foliage;uniform float rain,night,dusk;
  void main(){
  vec4 c=texture2D(foliage,leaf);if(c.a<.41)discard;
  vec3 day=mix(c.rgb*tint,vec3(.92,.773,.72),fade*.64);
  day=mix(day,vec3(.61,.69,.79),rain*(.36+fade*.58));
- vec3 nightInk=vec3(.044,.083,.155)+c.rgb*.12+fade*.07;
- gl_FragColor=vec4(mix(day,nightInk,night),1.);
+ day=mix(day,day*vec3(1.14,.719,.661)+vec3(.142,.055,.137)*leaf.y,dusk*(1.-rain));
+ vec3 nightInk=vec3(.035,.057,.125)+c.rgb*.235+fade*.14;
+ gl_FragColor=vec4(mix(day,nightInk,smoothstep(.17,1.,night)),1.);
  }`,
   });
 }
@@ -120,22 +165,25 @@ function trees(group, weather, rand) {
   // screen for the mountain lookout and the matching railway overlook.
   blocks(
     group,
-    cedars(weather, rand),
+    woodline(weather, rand),
     (bush) => {
       function grove(x, z, s) {
         const c = rand() < 0.45 ? 0xbadfdd : 0xfff6c8;
-        bush(x, s * 0.51, z, 1.2 + s * 0.52, s * 1.33, 1, c);
-        bush(x + 0.86, s * 0.19, z, 1.6 + s * 0.33, s * 0.74, 1, 0xe5f5d4);
+        // Depth is unused by a card; carry the species in its place.
+        const species = rand() < 0.14 ? 3 : 1 + Math.round(rand());
+        const spread = species === 1 ? 0.47 : 0.92;
+        bush(x, s * 0.55 - 0.16, z, 1.05 + s * spread, s * 1.32, species, c);
+        bush(x + 0.68, s * 0.19 - 0.16, z, 1.6 + s * 0.45, s * 0.74, 2, 0xe5f5d4);
       }
       for (let z = -51; z < 54; z += 1.8) {
-        grove(-60.4 - rand(), z, 1.1 + rand() ** 2 * 4.2);
-        grove(61 + rand(), z, 1 + rand() * 3.8);
+        grove(-60.05 - rand() * 0.24, z, 0.78 + rand() ** 2 * 2.1);
+        grove(61 + rand(), z, 1.32 + rand() * 3.8);
         if (Math.abs(z) > 12) grove(46.6, z, 0.8 + rand() ** 2 * 3.6);
       }
       for (let x = -40; x <= 48; x += 1.3) {
         for (const sign of [-1, 1]) grove(x, sign * (51.3 + rand() * 0.45), 1.1 + rand() ** 3 * 4.2);
       }
-      for (let z = -50; z <= 50; z += 2) grove(-80 - rand() * 16, z, 3 + rand() * 7);
+      for (let z = -50; z <= 50; z += 2) grove(-78 - rand() * 16, z, 2 + rand() * 5);
     },
     new T.PlaneGeometry(),
   );
@@ -182,7 +230,7 @@ function traffic(group, material, sign) {
     car(box, lane, -24, sign, steel);
   });
   return (time) => {
-    axles.position.z = cars.position.z = sign * (((time * (9.2 + sign) + sign * 32 + 104) % 212) - 106);
+    axles.position.z = cars.position.z = sign * (((time * (9.2 + sign) + sign * 32 + 148) % 300) - 150);
   };
 }
 function current(group, weather, rand) {
@@ -193,16 +241,45 @@ function current(group, weather, rand) {
       uniforms: weather,
       vertexShader: `varying vec2 river;
    void main(){vec4 p=modelMatrix*vec4(position,1.);river=p.xz;gl_Position=projectionMatrix*viewMatrix*p;}`,
-      fragmentShader: `varying vec2 river;uniform float time,rain,night;
+      fragmentShader: `varying vec2 river;
+      uniform sampler2D land;
+      uniform vec3 solar,lunar;
+      uniform float time,rain,night,dusk;
    void main(){
-    float r=river.y+.39*sin(time+river.x*9.)+.08*cos(time+river.x*57.);
-    float slope=river.x+54.+.95*sin(r*2.)+.44*cos(4.6*r)+.26*sin(r*.67);
-    float shore=smoothstep(-2.,1.3,slope);
-    vec3 water=mix(vec3(.179,.396,.412),vec3(.468,.744,.799),shore);
-    water+=sin(river.x*27.+r*3.+time)*.028;
-    water=mix(water,vec3(.46,.56,.68),rain*.62);
-    vec3 moon=vec3(.071,.14,.239)+vec3(.07,.09,.19)*shore;
-    gl_FragColor=vec4(mix(water,moon,night),1.);
+    vec3 ray=vec3(river.x,-.186,river.y)-cameraPosition;
+    ray.y=-ray.y;
+    float x=river.x,z=river.y;
+    float r=z+.39*sin(time+x*9.)+.08*cos(time+x*57.);
+    float chop=sin(x*17.+r*.81-time)+.41*cos(x*55.-r*3.+time*1.76);
+    vec3 d=normalize(ray);
+    d.y+=chop*(.018+.019*rain);
+    d.z+=.014*sin(r*2.-time);
+    float dark=smoothstep(.52,1.,night);
+    float warm=dusk*(1.-rain);
+    float u=atan(d.z,-d.x)*.15915+.5;
+    vec4 mountain=texture2D(land,vec2(u,(d.y*662.+28.)/384.));
+    float sun=length(d-solar);
+    vec3 sky=mix(vec3(.487,.798,.856),vec3(1.,.629,.427),warm);
+    vec3 paint=mix(sky,mountain.rgb*vec3(.58,.74,.94),mountain.a*.78);
+    paint=mix(paint,vec3(.48,.589,.728),rain*.7);
+    paint=mix(paint,vec3(.106,.175,.35)-mountain.a*.039,dark);
+    // A broken sun path widens as the water approaches the bank.
+    float glint=exp(-sun*7.)+.66*(1.-smoothstep(.02,.083,sun));
+    paint+=vec3(1.,.692,.24)*glint*(1.-dark)*(1.-rain);
+    paint+=vec3(.72,.823,.97)*exp(-length(d-lunar)*9.)*dark*(1.-rain);
+    float slope=x+54.+.95*sin(r*2.)+.44*cos(4.6*r)+.26*sin(r*.67)+chop*.36;
+    float shade=smoothstep(-1.4,2.1,slope);
+    vec3 pines=mix(vec3(.15,.364,.383),vec3(.114,.201,.316),warm);
+    pines=mix(pines,vec3(.054,.097,.217),dark);
+    vec3 water=mix(pines,paint,shade*.84+.16);
+    float edge=max(0.,x+59.);
+    // Reflect regularly spaced lanterns from the opposite promenade.
+    float bank=z+(z-cameraPosition.z)*edge/max(.1,cameraPosition.x-x);
+    float stripe=abs(mod(bank+.31*chop+4.,8.)-4.);
+    float lamps=(1.-smoothstep(.03,.24+.032*edge,stripe))*smoothstep(-58.9,-58.,x)*(1.-smoothstep(-54.,-48.,x));
+    water+=lamps*vec3(.93,.522,.213)*night*(.68+.32*chop);
+    water+=chop*.017;
+    gl_FragColor=vec4(water,1.);
    }`,
     }),
   );
@@ -232,9 +309,10 @@ function current(group, weather, rand) {
  shine=.5+.5*cos(u);
  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
  }`,
-      fragmentShader: `uniform float rain,night;varying float shine;
+      fragmentShader: `uniform float rain,night,dusk;varying float shine;
  void main(){vec3 day=mix(vec3(.34,.61,.67),vec3(1.,.925,.73),shine*(1.-rain*.76));
- gl_FragColor=vec4(mix(day,vec3(.074,.14,.269)+pow(shine,9.)*vec3(.63,.45,.28),night),1.);}`,
+ day=mix(day,mix(vec3(.528,.346,.535),vec3(1.,.823,.433),shine),dusk*(1.-rain));
+ gl_FragColor=vec4(mix(day,vec3(.074,.14,.269)+pow(shine,9.)*vec3(.39,.51,.68),smoothstep(.52,1.,night)),1.);}`,
     }),
   );
   glints.raycast = () => {};

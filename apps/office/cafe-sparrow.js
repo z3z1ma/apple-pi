@@ -99,6 +99,8 @@ export function service(k) {
     bird.body.position.set(5.485 - 3.535 * u, 1.57 - 0.55 * u + 1.13 * arc, -2.72 + 0.103 * u + 0.69 * arc);
     const clock = reduced ? 0 : time;
     bird.body.rotation.y = -0.66 + 0.19 * Math.sin(clock * 2) + (visit ? -0.84 : 2.12) * arc;
-    pose(bird, Math.min(1, arc * 5), Math.abs(Math.sin(feed * 3 * Math.PI)), clock);
+    // Keep time only at the speaker; interrupt the head bob for the bell.
+    const bob = !reduced && progress === 0 && k.beat != null ? 0.29 * Math.sin(k.beat * Math.PI) ** 4 : 0;
+    pose(bird, Math.min(1, arc * 5), Math.abs(Math.sin(feed * 3 * Math.PI)) + bob, clock);
   });
 }

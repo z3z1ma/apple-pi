@@ -141,7 +141,7 @@ body {
   color: #b6cbca;
   line-height: 1.55;
 }
-#mix #arrange {
+#mix :is(#arrange, #listen) {
   border: 1px solid #fff3da35;
 }
 #notice {
@@ -433,7 +433,7 @@ body {
   transform: translate(-50%, -50%);
   box-shadow: 0 0 0 3px #493c2e;
 }
-#study {
+:is(#study, #vinyl, #deliberation, #lightbox, #replay, #chalk) {
   position: absolute;
   inset: 0;
 }
@@ -459,5 +459,27 @@ body {
   #journey button {
     font-size: 12px;
     padding: 0 6px;
+  }
+}
+
+#mix .light {
+  gap: 1px;
+  background: #0002;
+  border-radius: 10px;
+  padding: 2px;
+}
+#mix .light button {
+  flex: auto;
+  padding-inline: 5px;
+}
+@media (width < 345px) {
+  #mix .row {
+    font-size: 12px;
+  }
+  #mix .row button {
+    padding-inline: 5px;
+  }
+  #bar :is(#bag, #tasks, #find) svg {
+    display: none;
   }
 }

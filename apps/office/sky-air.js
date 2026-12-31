@@ -1,3 +1,4 @@
+import { hills } from "./sky-alpine.js";
 import * as T from "./graphics.js";
 
 // Paint in cylindrical strips. The ridge line stays still while the upper air
@@ -89,78 +90,21 @@ function clouds(c, rand) {
   c.fillStyle = "#fff";
   for (let i = 0; i < 150; i++) dab(c, rand() * width, 270 + rand() * 650, rand() * 170 + 11, rand() * 2 + 0.45);
 }
-function patch(c, tone, points) {
-  c.beginPath();
-  c.fillStyle = tone;
-  for (const [x, y] of points) c.lineTo(x, y);
-  c.closePath();
-  c.fill();
-}
-function volcano(c, rand) {
-  c.save();
-  c.translate(width / 2 + 22, 0);
-  const slope = (x) => 106 + Math.max(0, Math.abs(x) - 27) ** 0.8 * 1.83;
-  const ridge = [];
-  for (let x = -512; x <= 512; x += 3) ridge.push([x, slope(x) + rand() * 3]);
-  patch(c, "#998ba8", [...ridge, [512, 390], [-512, 390]]);
-  c.clip();
-  patch(c, "#c2a1b3", [
-    [0, 85],
-    [440, 190],
-    [412, 347],
-    [95, 235],
-  ]);
-  for (let i = 0; i < 230; i++) {
-    const x = rand() * 310 - 155,
-      y = slope(x),
-      ex = x * (1.35 + rand() * 1.6),
-      ey = y + rand() * 165;
-    patch(c, i % 2 ? "#706d973b" : "#ffe0c643", [
-      [x, y],
-      [x + rand() * 23, y],
-      [ex, ey],
-    ]);
-  }
-  const snow = [];
-  for (let x = -185; x <= 185; x += 4) snow.push([x, 155 + Math.cos(x * 0.07) * 9 + rand() * 21 + Math.abs(x) * 0.17]);
-  patch(c, "#fff2dc", [[-185, 66], ...snow, [185, 66]]);
-  for (let i = 0; i < 124; i++) {
-    const x = rand() * 300 - 150,
-      y = 115 + rand() * 56;
-    patch(c, x < 25 ? "#b9b0ca" : "#dfc3c9", [
-      [x, y],
-      [x * 1.38 - 10, y + 66],
-      [x * 1.5 + 8, y + 76],
-    ]);
-  }
-  c.restore();
-}
-function hills(c, rand) {
-  volcano(c, rand);
-  for (let i = 0; i < 3; i++) {
-    const edge = [];
-    let drift = 0;
-    for (let x = 0; x <= width; x += 2) {
-      drift = 0.94 * drift + rand() * 5 - 2.5;
-      const a = (x * Math.PI * 2) / width;
-      const y =
-        241 +
-        i * 41 +
-        Math.cos(a * 7 + i) * 22 +
-        Math.sin(22 * a + i) * 8 +
-        Math.cos(4 * a - i) * 19 +
-        drift * Math.min(1, x / 65, (width - x) / 65);
-      edge.push([x, y]);
-    }
-    patch(c, ["#caa6b2", "#a493ab", "#827e99"][i], [[0, 384], ...edge, [width, 384]]);
-  }
-}
 function stars(c, rand) {
-  c.fillStyle = "#fff";
-  for (let i = 0; i < 310; i++) {
-    const r = 0.47 + rand() ** 6 * 0.93;
-    c.globalAlpha = 0.33 + 0.66 * rand();
-    dab(c, rand() * 1024, rand() * 512, r, r * 0.52);
+  for (let i = 0; i < 1900; i++) {
+    const r = 0.37 + rand() ** 7 * 1.16;
+    const x = rand() * 2048,
+      y = rand() * 512;
+    c.fillStyle = i % 3 ? "#f3f6ff" : "#ffdda1";
+    c.globalAlpha = 0.32 + rand() * 0.66;
+    dab(c, x, y, r, r * 0.78);
+    if (r > 1.29) {
+      c.globalAlpha = 0.25;
+      dab(c, x, y, r * 3, 0.48);
+      dab(c, x, y, 0.52, r * 2.4);
+      c.globalAlpha = 0.08;
+      dab(c, x, y, r * 2.6, r * 2.3);
+    }
   }
 }
 const vertexShader = `varying vec2 pano;
@@ -174,37 +118,62 @@ void main(){
 const fragmentShader = `varying vec2 pano;
 varying vec3 dir;
 uniform sampler2D vapor,land,sparks;
-uniform float rain,night,time;
+uniform float rain,night,time,dusk;
+uniform vec3 solar,lunar;
+vec3 clouds(vec3 sky, vec2 uv, float h, float glow, float dark) {
+ vec4 cloud=texture2D(vapor,uv+vec2(time*.00051,0.));
+ vec3 shadow=mix(vec3(.655,.676,.816),vec3(.43,.318,.574),dusk);
+ vec3 lit=mix(vec3(1.,.994,.911),vec3(1.,.63,.445),dusk);
+ shadow=mix(shadow,vec3(.105,.133,.27),dark);
+ lit=mix(lit,vec3(.324,.423,.64),dark);
+ float rim=smoothstep(.84,1.,cloud.r);
+ vec3 fluff=mix(shadow,lit,smoothstep(.61,.91,cloud.r));
+ fluff+=rim*(vec3(.17,.22,.28)*dusk+glow*vec3(.5,.45,.22));
+ fluff=mix(fluff,mix(vec3(.35,.42,.55),vec3(.09,.125,.21),dark)+cloud.r*.082,rain*.94);
+ float weight=smoothstep(.03,.14,h)*(1.-smoothstep(.84,.993,h));
+ return mix(sky,fluff,cloud.a*weight);
+}
+vec3 mountains(vec3 sky, vec2 uv, float dark, float glow) {
+ vec4 ridge=texture2D(land,vec2(uv.x,(uv.y*1024.+28.)/384.));
+ float snow=smoothstep(.74,.97,ridge.r);
+ float village=smoothstep(.27,.55,ridge.r-ridge.b);
+ vec3 alpenglow=ridge.rgb*vec3(.736,.568,.76)+vec3(.278,.19,.105)*snow;
+ vec3 pigment=mix(ridge.rgb,alpenglow,dusk);
+ pigment+=glow*vec3(.39,.21,.125);
+ vec3 blue=ridge.rgb*vec3(.16,.248,.48)+vec3(.021,.04,.059);
+ blue+=village*vec3(.86,.54,.17);
+ pigment=mix(pigment,blue,dark);
+ pigment=mix(pigment,sky,rain*.72);
+ return mix(sky,pigment,ridge.a);
+}
 void main(){
  vec3 d=normalize(dir);
  float h=max(d.y,0.);
- float sunset=4.*night*(1.-night);
- float u=pano.x;
- float v=(pano.y-.5)*2.;
- float sun=length(d-normalize(vec3(-.62, .86-night*.97, -.79)));
- float moon=length(d-normalize(vec3(.51,.46,-.85)));
- float glow=exp(-sun*3.6)*(1.-night);
- vec3 horizon=mix(vec3(1.,.837,.686),vec3(.24,.31,.52),night);
- vec3 sky=mix(horizon, mix(vec3(.39,.743,.91),vec3(.08,.16,.335),night),smoothstep(.09,.53,h));
- sky=mix(sky,mix(vec3(.145,.4,.72),vec3(.038,.053,.164),night),smoothstep(.38,1.,h));
- sky+=sunset*vec3(.35,.095,.06)*(1.-h);
- sky=mix(sky,vec3(.325,.424,.54)*(1.-.72*night)+.25*(1.-h)*(1.-night),rain*.973);
- sky+=texture2D(sparks,vec2(u*4.,v)).a*night*night*(1.-rain);
- sky+=night*vec3(.52,.71,.88)*exp(-moon*10.)*(1.-rain);
- sky=mix(sky,vec3(.97,.98,.90),(1.-smoothstep(.031,.033,moon))*night*(1.-rain));
- vec4 cloud=texture2D(vapor,vec2(u+time*.00055,v));
- vec3 shadow=mix(vec3(.69,.68,.815),vec3(.105,.124,.26),night);
- vec3 lit=mix(vec3(1.,.994,.887),vec3(.285,.355,.545),night);
- vec3 fluff=mix(shadow,lit,smoothstep(.58,.98,cloud.r));
- fluff+=sunset*vec3(.29,.096,.01);
- fluff=mix(fluff,shadow,rain*.85);
- sky=mix(sky,fluff,cloud.a*smoothstep(.025,.09,h)*(1.-smoothstep(.83,.99,h)));
- sky=mix(sky,vec3(1.,.842,.587),glow*(1.-rain)); sky+=vec3(.59,.36,.16)*glow*(1.-rain);
- sky=mix(sky,vec3(1.,1.,.88),(1.-smoothstep(.041,.043,sun))*(1.-rain)*(1.-smoothstep(.56,.92,night)));
- vec4 ridge=texture2D(land,vec2(u,(v*1024.+28.)/384.));
- vec3 pigment=mix(ridge.rgb,ridge.rgb*vec3(.15,.22,.36),night);
- pigment=mix(pigment,sky,rain*.69);
- sky=mix(sky,pigment,ridge.a);
+ float dark=smoothstep(.52,1.,night);
+ vec2 uv=vec2(pano.x,(pano.y-.5)*2.);
+ float sun=length(d-solar);
+ float moon=length(d-lunar);
+ float direct=(1.-rain)*(1.-smoothstep(.61,.74,night));
+ float glow=exp(-sun*3.4)*direct;
+ vec3 horizon=mix(vec3(1.,.865,.738),vec3(1.,.6,.332),dusk);
+ horizon=mix(horizon,vec3(.28,.372,.586),dark);
+ vec3 middle=mix(vec3(.337,.708,.914),vec3(.949,.423,.447),dusk);
+ middle=mix(middle,vec3(.088,.16,.354),dark);
+ vec3 sky=mix(horizon,middle,smoothstep(.06,.48,h));
+ vec3 upper=mix(vec3(.17,.426,.76),vec3(.232,.27,.555),dusk);
+ sky=mix(sky,mix(upper,vec3(.035,.042,.155),dark),smoothstep(.38-.19*dusk,.98-.27*dusk,h));
+ vec3 storm=mix(vec3(.32,.409,.55)+.33*(1.-h),vec3(.06,.093,.166)+.13*(1.-h),dark);
+ sky=mix(sky,storm,rain*.97);
+ vec4 star=texture2D(sparks,uv);
+ sky+=star.rgb*star.a*dark*(1.-rain)*(1.-smoothstep(.84,.995,h));
+ sky+=dark*vec3(.52,.71,.88)*exp(-moon*9.)*(1.-rain);
+ float disc=1.-smoothstep(.037,.039,moon);
+ sky=mix(sky,vec3(1.,.984,.895),disc*dark*(1.-rain));
+ sky=clouds(sky,uv,h,glow,dark);
+ sky=mix(sky,vec3(1.,.77,.487),glow);
+ sky+=vec3(.67,.376,.16)*glow+vec3(1.,.56,.27)*exp(-sun*19.)*direct;
+ sky=mix(sky,vec3(1.,1.,.918),(1.-smoothstep(.046,.048,sun))*direct);
+ sky=mountains(sky,uv,dark,glow);
  gl_FragColor=vec4(sky,1.);
 }`;
 export function air(group, weather, rand) {
@@ -217,7 +186,7 @@ export function air(group, weather, rand) {
         ...weather,
         vapor: { value: wash(1024, (c) => clouds(c, rand)) },
         land: { value: wash(384, (c) => hills(c, rand)) },
-        sparks: { value: wash(512, (c) => stars(c, rand), 1024) },
+        sparks: { value: wash(512, (c) => stars(c, rand), 2048) },
       },
       vertexShader,
       fragmentShader,
@@ -228,6 +197,7 @@ export function air(group, weather, rand) {
   sky.raycast = () => {};
   group.add(sky);
   swifts(group, weather);
+  return sky.material.uniforms.land;
 }
 
 // A small flight follows the bend of the canal. The leader banks, the others

@@ -101,12 +101,36 @@ function grain(c, w, h) {
     c.stroke();
   }
 }
+// A single maker’s mark stamped on the recorder and the satellite consoles.
+function wings(c, w, h) {
+  c.translate(w / 2, h / 2);
+  c.fillStyle = "#ffd284";
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 3; j++) c.fillRect(side * 48, -22 + 20 * j, side * (124 - j * 25), 10);
+  }
+  c.beginPath();
+  for (let j = 0; j < 8; j++) {
+    const r = j % 2 === 0 ? 42 : 14;
+    c.lineTo(Math.cos((j * Math.PI) / 4) * r, Math.sin((j * Math.PI) / 4) * r);
+  }
+  c.fill();
+  c.strokeStyle = "#bad2d4";
+  c.lineWidth = 3;
+  c.beginPath();
+  c.arc(0, 0, 51, 0, 2 * Math.PI);
+  c.stroke();
+}
 export function detailing() {
-  const legends = paint(896, 320, keycaps),
+  const mark = paint(360, 120, wings),
+    legends = paint(896, 320, keycaps),
     timber = paint(1280, 384, grain);
+  mark.alphaTest = 0.42;
   legends.transparent = timber.transparent = true;
   legends.depthWrite = timber.depthWrite = false;
   return {
+    badge(g, x, y, z, w) {
+      decal(g, mark, x, y, z, w, w / 3);
+    },
     keys(g) {
       const face = decal(g, legends, 0, 0.854, 0, 0.434, 0.15);
       face.rotation.x = -Math.PI / 2 + 0.033;

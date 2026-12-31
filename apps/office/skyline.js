@@ -1,3 +1,4 @@
+import { almanac, sunPath, evening } from "./atmosphere.js";
 import { streetLife } from "./sky-street.js";
 import { air } from "./sky-air.js";
 import { blocks, pigment, district, railway, train, tower, deckRise } from "./sky-town.js";
@@ -8,11 +9,11 @@ export function trainPosition(time) {
 export function skyline({ group }) {
   let seed = 731;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const weather = { rain: { value: 0 }, night: { value: 0 }, time: { value: 0 } };
-  air(group, weather, rand);
+  const weather = almanac();
+  const land = air(group, weather, rand);
   const material = pigment(weather, rand);
   blocks(group, material, (box) => district(box, rand));
-  const traffic = streetLife(group, material, weather, rand);
+  const traffic = streetLife(group, material, { ...weather, land }, rand);
   const mast = blocks(group, material, tower);
   mast.scale.setScalar(2.35);
   mast.position.set(38, 24, -145);
@@ -24,6 +25,8 @@ export function skyline({ group }) {
   express.position.y = deckRise;
   return ({ time, rain, night }) => {
     traffic(time);
+    sunPath(weather.solar.value, night);
+    weather.dusk.value = evening(night);
     weather.time.value = time;
     weather.rain.value = rain;
     weather.night.value = night;

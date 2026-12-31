@@ -68,7 +68,18 @@ function flue(g) {
   ])
     mesh(shaft, new T.CylinderGeometry(r, r, h, 12), c, 0, y, 0);
 }
+function rear(g) {
+  const bronze = 0x664939,
+    timber = 0xe6a468,
+    ink = 0x303a40;
+  box(g, 0xffefd6, 0, 1.7, -7, 18, 3.4, 0.18);
+  box(g, bronze, 0, 0.09, -6.9, 18, 0.18, 0.06);
+  box(g, timber, 0, 3.41, -7, 18, 0.14, 0.24);
+  pane(g, 0, 3.9, -7, 18, 1);
+  for (let i = -3; i <= 3; i++) box(g, ink, i * 2.25, 3.94, -7, 0.08, 1, 0.14);
+}
 export function factory(g, roof) {
+  rear(g);
   elevation(place(g, 0, 0, 7), 9, 2);
   for (const s of sides) elevation(place(g, s * 9, 0, 0, (s * Math.PI) / 2), 7, 1.6);
   porch(g);
@@ -103,15 +114,15 @@ function elevation(g, span, w) {
   for (const s of sides) {
     const x = s * (span + w) * 0.5;
     pane(g, x, 1.567, 0, bay, 2.81);
-    box(g, clay, x, 0.22, 0, bay, 0.44, 0.201);
-    box(g, butter, x, 0.456, 0, bay, 0.048, 0.227);
+    box(g, clay, x, 0.22, 0, bay, 0.44, 0.184);
+    box(g, butter, x, 0.456, 0, bay, 0.048, 0.196);
     for (let i = 0; i <= 6; i++) {
       const post = s * (w + (bay * i) / 6);
       box(g, steel, post, 2.37, 0, i % 3 ? 0.059 : 0.128, 3.86, 0.136);
     }
     for (const post of [s * (w + 0.105), s * (span - 0.181)]) {
-      box(g, steel, post, 2.19, 0, 0.195, 4.38, 0.211);
-      box(g, clay, post, 2.29, 0.129, 0.082, 4.09, 0.095);
+      box(g, steel, post, 2.19, 0, 0.195, 4.38, 0.164);
+      box(g, clay, post, 2.29, 0.082, 0.082, 4.09, 0.029);
     }
     const corner = s * (span - 0.391);
     box(g, clay, corner, 2.15, 0, 0.725, 4.3, 0.29);

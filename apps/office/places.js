@@ -42,3 +42,11 @@ export const titles = {
   board: "Projects",
   table: "Shared collection",
 };
+export const experiences = {
+  chalk: { key: "k", label: "Whiteboard", place: "atelier" },
+  study: { key: "r", label: "Reading room", place: "library" },
+  replay: { key: "t", label: "Flight recorder", place: "ops" },
+  deliberation: { key: "j", label: "Decision table", place: "forum" },
+  vinyl: { key: "f", label: "Record player", place: "cafe" },
+  lightbox: { key: "g", label: "Lightbox", place: "gallery" },
+};
