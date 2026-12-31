@@ -1,3 +1,4 @@
+import { fileRef as file, readFile, project } from "./files-project.js";
 import { titles } from "./places.js";
 
 const shelves = ["ideas", "observations", "work", "inbox", "direction", "decisions", "board", "artifacts", "apps"];
@@ -93,9 +94,8 @@ const queries = [
     `SELECT title,status||char(10)||coalesce(blocked_reason,'') body,created_at stamp,created_by agent FROM tasks WHERE id=?`,
   ],
 ];
-const file = /^file:(\/[^#\r\n]+?)(?:@(sha256:[a-f0-9]{64}))?$/;
 export const readable = (ref) => file.test(ref) || queries.some(([re]) => re.test(ref));
-export const openable = (ref) => /^(entry|task|agent|file|view|message|observation|state|run|decision):/.test(ref);
+export const openable = (ref) => /^(entry|task|agent|view|message|observation|state|run|decision):/.test(ref);
 function snapshot(kind, ref, row) {
   const raw = String(row.body ?? "");
   const subtitle = [
@@ -115,38 +115,8 @@ function snapshot(kind, ref, row) {
     sourceRead: true,
   };
 }
-function checkedRevision(response, expected) {
-  if (!response.ok) throw Error(`File unavailable (${response.status}).`);
-  const revision = response.headers.get("x-revision");
-  if (!/^sha256:[a-f0-9]{64}$/.test(revision)) throw Error("No verified revision.");
-  if (expected && expected !== revision)
-    throw Error("That revision is no longer at this path. The newer file was not substituted.");
-  if (Number(response.headers.get("content-length")) > 1048576) throw Error("Use Open Original for files over 1 MiB.");
-  return revision;
-}
-async function documentFile([, path, expected]) {
-  const response = await window.applePi.api.file({ path });
-  let revision;
-  try {
-    revision = checkedRevision(response, expected);
-  } catch (error) {
-    // A bridge response owns a stream until consumed or cancelled.
-    void response.body?.cancel().catch(() => {});
-    throw error;
-  }
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > 1048576) throw Error("Use Open Original for files over 1 MiB.");
-  const body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  if (body.includes("\0")) throw Error("Not a text file.");
-  return snapshot("artifacts", `file:${path}@${revision}`, {
-    title: path.split("/").at(-1),
-    body,
-    markdown: /\.(md|mdx|markdown|txt)$/i.test(path) ? 1 : 0,
-  });
-}
-export async function readSource(ref) {
-  const match = file.exec(ref);
-  if (match) return documentFile(match);
+export async function readSource(ref, id) {
+  if (file.test(ref)) return readFile(await project(id), ref);
   const [re, kind, sql] = queries.find(([pattern]) => pattern.test(ref));
   const ids = re.exec(ref).slice(1);
   const [row] = await window.applePi.sql(sql, ids.length ? ids : [ref]);

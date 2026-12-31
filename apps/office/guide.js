@@ -57,16 +57,27 @@ export const market = [
     "Sit on the south lookout above the river and watch the sun go down.",
     ...benchView,
   ],
-].map(([tag, name, x, z, hint, yaw = -Math.PI / 2, pitch = 0]) => ({
-  id: "market",
-  tag,
-  name,
-  x,
-  z,
-  hint,
-  yaw,
-  pitch,
-}));
+  [
+    "Tailor",
+    "Tailor shop",
+    -44.6,
+    24.55,
+    "Look for the indigo awning at the south ramp. Try on a coat or change your hairstyle in the mirror.",
+    Math.PI / 2,
+    0.015,
+  ],
+]
+  .map(([tag, name, x, z, hint, yaw = -Math.PI / 2, pitch = 0]) => ({
+    id: "market",
+    tag,
+    name,
+    x,
+    z,
+    hint,
+    yaw,
+    pitch,
+  }))
+  .sort((a, b) => a.z - b.z);
 export const glasshouse = {
   id: "glasshouse",
   name: "Glasshouse",
@@ -79,18 +90,31 @@ export const glasshouse = {
 const news = market.find((p) => p.tag === "News");
 const ferry = market.find((p) => p.tag === "Ferry");
 const destinations = [...places, news, glasshouse];
+const counters = new Map([
+  ["gazette", news],
+  ["cruise", ferry],
+  ["wardrobe", market.find((p) => p.tag === "Tailor")],
+  ["herbarium", glasshouse],
+]);
 export function roomPoint(kind) {
-  if (kind === "cruise") return ferry;
-  if (kind === "gazette") return news;
-  if (kind === "herbarium") return glasshouse;
-  return place(experiences[kind].place);
+  return counters.get(kind) ?? place(experiences[kind].place);
 }
+// A hall name takes you to its door. Looking up a specific fixture can
+// take you right to its controls without redefining which hall owns it.
+const fixtures = new Map();
 const rooms = new Map();
 for (const kind of Object.keys(experiences)) {
   const p = roomPoint(kind);
   if (!rooms.has(p)) rooms.set(p, []);
   rooms.get(p).push(kind);
+  const { approach, label } = experiences[kind];
+  if (approach) {
+    const stop = { ...approach, id: p.id, name: label, hint: p.name };
+    fixtures.set(kind, stop);
+    rooms.set(stop, [kind]);
+  }
 }
+// Photo tools are useful at the lookouts, but they're not located there.
 for (const stop of market) if (!rooms.has(stop)) rooms.set(stop, ["camera", "darkroom"]);
 function stopAt(z) {
   return market.reduce((a, b) => (Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b));
@@ -208,7 +232,7 @@ function overlay(chart, select) {
 }
 function matches(p, query) {
   const terms = p.tag ? `West market ${p.tag} ${p === news ? "newspaper gazette" : ""}` : features[p.id];
-  const actions = p.tag && p !== news && p !== ferry ? [] : rooms.get(p);
+  const actions = (rooms.get(p) ?? []).filter((k) => roomPoint(k) === p);
   const haystack = fold(`${p.name} ${p.hint} ${actions.map((k) => `${k} ${experiences[k].label}`).join(" ")} ${terms}`);
   return query.split(/\s+/).every((q) => haystack.includes(q));
 }
@@ -241,9 +265,11 @@ function directory(container, input, select) {
     }
   }
   function result(p, query) {
-    const node = button(container, "person place-result", !query && p.tag ? "West Market" : p.name, () => select(p));
+    const fixture = query && rooms.get(p).find((k) => fixtures.has(k) && fold(experiences[k].label).startsWith(query));
+    const stop = fixtures.get(fixture) ?? p;
+    const node = button(container, "person place-result", !query && p.tag ? "West Market" : p.name, () => select(stop));
     node.title = p.hint;
-    node.dataset.place = query ? p.name : p.id;
+    node.dataset.place = query ? stop.name : p.id;
     const detail = document.createElement("small");
     detail.textContent = query && p.tag ? "West Market" : caption(p, query);
     node.append(detail);
@@ -287,13 +313,16 @@ export const features = {
   glasshouse: "Trace an idea from seed to bloom under the wisteria beside the lily pool.",
   library: "Follow the water path to the reading desk, or bind a book of your own.",
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
-  atelier: "Sketch ideas beside the desks under the sawtooth roof.",
-  ops: "Replay the history of the workspace beneath the telescope.",
+  atelier: "Open a computer and press F2 for Spaces, F3 for Mission Control or F4 to switch apps.",
+  ops: "Trace handoffs at the switchboard by the west server bank, or replay the workspace timeline.",
   forum: "Trace the debate behind a decision under the lantern roof.",
   cafe: "Drop the needle on a record at Koharu, under the striped awnings.",
   gallery: "Look for the winged roof. Compare two images under the skylight.",
 };
-function pointOf({ x, z, name, yaw, pitch }) {
+export function approachOf(point, kind) {
+  const stop = fixtures.get(kind) ?? point;
+  if (places.includes(stop)) return null;
+  const { x, z, name, yaw, pitch } = stop;
   return { x, z, name, yaw, pitch };
 }
 function placeDistance(player, zone, here) {
@@ -391,10 +420,15 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     last = -Infinity;
     update();
   };
-  way.onclick = () => (!target && (zone.tag || zone === glasshouse) ? routeTo(pointOf(zone)) : route(zone.id, target));
+  way.onclick = () => {
+    const stop = !target && approachOf(zone);
+    if (stop) routeTo(stop);
+    else route(zone.id, target);
+  };
   go.onclick = () => {
-    if (target) visit(target);
-    else if (zone.tag || zone === glasshouse) jumpTo(pointOf(zone));
+    if (target) return visit(target);
+    const stop = approachOf(zone);
+    if (stop) jumpTo(stop);
     else jump(zone.id);
   };
   function unavailable(person) {

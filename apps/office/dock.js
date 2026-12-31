@@ -272,7 +272,37 @@ export function icon(id) {
       )
     );
   }
-  const draw = { chat, files: folder, sources, terminal, notes, photos, settings, trash, folder, paper, disk, app };
+  function finder() {
+    const navy = "#102950";
+    return (
+      box(6, 7, 88, 86, 12, shade("abedff 41a3ee 1767b3"), "#163e67", 2) +
+      path(
+        "M57 8H82Q93 8 93 20V81Q93 92 81 92H56Q49 72 51 55H39Q39 33 57 8Z",
+        shade("fffefc bdd6ed 8fb1d9"),
+        "#3c679a",
+        1.4,
+      ) +
+      path("M9 38V20Q9 10 18 10H82Q91 10 91 20V35Q52 48 9 38", gloss()) +
+      repeat(2, (i) => box(25 + 43 * i, 29, 5, 15, 2.5, navy)) +
+      path("M19 59Q47 81 81 58", "none", navy, 3) +
+      path("M11 79Q11 89 20 89H77", "none", "#b0f0ff88", 2)
+    );
+  }
+  const draw = {
+    finder,
+    chat,
+    files: folder,
+    sources,
+    terminal,
+    notes,
+    photos,
+    settings,
+    trash,
+    folder,
+    paper,
+    disk,
+    app,
+  };
   const body = Object.hasOwn(draw, id) ? draw[id]() : app();
   return `<svg class="os-icon" aria-hidden="true" viewBox="0 0 100 100" width="100%" height="100%" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${body}</svg>`;
 }

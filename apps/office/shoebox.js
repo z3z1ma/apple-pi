@@ -1,7 +1,7 @@
 import "./shoebox.css";
 
 import { el, button as control } from "./panes.js";
-import { names } from "./workspace.js";
+import { names, localId } from "./workspace.js";
 
 function button(text, click, title = text) {
   const b = control(text, click, "sb-button");
@@ -155,9 +155,9 @@ const colors = { Lemon: "#fff095", Mint: "#c4efbd", Sky: "#bbdffd", Rose: "#ffcc
 function sheet() {
   return { body: "", color: "Lemon" };
 }
-export function notes(root, a, api) {
-  if (!pads.has(a.id)) pads.set(a.id, { pages: [sheet()], index: 0 });
-  const pad = pads.get(a.id);
+export function notes(root, _a, api) {
+  if (!pads.has(api.space)) pads.set(api.space, { pages: [sheet()], index: 0 });
+  const pad = pads.get(api.space);
   const pages = pad.pages;
   const box = mount(root, "pad");
   const bar = el("div", "sb-bar");
@@ -167,6 +167,17 @@ export function notes(root, a, api) {
   const foot = el("div", "sb-foot");
   const quote = el("select", "sb-button");
   quote.setAttribute("aria-label", "Quote from bag");
+  function insert(card) {
+    if (input.readOnly) throw Error("Finish discarding or cancel before adding a quote.");
+    const ref = card.local ? "" : card.ref;
+    const text = [card.title, ref, card.body].filter(Boolean).join("\n").replace(/^/gm, "› ");
+    const end = input.selectionEnd;
+    input.setRangeText(`${end ? "\n" : ""}${text}\n`, end, end, "end");
+    input.oninput();
+    input.focus();
+    quote.value = "";
+  }
+  api.note = insert;
   function refresh() {
     const bag = api.getBag();
     quote.replaceChildren(new Option("Quote from Bag…", ""));
@@ -179,12 +190,7 @@ export function notes(root, a, api) {
     quote.onchange = () => {
       const card = bag[quote.value];
       if (!card) return;
-      const text = [card.title, card.body].filter(Boolean).join("\n").replace(/^/gm, "› ");
-      const end = input.selectionEnd;
-      input.setRangeText(`${end ? "\n" : ""}${text}\n`, end, end, "end");
-      input.oninput();
-      input.focus();
-      quote.value = "";
+      insert(card);
     };
   }
   quote.onpointerdown = refresh;
@@ -192,7 +198,7 @@ export function notes(root, a, api) {
   const carry = button("Carry Copy", () => {
     const body = input.value.trim();
     api.carry({
-      ref: `sticky:${crypto.getRandomValues(new Uint32Array(4)).join("-")}`,
+      ref: `sticky:${localId()}`,
       local: true,
       kind: "note",
       agents: [],
@@ -209,6 +215,14 @@ export function notes(root, a, api) {
     const page = pages[i];
     quote.disabled = input.readOnly = false;
     input.value = page.body;
+    if (page.selection) input.setSelectionRange(...page.selection);
+    input.scrollTop = page.top ?? 0;
+    input.onselect = input.onblur = () => {
+      page.selection = [input.selectionStart, input.selectionEnd];
+    };
+    input.onscroll = () => {
+      page.top = input.scrollTop;
+    };
     input.oninput = () => {
       page.body = input.value;
       carry.disabled = !page.body.trim();
@@ -267,5 +281,12 @@ export function notes(root, a, api) {
   }
   refresh();
   show(pad.index);
-  return { refresh, destroy: () => box.remove() };
+  return {
+    refresh,
+    destroy: () => {
+      input.onblur();
+      delete api.note;
+      box.remove();
+    },
+  };
 }

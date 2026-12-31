@@ -1,0 +1,541 @@
+.fi-window {
+  --fi-mono: Menlo, Monaco, monospace;
+  --fi-silver: linear-gradient(#d8d8d8, #b6b6b6);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  container: files / size;
+  overflow: hidden;
+  isolation: isolate;
+  color-scheme: light;
+  color: #222a31;
+  background: #f9f9f9;
+  font:
+    12px/1.35 "Lucida Grande",
+    "Helvetica Neue",
+    system-ui,
+    sans-serif;
+  text-align: left;
+  user-select: none;
+  touch-action: auto;
+}
+.fi-window * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.fi-window [hidden] {
+  display: none !important;
+}
+.fi-window :is(button, select, input) {
+  font: inherit;
+  letter-spacing: normal;
+  margin: 0;
+  min-height: 22px;
+  height: auto;
+  border-radius: 5px;
+  border: 1px solid #858585;
+  color: #222;
+  padding: 3px 8px;
+}
+.fi-window :is(button, select) {
+  background: linear-gradient(#fff, #eee 46%, #d6d6d6 51%, #e2e2e2);
+  box-shadow:
+    inset 0 1px #fffc,
+    0 1px #fff7;
+  cursor: pointer;
+  text-shadow: 0 1px #fffc;
+  white-space: nowrap;
+}
+.fi-window button:hover:enabled {
+  filter: brightness(1.04);
+}
+.fi-window button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.fi-window .fi-primary {
+  border-color: #4273a8;
+  color: #10253d;
+  background: linear-gradient(#e8f6ff, #a4d0ff 46%, #72b2f6 51%, #abe5ff);
+}
+.fi-window :is(button:active:enabled, button[aria-pressed="true"]) {
+  background: linear-gradient(#737373, #999);
+  color: white;
+  text-shadow: 0 -1px #0007;
+  box-shadow: inset 0 1px 3px #0004;
+}
+.fi-window input {
+  user-select: text;
+  background: white;
+  box-shadow:
+    inset 0 1px 2px #0002,
+    0 1px #fff7;
+  border-radius: 14px;
+  padding-inline: 10px;
+}
+.fi-window input::placeholder {
+  color: #777;
+  opacity: 1;
+}
+.fi-window :focus-visible {
+  outline: 2px solid #3686d5;
+  outline-offset: -2px;
+}
+.fi-bar,
+.fi-before,
+.fi-row,
+.fi-find,
+.fi-head,
+.fi-version,
+.fi-commands {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+.fi-bar {
+  padding: 5px 9px;
+  background: var(--fi-silver);
+  border-bottom: 1px solid #8b8b8b;
+  text-shadow: 0 1px #fff9;
+}
+.fi-bar strong,
+.fi-name > *,
+.fi-note,
+.fi-before button:first-child,
+.fi-before span,
+.fi-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fi-note {
+  margin-left: auto;
+  color: #3e4750;
+  font-size: 11px;
+  flex-shrink: 0;
+  max-width: 48%;
+}
+.fi-window .fi-before {
+  background: linear-gradient(#fff1c4, #f8d685);
+  border-bottom: 1px solid #bd9a52;
+  padding: 5px 9px;
+  color: #533700;
+  font-size: 11px;
+}
+.fi-before button:first-child {
+  max-width: 52%;
+}
+.fi-before button:last-child {
+  margin-left: auto;
+  flex: none;
+}
+.fi-body,
+.fi-view,
+.fi-reader,
+.fi-side {
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+.fi-view,
+.fi-reader,
+.fi-side {
+  flex-direction: column;
+}
+.fi-side {
+  background: linear-gradient(#e8eff5, #d4dfe8);
+  border-right: 1px solid #9ba9b5;
+  flex: none;
+  width: clamp(195px, 32cqw, 315px);
+}
+.fi-window:not(.fi-browsing) .fi-side {
+  display: none;
+}
+.fi-sidehead {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+  padding: 8px;
+  background: linear-gradient(#e6ebf0, #ccd8e2);
+  border-bottom: 1px solid #acb8c5;
+  box-shadow: inset 0 -1px #fff8;
+}
+.fi-window .fi-sidehead select {
+  padding: 2px 5px;
+  font-weight: 600;
+}
+.fi-sidehead input {
+  grid-column: 1/-1;
+  width: 100%;
+}
+.fi-list,
+.fi-history,
+.fi-code,
+.fi-welcome,
+.fi-error {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #9ea7b0 transparent;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.fi-summary {
+  padding: 6px 8px;
+  font-size: 11px;
+  color: #425365;
+  border-top: 1px solid #a4b3c0;
+  box-shadow: inset 0 1px #fffb;
+}
+.fi-window .fi-entry {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  box-shadow: none;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid #93a5b433;
+  text-shadow: 0 1px #fff9;
+  padding: 7px 9px;
+  color: #222c36;
+}
+.fi-window .fi-entry:hover:enabled:not([aria-current="true"]) {
+  background: #fff6;
+}
+.fi-window .fi-entry[aria-current="true"] {
+  color: white;
+  background: linear-gradient(#3978b9, #20579c);
+  box-shadow: inset 0 1px #457fc4;
+  text-shadow: 0 -1px #0004;
+}
+.fi-name {
+  flex: 1;
+  line-height: 1.46;
+}
+.fi-name > * {
+  display: block;
+}
+.fi-name small {
+  font-size: 11px;
+  opacity: 0.78;
+}
+.fi-badge {
+  border-radius: 8px;
+  font-size: 10px;
+  padding: 1px 6px;
+  color: white;
+  background: #546c89;
+  text-shadow: none;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fi-page {
+  flex: none;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  position: relative;
+  width: 24px;
+  height: 30px;
+  padding-bottom: 4px;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(#bdc6cf 0 1px, transparent 1px 3px) 4px 5px/12px 7px no-repeat,
+    linear-gradient(#fff, #ebeff6);
+  border: 1px solid #a5abaf;
+  font: bold 8px/1 var(--fi-mono);
+  color: #125b92;
+  text-shadow: 0 1px white;
+  box-shadow:
+    inset 0 0 0 1px white,
+    0 1px 2px #00163733;
+}
+.fi-page::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: -1px;
+  width: 7px;
+  height: 7px;
+  border-left: 1px solid #9ba7b2;
+  border-bottom: 1px solid #9ba7b2;
+  background: linear-gradient(45deg, #d8e1ea 48%, #99a7b2 52%);
+}
+.fi-story {
+  color: #96562c;
+  background-color: #fff8ec;
+}
+.fi-head {
+  padding: 8px 11px;
+  gap: 10px;
+  border-bottom: 1px solid #b9bfc3;
+  background: linear-gradient(#fff, #e6e9ea);
+  box-shadow: inset 0 -1px white;
+}
+.fi-version {
+  gap: 5px;
+}
+.fi-window code,
+.fi-history b,
+.fi-error code {
+  font: 11px/1.5 var(--fi-mono);
+  color: #366575;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.fi-view {
+  background: white;
+  container: fileview / inline-size;
+}
+.fi-commands,
+.fi-find {
+  padding: 5px 8px;
+  gap: 4px;
+  background: #eef0f2;
+  box-shadow: inset 0 1px white;
+  border-bottom: 1px solid #c1c7cb;
+  font-size: 11px;
+}
+.fi-find input {
+  max-width: 220px;
+  flex: 1;
+  min-width: 60px;
+}
+.fi-window .fi-find button {
+  padding-inline: 5px;
+  font-size: 9px;
+}
+.fi-find small {
+  margin-left: auto;
+  font-size: 11px;
+  color: #57636f;
+  white-space: nowrap;
+}
+.fi-commands {
+  background: var(--fi-silver);
+  border-bottom: none;
+  border-top: 1px solid #959595;
+  flex-wrap: wrap;
+}
+.fi-commands button:last-child {
+  margin-left: auto;
+}
+.fi-code {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  isolation: isolate;
+  background: linear-gradient(90deg, #f1f3f6 45px, #dae0e5 45px 46px, #fff 46px);
+}
+.fi-code pre {
+  flex: none;
+  white-space: pre;
+  font: 12px/19px var(--fi-mono);
+  padding: 8px 12px;
+  margin: 0;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
+  tab-size: 2;
+  max-height: none;
+  color: #192b3f;
+  user-select: text;
+  text-align: left;
+}
+.fi-code .fi-gutter {
+  position: sticky;
+  left: 0;
+  font-size: 10px;
+  min-width: 46px;
+  background: #f1f3f6;
+  border-right: 1px solid #dae0e5;
+  color: #687584;
+  text-align: right;
+  padding-inline: 5px;
+  user-select: none;
+  z-index: 1;
+}
+.fi-code mark {
+  background: #ffe35f;
+  color: black;
+  outline: 1px solid #deb33a;
+  border-radius: 2px;
+}
+.fi-welcome,
+.fi-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+  background: linear-gradient(#fff, #edf0f3);
+  color: #53616b;
+}
+.fi-welcome::before,
+.fi-error::before,
+.fi-welcome::after,
+.fi-error::after {
+  content: "";
+  margin: auto;
+}
+.fi-glyph svg {
+  height: 68px;
+  width: 68px;
+  filter: drop-shadow(0 4px 3px #0002);
+}
+.fi-welcome strong,
+.fi-error strong {
+  font-size: 16px;
+  color: #2e3b46;
+  max-width: 100%;
+}
+.fi-welcome p,
+.fi-error p,
+.fi-history p {
+  margin: 0;
+  line-height: 1.6;
+  max-width: 42ch;
+}
+.fi-welcome small {
+  font-size: 11px;
+}
+.fi-tip {
+  margin: 15px;
+  color: #455b6b;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.fi-history {
+  padding: 15px 18px 22px;
+  background: #f8fafb;
+  color: #425262;
+}
+.fi-history h3 {
+  font-size: 14px;
+  color: #253c50;
+  margin: 0 0 5px;
+}
+.fi-history p {
+  max-width: none;
+  margin-bottom: 15px;
+}
+.fi-event {
+  position: relative;
+  margin-left: 5px;
+  padding: 0 0 16px 16px;
+  border-left: 2px solid #b1c8d3;
+}
+.fi-event::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: -6px;
+  width: 8px;
+  height: 8px;
+  background: linear-gradient(#abdbda, #46928b);
+  border: 1px solid #33847d;
+  box-shadow: inset 0 1px white;
+  border-radius: 50%;
+}
+.fi-event code {
+  display: block;
+  margin-top: 6px;
+}
+.fi-row small {
+  font-size: 11px;
+  color: #33675f;
+}
+.fi-window .fi-row b {
+  font-weight: bold;
+  font-size: 12px;
+}
+.fi-links > div {
+  padding: 8px;
+  margin-top: 6px;
+  background: white;
+  border: 1px solid #ced7df;
+  border-radius: 5px;
+}
+.fi-links code {
+  margin: 0;
+}
+@container files (width <= 520px) {
+  .fi-window.fi-browsing .fi-view {
+    display: none;
+  }
+  .fi-side {
+    width: 100%;
+  }
+  .fi-sidehead {
+    grid-template-columns: 107px auto 1fr;
+  }
+  .fi-sidehead input {
+    grid-column: 3;
+  }
+  .fi-before span {
+    display: none;
+  }
+}
+@container fileview (width < 405px) {
+  .fi-version code,
+  .fi-find small {
+    display: none;
+  }
+  .fi-window .fi-commands button {
+    padding: 2px 4px;
+  }
+  .fi-head {
+    padding: 6px;
+    gap: 6px;
+  }
+  .fi-commands {
+    gap: 3px;
+    padding: 4px;
+  }
+  .fi-window .fi-version button {
+    font-size: 11px;
+    padding: 2px 5px;
+  }
+}
+@container fileview (width < 280px) {
+  .fi-head .fi-page {
+    display: none;
+  }
+  .fi-window .fi-version button:last-child {
+    display: none;
+  }
+}
+@container files (height < 310px) {
+  .fi-head {
+    padding-block: 3px;
+  }
+  .fi-bar,
+  .fi-commands,
+  .fi-find {
+    padding-block: 2px;
+  }
+  .fi-welcome,
+  .fi-error {
+    padding: 12px;
+    gap: 6px;
+  }
+  .fi-glyph {
+    display: none;
+  }
+}
+
+.fi-history > button {
+  margin: 0 0 16px;
+}
+.fi-row {
+  flex-wrap: wrap;
+}

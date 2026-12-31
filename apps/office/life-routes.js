@@ -67,6 +67,7 @@ export function exposed(p, margin = 0) {
     under(bay, abs(z - 17), 10.64, 8.64) ||
     under(bay, abs(z - 9), 3.46, 1.49) ||
     under(abs(x - 12), abs(z - 17), 3.13, 2.39) ||
+    under(abs(p.x + 47.7), abs(p.z - 24.55), 0.96, 1.9) ||
     under(abs(p.x + 45.37), abs(p.z + 5.65), 1.47, 2.4) ||
     under(abs(p.x + 45.25), Math.min(abs(p.z - 5.25), abs(p.z - 10.7)), 1.2, 2)
   );

@@ -104,10 +104,17 @@ function rendererFor(canvas) {
 }
 function traveller(scene, getBag) {
   const carry = satchel();
-  const me = avatar("Camellia afternoon");
+  let me = avatar("Camellia afternoon", {});
   scene.add(me.group);
   me.group.add(carry.book);
-  return ({ player, time, editing, ferry }) => {
+  function wear(look) {
+    const next = avatar("Camellia afternoon", look);
+    next.group.add(carry.book);
+    me.dispose();
+    me = next;
+    scene.add(me.group);
+  }
+  function tick({ player, time, editing, ferry }) {
     me.group.visible = player.third && !editing && !ferry;
     if (!me.group.visible) return;
     me.group.position.set(player.x, player.y, player.z);
@@ -119,7 +126,8 @@ function traveller(scene, getBag) {
       look: 0,
       nod: 0,
     });
-  };
+  }
+  return { wear, tick };
 }
 function visitors(crowd, desks) {
   const actors = [...crowd.actors];
@@ -164,7 +172,7 @@ export function campus(canvas, camera, api) {
     const indoor = locate(camera.position).id !== "garden";
     const params = { ...frame, eye: camera.position, indoors: indoor };
     sky(params);
-    me(params);
+    me.tick(params);
     params.approach = work.tick(params, crowd.actors);
     crowd.tick(params, work.desks);
     actors = visitors(crowd, work.desks);
@@ -174,6 +182,7 @@ export function campus(canvas, camera, api) {
   return {
     ...work,
     ...pick,
+    wear: me.wear,
     draw,
     actions,
     populate,

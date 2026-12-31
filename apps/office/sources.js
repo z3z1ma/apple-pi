@@ -6,25 +6,21 @@ import { page, changes, tool } from "./sources-paper.js";
 
 // Reading positions and unfinished clippings belong only to this instance of
 // Office. Never include text, annotations, or the trail in the shared layout.
-const desks = new Map(),
+const differences = new WeakMap(),
+  desks = new Map(),
   mounted = new Map();
 function session(id) {
   const state = desks.get(id) ?? { trail: [], index: -1, clips: [], note: "", size: 16 };
-  desks.delete(id);
   desks.set(id, state);
-  // Bound ordinary history but do not silently evict an unfinished note.
-  if (desks.size > 8) {
-    for (const [key, desk] of desks)
-      if (!desk.clips.length && !desk.note && key !== id) {
-        desks.delete(key);
-        break;
-      }
-  }
   return state;
 }
 export function revealSource(a, api, card) {
   api.open("sources");
-  mounted.get(a.id)?.(card);
+  mounted.get(api.space)?.(card);
+}
+export function revealPair(a, api, left, right) {
+  api.open("sources");
+  mounted.get(api.space)?.(left, right);
 }
 function spot(card) {
   return { card, plain: card.markdown === false };
@@ -227,7 +223,7 @@ function blank(api, browse) {
   return box;
 }
 export function sources(root, a, api) {
-  const state = session(a.id),
+  const state = session(api.space),
     main = el("div", "so-window"),
     panel = el("div", "so-panel"),
     leaves = el("div", "so-leaves");
@@ -338,7 +334,7 @@ export function sources(root, a, api) {
     const ticket = ++generation;
     foot.notify("Reading…");
     try {
-      const card = await readSource(ref);
+      const card = await readSource(ref, a.id);
       if (ticket !== generation || closed) return;
       visit((prev) => pairFor(prev, from, card, pair));
     } catch (err) {
@@ -357,8 +353,15 @@ export function sources(root, a, api) {
     difference = !difference;
     delta.hidden = !difference;
     delta.replaceChildren();
-    if (difference) changes(pages, delta);
-    else for (const p of pages) p.showDiff(false);
+    if (difference) {
+      const pair = current();
+      const cursor = differences.get(pair) ?? { step: 0 };
+      differences.set(pair, cursor);
+      changes(pages, delta, cursor);
+    } else {
+      differences.delete(current());
+      for (const p of pages) p.showDiff(false);
+    }
     sync();
   }
   function context(i) {
@@ -404,11 +407,13 @@ export function sources(root, a, api) {
     pages = current().map((doc, i) => page(doc, context(i)));
     leaves.replaceChildren(...pages.map((p) => p.frame));
     if (!pages.length) leaves.append(blank(api, browse));
+    if (differences.has(current())) toggleDiff();
     for (const p of pages) p.restore();
     sync();
   }
-  function reveal(card) {
-    visit([spot(card)]);
+  function reveal(card, otherCard) {
+    visit(otherCard ? [spot(card), spot(otherCard)] : [spot(card)]);
+    if (otherCard) toggleDiff();
   }
   function key(e) {
     if (e.key === "Escape" && (!draft.sheet.hidden || opened())) {
@@ -425,16 +430,17 @@ export function sources(root, a, api) {
     }
   }
   main.addEventListener("keydown", key);
-  mounted.set(a.id, reveal);
+  mounted.set(api.space, reveal);
   const { cards } = catalogue(api, a.id);
   if (current().length) go(state.index);
   else if (cards.size) reveal(cards.values().next().value);
   else visit(null, -1);
-  if (!pages.length || (main.clientWidth >= 760 && pages.length === 1)) openShelf("all");
+  if (!pages.length || (state.shelf ?? (main.clientWidth >= 760 && pages.length === 1))) openShelf("all");
   return () => {
+    state.shelf = opened();
     closed = true;
     generation++;
-    if (mounted.get(a.id) === reveal) mounted.delete(a.id);
+    if (mounted.get(api.space) === reveal) mounted.delete(api.space);
     shelf.cancel();
     foot.stop();
     for (const p of pages) p.destroy();

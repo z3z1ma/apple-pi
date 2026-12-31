@@ -5,7 +5,10 @@ import { button, el, panes, gesture } from "./panes.js";
 import { desktop } from "./desktop.js";
 import { dock, icon } from "./dock.js";
 import { finder, terminal } from "./finder.js";
-import { sources, revealSource } from "./sources.js";
+import { switchboard } from "./spaces.js";
+import { courier } from "./handoff.js";
+import { files, revealFile } from "./files.js";
+import { sources, revealSource, revealPair } from "./sources.js";
 import { photos, notes, trash } from "./shoebox.js";
 import { capture } from "./scanline.js";
 
@@ -113,9 +116,9 @@ function icons(root, s, api) {
   place();
   return () => observer.disconnect();
 }
-function computer(root, a, options, chat) {
-  const s = session(a.id),
-    wall = el("canvas", "os-wall"),
+function computer(root, a, options, chat, s) {
+  remember(s);
+  const wall = el("canvas", "os-wall"),
     shelf = el("div", "os-dock");
   wall.width = 1440;
   wall.height = 810;
@@ -130,11 +133,11 @@ function computer(root, a, options, chat) {
   function mount(id, node) {
     if (id === "chat") {
       node.append(chat.root);
-      chat.show(a);
+      chat.show(a, s.space);
       return () => chat.show(null);
     }
     if (id === "settings") return preferences(node, s, change, api);
-    const app = { files: finder, sources, terminal, notes, photos, trash }[id](node, a, api);
+    const app = { files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
     return typeof app === "function" ? app : app?.destroy;
   }
   function refresh(active) {
@@ -145,6 +148,12 @@ function computer(root, a, options, chat) {
   const api = {
     ...options,
     ...manager,
+    space: s.space,
+    showCard,
+    source: (card) => showCard(card, "sources"),
+    compare: (left, right) => {
+      if (wall.isConnected) revealPair(a, api, left, right);
+    },
     icon,
     album,
     findChat() {
@@ -161,6 +170,24 @@ function computer(root, a, options, chat) {
       change();
     },
   };
+  async function showCard(card, target) {
+    if (!wall.isConnected) return;
+    try {
+      if (target === "chat") await api.quote(card);
+      if (target === "sources") revealSource(a, api, card);
+      if (target === "notes") {
+        manager.open("notes");
+        api.note(card);
+      }
+      if (target === "files" && card.ref?.startsWith("file:")) revealFile(a, api, card.ref);
+    } catch (error) {
+      if (wall.isConnected) api.notice(error.message);
+    }
+  }
+  const board = switchboard(root, a, s, api);
+  api.spaces = board.spaces;
+  api.switchApps = board.apps;
+  api.previous = board.previous;
   const menu = menuBar(root, api, a, s),
     clear = icons(root, s, api),
     updateDock = dock(shelf, manager.open);
@@ -182,13 +209,15 @@ function computer(root, a, options, chat) {
   }
   return {
     point,
-    source: (card) => revealSource(a, api, card),
+    showCard,
+    source: api.source,
     open: manager.open,
     snapshot() {
       return capture(root, wall);
     },
     stop() {
       remember(s);
+      board.stop();
       manager.stop();
       menu.stop();
       clear();
@@ -199,8 +228,36 @@ function computer(root, a, options, chat) {
 export function system(root, api) {
   void resume();
   const client = el("div", "os-chat");
-  let active, owner, initial;
-  const chat = { root: client, show: desktop(client, { ...api, source: (card) => active?.source(card) }) };
+  const mail = courier(root);
+  let active, owner, initial, request;
+  function go(next) {
+    if (owner.id === next.id) {
+      show(owner.agent, next);
+      root.focus({ preventScroll: true });
+      return;
+    }
+    request = next;
+    try {
+      api.visit(next.id);
+    } finally {
+      request = null;
+    }
+  }
+  function jumpChat(id, seq) {
+    if (id !== owner?.id) api.visit(id);
+    if (!active || owner.id !== id) return;
+    active.open("chat");
+    return chat.show.jump(id, seq);
+  }
+  const options = { ...api, go, jumpChat, dragCard: mail.dragCard };
+  const chat = {
+    root: client,
+    show: desktop(client, {
+      ...options,
+      source: (card) => active?.source(card),
+      showCard: (...args) => active?.showCard(...args),
+    }),
+  };
   function snapshot() {
     if (!active) return;
     const current = owner;
@@ -214,15 +271,17 @@ export function system(root, api) {
         if (current.generation === revision) api.paint(current.id);
       });
   }
-  function show(a) {
+  function show(a, next = request) {
     clearTimeout(initial);
     if (active) {
+      mail.receive(null);
       active.stop();
       active = null;
     }
     if (!a) return;
-    owner = { id: a.id, generation: 0 };
-    active = computer(root, a, api, chat);
+    owner = { id: a.id, agent: a, generation: 0 };
+    active = computer(root, a, options, chat, next?.id === a.id ? next : session(a.id));
+    mail.receive(active.showCard);
     initial = setTimeout(() => {
       if (root.inert && root.style.opacity !== "1" && !owner.generation) snapshot();
     }, 250);

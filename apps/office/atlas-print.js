@@ -203,6 +203,28 @@ function quay(c) {
   stroke(c, shadow, 2);
   oval(c, gold, -507, 0, 6, 11);
 }
+// The tailor's scalloped awning opens east, towards the south ramp.
+function tailor(c) {
+  const indigo = "#243860";
+  c.save();
+  c.translate(-479, 245.5);
+  rect(c, shadow, -16, -20, 34, 45);
+  rect(c, indigo, -14, -21, 29, 42);
+  rect(c, gold, -13, -20, 2, 40);
+  for (let k = -3; k <= 3; k++) {
+    const dye = k % 2 ? indigo : paper;
+    rect(c, dye, 1, k * 6 - 3, 13, 6);
+    oval(c, dye, 14, k * 6, 3);
+  }
+  rect(c, honey, 0, -22, 2, 44);
+  oval(c, gold, -5, 0, 10);
+  oval(c, indigo, -5, 0, 8);
+  for (const side of both) {
+    oval(c, paper, -9, side * 3, 2);
+    shape(c, paper, -9, side * 3, 1, -side * 4, -2, 0);
+  }
+  c.restore();
+}
 function stalls(c) {
   for (const [z, color, h] of [
     [-56.5, "#27415a", 23],
@@ -656,6 +678,7 @@ export function illustration(canvas) {
   quay(c);
   stalls(c);
   ferry(c);
+  tailor(c);
   for (const p of places.slice(1)) print(c, p);
   terrace(c, r);
   conservatory(c, r);
@@ -671,7 +694,7 @@ function lights(c) {
     for (let j = -2; j <= 2; j++) rect(c, gold, 547 + j * 8, s * 147, 6, s * 6);
   }
 
-  for (const z of [-80, -33, 33, 72, 89, 126]) bud(c, -469, z, 20);
+  for (const z of [-80, -33, 33, 72, 89, 126, 224, 267]) bud(c, -469, z, 20);
   for (const s of both) for (const [x, z, size] of terraceBuds) bud(c, 10 * x, 10 * s * z, 16 * size);
   for (const i of both) for (const j of both) for (const x of [23, 86, 162, 318]) bud(c, i * x, j * 24, 23);
 }

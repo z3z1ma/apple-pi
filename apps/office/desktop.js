@@ -1,4 +1,5 @@
 import "./desktop.css";
+import { trail } from "./desk-trail.js";
 import { place, places } from "./places.js";
 import { threadFind } from "./desk-find.js";
 import { clipping, notebook, selections, fromSources } from "./desk-clippings.js";
@@ -107,7 +108,7 @@ function entryCard(entry, body, markdown) {
 }
 // Read a carried copy beside the conversation. Keeping it on this desk never
 // publishes it, and taking it out of the bag doesn't alter a prepared draft.
-function readingPane(node, saved, source) {
+function readingPane(node, saved, source, context) {
   const aside = node.querySelector("aside"),
     tray = node.querySelector(".dk-chips");
   const page = el("div", null, "dk-sheet");
@@ -141,6 +142,7 @@ function readingPane(node, saved, source) {
       button("Read in Sources", () => source(card)),
       reveal("Apple Pi ↗", card.ref),
     );
+    context(card, page);
     if (card.markdown && pi.render) {
       const mount = el("div", null, "dk-copy");
       const toggle = button("Source", () => {
@@ -292,10 +294,11 @@ function fillPicker(picker, options, saved, insert) {
   tab("Notebook", showNotes);
   bag.click();
 }
-function papers(node, options, saved) {
+function papers(node, options, saved, search, a) {
+  const path = trail(node, a, saved, options, search, cite);
   const { carry, getBag, bag } = options;
   const label = node.querySelector(".dk-bag"),
-    attachments = readingPane(node, saved, options.source),
+    attachments = readingPane(node, saved, options.source, path.context),
     picker = node.querySelector(".dk-picker"),
     choose = node.querySelector(".dk-choose");
   label.onclick = () => bag();
@@ -385,7 +388,7 @@ function papers(node, options, saved) {
   }
   sync();
   const entries = new WeakMap();
-  return { controls, sync, entries, cite, quotes: selections(node, saved, entries, cite) };
+  return { path, controls, sync, entries, cite, quotes: selections(node, saved, entries, cite) };
 }
 function entryInfo(msg, body, name, { entry, seq }, a) {
   const source = msg.toolName || body.querySelector("summary")?.textContent.split(" ")[0] || name;
@@ -444,6 +447,7 @@ function entryNode(row, a, papers) {
   const tools = papers.controls(info.ref, () => card);
   margin.append(stamp, tools);
   if (authored && pi.render) formatReply(article, body, tools);
+  papers.path.decorate(row, card, stamp, tools, article);
   return article;
 }
 // Preserve the actual message beside the host surface. Copying, carrying and
@@ -642,17 +646,18 @@ function compose(node, a, saved) {
 }
 // A reply may be separated from its prompt by hundreds of shell calls. Look
 // up just the matching sequence numbers, then read those entries normally.
-const turns = `SELECT e.seq FROM entries e JOIN lineage l ON l.ancestor_id=e.trajectory_id
-  WHERE l.trajectory_id=? AND e.seq<? AND (l.through_seq IS NULL OR e.seq<=l.through_seq)
-  AND (e.source='human' OR (e.source='peer' AND json_extract(e.entry,'$.details.sender') LIKE '%/human')
-    OR (e.role='assistant' AND EXISTS (SELECT 1 FROM json_each(e.entry,'$.message.content') b
-            WHERE json_extract(b.value,'$.type')='text' AND length(trim(json_extract(b.value,'$.text')))>0)))
-  ORDER BY e.seq DESC LIMIT 6`;
-async function earlierChat(name, before) {
-  const matches = await pi.sql(turns, [name, before]);
-  const result = await Promise.all(
-    matches.reverse().map(({ seq }) => pi.api.entries({ name, count: 1, after: seq - 1 })),
-  );
+function turns(back) {
+  return `SELECT seq FROM transcript
+    WHERE trajectory_id=? AND seq${back ? "<" : ">"}?
+    AND (source='human' OR (source='peer' AND entry->>'$.details.sender' LIKE '%/human')
+      OR (role='assistant' AND EXISTS (SELECT 1 FROM json_each(entry,'$.message.content') b
+        WHERE b.type='text' OR (b.type='object' AND b.value->>'type' IN ('text','image')))))
+    ORDER BY seq ${back ? "DESC" : "ASC"} LIMIT ?`;
+}
+async function conversation(name, at, back, count) {
+  const matches = await pi.sql(turns(back), [name, at, count]);
+  if (back) matches.reverse();
+  const result = await Promise.all(matches.map(({ seq }) => pi.api.entries({ name, count: 1, after: seq - 1 })));
   return result.flat();
 }
 function history(node, a, papers, saved, search) {
@@ -666,6 +671,7 @@ function history(node, a, papers, saved, search) {
     last,
     chatStart,
     chatEnd = false,
+    through,
     hasPrevious = false,
     busy = false,
     browsing = false,
@@ -690,7 +696,8 @@ function history(node, a, papers, saved, search) {
     if (!scroller.clientHeight) return;
     if (far()) {
       latest.hidden = false;
-      latest.textContent = "↓ Jump to latest";
+      latest.title = "Jump to latest";
+      latest.textContent = "↓ Latest";
       return;
     }
     latest.hidden = bottom();
@@ -700,11 +707,14 @@ function history(node, a, papers, saved, search) {
       delete tab.dataset.new;
       tab.removeAttribute("aria-label");
     }
-    latest.textContent = tab.dataset.new ? "↓ New entries" : "↓ Latest";
+    latest.title = tab.dataset.new ? "Jump to new entries" : "Jump to latest";
+    latest.textContent = tab.dataset.new ? "↓ New" : "↓ Latest";
   }
   const bottom = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 24;
   function check() {
-    later.hidden = !browsing;
+    const inChat = node.dataset.mode === "chat";
+    later.hidden = !browsing || (inChat && through === wanted);
+    later.textContent = inChat ? "↓ Later conversation" : "↓ Later entries";
     earlier.hidden = node.dataset.mode === "chat" ? chatEnd || !hasPrevious : !hasPrevious;
     const selector = { chat: ".dk-talk", commands: ".dk-command" }[node.dataset.mode] ?? "article";
     empty.hidden = Boolean(list.querySelector(selector));
@@ -748,6 +758,8 @@ function history(node, a, papers, saved, search) {
   }
   latest.onclick = () => {
     search.close();
+    papers.path.leave();
+    if (busy) cancel();
     if (far()) void read(false, true);
     else jump();
   };
@@ -772,7 +784,9 @@ function history(node, a, papers, saved, search) {
   }
   for (const tab of modes)
     tab.onclick = () => {
+      if (papers.path.switchTo(tab.dataset.filter)) return;
       search.close();
+      papers.path.clear();
       switchTab(tab);
     };
   function tail(rows) {
@@ -783,6 +797,12 @@ function history(node, a, papers, saved, search) {
     hasPrevious = rows.length === page && first > 1;
     for (const row of list.querySelectorAll("[data-early]")) if (Number(row.dataset.early) >= first) row.remove();
     const next = list.querySelector(":scope > article:not([data-early])");
+    if (next) next.before(...added);
+    else list.append(...added);
+  }
+  function appendWindow(rows, added) {
+    for (const row of list.querySelectorAll("[data-late]")) if (Number(row.dataset.late) <= tail(rows)) row.remove();
+    const next = list.querySelector(":scope > article[data-late]");
     if (next) next.before(...added);
     else list.append(...added);
   }
@@ -797,7 +817,7 @@ function history(node, a, papers, saved, search) {
     if (!back) newEntries(added);
     if (back || first === undefined) {
       prependWindow(rows, added);
-    } else list.append(...added);
+    } else appendWindow(rows, added);
     if (!back) {
       last = tail(rows);
       browsing = browsing && last < wanted;
@@ -806,38 +826,66 @@ function history(node, a, papers, saved, search) {
     if (back) restore();
     else if (follow) jump();
   }
-  async function extendChat(auto, request) {
-    const rows = await earlierChat(a.id, Math.min(first, chatStart ?? first));
-    if (!node.isConnected || request !== version) return;
-    const restore = bookmark();
-    const follow = auto && bottom() && node.dataset.mode === "chat";
-    chatEnd = rows.length < 6;
-    chatStart = rows[0]?.seq;
-    const additions = rows
+  function edge(back) {
+    if (back) return Math.min(first, chatStart ?? first);
+    return Number(list.querySelector(":scope > article[data-late]:last-child")?.dataset.late ?? last);
+  }
+  function extras(rows, back) {
+    return rows
       .map((r) => {
         const n = entryNode(r, a, papers);
-        if (n) n.dataset.early = r.seq;
+        if (n) n.dataset[back ? "early" : "late"] = r.seq;
         return n;
       })
       .filter(Boolean);
+  }
+  async function extendChat(auto, request, back = true, count = 6) {
+    const at = edge(back),
+      cut = wanted;
+    const rows = await conversation(a.id, at, back, count);
+    if (!node.isConnected || request !== version || edge(back) !== at) return;
+    const additions = extras(rows, back);
+    if (!back) {
+      through = rows.length < count ? cut : undefined;
+      list.append(...additions);
+      check();
+      return;
+    }
+    prependChat(rows, additions, count, auto);
+  }
+  function prependChat(rows, additions, count, auto) {
+    const restore = bookmark();
+    const follow = auto && bottom() && node.dataset.mode === "chat";
+    chatEnd = rows.length < count;
+    chatStart = rows[0]?.seq;
     list.prepend(...additions);
     check();
     if (follow) jump();
     else restore();
   }
+  // A centered transcript page can consist almost entirely of tools. Fill
+  // the neighbouring turns without pretending the intervening trace loaded.
+  // An optional context failure must not obscure an already located entry.
+  function surround(target) {
+    const shown = Array.from(list.querySelectorAll(":scope > .dk-talk"));
+    if (hasPrevious && !chatEnd && shown[0] === target) void extendChat(false, version, true, 2).catch(() => {});
+    if (browsing && through !== wanted && shown.at(-1) === target)
+      void extendChat(false, version, false, 2).catch(() => {});
+  }
   function reset() {
     anchor = undefined;
     list.replaceChildren();
-    first = last = chatStart = undefined;
+    first = last = chatStart = through = undefined;
     chatEnd = browsing = false;
     saved.offsets = {};
   }
   function windowAt(back, fresh) {
     return fresh ? {} : back ? { before: first } : { after: last };
   }
+  const conversationPage = (back, fresh) => !fresh && (back || browsing) && node.dataset.mode === "chat";
   async function load(back, fresh, request) {
-    if (back && node.dataset.mode === "chat") {
-      await extendChat(false, request);
+    if (conversationPage(back, fresh)) {
+      await extendChat(false, request, back);
       return true;
     }
     const at = windowAt(back, fresh);
@@ -884,8 +932,9 @@ function history(node, a, papers, saved, search) {
   // distant jump reads one centered page and stays there until the human
   // requests a later page or explicitly returns to the live tail.
   async function locate(hit, active) {
-    if (!Number.isSafeInteger(hit.seq)) return;
-    let target = list.querySelector(`:scope > article[data-seq="${hit.seq}"]:not([data-early])`);
+    if (!Number.isSafeInteger(hit.seq) || hit.seq < 1) return;
+    const from = papers.path.place();
+    let target = list.querySelector(`:scope > article[data-seq="${hit.seq}"]:not([data-early],[data-late])`);
     if (!target) {
       const rows = await pi.api.entries({ name: a.id, at: hit.seq, count: page });
       if (!active() || !rows.some((row) => row.seq === hit.seq)) return;
@@ -900,20 +949,26 @@ function history(node, a, papers, saved, search) {
       browsing = last < wanted;
       node.querySelector(".dk-fault").hidden = true;
     }
-    const mode = hitMode(target, hit, node.dataset.mode);
+    if (busy) cancel();
+    const mode = hitMode(target, hit, hit.mode ?? node.dataset.mode);
     switchTab(node.querySelector(`[data-filter="${mode}"]`));
+    papers.path.moved(from, hit);
+    if (mode === "chat") surround(target);
     return target;
   }
   function refresh(seq) {
     wanted = seq ?? 0;
-    if (far()) attention();
-    else if (last === undefined || last < wanted) void read();
+    if (far()) {
+      if (browsing && through !== wanted) later.hidden = false;
+      attention();
+    } else if (last === undefined || last < wanted) void read();
     else saved.resume = false;
   }
   return { refresh, locate, cancel, preserve };
 }
 function hitMode(target, hit, current) {
   if (current === "all") return "all";
+  if (current === "commands" && hit.mode && target.matches(".dk-command")) return "commands";
   if (hit.kind === "Commands" || hit.kind === "Output") return target.matches(".dk-command") ? "commands" : "all";
   return target.matches(".dk-talk") ? "chat" : "all";
 }
@@ -947,11 +1002,12 @@ function station(a, options, saved) {
     read?.preserve();
     if (get(".dk-last").hidden) scroll.scrollTop = scroll.scrollHeight;
   });
-  const rack = papers(desk, options, saved);
   const search = threadFind(desk, a.id, (hit, active) => {
     if (!read) throw Error("Wait for the record to load.");
     return read.locate(hit, active);
   });
+  const rack = papers(desk, options, saved, search, a);
+  let pending = saved.place;
   for (const tab of desk.querySelectorAll("[data-filter]"))
     tab.setAttribute("aria-pressed", String(tab.dataset.filter === saved.mode));
   let read;
@@ -960,6 +1016,10 @@ function station(a, options, saved) {
     name: a.name,
     id: a.id,
     desk,
+    jump(seq) {
+      if (!read) pending = { seq };
+      else void rack.path.jump({ seq });
+    },
     quote(...args) {
       fromSources(rack.cite, ...args);
     },
@@ -971,6 +1031,9 @@ function station(a, options, saved) {
       if (scroll.clientHeight) saved.top = scroll.scrollTop;
       saved.side = get(".dk > aside").scrollTop;
       saved.expanded = desk.classList.contains("dk-expanded");
+      if (scroll.clientHeight) saved.place = get(".dk-last").hidden ? null : rack.path.place();
+      pending = null;
+      rack.path.close();
       search.stop();
       read?.cancel();
       rack.quotes.stop();
@@ -1003,6 +1066,10 @@ function station(a, options, saved) {
       get(".dk-light").dataset.status = status(live);
       read ??= history(desk, live, rack, saved, search);
       read.refresh(live.last_seq);
+      if (pending) {
+        void rack.path.jump(pending);
+        pending = null;
+      }
       const data = resources(s, live),
         key = JSON.stringify(data);
       if (key === signature) return;
@@ -1047,13 +1114,18 @@ export function desktop(root, options) {
     }
   }
   pi?.onChange(refresh);
-  function show(a) {
+  function show(a, space) {
     active?.save();
     active = null;
     root.replaceChildren();
     if (!a) return;
-    if (!memory.has(a.id))
-      memory.set(a.id, {
+    const key = JSON.stringify([space, a.id]);
+    if (!memory.has(key))
+      memory.set(key, {
+        scope: "Messages",
+        stars: new Map(),
+        back: [],
+        forward: [],
         visit: 0,
         mode: "chat",
         text: "",
@@ -1063,15 +1135,20 @@ export function desktop(root, options) {
         side: 0,
         expanded: false,
       });
-    const previous = warm.get(a.id);
-    active = previous?.name === a.name ? previous : station({ id: a.id, name: a.name }, options, memory.get(a.id));
-    warm.delete(a.id);
-    warm.set(a.id, active);
+    const previous = warm.get(key);
+    active = previous?.name === a.name ? previous : station({ id: a.id, name: a.name }, options, memory.get(key));
+    warm.delete(key);
+    warm.set(key, active);
     if (warm.size > 6) warm.delete(warm.keys().next().value);
     root.append(active.desk);
     active.restore();
     void refresh();
   }
+  show.jump = (id, seq) => {
+    if (!active || active.id !== id || !Number.isSafeInteger(seq) || seq < 1)
+      throw Error("Open the original Chat to jump to this entry.");
+    active.jump(seq);
+  };
   show.quote = (id, ...args) => {
     if (!active || active.id !== id || !active.desk.isConnected || active.desk.closest("[hidden],[inert]"))
       throw Error("Open Chat at the original desk before inserting this source.");

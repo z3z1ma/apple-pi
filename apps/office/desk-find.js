@@ -27,13 +27,13 @@ const search = `WITH parts AS (
  GROUP BY seq
 ) SELECT seq,kind,count(*) OVER() AS total FROM hits ORDER BY seq DESC LIMIT ${page} OFFSET ?`;
 
-function match(article, { text, kind }) {
+function match(article, { text, kind, exact }) {
   const tool = { Output: "details", Commands: ".dk-shell" }[kind];
   const selector = tool ? `.dk-body > ${tool} > pre` : ".dk-body > .dk-words";
   const needle = text.toLowerCase();
   for (const raw of article.querySelectorAll(selector)) {
     const body = raw.textContent;
-    const at = body.toLowerCase().indexOf(needle);
+    const at = exact ? body.indexOf(text) : body.toLowerCase().indexOf(needle);
     if (at < 0) continue;
     if (tool) raw.parentNode.open = true;
     if (!raw.getClientRects().length) {
@@ -60,16 +60,17 @@ function spotlight(scroller, article, hit) {
   const input = new AbortController();
   let follow = true;
   article.classList.add("dk-found");
+  const position = () => hit.top ?? scroller.clientHeight / 4;
   const place = () => {
     if (!article.offsetHeight) return;
     const range = hit.text ? match(article, hit) : null;
-    if (range && window.Highlight) CSS.highlights?.set("desk-match", new Highlight(range));
+    if (range && window.Highlight) CSS.highlights.set("desk-match", new Highlight(range));
     if (!follow) return;
     const pre = range?.startContainer.parentElement.closest("pre");
     if (pre)
       pre.scrollTop += range.getBoundingClientRect().top - pre.getBoundingClientRect().top - pre.clientHeight / 3;
     const top = (range ?? article).getBoundingClientRect().top;
-    scroller.scrollTop += top - scroller.getBoundingClientRect().top - scroller.clientHeight / 4;
+    scroller.scrollTop += top - scroller.getBoundingClientRect().top - position();
   };
   const resize = new ResizeObserver(place);
   const mutations = new MutationObserver(place);
@@ -226,6 +227,15 @@ export function threadFind(desk, id, locate) {
     done.click();
   };
   return {
+    async jump(hit) {
+      close();
+      const request = revision;
+      const active = () => request === revision && desk.isConnected;
+      const article = await locate(hit, active);
+      if (!active()) return;
+      if (!article) throw Error("Not found");
+      clear = spotlight(scroller, article, hit);
+    },
     start: () => document.addEventListener("keydown", keys),
     stop() {
       close();

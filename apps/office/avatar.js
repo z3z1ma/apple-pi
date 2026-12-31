@@ -1,3 +1,4 @@
+import { cloth } from "./avatar-cloth.js";
 import { torso } from "./avatar-tailor.js";
 import * as T from "./graphics.js";
 import { Model, tint } from "./avatar-model.js";
@@ -68,7 +69,28 @@ export function wardrobe(name) {
   };
 }
 
-function leg(parent, s, { pants, accent, outfit, stance }) {
+function swatch(value) {
+  return typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value);
+}
+
+// The mirror may change cosmetics, never the rig's motion or the seed of
+// any other actor. Only player avatars request a bespoke cut of cloth.
+export function dressing(seedString, look = {}) {
+  const style = { ...wardrobe(seedString), fabric: 0, shoes: ink, brooch: 0 };
+  for (const key of ["coat", "accent", "pants", "shoes", "skin", "eye", "hair"]) {
+    if (swatch(look[key])) style[key] = look[key];
+  }
+  for (const [key, count] of Object.entries({ cut: 6, outfit: 4, accessory: 5, fabric: 5, brooch: 5 })) {
+    const n = look[key];
+    if (Number.isInteger(n) && n >= 0 && n < count) style[key] = n;
+  }
+  if (Number.isFinite(look.height)) style.height = T.MathUtils.clamp(look.height, 0.94, 1.07);
+  if (Number.isFinite(look.width)) style.width = T.MathUtils.clamp(look.width, 0.89, 1.1);
+  style.brow = tint(style.hair, 0.51).getStyle();
+  return style;
+}
+
+function leg(parent, s, { pants, accent, outfit, stance, shoes = ink }) {
   const a = new Model(),
     b = new Model(),
     c = new Model();
@@ -106,14 +128,14 @@ function leg(parent, s, { pants, accent, outfit, stance }) {
     [-0.06, 0.064, 0.136, -0.046],
     [-0.057, 0.055, 0.123, -0.046],
   ]);
-  c.loft(ink, [
+  c.loft(shoes, [
     [-0.062, 0.062, 0.131, -0.046],
     [-0.041, 0.062, 0.134, -0.046],
     [-0.019, 0.055, 0.111, -0.038],
   ]);
-  c.ball(ink, 0, -0.036, -0.045, 0.06, 0.035, 0.133);
-  c.ball(ink, 0, -0.011, 0, 0.056, 0.065, 0.077);
-  c.ball(outfit === 3 ? ink : accent, 0, -0.025, -0.119, 0.048, 0.023, 0.047);
+  c.ball(shoes, 0, -0.036, -0.045, 0.06, 0.035, 0.133);
+  c.ball(shoes, 0, -0.011, 0, 0.056, 0.065, 0.077);
+  c.ball(outfit === 3 ? shoes : accent, 0, -0.025, -0.119, 0.048, 0.023, 0.047);
   c.stroke(
     accent,
     [
@@ -149,18 +171,30 @@ function leg(parent, s, { pants, accent, outfit, stance }) {
     shoe.scale.y = 1 / shin.scale.y;
   };
 }
-function upperSleeve(a, sleeve, outfit, accent) {
-  a.loft(sleeve, [
-    [-0.331, 0.005, 0.005],
-    [-0.293, 0.057, 0.057],
-    [-0.244, 0.071, 0.072],
-    [-0.21, 0.065, 0.064],
-    [-0.101, 0.07, 0.07],
-    [-0.085, 0.074, 0.074],
-    [0, 0.071, 0.072],
-    [0.047, 0.053, 0.051],
-    [0.066, 0.006, 0.006],
-  ]);
+function upperSleeve(a, sleeve, outfit, accent, textile, fitted) {
+  a.loft(
+    sleeve,
+    [
+      [-0.331, 0.005, 0.005],
+      [-0.293, 0.057, 0.057],
+      [-0.244, 0.071, 0.072],
+      [-0.21, 0.065, 0.064],
+      [-0.101, 0.07, 0.07],
+      [-0.085, 0.074, 0.074],
+      [0, 0.071, 0.072],
+      ...(fitted
+        ? [
+            [0.026, 0.066, 0.066],
+            [0.044, 0.054, 0.053],
+            [0.06, 0.033, 0.03],
+          ]
+        : [[0.047, 0.053, 0.051]]),
+      [0.066, 0.006, 0.006],
+    ],
+    0,
+    fitted ? 24 : 12,
+    textile.upper,
+  );
   if (outfit === 0 || outfit === 1) {
     const band = outfit === 0 ? accent : ivory;
     a.loft(band, [
@@ -173,41 +207,7 @@ function upperSleeve(a, sleeve, outfit, accent) {
     ]);
   }
 }
-function arm(parent, s, { skin, coat, accent, outfit, tempo }) {
-  const a = new Model(),
-    b = new Model(),
-    c = new Model();
-  const trim = tint(coat, 0.7);
-  const sleeve = outfit === 2 ? ivory : coat;
-  upperSleeve(a, sleeve, outfit, accent);
-  const rolled = outfit === 2;
-  b.loft(
-    sleeve,
-    [
-      [-0.28, 0.042, 0.044],
-      [-0.23, 0.059, 0.059],
-      [-0.214, 0.064, 0.066],
-      [-0.18, 0.059, 0.057],
-      [-0.134, 0.066, 0.068],
-      [-0.034, 0.071, 0.071],
-      [0.016, 0.058, 0.057],
-      [0.051, 0.02, 0.02],
-    ].filter(([y]) => !rolled || y >= -0.134),
-  );
-  const cuff = rolled ? -0.132 : -0.264;
-  const r = rolled ? 0.069 : 0.047;
-  b.loft(rolled ? tint(ivory, 0.8) : trim, [
-    [cuff - 0.011, 0.027, 0.027, 0, 0.6],
-    [cuff - 0.01, r, r],
-    [cuff + 0.026, r + 0.004, r + 0.004],
-    [cuff + 0.028, r - 0.004, r - 0.004],
-  ]);
-  b.loft(skin, [
-    [-0.301, 0.016, 0.015],
-    [-0.288, 0.03, 0.028],
-    [-0.251, 0.032, 0.032],
-    [-0.13, 0.047, 0.046],
-  ]);
+function wrist(b, s, outfit, accent) {
   if (outfit === 3) {
     b.loft(ivory, [
       [-0.286, 0.026, 0.026],
@@ -233,6 +233,47 @@ function arm(parent, s, { skin, coat, accent, outfit, tempo }) {
       0.001,
     );
   }
+}
+function makeArm(parent, s, { skin, coat, accent, outfit, cloth }) {
+  const rolled = outfit === 2;
+  const textile = rolled ? {} : (cloth ?? {});
+  const a = new Model(),
+    b = new Model(),
+    c = new Model();
+  const trim = tint(coat, 0.7);
+  const sleeve = rolled ? ivory : coat;
+  upperSleeve(a, sleeve, outfit, accent, textile, !!cloth);
+  b.loft(
+    sleeve,
+    [
+      [-0.28, 0.042, 0.044],
+      [-0.23, 0.059, 0.059],
+      [-0.214, 0.064, 0.066],
+      [-0.18, 0.059, 0.057],
+      [-0.134, 0.066, 0.068],
+      [-0.034, 0.071, 0.071],
+      [0.016, 0.058, 0.057],
+      [0.051, 0.02, 0.02],
+    ].filter(([y]) => !rolled || y >= -0.134),
+    0,
+    12,
+    textile.lower,
+  );
+  const cuff = rolled ? -0.132 : -0.264;
+  const r = rolled ? 0.069 : 0.047;
+  b.loft(rolled ? tint(ivory, 0.8) : trim, [
+    [cuff - 0.011, 0.027, 0.027, 0, 0.6],
+    [cuff - 0.01, r, r],
+    [cuff + 0.026, r + 0.004, r + 0.004],
+    [cuff + 0.028, r - 0.004, r - 0.004],
+  ]);
+  b.loft(skin, [
+    [-0.301, 0.016, 0.015],
+    [-0.288, 0.03, 0.028],
+    [-0.251, 0.032, 0.032],
+    [-0.13, 0.047, 0.046],
+  ]);
+  wrist(b, s, outfit, accent);
   c.ball(skin, 0, -0.004, 0, 0.028, 0.028, 0.024, 8);
   c.ball(skin, 0, -0.039, 0, 0.042, 0.057, 0.022);
   c.ball(skin, -s * 0.035, -0.052, 0.008, 0.014, 0.037, 0.013);
@@ -246,9 +287,14 @@ function arm(parent, s, { skin, coat, accent, outfit, tempo }) {
       0.04 - 0.004 * abs(i - 1),
       0.011,
     );
-  const upper = a.mesh(parent),
-    lower = b.mesh(parent),
+  const upper = a.mesh(parent, textile.map),
+    lower = b.mesh(parent, textile.map),
     hand = c.mesh(parent);
+  return { upper, lower, hand };
+}
+function arm(parent, s, style) {
+  const { tempo } = style;
+  const { upper, lower, hand } = makeArm(parent, s, style);
   const shoulder = new T.Vector3(s * 0.18, 0.398, 0);
   const shoulderPos = new T.Vector3(),
     delta = new T.Vector3();
@@ -307,8 +353,9 @@ function arm(parent, s, { skin, coat, accent, outfit, tempo }) {
   };
 }
 
-export function avatar(seedString) {
-  const style = wardrobe(seedString);
+export function avatar(seedString, look) {
+  const style = look ? { ...dressing(seedString, look), player: true } : wardrobe(seedString);
+  if (look) style.cloth = cloth(style);
   const group = new T.Group();
   const hips = new T.Group();
   group.add(hips);
@@ -320,7 +367,12 @@ export function avatar(seedString) {
   const legs = [-1, 1].map((s) => leg(hips, s, style));
   const arms = [-1, 1].map((s) => arm(group, s, style));
   let previous, work;
-  function expression(t, { attention = 0, twist = 0, look = 0, nod = 0, tilt = 0, smile = 0 }, pitch, w) {
+  function expression(
+    t,
+    { attention = 0, twist = 0, look = 0, nod = 0, tilt = 0, smile = 0, eyesOpen = false },
+    pitch,
+    w,
+  ) {
     const idle = 1 - attention;
     const glance = sin(t * 0.58) * max(0, sin(t * 0.31)) ** 3;
     scalp.rotation.set(
@@ -332,7 +384,7 @@ export function avatar(seedString) {
     scalp.rotation.y += look;
     scalp.rotation.x += nod;
     scalp.rotation.z += tilt;
-    blink(t % 4.37 < 0.13 || t % 11.13 < 0.1, smile);
+    blink(!eyesOpen && (t % 4.37 < 0.13 || t % 11.13 < 0.1), smile);
   }
   function update(seconds, working, walking = 0, stride = 0, pose = {}) {
     const t = seconds + style.phase;
@@ -357,5 +409,16 @@ export function avatar(seedString) {
   }
   update(0);
   previous = undefined;
-  return { group, update };
+  function dispose() {
+    group.removeFromParent();
+    const maps = new Set();
+    group.traverse((part) => {
+      if (!part.isMesh) return;
+      part.geometry.dispose();
+      if (part.material.map) maps.add(part.material.map);
+      part.material.dispose();
+    });
+    for (const map of maps) map.dispose();
+  }
+  return { group, update, dispose };
 }

@@ -32,13 +32,16 @@ function commands(api, a, s) {
       item("Close Window", api.Close),
       [],
       ...splitCommands(active, api),
-      ["Arrange Windows", api.reset],
+      ["Arrange Windows…", api.spaces],
+      ["Previous Layout", s.previous && api.restoreLayout],
+      ["Restore Positions", api.reset],
       [],
       ...s.order.map(run),
     ];
   }
   const overview = ["Mission Control", api.missionControl, "F3"];
-  const switchDesk = ["Switch Desks…", api.find];
+  const switchDesk = ["Switch Spaces & Desks…", api.spaces, "F2"];
+  const switchApps = ["Switch Apps…", api.switchApps, "F4"];
   return {
     system: () => [
       [a.name + "’s computer"],
@@ -46,12 +49,13 @@ function commands(api, a, s) {
       run("settings"),
       ["Search Campus…", api.search],
       switchDesk,
+      ["Previous Space", () => api.previous(true), "⌃⇧`"],
       [],
       overview,
       ["Lean Back", api.inspect],
       ["Leave Desk", api.close, "Esc"],
     ],
-    apps: () => Object.keys(names).map(run),
+    apps: () => [switchApps, ["Previous App", () => api.previous(false), "⌃`"], [], ...Object.keys(names).map(run)],
     file: () => [
       run("files"),
       run("sources"),
@@ -63,7 +67,9 @@ function commands(api, a, s) {
       switchDesk,
     ],
     view: () => [
+      switchDesk,
       overview,
+      switchApps,
       [api.front() ? "Show Desktop" : "Bring All to Front", api.showDesktop],
       ["Desktop Picture…", () => api.open("settings")],
       [],
@@ -184,21 +190,25 @@ function strip(root, bar, menu) {
     root.removeEventListener("pointerdown", away, true);
     root.removeEventListener("keydown", key);
   }
-  return { add, stop };
+  return { add, stop, dismiss };
 }
 export function menuBar(root, api, a, s) {
   const bar = el("div", "os-top"),
     menu = el("div", "os-menu-list");
   menu.role = "menu";
   root.append(bar, menu);
-  const { add, stop } = strip(root, bar, menu);
+  const { add, stop, dismiss } = strip(root, bar, menu);
+  api.dismissMenu = dismiss;
   const choices = commands(api, a, s);
   add("π", choices.system, "os-pi").title = "Computer";
   const app = add("Desktop", choices.apps, "os-appname");
   add("File", choices.file, "os-extra");
   add("View", choices.view, "os-extra");
   add("Window", choices.windows, "os-windows");
-  const person = button(a.name, api.find, "os-owner");
+  const spaces = button("Spaces", api.spaces, "os-spaces");
+  spaces.title = "Switch Spaces & Desks · F2";
+  bar.append(spaces);
+  const person = button(a.name, api.spaces, "os-owner");
   person.title = "Switch desks";
   const all = symbol(
     "Mission Control",
@@ -225,6 +235,9 @@ export function menuBar(root, api, a, s) {
   return {
     update(id) {
       app.textContent = names[id] ?? "Desktop";
+      spaces.setAttribute("aria-label", `Spaces · ${s.title}`);
+      spaces.textContent = s.title === "Desktop" ? "Spaces" : s.title;
+      spaces.title = `${s.title} · Switch Spaces & Desks · F2`;
     },
     stop() {
       clearInterval(timer);

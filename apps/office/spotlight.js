@@ -62,16 +62,16 @@ function copyReference(node, button) {
     button.textContent = "Press ⌘C / Ctrl+C";
   }
 }
-function directions(point, api) {
-  if (!point.tag && point.id !== "glasshouse")
-    return { go: () => api.jump(point.id), route: () => api.route(point.id) };
-  const { x, z, yaw, pitch, name } = point;
-  return { go: () => api.jumpTo({ x, z, yaw, pitch, name }), route: () => api.routeTo({ x, z, name, yaw, pitch }) };
+// Keep the room identity for nearby links, but put a precise waypoint
+// at the public face of a fixture when the survey provides one.
+function directions({ point, approach }, api) {
+  if (!approach) return { go: () => api.jump(point.id), route: () => api.route(point.id) };
+  return { go: () => api.jumpTo(approach), route: () => api.routeTo(approach) };
 }
 function commands(row, api, leave) {
   const act = (label, run) => button(label, () => leave(row, run));
   if (row.point) {
-    const { go, route } = directions(row.point, api);
+    const { go, route } = directions(row, api);
     return [row.kind ? act("Open", () => api.explore(row.kind)) : act("Go there", go), act("Set waypoint", route)];
   }
   if (row.id) return [act("Meet", () => api.meet(row.id)), act("Visit desk", () => api.visit(row.id))];

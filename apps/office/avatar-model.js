@@ -30,10 +30,12 @@ export class Model {
     }
   }
   // Sections from bottom to top: y, width and depth radii, optional z and tint.
-  loft(color, rows, x = 0, n = 12) {
+  loft(color, rows, x = 0, n = 12, fabric) {
     this.surface(n, rows.length - 1, (a, t, j) => {
       const [y, w, d, z = 0, f = 1] = rows[j];
-      return [x + w * sin(a), y, z - d * cos(a), tint(color, f)];
+      const point = [x + w * sin(a), y, z - d * cos(a), tint(fabric ? "#ffffff" : color, f)];
+      if (fabric) point.push(...fabric(a, y));
+      return point;
     });
   }
   ball(color, x, y, z, w, h, d, n = 10) {

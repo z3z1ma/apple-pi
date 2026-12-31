@@ -1,5 +1,6 @@
 import { wallpaper } from "./wallpaper.js";
 export const names = {
+  finder: "Finder",
   chat: "Chat",
   files: "Files",
   sources: "Sources",
@@ -16,7 +17,8 @@ const defaults = {
   chat: [0.234, 0.16, 0.564, 0.708],
   terminal: [0.057, 0.072, 0.42, 0.51],
   sources: [0.15, 0.095, 0.63, 0.73],
-  files: [0.11, 0.11, 0.55, 0.68],
+  finder: [0.11, 0.11, 0.55, 0.68],
+  files: [0.19, 0.14, 0.66, 0.75],
   notes: [0.49, 0.26, 0.28, 0.47],
   photos: [0.08, 0.066, 0.66, 0.72],
   settings: [0.21, 0.135, 0.48, 0.57],
@@ -31,9 +33,15 @@ function style(seed) {
   for (const letter of seed) n = (Math.imul(n, 31) + letter.charCodeAt(0)) >>> 0;
   return n % 3;
 }
-function fresh(id) {
+// Also available in sandboxed and non-secure browsing contexts.
+export function localId() {
+  return crypto.getRandomValues(new Uint32Array(4)).join("-");
+}
+function fresh(id, title = "Desktop") {
   return {
     id,
+    title,
+    space: localId(),
     variant: style(id),
     order: ["terminal", "chat"],
     windows: { terminal: initial("terminal"), chat: initial("chat") },
@@ -46,7 +54,28 @@ export function session(id) {
 }
 // Private to this revision and shell session. Keep desk geometry separate
 // from the Library bookmark. Neither is part of a shared layout publication.
-const layout = ({ id, variant, order, windows, icons, pair }) => ({ id, variant, order, windows, icons, pair });
+const visited = new Map();
+export function spaces() {
+  return [...visited.values()].reverse();
+}
+export function newSpace(current, title) {
+  const next = fresh(current.id, title);
+  next.variant = (current.variant + 1) % 3;
+  next.order = ["notes", "chat"];
+  next.windows = { notes: initial("notes"), chat: initial("chat") };
+  next.pair = { first: "chat", second: "notes", ratio: 0.64 };
+  return next;
+}
+const layout = ({ id, title, space, variant, order, windows, icons, pair }) => ({
+  id,
+  title,
+  space,
+  variant,
+  order,
+  windows,
+  icons,
+  pair,
+});
 let saveTimer, bookmark, starting;
 const host = window.applePi?.app;
 export function resume() {
@@ -55,16 +84,23 @@ export function resume() {
 async function restore() {
   try {
     const memory = await host?.resume?.();
-    if (memory?.version !== 1) return;
+    if (memory?.version !== 2) return;
     bookmark ??= memory.reading;
-    for (const s of memory.sessions) if (!sessions.has(s.id)) sessions.set(s.id, layout(s));
+    const ahead = [...visited.values()];
+    visited.clear();
+    for (const s of memory.sessions) track(layout(s));
+    for (const s of ahead) track(s);
   } catch {
     /* A desk can be used without a session cache. */
   }
 }
-export function remember(s) {
-  sessions.delete(s.id);
+function track(s) {
   sessions.set(s.id, s);
+  visited.delete(s.space);
+  visited.set(s.space, s);
+}
+export function remember(s) {
+  track(s);
   schedule();
 }
 export async function recallReading() {
@@ -80,7 +116,7 @@ function schedule() {
   saveTimer = setTimeout(async () => {
     await resume();
     void host
-      ?.remember?.({ version: 1, reading: bookmark, sessions: [...sessions.values()].slice(-60).map(layout) })
+      ?.remember?.({ version: 2, reading: bookmark, sessions: [...visited.values()].slice(-60).map(layout) })
       .catch(() => {});
   }, 180);
 }
@@ -98,7 +134,7 @@ export function landscape(id, variant, size) {
 }
 export function background(canvas, s) {
   const ctx = canvas.getContext("2d"),
-    src = s.photo?.canvas ?? landscape(s.id, s.variant, canvas.width === 1440 ? 1440 : 768);
+    src = s.photo?.canvas ?? landscape(s.id, s.variant, canvas.width === 1440 ? 1440 : canvas.width <= 280 ? 288 : 768);
   const k = Math.max(canvas.width / src.width, canvas.height / src.height),
     w = src.width * k,
     h = src.height * k;
@@ -180,7 +216,7 @@ export async function loadDesktop(id) {
     if (shared.has(id)) return;
     const layout = value ? template(value) : null;
     shared.set(id, revision);
-    if (layout && !sessions.has(id)) sessions.set(id, { id, ...layout });
+    if (layout && !sessions.has(id)) sessions.set(id, { ...fresh(id), ...layout });
   } catch {
     /* Leave the workstation local if the template cannot be read. */
   }

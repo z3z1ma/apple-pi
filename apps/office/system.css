@@ -342,12 +342,12 @@
   font-size: 12px;
   color: #555;
 }
-@media (max-width: 850px) {
+@media (max-width: 975px) {
   .os-top .os-extra {
     display: none;
   }
 }
-@media (max-width: 590px) {
+@media (max-width: 630px) {
   .os-top .os-windows {
     display: none;
   }
@@ -412,17 +412,17 @@
 .os-pane:focus-visible {
   outline: 2px solid #8ecbff;
 }
-@media (max-width: 1060px) {
+@media (max-width: 1150px) {
   .os-top .os-owner {
     display: none;
   }
 }
-@media (max-width: 700px) {
+@media (max-width: 785px) {
   .os-top .os-time {
     display: none;
   }
 }
-@media (max-width: 375px) {
+@media (max-width: 425px) {
   .os-top .os-pull {
     display: none;
   }
@@ -430,5 +430,34 @@
 @media (max-width: 305px) {
   .os-top .os-appname {
     display: none;
+  }
+}
+.os-top .os-spaces {
+  max-width: min(135px, 15vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.os-spaces::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  border: 1.3px solid;
+  border-radius: 2px;
+  box-shadow: 2px -2px;
+  margin: 0 7px 0 0;
+}
+@media (max-width: 515px) {
+  .os-top .os-spaces {
+    width: 32px;
+    font-size: 0;
+    text-shadow: none;
+  }
+  .os-top .os-spaces::before {
+    color: #222;
+  }
+  .os-top .os-spaces:hover::before {
+    color: white;
   }
 }

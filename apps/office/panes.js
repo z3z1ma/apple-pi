@@ -304,6 +304,42 @@ export function panes(root, s, caption, mount, refresh) {
     }
     change();
   }
+  function saveLayout() {
+    s.previous = structuredClone({ windows: s.windows, order: s.order, pair: s.pair });
+  }
+  function restoreLayout() {
+    const before = s.previous;
+    if (!before) return;
+    saveLayout();
+    desktop = null;
+    const extras = s.order.filter((id) => !before.windows[id]);
+    for (const id of extras) s.windows[id].min = true;
+    for (const id of before.order) {
+      if (frames.has(id)) Object.assign(s.windows[id], { min: false, max: false }, before.windows[id]);
+      else {
+        s.windows[id] = before.windows[id];
+        create(id);
+      }
+    }
+    s.order = extras.concat(before.order);
+    s.pair = before.pair;
+    change();
+    (frames.get(front())?.node ?? root).focus({ preventScroll: true });
+  }
+  function arrange(first, second, ratio) {
+    overview.clear();
+    saveLayout();
+    open(first);
+    open(second);
+    if (canTile()) {
+      join(first, second);
+      s.pair.ratio = ratio;
+      change();
+    }
+  }
+  function hideOverview() {
+    if (overview.visible) overview.dismiss();
+  }
   function missionControl() {
     if (overview.visible) overview.dismiss();
     else overview.show(null);
@@ -330,6 +366,7 @@ export function panes(root, s, caption, mount, refresh) {
     frames.clear();
   }
   function reset() {
+    saveLayout();
     delete s.pair;
     for (const [id, g] of Object.entries(s.windows)) Object.assign(g, initial(id), { max: false, min: false });
     change();
@@ -346,7 +383,11 @@ export function panes(root, s, caption, mount, refresh) {
     paired,
     tile,
     swap,
+    arrange,
+    restoreLayout,
+    hideOverview,
     missionControl,
+    redraw: draw,
     showDesktop,
     canTile,
   };

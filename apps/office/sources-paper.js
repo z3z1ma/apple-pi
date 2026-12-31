@@ -36,7 +36,9 @@ function cover(card, ctx) {
 }
 function coverTools(card, ctx, header) {
   const strip = el("div", "so-strip");
-  if (!card.local && openable(card.ref)) strip.append(openOriginal(card.ref, ctx.notify));
+  if (card.ref.startsWith("file:"))
+    strip.append(tool("Files", "Browse recorded revisions", () => ctx.api.showCard(card, "files")));
+  else if (!card.local && openable(card.ref)) strip.append(openOriginal(card.ref, ctx.notify));
   if (!card.local && !card.sourceRead && readable(card.ref)) {
     const file = card.ref.startsWith("file:");
     strip.append(
@@ -52,7 +54,10 @@ function coverTools(card, ctx, header) {
     ctx.api.carry(card);
     ctx.sync();
   });
-  strip.append(carry);
+  strip.append(
+    carry,
+    tool("Notes", "Add to this desk’s note", () => ctx.api.showCard(card, "notes")),
+  );
   if (!card.local) strip.append(cite);
   header.append(strip);
   return {
@@ -126,6 +131,8 @@ function nameBar(doc, ctx, scroll, mode) {
     },
     "so-title",
   );
+  label.draggable = true;
+  label.ondragstart = (event) => ctx.api.dragCard(event, doc.card);
   if (ctx.pair) bar.append(el("b", "so-letter", ctx.side ? "B" : "A"));
   bar.append(label, mode);
   if (!doc.card.local) bar.append(tool("Links", "Editions, citations and related evidence", ctx.links));
@@ -243,20 +250,44 @@ export function page(doc, ctx) {
     },
   };
 }
-export function changes(pages, bar) {
+// When the exact comparison matrix would exceed its budget, mark the
+// enclosing range of changed lines rather than presenting a blank diff.
+function changedRegion(bodies) {
+  const lines = bodies.map((node) => node.textContent.match(/[^\n]*\n|[^\n]+$/g) ?? []);
+  const [a, b] = lines;
+  const n = Math.min(a.length, b.length);
+  let start = 0,
+    end = 0;
+  while (start < n && a[start] === b[start]) start++;
+  if (start === a.length && start === b.length) return [];
+  while (end < n - start && a.at(-end - 1) === b.at(-end - 1)) end++;
+  return [
+    bodies.map((body, i) => {
+      const source = lines[i],
+        stop = source.length - end;
+      const mark = el("mark", "", source.slice(start, stop).join(""));
+      body.replaceChildren(source.slice(0, start).join(""), mark, source.slice(stop).join(""));
+      return mark;
+    }),
+  ];
+}
+export function changes(pages, bar, cursor) {
   for (const p of pages) p.showDiff(true);
-  const marks = markChanges(pages.map((p) => p.plain));
+  const bodies = pages.map((p) => p.plain);
+  const exact = markChanges(bodies);
+  const marks = exact ?? changedRegion(bodies);
   for (const p of pages) p.mark();
-  if (!marks?.length) {
-    bar.append(el("span", "", marks ? "Identical text" : "Too long to mark changes"));
+  if (!marks.length) {
+    bar.append(el("span", "", "Identical text"));
     return;
   }
-  let current = -1;
+  let current = cursor.step;
   const count = el("span", "");
   function step(delta) {
     for (const mark of marks[current] ?? []) mark.classList.remove("so-here");
     current = (current + delta + marks.length) % marks.length;
-    count.textContent = `Change ${current + 1} of ${marks.length}`;
+    cursor.step = current;
+    count.textContent = exact ? `Change ${current + 1} of ${marks.length}` : "Large files · changes grouped";
     marks[current].forEach((mark, i) => {
       mark.classList.add("so-here");
       pages[i].reveal(mark);
@@ -267,5 +298,5 @@ export function changes(pages, bar) {
     count,
     tool("↓", "Next change", () => step(1)),
   );
-  step(1);
+  step(0);
 }

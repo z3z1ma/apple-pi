@@ -1,3 +1,5 @@
+import { project, allowed, readFile } from "./files-project.js";
+import { date, clip, profile, places, empty, limited, contents, readCard } from "./finder-catalog.js";
 import "./finder.css";
 
 const pi = window.applePi;
@@ -15,87 +17,6 @@ function button(title, click, text = title) {
   b.onclick = click;
   return b;
 }
-const date = (t) => new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-const clip = (s, n = 8000) => (s.length > n ? s.slice(0, n) + "\n… (excerpt)" : s);
-const profile = (id) =>
-  pi.sql("SELECT cwd,state,created_at,model FROM trajectories WHERE id=?", [id]).then((rows) => rows[0]);
-const places = {
-  project: ["Project", "disk"],
-  apps: ["Applications", "app"],
-  tasks: ["Tasks", "folder"],
-  documents: ["Documents", "folder"],
-  notes: ["Observations", "notes"],
-  reports: ["Reports", "paper"],
-  bag: ["Carried", "folder"],
-};
-const sources = {
-  tasks: `SELECT 'task:'||id ref, title, status info, created_at stamp, coalesce(blocked_reason,'') || char(10) || dir body FROM tasks WHERE created_by=?1 OR id IN (SELECT task_id FROM participation WHERE trajectory_id=?1) ORDER BY id DESC LIMIT 80`,
-  documents: `SELECT to_ref ref,to_key title,relation info,created_at stamp,from_ref||char(10)||coalesce(note,'') body FROM links WHERE id IN (SELECT max(id) FROM links WHERE to_kind='file' AND author_id=? GROUP BY to_ref) ORDER BY id DESC LIMIT 80`,
-  notes: `SELECT 'observation:'||id ref,coalesce(subject,substr(body,1,70)) title,'Observation' info,created_at stamp,substr(body,1,8001) body FROM observations WHERE author_id=? ORDER BY id DESC LIMIT 80`,
-  reports: `SELECT 'run:'||run_id ref, 'Run '||run_id title,outcome info,ended_at stamp,substr(body||CASE WHEN result!='null' THEN char(10)||result ELSE '' END,1,8001) body FROM work_returns WHERE trajectory_id=? AND (length(trim(body)) OR result!='null') ORDER BY run_id DESC LIMIT 80`,
-  apps: `SELECT 'view:'||path ref,name title,'Workspace app' info,found_at stamp,path body,owner_id FROM extension_files WHERE kind='view' AND state='live' ORDER BY owner_id=? DESC,name LIMIT 80`,
-};
-const kinds = { tasks: "board", documents: "artifacts", notes: "observations", reports: "work", apps: "apps" };
-const empty = {
-  tasks: "No tasks created or joined.",
-  documents: "No files linked by this agent. Browse Project for working files.",
-  notes: "No observations recorded.",
-  reports: "No work returns with text.",
-  bag: "Carry an item to keep it here.",
-};
-async function contents(a, api, where) {
-  const { key, path = "", offset = 0 } = where;
-  if (!key)
-    return Object.entries(places).map(([id, [title, icon]]) => ({ title, icon, folder: { key: id }, info: "Folder" }));
-  if (key === "bag") return api.getBag().map((card) => ({ title: card.title, info: card.kind, icon: "paper", card }));
-  if (key === "project") {
-    const root = where.root ?? (await profile(a.id)).cwd;
-    const { entries, total } = await pi.api.codebaseEntries({ root, path, offset, count: 200 });
-    const items = entries.map((r) => ({
-      title: r.name,
-      info: r.dir ? "Folder" : r.name.includes(".") ? r.name.split(".").pop().toUpperCase() + " file" : "File",
-      icon: r.dir ? "folder" : "paper",
-      folder: r.dir ? { key, path: r.path, root } : null,
-      file: r.dir ? null : { root, path: r.path },
-    }));
-    if (offset + items.length < total)
-      items.push({
-        title: "Next 200 →",
-        icon: "folder",
-        folder: { key, root, path, offset: offset + items.length },
-        info: `${total} items`,
-      });
-    return items;
-  }
-  const rows = await pi.sql(sources[key], [a.id]);
-  const items = rows.map((r) => {
-    const title =
-      key === "documents"
-        ? r.title.split("/").at(-1)
-        : key === "apps"
-          ? r.title.replace(/\.(html|json)$/i, "")
-          : r.title.split("\n")[0];
-    const card = {
-      title: title || r.ref,
-      ref: r.ref,
-      subtitle: `${r.info} · ${date(r.stamp)}`,
-      body: clip(r.body || ""),
-      kind: kinds[key],
-      agents: key === "apps" ? [r.owner_id].filter((id) => id && id !== "workspace") : [a.id],
-    };
-    return { title: card.title, card, icon: key === "apps" ? "app" : "paper", info: r.info };
-  });
-  if (key === "apps")
-    items.unshift(
-      ...["chat", "terminal", "sources", "notes", "photos", "settings"].map((app) => ({
-        title: app[0].toUpperCase() + app.slice(1),
-        app,
-        icon: app,
-        info: "Desktop app",
-      })),
-    );
-  return items;
-}
 const glyphs = {
   back: "M11 3L4 8l7 5z",
   forward: "M5 3l7 5-7 5z",
@@ -104,6 +25,234 @@ const glyphs = {
   list: "M1 2h3v2H1zm5 0h9v2H6zM1 7h3v2H1zm5 0h9v2H6zM1 12h3v2H1zm5 0h9v2H6z",
   refresh: "M13 5V1l-1.8 1.8A6 6 0 1 0 14 9h-2a4 4 0 1 1-2.2-4.6L8 6h5z",
 };
+const desks = new Map();
+function desk(api, a) {
+  const key = api.space;
+  if (desks.get(key)?.agent !== a.id) desks.set(key, { agent: a.id, history: [{}], index: 0, list: false });
+  return desks.get(key);
+}
+function draggable(node, api, card) {
+  node.draggable = true;
+  node.ondragstart = (e) => api.dragCard(e, card);
+}
+function searchable(item) {
+  return [item.title, item.info, item.detail, item.card?.ref, item.card?.body].join(" ").toLowerCase();
+}
+function countLabel(w, n, total) {
+  const cap = limited(w.key) && total === 80 ? " · latest 80" : w.everywhere && total === 100 ? " · top 100" : "";
+  return `${n} item${n === 1 ? "" : "s"}${w.query ? " found" : ""}${cap}`;
+}
+function parent(w) {
+  if (w.item) return w.from;
+  if (w.everywhere) return { key: "project" };
+  if (w.path) return { key: w.key, root: w.root, path: w.path.split("/").slice(0, -1).join("/") };
+  return {};
+}
+function title(w, a) {
+  if (w.everywhere) return `Search: ${w.query}`;
+  return w.item?.title || w.path?.split("/").at(-1) || places[w.key]?.[0] || a.name;
+}
+function group(...kids) {
+  const g = el("div", "fd-group");
+  g.append(...kids);
+  return g;
+}
+function tool(name, label, fn) {
+  const b = button(label, fn);
+  b.innerHTML = `<svg viewBox="0 0 16 16"><path d="${glyphs[name]}"/></svg>`;
+  return b;
+}
+function moveFocus(e, pane) {
+  const b = e.target.closest("button");
+  if (!b || b.parentNode !== pane) return;
+  const buttons = [...pane.children].filter((n) => n.matches("button.fd-object"));
+  const columns = pane.classList.contains("fd-grid") ? getComputedStyle(pane).gridTemplateColumns.split(" ").length : 1;
+  const delta = { ArrowUp: -columns, ArrowDown: columns, ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!delta) return;
+  e.preventDefault();
+  buttons[buttons.indexOf(b) + delta]?.focus();
+}
+function look(item) {
+  return !!(item.card || item.file);
+}
+function tile(item, api, open) {
+  const b = button(item.title, open, "");
+  b.className = "fd-object";
+  b.innerHTML = api.icon(item.icon);
+  b.append(el("span", "", item.title), el("small", "", item.info));
+  if (item.detail) b.append(el("small", "fd-detail", item.detail));
+  if (item.count > 0) b.append(el("b", "fd-count", item.count));
+  if (item.card && !item.card.local) draggable(b, api, item.card);
+  b.title = [item.title, item.info, item.detail, item.card?.subtitle].filter(Boolean).join("\n");
+  return b;
+}
+function carryButton(api, card) {
+  const carry = button("", () => {
+    api.carry(card);
+    sync();
+  });
+  function sync() {
+    carry.textContent = api.getBag().some((c) => c.ref === card.ref) ? "Put Away" : "Carry";
+    carry.setAttribute("aria-label", carry.textContent);
+    carry.title = carry.textContent;
+  }
+  sync();
+  return carry;
+}
+function original(card, status) {
+  const launch = card.ref.startsWith("view:");
+  return button(launch ? "Launch current app ↗" : "Open in Apple Pi ↗", async () => {
+    try {
+      await pi.open(card.ref);
+    } catch {
+      status.textContent = "Source unavailable";
+    }
+  });
+}
+function actions(api, a, w, card) {
+  const tools = el("div", "fd-tools");
+  const send = (label, target, help) => button(help, () => api.showCard(card, target), label);
+  if (w.item.seq)
+    tools.append(
+      button(
+        "Jump to reply in Chat",
+        async () => {
+          try {
+            await api.jumpChat(a.id, w.item.seq);
+          } catch (err) {
+            api.notice(err.message);
+          }
+        },
+        "Jump",
+      ),
+    );
+  if (/^file:\/[^#\r\n]+@sha256:[a-f0-9]{64}$/.test(card.ref)) tools.append(send("Files", "files", "Read in Files"));
+  tools.append(send("Sources", "sources", "Read in Sources"));
+  if (!card.local) tools.append(send("Cite", "chat", "Cite in Chat draft"));
+  tools.append(send("Notes", "notes", "Append to current note"), carryButton(api, card));
+  return tools;
+}
+// Only a range in the verbatim text can become a quote. Captions, action
+// labels, app settings and a file link’s note are not the source itself.
+function quotable(w) {
+  return w.snapshot && (w.item.file || ["notes", "replies"].includes(w.key));
+}
+function selected(pane, w) {
+  if (!quotable(w)) return;
+  const selection = window.getSelection();
+  if (selection?.rangeCount !== 1 || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  if (!pane.querySelector("pre")?.contains(range.commonAncestorContainer)) return;
+  const text = range.toString();
+  if (text.trim() && w.snapshot.body.includes(text)) return text;
+}
+function quoteButton(api, pane, current, status) {
+  const quote = button(
+    "Quote selection in Chat draft",
+    async () => {
+      const text = selected(pane, current());
+      if (!text) return;
+      try {
+        await api.quote(current().snapshot, text);
+        window.getSelection()?.removeAllRanges();
+      } catch (err) {
+        status.textContent = err.message;
+      }
+    },
+    "Quote",
+  );
+  quote.hidden = true;
+  quote.onmousedown = (e) => e.preventDefault();
+  function sync() {
+    const text = selected(pane, current());
+    quote.hidden = !text;
+    quote.disabled = text?.length > 4000;
+    quote.textContent = quote.disabled ? "Select ≤ 4,000" : "Quote";
+  }
+  document.addEventListener("selectionchange", sync);
+  return { quote, stop: () => document.removeEventListener("selectionchange", sync) };
+}
+// A single marked passage, not a DOM node per occurrence in a long file.
+function findText(pane, status, w, step) {
+  const pre = pane.querySelector("pre");
+  if (!pre) return;
+  const text = w.snapshot.body,
+    query = w.query;
+  pre.textContent = text || "(empty)";
+  if (!query) {
+    status.textContent = readingStatus(w);
+    return;
+  }
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+  const hits = [...text.matchAll(pattern)];
+  if (!hits.length) {
+    status.textContent = "No matches in preview";
+    return;
+  }
+  w.hit = ((w.hit ?? 0) + step + hits.length) % hits.length;
+  const { index, 0: value } = hits[w.hit];
+  const mark = el("mark", "", value);
+  pre.replaceChildren(text.slice(0, index), mark, text.slice(index + value.length));
+  pane.scrollTop += mark.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight * 0.5;
+  status.textContent = `${w.hit + 1} of ${hits.length} matches · ↵ next · ⇧↵ previous`;
+}
+function readingStatus(w) {
+  return `${w.at + 1} of ${w.siblings.length} · Read only · Drag title to Dock`;
+}
+function preview(pane, status, api, a, w) {
+  const card = w.snapshot;
+  const top = el("div", "fd-top"),
+    handle = el("div", "fd-handle");
+  handle.innerHTML = api.icon(w.item.icon);
+  handle.append(el("div", "", card.title));
+  handle.title = "Drag to the Dock";
+  if (!card.local) draggable(handle, api, card);
+  top.append(handle, el("div", "fd-sub", card.subtitle));
+  if (w.key === "documents") top.append(el("small", "", "Link record · not file contents"));
+  const ref = el("code", "", card.ref);
+  const foot = el("div", "fd-tools fd-origin");
+  if (!card.local) foot.append(original(card, status));
+  if (w.item.file) {
+    const { root, path } = w.item.file;
+    foot.append(
+      button(
+        "Show enclosing folder",
+        () => w.reveal({ key: "project", root, path: path.split("/").slice(0, -1).join("/") }),
+        "Show folder",
+      ),
+    );
+  }
+  if (w.previous && w.previous.ref !== card.ref)
+    foot.append(button("Compare previous preview in Sources", () => api.compare(w.previous, card), "Compare changes"));
+  pane.replaceChildren(actions(api, a, w, card), top, foot, el("pre", "", card.body || "(empty)"), ref);
+  status.textContent = readingStatus(w);
+}
+// Hidden windows report a zero scroll offset and ignore assignments. Keep
+// the last visible offset, and apply it once the shell lays the client out.
+function position(node, read, write) {
+  const save = () => {
+    if (node.clientHeight) write(node.scrollTop);
+  };
+  const observer = new ResizeObserver(restore);
+  function restore() {
+    if (!node.clientHeight) {
+      observer.observe(node);
+      return;
+    }
+    observer.disconnect();
+    node.scrollTop = read() || 0;
+  }
+  node.addEventListener("scroll", save);
+  return {
+    save,
+    restore,
+    stop() {
+      save();
+      node.removeEventListener("scroll", save);
+      observer.disconnect();
+    },
+  };
+}
 export function finder(root, a, api) {
   const win = el("div", "fd-window"),
     bar = el("div", "fd-bar"),
@@ -114,55 +263,77 @@ export function finder(root, a, api) {
     trail = el("div", "fd-trail");
   win.append(bar, side, trail, pane, status);
   root.replaceChildren(win);
+  const state = desk(api, a),
+    history = state.history;
   let seq = 0,
-    index = 0,
-    list = false,
     items = null;
-  const history = [{}];
+  const current = () => history[state.index];
+  const { quote, stop } = quoteButton(api, pane, current, status);
+  const placement = position(
+    pane,
+    () => current().scroll,
+    (value) => {
+      if (pane.firstChild) current().scroll = value;
+    },
+  );
+  const save = placement.save;
   function navigate(to) {
-    history[index].scroll = pane.scrollTop;
-    history.splice(++index, Infinity, to);
+    save();
+    history.splice(++state.index, Infinity, to);
+    if (history.length > 24) {
+      history.shift();
+      state.index--;
+    }
     void render();
   }
   function move(delta) {
-    history[index].scroll = pane.scrollTop;
-    index += delta;
+    if (!history[state.index + delta]) return;
+    save();
+    state.index += delta;
     void render();
   }
-  function tool(name, title, fn) {
-    const b = button(title, fn);
-    b.innerHTML = `<svg viewBox="0 0 16 16"><path d="${glyphs[name]}"/></svg>`;
-    return b;
+  function turn(delta) {
+    const w = current(),
+      at = w.at + delta;
+    if (!w.siblings?.[at]) return;
+    history[state.index] = { key: w.key, from: w.from, siblings: w.siblings, at, item: w.siblings[at] };
+    void render();
   }
-  function group(...kids) {
-    const g = el("div", "fd-group");
-    g.append(...kids);
-    bar.append(g);
+  function closeLook() {
+    if (current().from === history[state.index - 1] && state.index) move(-1);
+    else navigate({ ...parent(current()) });
   }
   const back = tool("back", "Back", () => move(-1)),
     next = tool("forward", "Forward", () => move(1)),
-    up = tool("up", "Enclosing folder", () => navigate(parent(history[index])));
+    up = tool("up", "Enclosing folder", closeLook);
   const icons = tool("icons", "Icon view", () => mode(false)),
     rows = tool("list", "List view", () => mode(true));
+  const prev = button("Previous preview", () => turn(-1), "‹"),
+    after = button("Next preview", () => turn(1), "›");
+  const views = group(icons, rows),
+    flip = group(prev, after);
+  const refresh = tool("refresh", "Reload", () => {
+    const w = current();
+    if (!w.item) {
+      save();
+      void render();
+      return;
+    }
+    navigate({ ...w, scroll: 0, previous: w.snapshot, snapshot: null });
+  });
   function mode(value) {
-    list = value;
-    icons.setAttribute("aria-pressed", !list);
-    rows.setAttribute("aria-pressed", list);
+    state.list = value;
+    icons.setAttribute("aria-pressed", !value);
+    rows.setAttribute("aria-pressed", value);
     draw();
   }
-  group(back, next, up);
-  group(icons, rows);
-  group(tool("refresh", "Reload", render));
   search.type = "search";
+  search.maxLength = 512;
   search.placeholder = "Search";
   search.setAttribute("aria-label", "Search this folder");
-  search.oninput = () => {
-    history[index].query = search.value;
-    draw();
-  };
   const field = el("label", "fd-search");
   field.append(search);
-  bar.append(field);
+  bar.append(group(back, next, up), views, flip, group(refresh), field);
   const links = new Map();
   function shortcut(key, label, icon) {
     const b = button(label, () => navigate({ key }), "");
@@ -174,153 +345,150 @@ export function finder(root, a, api) {
   side.append(el("strong", "", "Devices"));
   shortcut("project", ...places.project);
   side.append(el("strong", "", "Places"));
-  shortcut(undefined, a.name, "files");
+  shortcut(undefined, a.name, "finder");
   for (const key of Object.keys(places).slice(1)) shortcut(key, ...places[key]);
-  function parent(w) {
-    if (w.item) return w.from;
-    if (w.path) return { key: w.key, root: w.root, path: w.path.split("/").slice(0, -1).join("/") };
-    return {};
-  }
   function crumbs(w) {
-    trail.replaceChildren();
     const path = [];
     for (let p = w; p; p = p.key ? parent(p) : null) {
       const dest = p;
-      path.unshift(
-        button(p.item?.title || p.path?.split("/").at(-1) || places[p.key]?.[0] || a.name, () => navigate({ ...dest })),
-      );
+      path.unshift(button(title(p, a), () => navigate({ ...dest })));
     }
-    trail.append(...path);
+    trail.replaceChildren(...path);
     trail.scrollLeft = trail.scrollWidth;
   }
-  function itemCount(n, q, key) {
-    const capped = sources[key] && items.length >= (key === "apps" ? 85 : 80);
-    return `${n} item${n === 1 ? "" : "s"}${q ? " found" : ""}${capped ? " · limited to 80 records" : ""}`;
+  function projectSearch() {
+    const query = search.value.trim();
+    if (!query) return;
+    mode(true);
+    navigate({ key: "project", everywhere: true, query });
+  }
+  function open(item, visible) {
+    if (item.app) return api.open(item.app);
+    if (item.folder) return navigate({ ...item.folder });
+    const from = current(),
+      siblings = visible.filter(look);
+    from.focus = visible.indexOf(item);
+    navigate({ key: from.key, item, from, siblings, at: siblings.indexOf(item) });
+    pane.focus({ preventScroll: true });
+  }
+  function searchOffer(w, q, committed) {
+    if (w.key !== "project" || !q || committed) return;
+    const scan = button("Search all project paths", projectSearch, "Search all project paths ↵");
+    scan.className = "fd-scan";
+    pane.append(scan);
   }
   function draw() {
     if (!items) return;
-    pane.className = "fd-pane " + (list ? "fd-list" : "fd-grid");
+    const w = current(),
+      q = search.value.toLowerCase().trim();
+    const committed = w.everywhere && q === w.query.toLowerCase();
+    const visible = committed || !q ? items : items.filter((i) => searchable(i).includes(q));
+    pane.className = "fd-pane " + (state.list ? "fd-list" : "fd-grid");
     pane.replaceChildren();
-    const q = search.value.toLowerCase();
-    const visible = items.filter((i) => i.title.toLowerCase().includes(q));
-    for (const item of visible) {
-      const b = button(
-        item.title,
-        () => {
-          if (item.app) return api.open(item.app);
-          if (item.folder) return navigate(item.folder);
-          const from = history[index];
-          navigate({ key: from.key, item, from });
-        },
-        "",
-      );
-      b.innerHTML = api.icon(item.icon);
-      b.append(el("span", "", item.title), el("small", "", item.info));
-      pane.append(b);
-    }
-    const key = history[index].key;
+    searchOffer(w, q, committed);
+    for (const item of visible) pane.append(tile(item, api, () => open(item, visible)));
     if (!visible.length)
-      pane.append(el("div", "fd-msg", q ? "No matching names." : empty[key] || "This folder is empty."));
-    status.textContent = itemCount(visible.length, q, key);
+      pane.append(el("div", "fd-msg", q ? "No matches here." : empty[w.key] || "This folder is empty."));
+    status.textContent = countLabel(w, visible.length, items.length);
   }
-  function preview(card) {
-    const tools = el("div", "fd-tools");
-    const carry = button("", () => {
-      api.carry(card);
-      sync();
-    });
-    function sync() {
-      carry.textContent = api.getBag().some((c) => c.ref === card.ref) ? "Put Away" : "Carry";
-      carry.setAttribute("aria-label", carry.textContent);
+  search.oninput = () => {
+    const w = current();
+    if (w.item) {
+      w.query = search.value;
+      w.hit = 0;
+      findText(pane, status, w, 0);
+      return;
     }
-    sync();
-    tools.append(carry);
-    if (!card.local)
-      tools.append(
-        button(card.kind === "apps" ? "Launch App ↗" : "Open Source ↗", async () => {
-          try {
-            await pi.open(card.ref);
-          } catch {
-            status.textContent = "Source unavailable";
-          }
-        }),
-      );
-    pane.replaceChildren(
-      tools,
-      el("h3", "", card.title),
-      el("div", "fd-sub", card.subtitle),
-      el("pre", "", card.body),
-      el("code", "", card.ref),
-    );
-    status.textContent = "Read only";
-  }
-  async function readCard(item) {
-    let card = item.card;
-    if (item.file) {
-      const { path, root } = item.file;
-      const { text, revision } = await pi.api.codebaseFile({ path, root });
-
-      card = {
-        title: item.title,
-        kind: "artifacts",
-        ref: `file:${root.replace(/\/$/, "")}/${path}@${revision}`,
-        subtitle: path,
-        body: clip(text, 32000),
-        agents: [],
-      };
+    if (w.everywhere && !search.value) return navigate({ key: "project" });
+    if (!w.everywhere) w.query = search.value;
+    draw();
+  };
+  search.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (current().item) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        findText(pane, status, current(), e.shiftKey ? -1 : 1);
+      }
+      return;
     }
-    return card;
-  }
+    if (e.key === "Enter" && current().key === "project") projectSearch();
+    else if (e.key === "ArrowDown" || e.key === "Enter") pane.querySelector(".fd-object")?.focus();
+    else return;
+    e.preventDefault();
+  };
+  pane.tabIndex = -1;
+  pane.onkeydown = (e) => {
+    if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (!current().item) return moveFocus(e, pane);
+    if (e.key === "ArrowLeft") turn(-1);
+    else if (e.key === "ArrowRight") turn(1);
+    else if (e.key === " " && e.target === pane) closeLook();
+    else return;
+    e.preventDefault();
+  };
   function setup(w) {
     items = null;
-    back.disabled = !index;
-    next.disabled = index === history.length - 1;
+    back.disabled = !state.index;
+    next.disabled = state.index === history.length - 1;
     up.disabled = !w.key;
-    icons.disabled = rows.disabled = search.disabled = !!w.item;
+    views.hidden = !!w.item;
+    flip.hidden = !w.item;
+    prev.disabled = !w.at;
+    after.disabled = !w.siblings?.[w.at + 1];
+    refresh.disabled = !!w.item && !w.item.file;
+    quote.hidden = true;
+    search.placeholder = w.item ? "Find" : "Search";
+    search.setAttribute("aria-label", w.item ? "Find in preview" : "Search this folder");
     search.value = w.query || "";
+    win.classList.toggle("fd-reading", !!w.item);
     for (const [key, b] of links) b.setAttribute("aria-current", key === w.key);
     crumbs(w);
     pane.className = "fd-pane";
     pane.replaceChildren();
     status.textContent = "Reading…";
   }
+  function errorMessage(err, w) {
+    return `${w.item ? "No text preview" : "Could not read folder"}. ${pi ? err.message : "Outside Apple Pi"}`;
+  }
+  function restore(w) {
+    if (document.activeElement === pane) pane.querySelectorAll(".fd-object")[w.focus]?.focus({ preventScroll: true });
+  }
   async function render() {
     const token = ++seq,
-      w = history[index];
+      w = current();
     setup(w);
     try {
       if (w.item) {
-        const card = await readCard(w.item);
+        const card = w.snapshot ?? (await readCard(w.item, a.id));
         if (token !== seq) return;
-        preview(card);
+        w.snapshot = card;
+        preview(pane, status, api, a, { ...w, reveal: navigate });
+        pane.querySelector(".fd-tools").append(quote);
+        if (w.query) findText(pane, status, w, 0);
       } else {
         const result = await contents(a, api, w);
         if (token !== seq) return;
         items = result;
         draw();
+        restore(w);
       }
-      pane.scrollTop = w.scroll || 0;
+      placement.restore();
     } catch (err) {
       if (token !== seq) return;
-      pane.append(
-        el(
-          "div",
-          "fd-msg",
-          `${w.item ? "No text preview" : "Could not read folder"}. ${pi ? err.message : "Outside Apple Pi"}`,
-        ),
-        button("Try Again", render),
-      );
+      pane.append(el("div", "fd-msg", errorMessage(err, w)), button("Try Again", render));
       status.textContent = "Unavailable";
     }
   }
-  mode(false);
+  mode(state.list);
   void render();
   return () => {
     seq++;
+    stop();
+    placement.stop();
     win.remove();
   };
 }
-
 // A transcript viewer. Only the inputs to the directory reader and SQL
 // bindings vary. No command text, past or present, goes to a shell.
 const help = `jobs [n]       recent shell activity without command text
@@ -347,7 +515,14 @@ function outcome(c) {
 function details(c) {
   return `#${c.id}  ${outcome(c)}\nQueued   ${date(c.queued_at)}\nStarted  ${c.started_at ? date(c.started_at) : "—"}\nEnded    ${c.ended_at ? date(c.ended_at) : "—"}\n${clip(c.command, 16000)}`;
 }
-export function terminal(root, a, _api) {
+export function terminal(root, a, api) {
+  const state = desk(api, a);
+  state.mountTerminal ??= terminalViewer(a);
+  return state.mountTerminal(root);
+}
+// Reuse just this viewer in its Space. A remount must not replay a command
+// (even one that only reads), borrow another Space’s cwd or lose a draft.
+function terminalViewer(a) {
   const win = el("div", "fd-term"),
     log = el("div", "fd-log"),
     prompt = el("div", "fd-prompt"),
@@ -360,12 +535,11 @@ export function terminal(root, a, _api) {
   input.maxLength = 1024;
   prompt.append(label, input);
   win.append(log, prompt);
-  root.replaceChildren(win);
   let cwd = "",
     cursor = 0,
     draft = "",
     busy = false,
-    closed = false;
+    scroll = 0;
   const recall = [];
   function print(text, cls) {
     const line = el("div", cls, text);
@@ -415,14 +589,18 @@ export function terminal(root, a, _api) {
   async function browse(cmd, arg) {
     if (!arg && cmd === "cat") return print("usage: cat FILE", "fd-result");
     const path = resolve(cwd, cmd === "cd" && !arg ? "~" : arg),
-      root = (await profile(a.id)).cwd;
-    if (cmd === "cat") return print(clip((await pi.api.codebaseFile({ root, path })).text, 16000));
+      root = await project(a.id);
+    if (path && !allowed(path)) throw Error("Only visible project paths can be read.");
+    if (cmd === "cat") return print(clip((await readFile(root, `file:${root}/${path}`)).body, 16000));
     const { entries, total } = await pi.api.codebaseEntries({ root, path, count: cmd === "cd" ? 1 : 500 });
     if (cmd === "cd") {
       cwd = path;
       return;
     }
-    display(entries, total);
+    display(
+      entries.filter((r) => allowed(r.path)),
+      total,
+    );
   }
   function display(entries, total) {
     const list = print("");
@@ -488,7 +666,7 @@ export function terminal(root, a, _api) {
     } catch (err) {
       print(pi ? `Read failed: ${err.message}` : "Outside Apple Pi · no records available.", "fd-result");
     }
-    if (closed) return;
+
     label.textContent = promptText();
     busy = false;
     input.readOnly = false;
@@ -517,8 +695,19 @@ export function terminal(root, a, _api) {
   print("Apple Pi · read only · type history or help · click to inspect", "fd-muted");
 
   void submit("jobs");
-  return () => {
-    closed = true;
-    win.remove();
+  return (root) => {
+    root.replaceChildren(win);
+    const placement = position(
+      win,
+      () => scroll,
+      (value) => {
+        scroll = value;
+      },
+    );
+    placement.restore();
+    return () => {
+      placement.stop();
+      win.remove();
+    };
   };
 }

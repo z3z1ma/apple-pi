@@ -6,17 +6,22 @@ const gold = "#efb960";
 
 // Cut and colour on the same rings: stripes follow the drape, including
 // over the shoulder, rather than being a second shell that breaks through it.
-function pattern(m, rows, n = 24) {
+function pattern(m, { cloth: textile }, rows, n = 24) {
+  textile?.trim(rows);
   m.surface(n, rows.length - 1, (a, t, j) => {
     const [y, w, d, cloth, shade = 1, z = 0] = rows[j];
     const fold = 1 - 0.013 * cos(8 * a + y * 9);
-    return [w * sin(a) * fold, y, z - d * cos(a) * fold, tint(cloth, shade * (0.96 + 0.04 * cos(8 * a + y * 9)))];
+    const ink = tint(textile ? "#ffffff" : cloth, shade * (0.96 + 0.04 * cos(8 * a + y * 9)));
+    const point = [w * sin(a) * fold, y, z - d * cos(a) * fold, ink];
+    if (textile) point.push(...textile.body(a, y));
+    return point;
   });
 }
 
-function hoodie(m, { coat, accent }) {
+function hoodie(m, style) {
+  const { coat, accent } = style;
   const trim = tint(coat, 0.57);
-  pattern(m, [
+  pattern(m, style, [
     [-0.005, 0.15, 0.104, trim],
     [0, 0.181, 0.125, trim],
     [0.035, 0.18, 0.125, trim],
@@ -82,10 +87,12 @@ function hoodie(m, { coat, accent }) {
     m.ball(gold, s * 0.046, y, -0.131, 0.005, 0.012, 0.005);
   }
 }
-function pullover(m, { coat, accent }) {
+function pullover(m, style) {
+  const { coat, accent } = style;
   const rib = tint(coat, 0.7);
   pattern(
     m,
+    style,
     [
       [0, 0.15, 0.104, rib],
       [0.003, 0.177, 0.121, rib],
@@ -132,11 +139,12 @@ function pullover(m, { coat, accent }) {
     );
   }
 }
-function jacket(m, { coat, accent, outfit }) {
+function jacket(m, style) {
+  const { coat, accent, outfit } = style;
   const trim = tint(coat, 0.56),
     formal = outfit === 3;
   const panel = formal ? coat : trim;
-  pattern(m, [
+  pattern(m, style, [
     [-0.002, 0.148, 0.104, trim],
     [0, 0.187, 0.128, trim],
     [0.014, 0.184, 0.127, coat],
@@ -243,8 +251,13 @@ export function torso(parent, style) {
     [0.599, 0.062, 0.054, -0.016, 0.62],
   ]);
   [hoodie, pullover, jacket, jacket][outfit](m, style);
+  if (style.brooch === 4) return m.mesh(parent, style.cloth.map);
   // A common motif on the lapel or chest.
   m.ball(gold, 0.119, 0.389, -0.089, 0.02, 0.02, 0.008);
+  if (style.cloth) {
+    style.cloth.pin(m);
+    return m.mesh(parent, style.cloth.map);
+  }
   m.ball(accent, 0.119, 0.389, -0.093, 0.017, 0.017, 0.007);
   m.ball(ivory, 0.119, 0.393, -0.099, 0.008, 0.008, 0.003);
   return m.mesh(parent);

@@ -22,7 +22,8 @@ void main(){
  bool arcade=abs(p.x-12.)<3.13&&abs(p.y-17.)<2.39;
  bool paper=abs(xz.x+45.37)<1.47&&abs(xz.y+5.65)<2.4;
  bool stall=abs(xz.x+45.25)<1.2&&(abs(xz.y-5.25)<2.||abs(xz.y-10.7)<2.);
- float stop=stall||paper?4.7:roof?11.4:(canopy||arcade?4.:0.);
+ bool tailor=abs(xz.x+47.7)<.96&&abs(xz.y-24.55)<1.9;
+ float stop=stall||paper||tailor?4.7:roof?11.4:(canopy||arcade?4.:0.);
  // Rotate the rain column into the launch's frame. The margin includes
  // motion of the roof in pitch and roll, and the slant of the streak.
  vec2 boat=abs(mat2(ferry.z,ferry.w,-ferry.w,ferry.z)*(xz-ferry.xy));

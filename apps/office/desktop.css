@@ -397,7 +397,7 @@
   .dk[data-mode="commands"] article:not(.dk-command),
   .dk[data-mode="chat"] article:not(.dk-talk),
   .dk[data-mode="chat"] article :is(details, strong),
-  .dk:not([data-mode="chat"]) [data-early] {
+  .dk:not([data-mode="chat"]) :is([data-early], [data-late]) {
     display: none;
   }
   /* The tail overlaps the border in the solid band below the highlight. */
@@ -543,12 +543,7 @@
     box-shadow: inset 0 1px #fffc;
     padding: 7px 9px;
   }
-  .dk .dk-quote:not([hidden]) + .dk-last,
-  .dk footer:has(.dk-picker:not([hidden])) .dk-last {
-    display: none;
-  }
-  .dk .dk-quote,
-  .dk .dk-last {
+  .dk .dk-quote {
     position: absolute;
     bottom: calc(100% + 5px);
     left: 50%;
@@ -598,6 +593,15 @@
       inset 0 1px 2px #0003,
       0 1px #fff9;
     user-select: text;
+  }
+  @supports (field-sizing: content) {
+    @container desk (height >= 240px) {
+      .dk textarea {
+        field-sizing: content;
+        min-height: 46px;
+        max-height: min(26cqh, 128px);
+      }
+    }
   }
   .dk textarea:focus {
     outline: 0;

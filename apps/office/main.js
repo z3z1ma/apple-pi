@@ -1,3 +1,5 @@
+import { switchboard } from "./switchboard.js";
+import { wardrobe } from "./wardrobe.js";
 import "./office.css";
 import { buttons, $, directory, pointer } from "./controls.js";
 import { campus } from "./campus.js";
@@ -123,6 +125,7 @@ function project(id) {
   start("board", world.board, () => showBoard(true, id));
 }
 const api = {
+  wear: (look) => world.wear(look),
   ride,
   snap: () => {
     if (passage) shutter = true;
@@ -223,6 +226,8 @@ const book = world.actions.find((a) => a.kind === "study");
 const showStudy = studyRoom($("study"), api, book);
 const showBoard = board($("board"), { ...api, find, paint: world.paint });
 const rooms = {
+  switchboard,
+  wardrobe,
   cruise,
   bindery,
   herbarium,

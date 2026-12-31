@@ -1,5 +1,5 @@
 import { experiences, places, titles } from "./places.js";
-import { market, features, glasshouse, roomPoint } from "./guide.js";
+import { market, features, glasshouse, roomPoint, approachOf } from "./guide.js";
 import { search } from "./spot-index.js";
 
 // The menu is a snapshot. While the reader is choosing with the keyboard,
@@ -7,6 +7,8 @@ import { search } from "./spot-index.js";
 const descriptions = {
   herbarium: "Explore the collection of ideas in the Glasshouse.",
   cruise: "Board the Seto River Line boat at West Market. Watch the campus pass from the bow, cabin or stern.",
+  wardrobe: "Step into the tailor shop at West Market. Pick an outfit, haircut and accessories for your avatar.",
+  switchboard: "Trace work between people and follow up on a handoff at the patch panel in the Observatory.",
   bindery: "Make an illustrated book from notes and clippings, or read a volume from the shared shelf.",
   study: "Read two papers side by side, mark a passage or save a comparison in your notebook.",
   chalk: "Arrange evidence and draw connections on a whiteboard before sharing it.",
@@ -36,6 +38,7 @@ function campus() {
       type: "campus",
       title: point.name,
       point,
+      approach: approachOf(point),
       label: point.tag ? "West Market" : "Place",
       subtitle: point.hint,
       body: features[point.id] || point.hint,
@@ -54,6 +57,7 @@ function campus() {
         subtitle: point.name,
         body: descriptions[kind] ?? point.hint,
         shortcut: item.key,
+        approach: approachOf(point, kind),
       }),
     );
   }

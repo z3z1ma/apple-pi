@@ -1,3 +1,4 @@
+import { tailor } from "./tailor.js";
 import { boarding } from "./ferry.js";
 import { foot, ridge } from "./garden-ridge.js";
 import { ridgeGarden, shade } from "./garden-terrace.js";
@@ -349,6 +350,7 @@ export function garden(kit) {
   approaches(g);
   const market = promenade(g);
   boarding(g);
+  const tailorShop = tailor(g);
   const terrace = ridgeGarden(g, tree, bank);
   const glass = glasshouse(g);
   g.plant();
@@ -358,6 +360,7 @@ export function garden(kit) {
     water(frame);
     wind(frame);
     market(frame);
+    tailorShop(frame);
     glass(frame);
     terrace(frame);
     fall(frame.time);

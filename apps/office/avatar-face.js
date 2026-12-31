@@ -66,6 +66,7 @@ function eye(c, style, closed, side) {
   c.clip(new Path2D(lid));
   const iris = c.createLinearGradient(0, -19, 0, 28);
   iris.addColorStop(0, ink);
+  if (style.player) iris.addColorStop(0.37, style.eye);
   iris.addColorStop(0.65, style.eye);
   iris.addColorStop(1, "#ffda94");
   oval(c, ink, -4, -4, 27, 33);
@@ -103,7 +104,14 @@ export function portrait(style, closed) {
   if (style.smile > 391) {
     paint(c, "#732e38", "M-33 369 Q0 377 33 369 Q4 406 -33 369");
     paint(c, "#fff1dd", "M-27 372 Q0 378 27 372 Q0 388 -27 372");
-  } else paint(c, "#642e38", `M-30 374 Q0 ${style.smile + 3} 28 371`, 4.5);
+  } else {
+    const smile = `M-30 374 Q0 ${style.smile + 3} 28 371`;
+    // A rose lower lip under the ink keeps the smile legible across complexions.
+    if (style.player) {
+      paint(c, "#f0888070", `M-27 376 Q0 ${style.smile + 11} 26 373`, 7);
+      paint(c, "#381524", smile, 5.5);
+    } else paint(c, "#642e38", smile, 4.5);
+  }
   paint(c, "#fff0c9aa", "M-7 390q6 2 13 -1", 3);
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;

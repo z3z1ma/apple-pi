@@ -1,3 +1,4 @@
+import { switchboard } from "./ops-switch.js";
 import { recorder } from "./ops-recorder.js";
 import { charts } from "./ops-charts.js";
 import { foliage, inlay, detailing } from "./ops-finish.js";
@@ -184,7 +185,8 @@ export function ops(kit) {
   desk(m, -1, device, ["work", "agents"]);
   desk(m, 1, device, ["commands", "decisions"]);
   const racks = vault(m),
-    transport = recorder(m);
+    transport = recorder(m),
+    exchange = switchboard(m);
   inlay(m);
   foliage(m, -1);
   foliage(m, 1);
@@ -193,5 +195,6 @@ export function ops(kit) {
     device.tick(state);
     racks(state);
     transport(state);
+    exchange(state);
   };
 }

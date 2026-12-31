@@ -12,7 +12,7 @@
 .os-glass-tray {
   position: relative;
   isolation: isolate;
-  font-size: min(9.95cqw, 75cqh);
+  font-size: min(9cqw, 75cqh);
   height: 1.32em;
   padding: 0 0.32em;
   display: flex;
@@ -142,4 +142,25 @@
   .os-glass-tray button:first-child > span {
     left: 0;
   }
+}
+.os-carry .os-glass-tray :is([data-launch="chat"], [data-launch="sources"], [data-launch="notes"]) svg,
+.os-file-card .os-glass-tray [data-launch="files"] svg {
+  filter: drop-shadow(0 0 5px #fff) drop-shadow(0 0 8px #6ad0ff);
+}
+.os-dock .os-glass-tray .os-drop {
+  background: #68aaff70;
+  border-radius: 14%;
+  outline: 2px solid #def;
+}
+.os-dock .os-drop span {
+  visibility: visible;
+}
+.os-drop[data-launch="notes"] span::before {
+  content: "Quote in ";
+}
+.os-drop[data-launch="chat"] span::before {
+  content: "Cite in ";
+}
+.os-drop:is([data-launch="sources"], [data-launch="files"]) span::before {
+  content: "Read in ";
 }

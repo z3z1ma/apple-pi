@@ -165,7 +165,73 @@ function tie(m, { cut, hair, accent, part }) {
   }
 }
 
-function details(m, { accessory, accent, skin, cut }) {
+// A folded silk camellia set on the temple, facing out at 45 degrees.
+function camellia(m, { accent, cut }) {
+  const radius = 0.145 + cuts[cut].volume;
+  const p = (x, y, d) => [(radius + x + d) * Math.SQRT1_2, 0.067 + y, (-radius + x - d) * Math.SQRT1_2];
+  m.ball(gold, ...p(0, 0, -0.014), 0.038, 0.042, 0.035);
+  for (const side of [-1, 1]) {
+    m.stroke(
+      "#46927a",
+      [p(0, 0, 0), p(0.024, side * 0.038, -0.003), p(0.025, side * 0.067, -0.01)],
+      (t) => 0.015 * sin(t * PI),
+      0.005,
+      [1, 0, -1],
+    );
+    m.stroke(gold, [p(0, 0, 0), p(0.024, side * 0.038, 0.003), p(0.025, side * 0.067, -0.006)], 0.0015);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (PI * i) / 4;
+    m.stroke(
+      tint(accent, 1 + 0.22 * sin(a)),
+      [
+        p(0, 0, 0.013),
+        p(0.034 * cos(a), 0.034 * sin(a), 0.011),
+        p(0.042 * cos(a + 0.34), 0.042 * sin(a + 0.34), 0.024),
+        p(0.022 * cos(a + 0.5), 0.022 * sin(a + 0.5), 0.025),
+      ],
+      (t) => 0.017 * sin(t * PI),
+      0.007,
+      [1, 0, -1],
+    );
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = PI * i * 0.4;
+    m.ball("#fff1cd", ...p(0.014 * cos(a), 0.014 * sin(a), 0.031), 0.011, 0.011, 0.011);
+  }
+  m.ball(gold, ...p(0, 0, 0.037), 0.012, 0.012, 0.012);
+}
+
+function pins(m, { cut, accent }) {
+  // Follow the sweep of the temple so a front view shows both barrettes.
+  const r = 0.15 + cuts[cut].volume;
+  const point = (a, y, d) => [(r + d) * sin(a), y, 0.012 - (r + d + 0.011) * cos(a)];
+  for (const sign of [-1, 1]) {
+    const points = [0.56, 0.64, 0.77, 0.91, 1.05, 1.15].map((a, i) =>
+      point(a, 0.065 + sign * (0.85 - a) * 0.051, i === 0 || i === 5 ? -0.023 : 0.004),
+    );
+    m.stroke(sign < 0 ? accent : gold, points, 0.0045, 0.005);
+    m.ball(gold, ...points[1], 0.008, 0.008, 0.008);
+  }
+  m.ball(gold, ...point(0.85, 0.065, 0.009), 0.015, 0.015, 0.015);
+  m.ball("#fff3d7", ...point(0.85, 0.065, 0.016), 0.011, 0.011, 0.011);
+}
+
+// Reflected light across the bangs. Keep dark hair readable even against
+// the mirror's dark frame; vary the highlight across neighbouring locks.
+function highlights({ vertices, colors }) {
+  for (let i = 0; i < vertices.length; i += 3) {
+    const angle = Math.atan2(vertices[i], -vertices[i + 2]);
+    const band = vertices[i + 1] - 0.097 + 0.008 * cos(angle * 7);
+    const light = (0.54 + 0.44 * cos(angle * 17)) * Math.exp(-((band * 60) ** 2));
+    colors[i] += 0.058 * light;
+    colors[i + 1] += 0.042 * light;
+    colors[i + 2] += 0.069 * light;
+  }
+}
+
+function details(m, style) {
+  const { accessory, accent, skin, cut } = style;
   if (accessory === 1) {
     m.stroke(
       "#332b40",
@@ -210,6 +276,7 @@ function details(m, { accessory, accent, skin, cut }) {
         0.002,
       );
     } else if (accessory === 3) {
+      if (style.player) continue;
       // Pins bridge a temple lock; bow them over the crown and tuck both ends under.
       const r = 0.138 + cuts[cut].volume;
       const y = 0.064 + s * 0.007;
@@ -255,8 +322,11 @@ export function head(parent, style) {
   crown(hair, style);
   fringe(hair, style);
   temple(hair, style);
+  if (style.player) highlights(hair);
   tie(hair, style);
   details(hair, style);
+  if (style.player && style.accessory === 3) pins(hair, style);
+  if (style.player && style.accessory === 4) camellia(hair, style);
   // Fit the low locks to the wearer, retaining the length over the cheeks
   // but leaving room to turn and nod above a collar or folded hood.
   const points = hair.vertices;

@@ -1,0 +1,308 @@
+.sw-ticket,
+dialog.sw-draft {
+  --pen: #183b36;
+  --vin: #983a25;
+  --rule: #87704959;
+  --type: ui-monospace, Menlo, monospace;
+  --pad: 17px;
+  color-scheme: light;
+  color: var(--pen);
+  box-sizing: border-box;
+  font:
+    14px/1.42 system-ui,
+    sans-serif;
+  background:
+    repeating-linear-gradient(88deg, #84591604 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(2deg, #9b724009 0 1px, transparent 1px 4px),
+    linear-gradient(104deg, #f8e9c7, #fff5dc 37%, #f8edcf 92%, #ede0bf);
+  border-radius: 4px;
+  box-shadow:
+    0 1px #c6ae79,
+    0 2px #fff3cb,
+    0 4px 10px #07181688,
+    inset 0 1px #fffbed;
+}
+.sw-ticket {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+dialog.sw-draft {
+  width: min(468px, 95vw);
+  max-width: none;
+  padding: 0;
+  border: 0;
+  max-height: 93dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+dialog.sw-draft::backdrop {
+  background: #051919b8;
+}
+@scope (.sw-ticket,dialog.sw-draft) {
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :focus-visible {
+    outline: 2px solid #a14d22;
+    outline-offset: 1px;
+  }
+  button {
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    font: 600 13px/1.3 system-ui;
+    color: var(--pen);
+    padding: 5px 8px;
+    min-height: 32px;
+    white-space: normal;
+    text-align: left;
+    cursor: pointer;
+  }
+  button:hover:enabled {
+    background: #32605514;
+  }
+  button:disabled {
+    opacity: 0.46;
+    cursor: default;
+  }
+  h2 {
+    font:
+      500 26px/1.1 Georgia,
+      serif;
+    margin: 0;
+  }
+  code {
+    font: 12px/1.5 var(--type);
+  }
+  .sw-body {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #60553355 transparent;
+  }
+  .sw-body:focus-visible {
+    outline-offset: -3px;
+  }
+  .sw-top,
+  .sw-stamp,
+  .sw-party,
+  .sw-refs {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .sw-top {
+    margin: 0 var(--pad);
+    min-height: 48px;
+    padding: 8px 0 6px;
+    justify-content: space-between;
+    border-bottom: 3px double #8e432e9e;
+  }
+  .sw-serial {
+    flex-shrink: 0;
+    font: 600 15px/1.3 var(--type);
+    letter-spacing: 0.06em;
+    color: var(--vin);
+  }
+  .sw-rubric {
+    font: 700 11px/1.36 var(--type);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--vin);
+  }
+  .sw-top .sw-rubric {
+    font-size: 12px;
+    letter-spacing: 0.13em;
+  }
+  .sw-hint {
+    font: 13px/1.45 system-ui;
+    color: #555542;
+  }
+  .sw-slip,
+  .sw-directory,
+  .sw-trace {
+    padding: 14px var(--pad) 16px;
+  }
+  .sw-stamp {
+    font-size: 13px;
+    font-weight: 700;
+    flex-wrap: wrap;
+    padding-bottom: 9px;
+  }
+  .sw-stamp::before,
+  .sw-step::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border: 2px solid #204942;
+    background: linear-gradient(135deg, #967344, #ffe493, #a77d49);
+    box-shadow: 0 0 0 1px #c1aa71;
+    border-radius: 50%;
+  }
+  .sw-stamp time {
+    margin-left: auto;
+    font: 12px/1.35 system-ui;
+    color: #555542;
+    font-variant-numeric: tabular-nums;
+  }
+  .sw-party {
+    border-bottom: 1px solid var(--rule);
+  }
+  .sw-party .sw-rubric {
+    width: 41px;
+    flex: none;
+  }
+  .sw-party .sw-hint {
+    margin-left: auto;
+  }
+  .sw-name {
+    font:
+      500 23px/1.15 Georgia,
+      serif;
+    padding: 5px 2px;
+  }
+  .sw-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .sw-slip > .sw-hint {
+    margin: 12px 0;
+  }
+  .sw-refs {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .sw-source {
+    background: #fffbeb99;
+    border: 1px solid var(--rule);
+    font: 12px/1.3 var(--type);
+    padding: 6px;
+  }
+  button.sw-source::after {
+    content: " ↗";
+  }
+  .sw-pending,
+  .sw-open {
+    font: 600 12px/1.4 system-ui;
+    color: var(--vin);
+  }
+  .sw-pending {
+    margin-bottom: 12px;
+    padding: 6px 8px;
+    background: #b4381010;
+    border-left: 2px solid;
+  }
+  .sw-trace {
+    background: radial-gradient(circle at 7px 1px, #92784e7a 1.2px, transparent 1.6px) 0 0 / 11px 3px repeat-x;
+    padding-top: 18px;
+  }
+  .sw-trace > .sw-hint,
+  .sw-directory > .sw-hint {
+    margin: 6px 0 10px;
+  }
+  .sw-directory > .sw-rubric {
+    margin: 20px 0 8px;
+  }
+  .sw-step {
+    display: block;
+    width: 100%;
+    padding: 9px 5px 10px 28px;
+    position: relative;
+  }
+  .sw-step::before {
+    position: absolute;
+    left: 7px;
+    top: 13px;
+    width: 8px;
+    height: 8px;
+  }
+  .sw-step strong {
+    font: 600 14px/1.4 system-ui;
+  }
+  .sw-step .sw-hint {
+    margin-top: 2px;
+    font-size: 12px;
+  }
+  .sw-step[aria-current] {
+    background: #165d4914;
+    box-shadow: inset 2px 0 #205446;
+  }
+  .sw-foot {
+    border-top: 1px dashed #92784e80;
+    padding: 12px var(--pad) 14px;
+  }
+  .sw-primary {
+    min-height: 38px;
+    font-weight: 650;
+    color: #fff4d5;
+    background: #194740;
+    box-shadow:
+      inset 0 1px #5c7b6b,
+      0 2px #0e2e2b;
+    text-align: center;
+    padding-inline: 16px;
+  }
+  .sw-primary:hover:enabled {
+    background: #285952;
+  }
+  .sw-foot .sw-primary {
+    width: 100%;
+  }
+  .sw-compose,
+  .sw-review {
+    display: grid;
+    gap: 10px;
+    padding: var(--pad) var(--pad) 22px;
+  }
+  .sw-compose .sw-primary {
+    justify-self: end;
+  }
+  .sw-review :is(.sw-edit, .sw-primary) {
+    justify-self: start;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    cursor: pointer;
+  }
+  input[type="checkbox"] {
+    accent-color: var(--pen);
+    width: 17px;
+    height: 17px;
+    flex: none;
+  }
+  select,
+  textarea,
+  .sw-copy {
+    height: auto;
+    width: 100%;
+    padding: 8px 10px;
+    font: 15px/1.5 system-ui;
+    color: var(--pen);
+    background: #fffaf0bc;
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+  }
+  .sw-saved {
+    max-width: 95px;
+    width: auto;
+    padding: 4px;
+    color: var(--pen);
+    font: 600 12px/1.3 system-ui;
+    cursor: pointer;
+  }
+  textarea {
+    resize: vertical;
+  }
+  .sw-copy {
+    white-space: pre-wrap;
+  }
+}
