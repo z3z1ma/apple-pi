@@ -63,6 +63,12 @@ export const experiences = {
   study: { key: "r", label: "Research table", place: "library" },
   bindery: { key: "q", label: "Bindery", place: "library" },
   replay: { key: "t", label: "Flight recorder", place: "ops" },
+  dispatch: {
+    key: ";",
+    label: "Dispatch",
+    place: "ops",
+    approach: { x: 28.2, z: -17.14, yaw: Math.PI, pitch: -0.029 },
+  },
   switchboard: {
     key: "3",
     label: "Switchboard",
@@ -197,7 +203,7 @@ export const coastStops = [
     x: 0,
     z: 79,
     yaw: Math.PI,
-    pitch: -0.07,
+    pitch: -0.029,
     hint: "Timber walk · Waterfront",
     label: [-6, 93.5],
   },

@@ -1,3 +1,4 @@
+import { dispatchFixture } from "./dispatch-fixture.js";
 import { switchboard } from "./ops-switch.js";
 import { recorder } from "./ops-recorder.js";
 import { charts } from "./ops-charts.js";
@@ -186,7 +187,8 @@ export function ops(kit) {
   desk(m, 1, device, ["commands", "decisions"]);
   const racks = vault(m),
     transport = recorder(m),
-    exchange = switchboard(m);
+    exchange = switchboard(m),
+    dispatch = dispatchFixture(m);
   inlay(m);
   foliage(m, -1);
   foliage(m, 1);
@@ -196,5 +198,6 @@ export function ops(kit) {
     racks(state);
     transport(state);
     exchange(state);
+    dispatch(state);
   };
 }

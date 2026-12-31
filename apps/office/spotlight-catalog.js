@@ -14,6 +14,7 @@ const descriptions = {
   herbarium: "Explore the collection of ideas in the Glasshouse.",
   cruise: "Board the Seto River Line boat at West Market. Watch the campus pass from the bow, cabin or stern.",
   wardrobe: "Step into the tailor shop at West Market. Pick an outfit, haircut and accessories for your avatar.",
+  dispatch: "See who is running, waiting or idle, inspect recent work and draft a follow-up.",
   switchboard: "Trace work between people and follow up on a handoff at the patch panel in the Observatory.",
   bindery: "Make an illustrated book from notes and clippings, or read a volume from the shared shelf.",
   study: "Compare two sources or editions. Gather exact passages and draft a question.",

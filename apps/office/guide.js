@@ -442,7 +442,7 @@ export const features = {
   library: "Follow the water path to the research table, or bind a book of your own.",
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
   atelier: "Open a computer and press F2 for Spaces, F3 for Mission Control or F4 to switch apps.",
-  ops: "Trace handoffs at the switchboard by the west server bank, or replay the workspace timeline.",
+  ops: "Check on a team at Dispatch, trace handoffs at the Switchboard or replay the workspace timeline.",
   forum: "Trace the debate behind a decision under the lantern roof.",
   cafe: "Drop the needle on a record at Koharu, under the striped awnings.",
   gallery: "Compare two images under the skylight or give a talk at the projector.",

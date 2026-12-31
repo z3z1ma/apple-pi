@@ -3,6 +3,7 @@ import { fishing } from "./fishing.js";
 import { press as letterpress } from "./press.js";
 import { telescope } from "./telescope.js";
 import { tea } from "./tea.js";
+import { dispatch } from "./dispatch.js";
 import { switchboard } from "./switchboard.js";
 import { wardrobe } from "./wardrobe.js";
 import "./office.css";
@@ -252,6 +253,7 @@ const rooms = {
   fishing,
   press: letterpress,
   tea,
+  dispatch,
   switchboard,
   wardrobe,
   cruise,
@@ -398,6 +400,7 @@ const handlers = {
   board: (o) => start("board", o?.kind === "board" ? o : world.board, () => showBoard(true)),
   people: find,
   ...Object.fromEntries(Object.keys(experiences).map((kind) => [kind, (item) => explore(kind, item)])),
+  dispatch: (item) => explore("dispatch", item, item?.state),
   herbarium: (o) => explore("herbarium", o, o.ref?.()),
   sit,
 };
@@ -861,6 +864,27 @@ function expose() {
 function paused() {
   return !passage && !roaming() && mode && !$(mode).inert && mode !== "encounter" && mode !== "camera";
 }
+function sceneFrame(time, dt) {
+  return {
+    ferry: passage?.seat,
+    voyage: panels.voyage.boat,
+    bell: mode === "bell",
+    score: panels.bell.music(),
+    time,
+    dt,
+    night,
+    rain,
+    companion: walk.tick({ mode, editing: layout.active, time }),
+    dispatch: mode === "dispatch" ? selected?.id : null,
+    encounter: mode === "encounter" ? selected.id : null,
+    editing: layout.active,
+    reduced: nav.reduced,
+    music: radioLevel(),
+    data,
+    station: nav.station,
+    player: nav.player,
+  };
+}
 function render(time, dt) {
   if (time - lastSound > 0.2) {
     mix(time);
@@ -874,24 +898,7 @@ function render(time, dt) {
   atmosphere(dt);
   view(dt, time);
   if (!nav.player.seated && $("notice").textContent === standHint()) notice("");
-  frameData = {
-    ferry: passage?.seat,
-    voyage: panels.voyage.boat,
-    bell: mode === "bell",
-    score: panels.bell.music(),
-    time,
-    dt,
-    night,
-    rain,
-    companion: walk.tick({ mode, editing: layout.active, time }),
-    encounter: mode === "encounter" ? selected.id : null,
-    editing: layout.active,
-    reduced: nav.reduced,
-    music: radioLevel(),
-    data,
-    station: nav.station,
-    player: nav.player,
-  };
+  frameData = sceneFrame(time, dt);
   world.draw(frameData);
   expose();
   perchHint();
