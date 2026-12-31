@@ -338,7 +338,7 @@ function dispatch($) {
   action("back").onclick = back;
   action("orders").onclick = () => show(true);
   sync();
-  return { write, pin, back, expedition };
+  return { write, pin, back, expedition, followUp: (next) => begin(next, occupied()) };
 }
 
 export function host(api) {
@@ -513,6 +513,10 @@ export function host(api) {
   return {
     open,
     escape,
+    followUp(next) {
+      open();
+      orders.followUp(next);
+    },
     expedition(agents, task) {
       open();
       if (window.applePi?.sql) orders.expedition(agents, task);

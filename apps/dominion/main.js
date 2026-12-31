@@ -1,3 +1,4 @@
+import { returns } from "./returns.js";
 import { airwing } from "./airwing.js";
 import { signals } from "./signals.js";
 import "./hud.css";
@@ -32,10 +33,11 @@ function interfaceFor(api, sim, score, save) {
     api.mode = "";
     if (items.length) api.play("select");
   };
-  const ui = hud(api);
+  const ui = hud(api),
+    inbound = returns(api, crew);
   api.toast = ui.toast;
   api.escape = () => {
-    if (crew.escape() || ui.escape()) return true;
+    if (inbound.close() || crew.escape() || ui.escape()) return true;
     if (api.mode) {
       api.mode = "";
       return true;
@@ -90,7 +92,7 @@ function interfaceFor(api, sim, score, save) {
     if (api.paused && ["rally", "cancel", "train", "research", "hold", "stop"].includes(key)) save();
     ui.update();
   };
-  return { ui, crew, nav };
+  return { ui, crew, nav, inbound };
 }
 function dispatch(api, view, score) {
   let intensity = 0;
@@ -149,7 +151,7 @@ async function main() {
   const score = sound(api),
     sim = simulation(api, store.save),
     view = world(api);
-  const { nav, ui, crew } = interfaceFor(api, sim, score, store.save);
+  const { nav, ui, crew, inbound } = interfaceFor(api, sim, score, store.save);
   const radio = signals(api, crew),
     wing = airwing(api);
   const mix = dispatch(api, view, score),
@@ -168,6 +170,7 @@ async function main() {
       ui.update();
       radio();
       wing();
+      inbound.update();
       nextUI = now + 90;
     }
     if (now >= nextHost) {

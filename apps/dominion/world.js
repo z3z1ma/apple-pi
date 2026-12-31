@@ -1,3 +1,4 @@
+import { anchorage } from "./anchorage.js";
 import { captains, radius } from "./captains.js";
 import { village } from "./village.js";
 import { T } from "./graphics.js";
@@ -237,6 +238,7 @@ export function world(api) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   sizing(renderer, camera);
+  const harbor = anchorage(renderer);
   const land = terrain(api.game.islands);
   scene.add(land);
   const town = village(api),
@@ -257,6 +259,7 @@ export function world(api) {
       town(clock);
       land.userData.animate(clock);
       sky(clock, light, api.center());
+      if (api.couriers) return harbor(scene, api.couriers, clock);
       ghost();
       effectsLayer.update(dt, light);
       renderer.render(scene, camera);
