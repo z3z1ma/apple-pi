@@ -1,0 +1,66 @@
+.st-table.st-morocco {
+  --st-pulp: #f0e8d5;
+  --st-bloom: #fff6d994;
+  --st-glow: #ffd58d30;
+  /* One pool of light across both pages and the writing pad. Only the
+     lamp is fixed to the viewport; the fibres belong to each sheet. */
+  --st-paper:
+    radial-gradient(ellipse 66vw 96vh at var(--rd-light, 35%) 12vh, var(--st-bloom), transparent) fixed,
+    linear-gradient(92deg, #78441012, transparent 4%, transparent 97%, #7844100f),
+    linear-gradient(color-mix(in srgb, var(--st-pulp) 78%, transparent) 0 100%), var(--rd-tooth, none), var(--st-pulp);
+  background:
+    radial-gradient(ellipse 75% 80% at var(--rd-light, 35%) 0%, var(--st-glow), transparent),
+    linear-gradient(145deg, #145044ba, #081d24d9), var(--rd-tooth, none), #103834;
+  box-shadow:
+    inset 0 2px 2px #fcfec544,
+    inset 0 -3px 4px #0005,
+    inset 0 0 0 5px #032a2599,
+    inset 0 0 0 6px #e8c78563,
+    0 4px #071918,
+    0 6px 3px #1a0f0be0,
+    0 12px 24px #130c0b95;
+}
+.rd-dim .st-table.st-morocco {
+  --st-pulp: #e2ddce;
+  --st-bloom: #d7e9ef42;
+  --st-glow: #78a5b826;
+}
+.st-table .st-plate {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  width: 136px;
+  height: 168px;
+  border-radius: 3px 5px 5px 3px;
+  user-select: none;
+  box-shadow:
+    0 1px #e5c385,
+    0 3px currentColor,
+    0 5px 10px #2d180c42;
+}
+.st-table .st-plate svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.st-table .st-plate::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(95deg, #0005, #ffecac33 2%, transparent 5%, transparent 96%, #0004),
+    linear-gradient(115deg, #fff1, transparent 60%), var(--rd-tooth, none);
+  border-radius: inherit;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+.st-table .st-miniature {
+  width: 40px;
+  height: 48px;
+  border-radius: 2px;
+  box-shadow:
+    0 1px currentColor,
+    0 2px 3px #291b0d45;
+}

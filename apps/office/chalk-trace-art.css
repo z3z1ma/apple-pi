@@ -1,0 +1,31 @@
+.ct-art-mark {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ct-art-guide {
+  display: grid;
+  justify-items: center;
+  max-width: 480px;
+  margin-inline: auto;
+  color: #234a43;
+  text-align: center;
+}
+.ct-art-guide canvas {
+  display: block;
+  width: 100%;
+  /* Keep the first action on screen even in a short landscape frame. */
+  max-height: clamp(64px, 100dvh - 232px, 40dvh);
+  object-fit: contain;
+}
+.ct-art-guide p {
+  margin: 6px 0 12px;
+  max-width: 39ch;
+  text-wrap: pretty;
+  font:
+    17px/1.45 Georgia,
+    serif;
+}

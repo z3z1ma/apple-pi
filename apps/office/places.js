@@ -52,7 +52,7 @@ export const experiences = {
   tea: { key: "5", label: "Mistfall Tea", place: "garden" },
   fishing: { key: "6", label: "Fishing Pier", place: "garden" },
   press: { key: "7", label: "Letterpress", place: "garden" },
-  study: { key: "r", label: "Reading room", place: "library" },
+  study: { key: "r", label: "Research table", place: "library" },
   bindery: { key: "q", label: "Bindery", place: "library" },
   replay: { key: "t", label: "Flight recorder", place: "ops" },
   switchboard: {

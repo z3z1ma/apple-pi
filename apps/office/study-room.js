@@ -23,10 +23,9 @@ function record({ refs, notes, scroll, size, aim, lit }) {
 }
 export function studyRoom(root, api, book) {
   const shelf = () => catalogue(api);
-  const show = reading(root, { ...api, shelf });
-  let active = false,
-    used = false;
+  let used = false;
   const session = { refs: [], notes: [], scroll: {}, lit: true, setLight, save, keep };
+  const view = reading(root, { ...api, shelf }, session);
   function setLight(on) {
     if (book.lamp.lit !== on) book.lamp.toggle();
     session.lit = book.lamp.lit;
@@ -37,7 +36,7 @@ export function studyRoom(root, api, book) {
     const first = cards.find((c) => c.ref === session.refs[0]) ?? cards[0];
     book.lamp.aim = session.aim ?? 0.35;
     book.page(first?.title, first?.subtitle);
-    if (active && !session.refs.length && first) show(session);
+    view.refresh(first);
   }
   function save() {
     refresh();
@@ -45,20 +44,18 @@ export function studyRoom(root, api, book) {
   }
   function keep() {
     keepSlip(record(session), shelf(), (next) => {
-      show(null);
       Object.assign(session, next);
       setLight(session.lit);
-      show(session);
+      view.marginalia();
     });
   }
   function open() {
-    active = used = true;
+    used = true;
     session.lit = book.lamp.lit;
-    show(session);
+    view.open();
   }
   function dismiss() {
-    active = false;
-    show(null);
+    view.hide();
     save();
   }
   void recallReading().then((previous) => {

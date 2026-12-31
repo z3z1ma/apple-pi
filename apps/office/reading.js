@@ -1,4 +1,5 @@
 import "./reading.css";
+import { research } from "./study.js";
 import { deskMaterials, lampSwitch } from "./reading-art.js";
 import { titles } from "./places.js";
 import { captureQuote, locateQuote, renderQuotes } from "./marginalia.js";
@@ -195,14 +196,20 @@ function nativeText(card, plain, refresh) {
   }
   const observer = new MutationObserver(() => setSource(source));
   observer.observe(rich, { childList: true, subtree: true, characterData: true });
-  try {
-    pi.render(rich, { type: "Markdown", props: { text: card.body, external: !idea || !!card.external } });
-  } catch {
-    observer.disconnect();
-    rich.remove();
-    return;
+  // The host unmounts native components automatically when their enclosing
+  // desk leaves the document. A return must restore the selected mode too.
+  function resume() {
+    if (rich.hasChildNodes()) return;
+    try {
+      pi.render(rich, { type: "Markdown", props: { text: card.body, external: !idea || !!card.external } });
+    } catch {
+      toggle.hidden = rich.hidden = true;
+      plain.hidden = false;
+    }
   }
+  resume();
   return {
+    resume,
     toggle,
     rich,
     setSource,
@@ -565,7 +572,7 @@ function study(root, api, session) {
     lampSwitch(root, session),
     row("brand", el("small", "caps", "Library"), el("strong", null, "Reading Room")),
     button("Catalogue", () => choose(first && first.ref === pages[0]?.card.ref ? 1 : 0), "catalogue"),
-    button("×", api.close, "leave", "Leave reading room"),
+    button("←", api.back, "leave", "Back to research table"),
   );
   const tools = row(
     "tools",
@@ -604,23 +611,37 @@ function study(root, api, session) {
     root.replaceChildren();
   };
 }
-export function reading(root, api) {
+// Research shares only the lamp and type size with the reading slip. Its
+// text is always rendered as external Markdown, even on a pinned idea.
+const researchText = (card, plain, refresh) => nativeText({ ...card, external: true }, plain, refresh);
+export function reading(root, api, session) {
   root.classList.add("reading-room");
   root.hidden = true;
-  let cleanup,
-    ready = false;
-  return (session) => {
-    cleanup?.();
-    cleanup = null;
-    root.hidden = !session;
-    if (!session) return;
-    if (!ready) {
+  let room, table;
+  function hide() {
+    if (room) room();
+    else table?.detach();
+    room = null;
+    root.hidden = true;
+  }
+  function marginalia() {
+    hide();
+    root.hidden = false;
+    room = study(root, { ...api, back: open }, session);
+  }
+  function open() {
+    if (room) hide();
+    root.hidden = false;
+    if (!table) {
       deskMaterials(root);
-      ready = true;
+      table = research(root, { ...api, nativeText: researchText }, session, marginalia);
     }
-    session.refs ??= [];
-    session.scroll ??= {};
-    session.notes ??= [];
-    cleanup = study(root, api, session);
-  };
+    table.attach();
+  }
+  function refresh(first) {
+    if (root.hidden) return;
+    if (room && !session.refs.length && first) marginalia();
+    else if (!room) table?.refresh();
+  }
+  return { open, hide, marginalia, refresh };
 }

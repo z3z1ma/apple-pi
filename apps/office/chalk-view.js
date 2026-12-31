@@ -127,6 +127,7 @@ export function help(root) {
     ["/  ·  G", "Find a card or connection. G selects neighboring cards with their links."],
     ["L then /", "Choose a destination by name to connect distant cards."],
     ["T  ·  A", "Tour from your selection, or ask an agent about it. A question opens as a draft for review."],
+    ["I", "Tracing paper. Try private alternatives and compare them before bringing changes to your draft."],
     ["R", "Compare published versions. Restoring makes a local draft, not a new publication."],
     ["Publish", "Share the board with this office. Unpublished drafts stay in this window until reload."],
   ];
@@ -276,7 +277,7 @@ export function findOnBoard({ root, store, locate, notice }, linking) {
   input.focus();
 }
 
-function versionLine(item, byId) {
+export function versionLine(item, byId) {
   const line = node("div", "version-line");
   const entry = catalogEntry(item, byId);
   line.style.setProperty("--tint", entry.color);

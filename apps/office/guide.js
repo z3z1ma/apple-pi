@@ -436,7 +436,7 @@ export const features = {
   summit: "Climb the switchbacks east of the falls. Turn south from the brass telescope for a view all the way home.",
   ridge: "Cross above the waterfall from the teahouse to the summit. Follow the ropes up to the cedar deck.",
   glasshouse: "Trace an idea from seed to bloom under the wisteria beside the lily pool.",
-  library: "Follow the water path to the reading desk, or bind a book of your own.",
+  library: "Follow the water path to the research table, or bind a book of your own.",
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
   atelier: "Open a computer and press F2 for Spaces, F3 for Mission Control or F4 to switch apps.",
   ops: "Trace handoffs at the switchboard by the west server bank, or replay the workspace timeline.",
@@ -466,11 +466,8 @@ function distance(from, to) {
 function entrances(container, explore) {
   const stroll = container.querySelector(".stroll");
   const buttons = Object.entries(experiences).map(([kind, room]) => {
-    const node = button(
-      container,
-      "enter-room",
-      kind === "study" ? "Read" : kind === "cruise" ? "Board canal ferry" : room.label,
-      () => explore(kind),
+    const node = button(container, "enter-room", kind === "cruise" ? "Board canal ferry" : room.label, () =>
+      explore(kind),
     );
     const key = document.createElement("kbd");
     key.textContent = room.key.toUpperCase();
@@ -504,7 +501,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     <div class="headings"><h3 aria-live="polite"></h3><small class="distance" title="Straight-line distance and compass bearing"></small></div>
     <div class="notes"></div><div class="stops" role="group" aria-label="West Market" hidden></div><p class="feature"></p>
     <div class="ways"><button class="route">Set waypoint</button><button class="jump">Go now ↗</button></div>
-    <div class="ways experiences"><button class="stroll" title="From Atelier to the Library reading desk" aria-label="Walk the water path">Walk path</button></div>
+    <div class="ways experiences"><button class="stroll" title="From Atelier to the Library research table" aria-label="Walk the water path">Walk path</button></div>
 
   </section>
   <div class="finder"><input type="search" aria-label="Find people, places or rooms" placeholder="Person, place or trail…" autocomplete="off"></div><div class="names"></div></div>`;

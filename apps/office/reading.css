@@ -36,7 +36,7 @@
   mix-blend-mode: soft-light;
   opacity: 0.78;
 }
-@scope (.reading-room) to (.rd-rich) {
+@scope (.reading-room) to (.rd-rich, .st-table) {
   :scope * {
     box-sizing: border-box;
     min-width: 0;
@@ -213,7 +213,7 @@
   font: italic 500 clamp(23px, 3.5cqh, 38px)/1.03 var(--rd-serif);
   letter-spacing: -0.035em;
 }
-.rd-mast .rd-catalogue {
+:is(.rd-mast, .st-head) .rd-catalogue {
   position: relative;
   z-index: 0;
   isolation: isolate;
@@ -554,6 +554,9 @@
   }
   :scope :is(a, .md-addr, .md-language, .md-img) {
     color: #145853;
+  }
+  :scope :is(ul, ol) {
+    padding-inline-start: 1.5em;
   }
   :scope li::marker {
     color: var(--rd-red);

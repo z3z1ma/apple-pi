@@ -1,0 +1,221 @@
+#chalk .ck-toolshelf {
+  z-index: 3;
+  background: var(--ivory);
+}
+#chalk .ck-sessions .ck-btn.ck-tracing-entry {
+  background: #d4efe1;
+  color: #103b35;
+}
+#chalk .ck-sessions .ck-btn.ck-tracing-entry:hover:not(:disabled) {
+  background: #ebffea;
+}
+#chalk .ck-tracing-count {
+  border-radius: 20px;
+  padding-inline: 5px;
+  color: var(--ivory);
+  background: var(--evergreen);
+  font-variant-numeric: tabular-nums;
+}
+#chalk .ck-welcome .ck-btn.ck-sketch {
+  display: block;
+  padding: 0;
+  margin: 0 auto 8px;
+}
+#chalk .ck-sketch canvas {
+  display: block;
+  height: clamp(110px, 22cqh, 180px);
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+#chalk .ck-welcome .ck-btn.ck-sketch:hover {
+  background: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #chalk .ck-sketch canvas {
+    transition: transform 160ms ease-out;
+  }
+  #chalk .ck-sketch:is(:hover, :focus-visible) canvas {
+    transform: rotate(-2deg) translateY(-3px);
+  }
+}
+#chalk .ck-welcome .ck-btn.ck-tracing-invite {
+  margin-top: 8px;
+  padding: 5px 8px;
+  color: #166353;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: #4384757d;
+}
+#chalk .ck-tracing-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 5px 10px;
+  color: #194841;
+  background: linear-gradient(94deg, #c7e1d9, #e8f2e6, #d1eadd);
+  border-bottom: 1px solid #184e4333;
+  box-shadow: 0 3px 7px #3027100a;
+}
+#chalk .ck-tracing-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--ivory);
+  padding-left: 9px;
+  min-width: 0;
+  border-radius: 3px 6px 4px 3px;
+  box-shadow:
+    -1px 2px #709d91,
+    -2px 3px #fcffec,
+    0 2px 4px #2a3c351c;
+}
+#chalk .ck-tracing-picker {
+  width: clamp(128px, 21cqw, 290px);
+  min-width: 0;
+  height: auto;
+  min-height: 34px;
+  padding: 0 5px 0 0;
+  background: transparent;
+  color: inherit;
+  font:
+    600 18px Georgia,
+    serif;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  border: none;
+}
+#chalk .ck-tracing-light {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 550;
+  padding-left: 12px;
+  border-left: 1px solid #334c452d;
+}
+#chalk .ck-tracing-light input {
+  width: clamp(72px, 15cqw, 145px);
+  cursor: ew-resize;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--evergreen);
+  background: transparent;
+  border: 0;
+}
+#chalk.ck-tracing .ck-view {
+  background-color: #f4f8f1;
+  box-shadow: inset 0 0 55px #569b8b22;
+}
+#chalk.ck-tracing .ck-bar {
+  border-color: #7dc7af;
+}
+@container (max-width:1030px) {
+  #chalk .ck-sessions .ck-btn {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  #chalk .ck-sessions {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+@container (max-width:960px) and (min-width:761px) {
+  #chalk .ck-bar > .ck-btn:first-child span,
+  #chalk:not(.ck-tracing) .ck-sessions .ck-btn:not(.ck-tracing-entry) .ck-label {
+    display: none;
+  }
+}
+@container (max-width:600px) {
+  #chalk .ck-tracing-strip {
+    gap: 6px;
+  }
+  #chalk .ck-tracing-tab {
+    flex: 1;
+  }
+  #chalk .ck-tracing-picker {
+    flex: 1;
+    font-size: 16px;
+  }
+  #chalk .ck-tracing-strip .ck-btn {
+    padding-inline: 5px;
+  }
+}
+@container (max-width:490px) {
+  #chalk .ck-tracing-strip .ck-btn .ck-label,
+  #chalk .ck-sessions .ck-btn:not(.ck-tracing-entry, :last-child) .ck-label {
+    display: none;
+  }
+}
+@container (max-width:410px) {
+  #chalk:not(.ck-tracing) .ck-bar .ck-status {
+    flex-basis: 100%;
+    text-align: center;
+  }
+  #chalk:not(.ck-tracing) .ck-sessions {
+    margin-inline: auto;
+  }
+  #chalk:not(.ck-tracing) .ck-sessions .ck-btn .ck-label {
+    display: inline;
+  }
+  #chalk .ck-sessions .ck-btn.ck-tracing-entry {
+    padding-inline: 5px;
+  }
+}
+@container (max-height:630px) {
+  #chalk .ck-welcome .ck-btn.ck-sketch {
+    display: none;
+  }
+}
+@container (max-height:455px) {
+  #chalk .ck-welcome .ck-btn.ck-tracing-invite {
+    display: none;
+  }
+}
+#chalk .ck-tracing-source {
+  font-size: 14px;
+  padding: 3px;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed #2f655f66;
+  width: clamp(95px, 13cqw, 184px);
+  text-overflow: ellipsis;
+}
+#chalk .ck-trace-ghost .ck-paper {
+  border: 2px dashed #456c80;
+  box-shadow: none;
+}
+@container (max-width:670px) {
+  #chalk .ck-tracing-light {
+    gap: 2px;
+    padding-left: 4px;
+  }
+  #chalk .ck-tracing-light input {
+    width: 64px;
+  }
+  #chalk .ck-tracing-source {
+    width: 82px;
+    font-size: 13px;
+  }
+}
+@container (max-width:420px) {
+  #chalk .ck-tracing-strip {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  #chalk .ck-tracing-tab {
+    padding-left: 5px;
+    gap: 3px;
+  }
+  #chalk .ck-tracing-light input {
+    width: 52px;
+  }
+  #chalk .ck-tracing-light .ct-art-mark {
+    display: none;
+  }
+}

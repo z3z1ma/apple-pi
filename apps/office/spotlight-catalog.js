@@ -14,7 +14,7 @@ const descriptions = {
   wardrobe: "Step into the tailor shop at West Market. Pick an outfit, haircut and accessories for your avatar.",
   switchboard: "Trace work between people and follow up on a handoff at the patch panel in the Observatory.",
   bindery: "Make an illustrated book from notes and clippings, or read a volume from the shared shelf.",
-  study: "Read two papers side by side, mark a passage or save a comparison in your notebook.",
+  study: "Compare two sources or editions. Gather exact passages and draft a question.",
   chalk: "Arrange evidence and draw connections on a whiteboard before sharing it.",
   coffee: "Visit the café counter to choose a coffee and prepare a drink.",
   vinyl: "Browse the record sleeves, choose a side and listen to music while you work.",

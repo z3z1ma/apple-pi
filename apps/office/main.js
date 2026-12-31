@@ -418,7 +418,7 @@ function openMap() {
   start("atlas", null, () => showMap(frameData));
 }
 function study() {
-  if (!book) return notice("The reading desk is unavailable.");
+  if (!book) return notice("The research table is unavailable.");
   start("study", book, () => showStudy.open());
 }
 function onWalk(progress) {
@@ -429,7 +429,7 @@ function onWalk(progress) {
 function stroll() {
   if (!book) return;
   const path = waterWalk(roads, book);
-  if (!path) return notice("The path is blocked. Press R to open the reading desk.");
+  if (!path) return notice("The path is blocked. Press R to open the research table.");
   if (mode) hide();
   $("floor").classList.remove("clear");
   $("mix").hidden = $("learn").hidden = true;

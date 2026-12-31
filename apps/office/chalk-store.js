@@ -5,7 +5,13 @@ const text = (s, max) => typeof s === "string" && s.length <= max;
 const coordinate = (n) => Number.isFinite(n) && Math.abs(n) <= 1e6;
 const dimension = (n) => Number.isFinite(n) && n > 0 && n <= 1e5;
 const index = (items) => new Map(items.map((item) => [item.id, item]));
-const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+// Comparing moved strokes across several sheets should not serialize
+// thousands of samples to discover that their origins differ.
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.x !== b.x || a.y !== b.y) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 const equal = (a, b) => a.length === b.length && a.every((v, i) => same(v, b[i]));
 
 // Fail closed before publication: source bodies and transient UI fields
@@ -84,6 +90,9 @@ function copy(item, other) {
   if (item.type === "link" || item.x !== other.x || item.y !== other.y) return { ...item, id };
   return { ...item, id, x: item.x + 20, y: item.y + 20 };
 }
+
+// Private tracing sheets use the same identity, validation and copy rules.
+export { index as indexItems, same as sameItem, problem as boardProblem, copy as copyItem };
 
 // Replay only the local delta onto the latest board. An item's absence is
 // a deletion, not permission to restore the rest of the old snapshot.

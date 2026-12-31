@@ -1,5 +1,7 @@
 import "./chalk.css";
-import { createChalkStore, boardChanges } from "./chalk-store.js";
+import { createTraceStore } from "./chalk-trace-store.js";
+import { tracing } from "./chalk-trace.js";
+import { boardChanges } from "./chalk-store.js";
 import { space, translated, frame, overlaps } from "./chalk-space.js";
 import {
   node,
@@ -146,20 +148,25 @@ function discard(root, store) {
   );
   d.showModal();
 }
-function welcome(note, bring) {
-  const box = node("section", "welcome"),
-    sketch = node("div", "sketch");
-  sketch.setAttribute("aria-hidden", "true");
-  sketch.append(node("i", "sheet"), node("i", "sheet"), node("i", "sheet", "?"));
+function welcome(note, bring, trace) {
+  const box = node("section", "welcome");
   const row = node("div", "row");
   row.append(primary(button("Write a note", note, "note")), button("Bring evidence", bring, "evidence"));
-  box.append(
-    sketch,
-    node("h2", "head", "Start with a question."),
-    node("p", null, "Sketch a thought, lay out papers from your bag, or connect two sides of an argument."),
-    row,
-  );
-  return box;
+  const heading = node("h2", "head"),
+    copy = node("p");
+  box.append(trace.art, heading, copy, row, trace.invite);
+  function update(store, tool) {
+    const sheet = store.active;
+    box.hidden = !!store.items.length || tool !== "select" || store.busy || (sheet ? trace.backed() : store.dirty);
+    if (box.hidden) return;
+    heading.textContent = sheet ? "Try a different path." : "Start with a question.";
+    copy.textContent = sheet
+      ? "Sketch or write on this private sheet. Compare to bring just the parts you like into your draft."
+      : "Sketch a thought, lay out papers from your bag, or connect two sides of an argument.";
+    trace.invite.hidden = trace.art.hidden = !!sheet;
+    if (!sheet) trace.illustrate();
+  }
+  return { box, update };
 }
 function withEnds(rows) {
   const ids = new Set();
@@ -201,10 +208,10 @@ export function chalk(root, api) {
   view.tabIndex = 0;
   view.setAttribute("aria-label", "Whiteboard canvas. Press question mark for shortcuts.");
   flash.setAttribute("role", "status");
-  root.append(head, rack, view, footer, flash);
-  const store = createChalkStore(refresh),
-    past = [],
-    future = [],
+  const toolshelf = node("div", "toolshelf");
+  toolshelf.append(rack);
+  root.append(head, toolshelf, view, footer, flash);
+  const store = createTraceStore(refresh),
     modes = new Map();
   let tool = "select",
     selected = new Set(),
@@ -215,13 +222,13 @@ export function chalk(root, api) {
     stale = false;
   const colors = { pen: inks[0], marker: inks[5] };
   const selection = () => store.items.filter((v) => selected.has(v.id));
-  const undo = button("Undo", () => history(past, future), "undo", true),
-    redo = button("Redo", () => history(future, past), "redo", true);
+  const undo = button("Undo", () => history(store.past, store.future), "undo", true),
+    redo = button("Redo", () => history(store.future, store.past), "redo", true);
   const publish = button("Publish", share, "publish"),
     revert = button("Discard draft", () => discard(root, store), "trash", true);
   const assist = button("Shortcuts", () => help(root), "help", true),
     exit = button("Campus", api.close, "back");
-  const percent = button("100%", () => board.fit());
+  const percent = button("100%", () => trace.fit());
   percent.title = "Fit board (F)";
   const board = space(view, {
     items: () => store.items,
@@ -241,8 +248,20 @@ export function chalk(root, api) {
     },
   });
   const bring = sources(root, api, place);
-  const intro = welcome(() => edit(), bring);
-  view.after(intro);
+  const trace = tracing({
+    root,
+    view,
+    store,
+    board,
+    notice,
+    onReference: () => {
+      contextual();
+      trace.fit();
+    },
+  });
+  toolshelf.append(trace.strip);
+  const intro = welcome(() => edit(), bring, trace);
+  view.after(intro.box);
   const context = { root, api, store, board, notice, selection, pick, locate, restore };
   const ask = askPanel(context);
   const revisions = historyPanel(context),
@@ -261,8 +280,9 @@ export function chalk(root, api) {
   );
   find.title = "Find a card, connection or drawing (/)";
   const sessions = node("div", "sessions");
-  sessions.append(archive, present);
-  head.append(exit, title, status, sessions, revert, assist, publish);
+  sessions.append(trace.entry, archive, present, trace.back);
+  publish.classList.add("ck-share");
+  head.append(exit, title, status, sessions, revert, assist, publish, trace.compare);
   for (const [key, label] of Object.entries(tools)) {
     const b = button(label, () => choose(key), key);
     const hot = Object.keys(shortcuts).find((k) => shortcuts[k] === key);
@@ -275,7 +295,7 @@ export function chalk(root, api) {
     button("Zoom out", () => board.scale(0.8), "minus", true),
     percent,
     button("Zoom in", () => board.scale(1.25), "plus", true),
-    button("Fit board", () => board.fit(), "fit", true),
+    button("Fit board", () => trace.fit(), "fit", true),
   );
   footer.append(actions, zoom);
   function notice(msg) {
@@ -287,11 +307,13 @@ export function chalk(root, api) {
   }
   function share() {
     if (store.busy) return;
+    if (store.active) return trace.open();
     if (!store.ready) return store.show();
     if (store.remote) return reconcile(root, store, notice);
     if (store.dirty) review(root, store, notice);
   }
   function statusLine() {
+    if (store.active) return "Private · Cleared on reload";
     if (store.busy) return "Publishing…";
     if (store.error) return store.error;
     if (store.remote) return "Shared edits waiting";
@@ -300,21 +322,26 @@ export function chalk(root, api) {
     return store.revision ? `Shared · r${store.revision}` : "Not yet published";
   }
   function updateStatus() {
+    const focused = document.activeElement;
     status.textContent = status.title = statusLine();
     status.classList.toggle("ck-alert", !!store.error || store.remote);
-    archive.disabled = store.busy;
-    present.disabled = find.disabled = store.busy || !store.items.length;
-    undo.disabled = store.busy || !past.length;
-    redo.disabled = store.busy || !future.length;
-    revert.hidden = !store.dirty;
-    revert.disabled = store.busy;
+    trace.refresh();
+    archive.hidden = present.hidden = publish.hidden = !!store.active;
+    archive.disabled = store.busy || archive.hidden;
+    find.disabled = store.busy || !store.items.length;
+    present.disabled = find.disabled || present.hidden;
+    undo.disabled = store.busy || !store.past.length;
+    redo.disabled = store.busy || !store.future.length;
     publishStatus();
     for (const [key, b] of modes) {
       b.disabled = store.busy;
       b.setAttribute("aria-pressed", String(key === tool));
     }
+    if (head.contains(focused) && focused.disabled) board.focused();
   }
   function publishStatus() {
+    revert.hidden = !!store.active || !store.dirty;
+    revert.disabled = store.busy;
     const label = !store.ready ? "Retry" : store.remote ? "Review edits" : "Publish";
     publish.querySelector("span").textContent = label;
     publish.title = publish.ariaLabel = label;
@@ -324,7 +351,7 @@ export function chalk(root, api) {
     if (actions.contains(document.activeElement)) board.focused();
     actions.replaceChildren();
     view.dataset.tool = tool;
-    intro.hidden = !!store.items.length || tool !== "select" || store.busy || store.dirty;
+    intro.update(store, tool);
     if (pens.has(tool))
       return actions.append(
         palette(inks, colors[tool], (c) => {
@@ -342,17 +369,13 @@ export function chalk(root, api) {
         ),
         button("Cancel", () => choose("select")),
       );
-    if (!selected.size)
-      return actions.append(
-        node(
-          "span",
-          "hint",
-          store.items.length
-            ? "Select a card to ask an agent　·　Shift-drag to group"
-            : "Double-click to write　·　Drag to pan　·　Scroll to zoom",
-        ),
-      );
+    if (!selected.size) return actions.append(node("span", "hint", hint()));
     selectionActions();
+  }
+  function hint() {
+    if (!store.items.length) return "Double-click to write　·　Drag to pan　·　Scroll to zoom";
+    if (store.active) return "Edit this sheet freely　·　Compare to bring changes back";
+    return "Select a card to ask an agent　·　Shift-drag to group";
   }
   function hasNeighbors(card) {
     return card.type === "card" && store.items.some((v) => v.from === card.id || v.to === card.id);
@@ -368,7 +391,7 @@ export function chalk(root, api) {
     if (rows.length === 1) singleActions(first);
     else actions.append(node("small", "selection-count", `${rows.length} selected`));
     if (rows.filter((v) => v.type === "card").length > 1) actions.append(button("Tidy", tidy, "grid"));
-    if (rows.some((v) => v.type !== "stroke")) {
+    if (!store.active && rows.some((v) => v.type !== "stroke")) {
       const inquire = button("Ask", () => ask(), "ask");
       inquire.title = "Draft a question for an agent (A)";
       inquire.classList.add("ck-inquire");
@@ -384,8 +407,8 @@ export function chalk(root, api) {
   }
   function refresh(reset = false) {
     if (reset) {
-      past.length = 0;
-      future.length = 0;
+      flash.textContent = "";
+      board.cancel();
       selected.clear();
       tool = "select";
     }
@@ -394,7 +417,7 @@ export function chalk(root, api) {
     contextual();
     board.draw();
     if (reset || initial) {
-      board.fit();
+      trace.fit();
       initial = false;
     }
     if (store.remote && !stale) notice("A new version is available. Review edits to combine.");
@@ -404,7 +427,7 @@ export function chalk(root, api) {
     if (!visible || board.dragging() || store.busy || store.remote || !store.ready || items.length > 1000) return false;
     tool = "select";
     commit(items, []);
-    board.fit();
+    trace.fit();
     notice(`From r${revision} · ${store.dirty ? "Draft only" : "Same as the shared board"} · Undo to return`);
     return true;
   }
@@ -449,6 +472,7 @@ export function chalk(root, api) {
       board.draw();
       return;
     }
+    const { past, future } = store;
     past.push(store.items);
     if (past.length > 100) past.shift();
     future.length = 0;
@@ -506,7 +530,7 @@ export function chalk(root, api) {
       [...store.items, ...arranged],
       arranged.map((v) => v.id),
     );
-    board.fit();
+    trace.fit();
   }
   function connect(item) {
     if (item?.type !== "card") return notice("Pick a note or evidence card.");
@@ -553,7 +577,7 @@ export function chalk(root, api) {
         tool = "select";
         const known = store.items.includes(item);
         commit(known ? store.items.map((v) => (v === item ? updated : v)) : [...store.items, updated], [updated.id]);
-        if (automatic) board.fit();
+        if (automatic) trace.fit();
       },
       () => {
         editing = false;
@@ -569,8 +593,8 @@ export function chalk(root, api) {
   }
   function command(key, shift) {
     const shortcuts = {
-      z: () => (shift ? history(future, past) : history(past, future)),
-      y: () => history(future, past),
+      z: () => (shift ? history(store.future, store.past) : history(store.past, store.future)),
+      y: () => history(store.future, store.past),
       a: () => {
         tool = "select";
         pick(store.items.map((v) => v.id));
@@ -591,11 +615,11 @@ export function chalk(root, api) {
       r: () => archive.click(),
       t: () => present.click(),
       g: () => (selected.size ? locate(selected, true) : notice("Select a card or connection first.")),
-      a: () =>
-        selection().some((v) => v.type !== "stroke") ? ask() : notice("Choose a card or connection to ask about."),
+      i: trace.open,
+      a: askSelected,
       "?": () => help(root),
       " ": () => board.space(true),
-      f: () => board.fit(),
+      f: () => trace.fit(),
       delete: remove,
       backspace: remove,
       enter: () => edit(selection()[0]),
@@ -603,12 +627,17 @@ export function chalk(root, api) {
     };
     return Object.hasOwn(misc, key) ? misc[key] : null;
   }
+  function askSelected() {
+    if (store.active) return notice("Return to your draft to ask an agent.");
+    if (!selection().some((v) => v.type !== "stroke")) return notice("Choose a card or connection to ask about.");
+    ask();
+  }
   function nudge([x, y], amount) {
     commit(store.items.map((v) => (selected.has(v.id) ? translated(v, x * amount, y * amount) : v)));
   }
   root.onkeydown = (e) => {
     e.stopPropagation();
-    if (e.target.closest("dialog") || e.isComposing || e.altKey) return;
+    if (e.target.closest("dialog, select, input") || e.isComposing || e.altKey) return;
     if (e.key === " " && e.target.closest("button")) return;
     if (e.key !== "Escape" && (board.dragging() || store.busy)) return;
     const fn = keyAction(e.key.toLowerCase(), e);
@@ -617,16 +646,15 @@ export function chalk(root, api) {
       fn();
     }
   };
-  // A live refresh can remove the originating card or toolbar button while
-  // a dialog is open. Return shortcuts to the canvas, not the campus.
-  root.addEventListener(
-    "close",
-    (e) => {
-      const lost = document.activeElement === document.body || e.target.contains(document.activeElement);
-      if (visible && !root.inert && lost && !root.querySelector("dialog[open]")) board.focused();
-    },
-    true,
-  );
+  // WebKit pointer clicks need not focus buttons. A live refresh can
+  // also remove the originating control while a dialog is open.
+  function returnFocus(e) {
+    const lost =
+      document.activeElement === document.body || (e.type === "close" && e.target.contains(document.activeElement));
+    if (visible && !root.inert && lost && !root.querySelector("dialog[open]")) board.focused();
+  }
+  root.addEventListener("close", returnFocus, true);
+  root.addEventListener("click", returnFocus);
   root.onkeyup = (e) => {
     if (e.key === " ") board.space(false);
   };
@@ -637,13 +665,17 @@ export function chalk(root, api) {
     visible = !!on;
     if (!on) {
       board.cancel();
+      trace.close();
       root.querySelectorAll("dialog[open]").forEach((d) => d.close());
       store.hide();
       return;
     }
     refresh();
     store.show();
-    if (Array.isArray(cards) && cards.length) place(cards);
+    if (Array.isArray(cards) && cards.length) {
+      if (store.active && !store.switchTo(null)) return notice("Finish editing before bringing papers to the draft.");
+      place(cards);
+    }
     board.focused();
   };
 }

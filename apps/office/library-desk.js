@@ -326,7 +326,7 @@ export function readingDesk(kit, desk, print) {
   const light = banker(kit, f.child(-0.427, 0, -0.18, 0.2), "study-light", book);
   const slide = drawer(kit, f.child(0.452, 0, -0.176, -0.065));
   pencil(f.child(0.32, 0, 0.107, 0.113));
-  f.action("reading", "Open the reading room", "study", 0, 0.03, 0, 0.7, 0.087, 0.472, {
+  f.action("reading", "Open the research table", "study", 0, 0.03, 0, 0.7, 0.087, 0.472, {
     point: { index: -2, width: 1.2, height: 0.69 },
     lamp: light.lamp,
     page: book.page,

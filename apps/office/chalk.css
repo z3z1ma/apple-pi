@@ -85,8 +85,8 @@
   color: var(--ivory);
   background: var(--evergreen);
 }
-#chalk .ck-btn[aria-pressed="true"]:hover,
-#chalk .ck-primary:hover:not(:disabled) {
+#chalk .ck-btn[aria-pressed="true"]:is(:hover, :focus-visible),
+#chalk .ck-primary:is(:hover, :focus-visible):not(:disabled) {
   background: #236258;
 }
 #chalk .ck-bar {
@@ -107,15 +107,15 @@
   margin-right: auto;
   border-left: 1px solid #ffffff47;
 }
-#chalk .ck-bar > .ck-btn:last-child {
+#chalk .ck-bar > .ck-share {
   background: #f8dc85;
   color: #2d372e;
   padding-inline: 16px;
 }
-#chalk .ck-bar > .ck-btn:last-child:hover:not(:disabled) {
+#chalk .ck-bar > .ck-share:hover:not(:disabled) {
   background: #ffedb4;
 }
-#chalk .ck-bar > .ck-btn:last-child:disabled {
+#chalk .ck-bar > .ck-share:disabled {
   opacity: 0.68;
 }
 #chalk .ck-status {
@@ -396,68 +396,12 @@
   pointer-events: auto;
   padding: 10px 15px;
 }
-#chalk .ck-welcome .ck-btn:last-child {
+#chalk .ck-welcome .ck-row .ck-btn:last-child {
   background: var(--ivory);
   border-color: #81918a;
 }
-#chalk .ck-welcome .ck-btn:last-child:hover {
+#chalk .ck-welcome .ck-row .ck-btn:last-child:hover {
   background: #edf5ee;
-}
-#chalk .ck-sketch {
-  width: 160px;
-  height: 119px;
-  position: relative;
-  margin: 0 auto 8px;
-}
-#chalk .ck-sheet {
-  display: block;
-  position: absolute;
-  left: 50%;
-  top: 12px;
-  width: 80px;
-  height: 76px;
-  box-shadow:
-    1px 3px 2px #57401d25,
-    3px 7px 13px #43341828;
-  transform: rotate(13deg);
-  background: repeating-linear-gradient(0deg, #fffdf4 0 11px, #cadad5 12px 13px);
-}
-#chalk .ck-sheet:first-child {
-  left: 0;
-  top: 19px;
-  transform: rotate(-15deg);
-  background: #9bd3bd;
-}
-#chalk .ck-sheet:first-child::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  top: 22px;
-  width: 48px;
-  height: 30px;
-  border: 3px solid #225b51;
-  border-radius: 50% 22% 44% 61%;
-  transform: rotate(-18deg);
-}
-#chalk .ck-sheet:last-child {
-  left: 42px;
-  top: 23px;
-  background: linear-gradient(140deg, #ffe99a, #ffdc6b);
-  transform: rotate(-4deg);
-  font:
-    italic 58px/76px Georgia,
-    serif;
-  color: #a34029;
-}
-#chalk .ck-sheet:last-child::before {
-  content: "";
-  position: absolute;
-  left: 17px;
-  top: -7px;
-  width: 46px;
-  height: 15px;
-  background: #e9d7b995;
-  transform: rotate(7deg);
 }
 #chalk .ck-modal {
   width: min(94%, 540px);
@@ -636,11 +580,11 @@
     flex-wrap: wrap;
   }
   #chalk .ck-bar > .ck-btn:first-child span,
-  #chalk .ck-bar > .ck-btn:last-child svg,
+  #chalk .ck-bar > .ck-share svg,
   #chalk .ck-map {
     display: none;
   }
-  #chalk .ck-bar > .ck-btn:last-child {
+  #chalk .ck-bar > .ck-share {
     padding: 6px 8px;
   }
   #chalk .ck-status {
@@ -732,7 +676,6 @@
 }
 @container (max-height:540px) {
   #chalk .ck-rack .ck-label,
-  #chalk .ck-sketch,
   #chalk .ck-map {
     display: none;
   }
@@ -783,14 +726,6 @@
   margin-left: 7px;
   border-left: 1px solid #ffffff38;
   padding-left: 7px;
-}
-#chalk .ck-sessions .ck-btn:last-child {
-  background: #ffffff14;
-  color: var(--ivory);
-  padding-inline: 11px;
-}
-#chalk .ck-sessions .ck-btn:last-child:hover:not(:disabled) {
-  background: #ffffff24;
 }
 #chalk .ck-actions .ck-inquire {
   background: #e2efe8;
@@ -989,7 +924,7 @@
   #chalk .ck-rack .ck-btn {
     padding-inline: 6px;
   }
-  #chalk .ck-bar > .ck-btn:last-child {
+  #chalk .ck-bar > .ck-share {
     padding-inline: 9px;
   }
   #chalk .ck-actions .ck-btn {
@@ -1045,9 +980,6 @@
   #chalk .ck-rack .ck-label {
     display: none;
   }
-  #chalk .ck-sessions .ck-btn:last-child {
-    padding-inline: 7px;
-  }
   #chalk .ck-status {
     text-align: right;
   }
@@ -1089,7 +1021,7 @@
     font-size: 18px;
     letter-spacing: -0.06em;
   }
-  #chalk .ck-bar > .ck-btn:last-child {
+  #chalk .ck-bar > .ck-share {
     font-size: 13px;
     padding: 5px;
   }
@@ -1098,7 +1030,7 @@
     padding-inline: 5px;
   }
 }
-@container (max-height:410px) and (min-width:481px) {
+@container (max-height:410px) and (min-width:600px) and (max-width:760px) {
   #chalk .ck-bar::before {
     display: none;
   }
