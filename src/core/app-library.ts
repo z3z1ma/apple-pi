@@ -157,6 +157,17 @@ export const catalog = {
     support: [],
     example: "Changes between two versions of a service rollout",
   },
+  office: {
+    name: "Office",
+    kind: "Game · Workspace simulation",
+    keywords: "office 3D Japanese lo-fi agents desks tasks scrum board chat transcript sound rain simulation",
+    purpose: "Explore an animated studio, visit a live agent’s workstation or browse the project board.",
+    details:
+      "Requires WebGL 2. Press / to find anyone. Messages open as drafts for review. Seating is shared; music and room sound start muted.",
+    file: "Office.html",
+    support: [],
+    example: "An afternoon in the studio with sample agents and projects",
+  },
   doom: {
     name: "Doom",
     kind: "Game · First-person shooter",

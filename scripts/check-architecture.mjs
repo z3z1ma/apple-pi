@@ -115,6 +115,11 @@ const browserTypes = new Set(["micromark-extension-math", "micromark-util-types"
 const sdkTypeLayers = new Set(["browser", "pure"]);
 
 const filePackages = new Map([
+  // Inlined by build-office.mjs; the installed app has no package dependencies.
+  [
+    "apps/office/graphics.js",
+    ["three", "three/addons/utils/BufferGeometryUtils.js", "three/addons/geometries/RoundedBoxGeometry.js"],
+  ],
   ["src/ui/app-previews.ts", ["@graysonlang/slim-webp-enc"]],
   ["src/private-tls.ts", ["reflect-metadata", "@peculiar/x509"]],
   ["src/sql-regex.ts", ["re2js"]],

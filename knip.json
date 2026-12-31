@@ -15,6 +15,7 @@
     "src/ui/drawing/*.ts",
     "extensions/apple-pi.ts",
     "scripts/*.{ts,mjs}",
+    "apps/office/main.js",
     "apps/*/*.mjs",
     "examples/activity/{collect,install,retention,view-data,review-queue}.{ts,mjs}"
   ],
@@ -23,6 +24,7 @@
     "extensions/**/*.ts",
     "scripts/*.{ts,mjs}",
     "examples/**/*.{ts,mjs}",
+    "apps/office/*.js",
     "apps/**/*.{ts,mjs}"
   ],
   "ignoreBinaries": ["rustc", "shellcheck", "Xvfb", "gcx", "apple-pi", "kubectl", "java"],

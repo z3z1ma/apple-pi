@@ -1,0 +1,314 @@
+.pinboard {
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  container-type: inline-size;
+  --edge: clamp(10px, 1.75vw, 24px);
+  --paper: #fff5dc;
+  --type: #372e32;
+  padding: var(--edge);
+  display: flex;
+  flex-direction: column;
+  color-scheme: light;
+  color: var(--type);
+  font:
+    16px/1.45 "Geist",
+    system-ui,
+    sans-serif;
+  background:
+    repeating-linear-gradient(178deg, #e0944d33 0 2px, transparent 2px 7px, #8a49222b 8px, transparent 10px 13px),
+    linear-gradient(95deg, #ffe2a5, #d28b4a 80%, #e4aa69);
+  box-shadow:
+    inset 0 3px 2px #ffeba8,
+    inset 0 -4px 3px #793e29,
+    inset 1px 0 2px #9b5122;
+}
+.pinboard[hidden] {
+  display: none;
+}
+.pinboard::before {
+  content: "";
+  position: absolute;
+  inset: var(--edge);
+  background: linear-gradient(125deg, #ffe7b247, transparent 36%, #572c351f), var(--cork);
+  box-shadow:
+    inset 2px 4px 13px #51230999,
+    0 1px 1px #ffdfad;
+  z-index: -1;
+}
+.pinboard * {
+  box-sizing: border-box;
+}
+.pinboard :is(button, input, select) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #a6977b;
+  background: #fff9e6;
+  border-radius: 3px;
+  padding: 7px 12px;
+  min-height: 40px;
+}
+.pinboard :is(button, select) {
+  cursor: pointer;
+}
+.pinboard button:not(.pb-note):hover,
+.pinboard select:hover {
+  color: #fff;
+  background: #216961;
+  border-color: #216961;
+}
+.pinboard :focus-visible {
+  outline: 3px solid #123f59;
+  outline-offset: 3px;
+}
+.pb-head,
+.pb-msg,
+.pb-note,
+.pb-page {
+  box-shadow:
+    1px 2px 2px #55271655,
+    4px 7px 12px #5023204f;
+  background: linear-gradient(138deg, #fffdf0c9, transparent 64%, #edcd9233), var(--paper);
+}
+.pb-head {
+  margin: clamp(12px, 3cqw, 38px) clamp(15px, 4cqw, 54px) 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px clamp(14px, 2.4cqw, 32px);
+  position: relative;
+}
+.pb-head:before,
+.pb-head:after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: -12px;
+  width: 64px;
+  height: 20px;
+  background: repeating-linear-gradient(45deg, #61998d90 0 5px, #8eb6a4aa 5px 10px);
+  transform: rotate(-17deg);
+}
+.pb-head:after {
+  left: auto;
+  right: -12px;
+  transform: rotate(22deg);
+}
+.pb-head h1,
+.pb-page h2 {
+  font:
+    700 clamp(23px, 3.3cqw, 42px)/1.15 Georgia,
+    serif;
+  letter-spacing: -0.04em;
+  margin: 0 auto 0 0;
+}
+.pb-head input {
+  width: min(23cqw, 330px);
+  min-width: 0;
+  background: transparent;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.pb-msg:not(:empty) {
+  margin: 24px auto;
+  padding: 12px 18px;
+}
+.pb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  align-content: start;
+  gap: clamp(18px, 2.8cqw, 42px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #73422677 transparent;
+  padding: clamp(20px, 3.6cqw, 50px) clamp(15px, 4cqw, 54px);
+  flex: 1;
+  min-height: 0;
+}
+.pinboard .pb-note {
+  max-width: 520px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 25px 22px 17px;
+  border: 0;
+  border-radius: 1px;
+  background: linear-gradient(100deg, #ffffff75, transparent 74%, #eda85a1a), var(--paper);
+  text-align: left;
+  transform: rotate(-1deg);
+  min-height: 182px;
+}
+.pb-note:nth-child(3n + 2) {
+  transform: rotate(0.8deg);
+}
+.pb-note:nth-child(3n + 3) {
+  transform: rotate(-0.37deg);
+}
+.pb-note[data-status="blocked"] {
+  --paper: #ffe2c6;
+}
+.pb-note::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 49%;
+  height: 13px;
+  width: 13px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, #fff 0%, #ffffff5c 13%, transparent 29%, #0002 56%, #0005 88%), var(--ink);
+  box-shadow:
+    1px 2px 0 color-mix(in srgb, var(--ink), #000 40%),
+    3px 5px 3px #5833206b;
+}
+.pb-note:hover,
+.pb-note:focus-visible {
+  transform: translateY(-3px);
+  box-shadow:
+    2px 5px 3px #5527164d,
+    7px 13px 17px #40202052;
+}
+.pb-note strong {
+  font-size: clamp(18px, 1.7cqw, 24px);
+  font-weight: 620;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pb-stamp {
+  color: var(--ink);
+  font:
+    bold 14px ui-monospace,
+    monospace;
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+}
+.pb-names,
+.pb-meta {
+  margin-top: auto;
+  width: 100%;
+  border-top: 1px solid #725f483d;
+  padding-top: 10px;
+  color: #645440;
+  font-size: 15px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pb-letter {
+  padding: 0;
+  max-height: 92%;
+  width: min(92%, 740px);
+  max-width: 100%;
+  border: none;
+  background: var(--paper);
+  color: var(--type);
+  box-shadow: 5px 12px 35px #30101880;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pb-letter::backdrop {
+  background: #22142670;
+  backdrop-filter: blur(3px);
+}
+.pb-page {
+  padding: clamp(20px, 4cqw, 50px);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pb-page .pb-stamp {
+  margin-left: 20px;
+}
+.pb-page h2 {
+  font-size: clamp(25px, 3cqw, 36px);
+  margin: 22px 0 16px;
+}
+.pb-meta {
+  white-space: normal;
+}
+.pb-visitors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 24px 0;
+}
+.pb-visitors button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pb-block {
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.pb-body {
+  white-space: pre-wrap;
+  line-height: 1.62;
+  margin: 22px 0;
+}
+@container (max-width:820px) {
+  .pb-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pb-head input {
+    order: 1;
+    flex: 1 1 55%;
+  }
+  .pb-head select {
+    order: 2;
+  }
+  .pb-head h1 {
+    flex: 1 0 42%;
+  }
+  .pb-head :is(button, input, select) {
+    font-size: 15px;
+    padding: 6px 8px;
+  }
+}
+@container (max-width:420px) {
+  .pb-head h1 {
+    flex-basis: 100%;
+    font-size: 25px;
+  }
+  .pb-head input {
+    flex-basis: 100%;
+  }
+  .pb-head select {
+    order: 0;
+    margin-left: auto;
+  }
+  .pb-head {
+    padding: 13px 10px;
+    gap: 5px;
+  }
+  .pb-head :is(button, select) {
+    padding: 5px;
+  }
+  .pb-grid {
+    padding-top: 16px;
+  }
+}
+@media (max-height: 420px) {
+  .pinboard {
+    overflow: auto;
+  }
+  .pb-grid {
+    overflow: visible;
+    flex: none;
+  }
+  .pb-head {
+    margin-top: 14px;
+  }
+}
+@media (forced-colors: active) {
+  .pinboard .pb-note {
+    border: 1px solid ButtonText;
+  }
+}

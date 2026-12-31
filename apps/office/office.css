@@ -1,0 +1,266 @@
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #18252b;
+  color: #fff4df;
+  font:
+    14px system-ui,
+    sans-serif;
+}
+[hidden] {
+  display: none !important;
+}
+#scene,
+#floor,
+#labels,
+#desk,
+#board {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#scene {
+  outline: none;
+  touch-action: none;
+  cursor: grab;
+}
+#scene:active {
+  cursor: grabbing;
+}
+#floor,
+#labels {
+  pointer-events: none;
+  user-select: none;
+}
+#floor button,
+#directory button {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 37px;
+  min-height: 36px;
+  background: none;
+  border: none;
+  color: inherit;
+  padding: 0 9px;
+  cursor: pointer;
+  border-radius: 9px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+#floor svg,
+#directory svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#floor button:hover,
+#directory button:hover,
+#choices button:focus {
+  background: #ffffff21;
+}
+#floor button[aria-pressed="true"] {
+  color: #ffd49f;
+  background: #ffffff19;
+}
+#bar,
+#mix,
+#directory,
+#notice,
+#labels button {
+  background: #172629ef;
+  color: #fff4df;
+  box-shadow:
+    0 4px 14px #2b1d2830,
+    0 1px 2px #2b1d281c;
+  border: 1px solid #fff3da25;
+  backdrop-filter: blur(14px);
+}
+#bar,
+#mix,
+#notice {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  pointer-events: auto;
+}
+#bar {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  gap: 1px;
+  font-weight: 500;
+}
+#bar span {
+  width: 1px;
+  height: 22px;
+  background: #ffefcc2b;
+  margin: 0 4px;
+}
+#bar kbd {
+  font: 12px system-ui;
+  color: #ffe7bfad;
+  border: 1px solid #ffefcc33;
+  border-radius: 4px;
+  padding: 0 5px;
+}
+#mix {
+  bottom: 73px;
+  width: min(280px, 82vw);
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+#mix label,
+#mix .row,
+#directory header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+#mix input {
+  accent-color: #ffc188;
+  cursor: pointer;
+}
+#mix small,
+#directory small {
+  color: #b6cbca;
+  line-height: 1.55;
+}
+#mix #arrange {
+  border: 1px solid #fff3da35;
+}
+#notice {
+  bottom: auto;
+  top: 14px;
+  padding: 8px 13px;
+  font-size: 13px;
+  max-width: 95vw;
+}
+#notice:empty {
+  display: none;
+}
+#labels button {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-height: 25px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: none;
+  background: #172629dd;
+}
+#labels button:hover {
+  background: #172629;
+}
+#labels button.active:before,
+#choices button.active:before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #83edb7;
+}
+#directory {
+  padding: 8px;
+  width: min(410px, 88vw);
+  border-radius: 17px;
+}
+#directory::backdrop {
+  background: #101d243d;
+  backdrop-filter: blur(3px);
+}
+#directory #query {
+  width: 100%;
+  font: 16px system-ui;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: inherit;
+  padding: 10px 12px;
+}
+#query::placeholder {
+  color: #b6cbca;
+}
+#choices {
+  overflow: auto;
+  max-height: 58vh;
+}
+#choices button {
+  width: 100%;
+  justify-content: start;
+  padding: 9px 12px;
+  overflow: hidden;
+}
+#choices button small {
+  margin-left: auto;
+}
+#choices p {
+  padding: 0 12px;
+}
+@media (max-width: 410px) {
+  #bar kbd {
+    display: none;
+  }
+  #bar button {
+    padding: 0 5px;
+    min-width: 31px;
+  }
+  #bar {
+    font-size: 13px;
+  }
+}
+#layout {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #172629f2;
+  box-shadow: 0 4px 14px #2b1d2830;
+  color: #fff4df;
+  border-radius: 14px;
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  max-width: 93vw;
+  padding: 6px;
+  gap: 3px;
+}
+#layout strong {
+  padding: 0 9px;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#layout #apply,
+#labels button.chosen {
+  background: #ffbf89;
+  color: #172629;
+}
+#notice {
+  z-index: 3;
+  pointer-events: none;
+}

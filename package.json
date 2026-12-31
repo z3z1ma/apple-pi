@@ -10,6 +10,8 @@
   },
   "files": [
     "bin/",
+    "apps/office/",
+    "scripts/build-office.mjs",
     "apps/doom/",
     "scripts/build-doom.mjs",
     "apps/api-explorer/API Explorer.html",
@@ -141,6 +143,7 @@
     "reflect-metadata": "^0.2.2",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
+    "three": "^0.188.0",
     "typebox": "^1.3.27",
     "vega": "^6.4.0",
     "vega-interpreter": "^2.3.2",

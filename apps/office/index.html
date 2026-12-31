@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Office</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="apple-pi-icon"
+      content="path:M2 2h20v17H2zM4 4v13h7V4zm9 0v13h7V4zM5 16V9h5v7zm9 0V6h5v10zM0 20h24v2H0z"
+    />
+    <style>
+      /* styles */
+    </style>
+  </head>
+  <body>
+    <canvas id="scene" tabindex="0" aria-label="Office floor. Drag to orbit, scroll to zoom, WASD to move."></canvas>
+    <div id="floor">
+      <div id="labels"></div>
+      <div id="bar">
+        <button id="find" title="Find a person (/)" data-icon="find">People <kbd>/</kbd></button>
+        <button id="tasks" data-icon="tasks">Board</button>
+        <span></span>
+        <button id="home" title="Overview (H)" data-icon="home"></button>
+        <button id="walk" title="Walk (WASD)" data-icon="walk"></button>
+        <button id="names" title="Desk names (N)" data-icon="names"></button>
+        <button id="settings" title="Atmosphere and seating" data-icon="settings"></button>
+      </div>
+      <section id="mix" hidden>
+        <div class="row"><strong>Studio</strong><button id="weather" data-icon="rain">Rain</button></div>
+        <label>Lo-fi radio <input type="range" id="radio" min="0" max="100" value="0" /></label>
+        <label>Room sound <input type="range" id="ambient" min="0" max="100" value="0" /></label>
+        <label>Instant transitions <input id="instant" type="checkbox" /></label>
+        <button id="arrange" data-icon="names">Arrange desks</button>
+        <small>Drag to look · Scroll to zoom · WASD to move · H to return</small>
+      </section>
+      <div id="layout" hidden>
+        <strong id="who"></strong><button id="assign">Seat…</button><button id="style">New look</button
+        ><button id="turn">Rotate</button><button id="reset">Reset positions</button><button id="revert">Cancel</button
+        ><button id="apply">Save floor</button>
+      </div>
+    </div>
+    <div id="desk" hidden></div>
+    <div id="board" hidden></div>
+    <div id="notice" role="status"></div>
+    <dialog id="directory">
+      <header>
+        <input
+          type="search"
+          id="query"
+          autocomplete="off"
+          placeholder="Find a person…"
+          aria-label="Find a person"
+        /><button id="cancel" data-icon="close" title="Close"></button>
+      </header>
+      <div id="choices"></div>
+    </dialog>
+    <script>
+      /* game */
+    </script>
+  </body>
+</html>

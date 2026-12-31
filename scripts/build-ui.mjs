@@ -91,3 +91,4 @@ for (const options of [
 }
 
 await import("./build-doom.mjs");
+await import("./build-office.mjs");

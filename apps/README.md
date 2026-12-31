@@ -24,6 +24,7 @@ _Library images are examples. Browsing them doesn’t run an app or connect an a
 | Test a plan against two independent readings | [Second opinion](second-opinion/): give two agents one brief. Check the lines they cite and record what would change your mind. |
 | Find a review that needs another pass | [GitHub Reviews](github-reviews/): read the diff alongside the discussion. **Review & comment** lets an agent post findings directly. Choose comments yourself or switch to read-only if you prefer. |
 | Ask why a value changed | [Data diff](data-diff/): open **Workspace history**, compare two revisions, expand a field and **Draft question** with both references. Or compare local JSON without sharing it. |
+| Visit agents and follow real work in 3D | [Office](office/): press `/` to find a person, select a monitor or browse the project board. Requires WebGL 2. |
 | Play a classic first-person shooter | [Doom](doom/): launch the Doom engine with Freedoom: Phase 1 included. No WAD download or setup. |
 | Build an app with workspace data | [API Explorer](api-explorer/): find a read, try it with parameters and copy the exact JavaScript into your app. |
 
