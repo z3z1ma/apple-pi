@@ -1,3 +1,4 @@
+import { east, ridgeClip, clearance } from "./garden-ridge.js";
 import { rampFoot, rampRun, onRamp } from "./garden-plan.js";
 import { deckY, onDeck } from "./promenade-plan.js";
 // All distances are metres. Movement, route smoothing and camera obstruction use
@@ -5,7 +6,6 @@ import { deckY, onDeck } from "./promenade-plan.js";
 const radius = 0.27;
 const skin = 0.0001;
 const west = -52,
-  east = 43,
   limitZ = 38;
 const clampX = (x) => Math.max(west, Math.min(east, x));
 const clampZ = (z) => Math.max(-limitZ, Math.min(limitZ, z));
@@ -161,12 +161,13 @@ export function traffic() {
   function clip(from, to) {
     const delta = to.clone().sub(from);
     const hit = trace(from.x, from.z, delta.x, delta.z, 0.16, from.y, delta.y);
-    const t = to.y < 0.16 ? Math.min(hit.t, (0.16 - from.y) / delta.y) : hit.t;
-    return from.clone().lerp(to, Math.max(0, quayClip(from, delta, t)));
+    const t = to.y < clearance ? Math.min(hit.t, (clearance - from.y) / delta.y) : hit.t;
+    const max = ridgeClip(from, delta, t);
+    return from.clone().lerp(to, Math.max(0, quayClip(from, delta, max)));
   }
   for (const sign of signs) {
     block((sign < 0 ? west : east) + sign * (radius + 1), 0, 2, 100, 0, 100);
-    block(0, sign * (limitZ + radius + 1), 110, 2, 0, 100);
+    block((west + east) / 2, sign * (limitZ + radius + 1), east - west + 4, 2, 0, 100);
   }
   return { block, clearDesks, move, clip, free, path: routes.path, nearest: routes.nearest };
 }

@@ -1,0 +1,536 @@
+/* Spotlight stays above the current room. The ink side is a keyboard list;
+   the warm paper side is a view onto the original, not another editor. */
+#spotlight {
+  --sp-ink: #163936;
+  --sp-muted: #596961;
+  --sp-amber: #ffc78d;
+  --sp-quiet: #afc5be;
+  --sp-rule: #e5efda24;
+  --sp-serif: Georgia, "Times New Roman", serif;
+  position: fixed;
+  margin: auto;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 0;
+  color-scheme: dark;
+  color: #fff8ea;
+  background: linear-gradient(160deg, #223d3cf5, #142d30fa 63%);
+  border: 1px solid #dae5ce47;
+  border-radius: 18px;
+  box-shadow:
+    0 28px 84px #08131666,
+    0 6px 20px #08131655,
+    inset 0 1px #ffffff16;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  width: min(846px, calc(100vw - 32px));
+  height: min(548px, calc(100dvh - 52px));
+  max-height: none;
+  max-width: none;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  isolation: isolate;
+  user-select: none;
+}
+#spotlight[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+#spotlight::backdrop {
+  background: #081e2657;
+  backdrop-filter: blur(7px) saturate(0.8);
+}
+#spotlight * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+#spotlight :is(button, input) {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  height: auto;
+}
+#spotlight button {
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 7px;
+}
+#spotlight button:focus-visible,
+#spotlight .sp-preview:focus-visible {
+  outline: 2px solid #e58344;
+  outline-offset: -2px;
+}
+#spotlight button:hover {
+  background: #f3fffa16;
+}
+#spotlight header {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 17px 20px 12px;
+}
+#spotlight .sp-icon,
+#spotlight .sp-cameo {
+  display: block;
+  flex-shrink: 0;
+}
+#spotlight .sp-icon svg,
+#spotlight .sp-cameo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#spotlight header .sp-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--sp-amber);
+}
+#spotlight header input {
+  flex: 1;
+  width: 100%;
+  font-size: clamp(18px, 3vw, 24px);
+  letter-spacing: -0.025em;
+  line-height: 1.5;
+  outline: none;
+  caret-color: var(--sp-amber);
+}
+#spotlight input::placeholder {
+  color: #b4c8be;
+  opacity: 0.9;
+}
+#spotlight header .sp-close {
+  width: 32px;
+  height: 32px;
+  font: 23px/1 system-ui;
+  border: 1px solid var(--sp-rule);
+  color: #e4f1e8;
+  border-radius: 50%;
+}
+#spotlight nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 18px 12px;
+  border-bottom: 1px solid var(--sp-rule);
+  overflow: auto;
+  scrollbar-width: none;
+}
+#spotlight nav button {
+  flex: none;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 520;
+  color: #cbdbd5;
+}
+#spotlight nav [aria-pressed="true"] {
+  background: #3a5653;
+  color: #fff9eb;
+  box-shadow: inset 0 0 0 1px #d8eedf27;
+}
+#spotlight .sp-columns {
+  display: grid;
+  grid-template-columns: 46% minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+#spotlight :is(.sp-list, .sp-preview) {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #a8b4a866 transparent;
+}
+#spotlight .sp-list {
+  padding: 7px;
+}
+#spotlight :is(.sp-group, .sp-eyebrow, .sp-related) {
+  font:
+    650 10px/1.5 system-ui,
+    sans-serif;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+#spotlight .sp-group {
+  margin: 10px 12px 5px;
+  color: var(--sp-quiet);
+}
+#spotlight .sp-group:first-child {
+  margin-top: 5px;
+}
+#spotlight .sp-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 11px;
+  padding: 8px 10px;
+  cursor: pointer;
+  border-radius: 9px;
+  line-height: 1.35;
+}
+#spotlight .sp-row:hover {
+  background: #cee4dc12;
+}
+#spotlight .sp-row .sp-icon,
+#spotlight .sp-row .sp-cameo {
+  grid-row: 1/3;
+  justify-self: center;
+}
+#spotlight .sp-row .sp-icon {
+  color: #9ec7bb;
+  width: 22px;
+  height: 22px;
+}
+#spotlight .sp-cameo {
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #fff3dc4a;
+}
+#spotlight :is(.sp-name, .sp-detail) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#spotlight .sp-name {
+  font-weight: 570;
+  letter-spacing: -0.01em;
+}
+#spotlight .sp-detail {
+  font-size: 12px;
+  color: var(--sp-quiet);
+}
+#spotlight .sp-row[aria-selected="true"] {
+  color: #fffaf0;
+  background: linear-gradient(98deg, #385c57, #32514f);
+  box-shadow:
+    inset 3px 0 var(--sp-amber),
+    inset 0 0 0 1px #ffffff14;
+}
+#spotlight [aria-selected="true"] .sp-icon {
+  color: var(--sp-amber);
+}
+#spotlight [aria-selected="true"] .sp-detail {
+  color: #cee3da;
+}
+#spotlight .sp-empty {
+  padding: 22px 14px;
+  color: #c9dad4;
+  font-size: 14px;
+  line-height: 1.6;
+}
+#spotlight .sp-list mark {
+  color: var(--sp-amber);
+  background: none;
+}
+#spotlight .sp-preview {
+  color-scheme: light;
+  color: var(--sp-ink);
+  background: linear-gradient(130deg, #fffaf0, #f5eedf);
+  scrollbar-color: #987d5b66 transparent;
+  padding: 24px 26px 17px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#spotlight .sp-preview:empty {
+  display: none;
+}
+#spotlight .sp-columns:has(.sp-preview:empty) .sp-list {
+  grid-area: 1/1/-1/-1;
+}
+#spotlight .sp-print > .sp-cameo {
+  float: right;
+  width: 68px;
+  height: 68px;
+  margin: 0 0 10px 13px;
+  box-shadow:
+    0 0 0 3px #fff9ea,
+    0 0 0 4px #87765855,
+    0 4px 12px #49280024;
+}
+#spotlight .sp-eyebrow {
+  color: #925326;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+#spotlight kbd {
+  font:
+    550 11px/1.4 system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  padding: 0 4px;
+  border: 1px solid #a18a6957;
+  border-radius: 4px;
+}
+#spotlight .sp-preview h2 {
+  margin: 0;
+  font: 500 clamp(21px, 3.2vw, 28px)/1.14 var(--sp-serif);
+  letter-spacing: -0.02em;
+}
+#spotlight .sp-subtitle {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sp-muted);
+  margin-top: 6px;
+}
+#spotlight .sp-tile {
+  position: relative;
+  margin: 16px 0;
+  overflow: hidden;
+  border-radius: 7px;
+  outline: 1px solid #58422326;
+  outline-offset: -1px;
+}
+#spotlight canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#spotlight .sp-tile i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  border: 3px solid white;
+  background: #ce421e;
+  box-shadow:
+    0 0 0 1px #952e15,
+    0 1px 3px #1e1e1a77,
+    0 0 0 8px #c7442238;
+  border-radius: 50%;
+}
+#spotlight .sp-preview p {
+  margin: 15px 0 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+  font-size: 14px;
+}
+#spotlight .sp-preview mark {
+  color: #352706;
+  background: #ffdc8f;
+  border-radius: 2px;
+}
+#spotlight .sp-related {
+  clear: both;
+  color: var(--sp-muted);
+  padding: 16px 0 5px;
+}
+#spotlight .sp-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  width: 100%;
+  padding: 5px 1px;
+  border-top: 1px solid #5b695125;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 570;
+}
+#spotlight .sp-link span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#spotlight .sp-link i {
+  margin-left: auto;
+  color: #6e746b;
+  font:
+    20px/1 Georgia,
+    serif;
+}
+#spotlight .sp-link :is(.sp-icon, .sp-cameo) {
+  width: 23px;
+  height: 23px;
+}
+#spotlight .sp-link .sp-icon {
+  color: #5b786b;
+  padding: 2px;
+}
+#spotlight .sp-preview code {
+  clear: both;
+  display: block;
+  white-space: pre-wrap;
+  font:
+    11px/1.45 ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--sp-muted);
+  border-top: 1px solid #5b695129;
+  padding: 12px 0 2px;
+  margin-top: 14px;
+  user-select: all;
+}
+#spotlight .sp-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+}
+#spotlight .sp-source button,
+#spotlight .sp-back {
+  color: #14665f;
+  font-size: 12px;
+  font-weight: 610;
+  padding: 5px 0;
+}
+#spotlight .sp-preview button:hover {
+  color: #a04019;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#spotlight .sp-back {
+  margin-bottom: 12px;
+}
+#spotlight footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--sp-rule);
+  min-height: 55px;
+}
+#spotlight .sp-count {
+  font-size: 12px;
+  color: var(--sp-quiet);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#spotlight .sp-actions {
+  display: flex;
+  flex: none;
+  gap: 7px;
+  align-items: center;
+}
+#spotlight .sp-actions button {
+  font-size: 13px;
+  font-weight: 560;
+  padding: 7px 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--sp-rule);
+}
+#spotlight .sp-actions .sp-primary {
+  background: var(--sp-amber);
+  color: #372615;
+  border-color: transparent;
+}
+#spotlight .sp-primary:hover {
+  background: #ffdeac;
+}
+#spotlight .sp-actions kbd {
+  padding: 0;
+  border: none;
+  font-size: 12px;
+  opacity: 0.76;
+}
+@media (max-width: 670px) {
+  #spotlight {
+    width: calc(100vw - 16px);
+    height: min(740px, calc(100dvh - 24px));
+    border-radius: 13px;
+  }
+  #spotlight header {
+    gap: 9px;
+    padding: 12px;
+  }
+  #spotlight header .sp-icon {
+    width: 23px;
+    height: 23px;
+  }
+  #spotlight nav {
+    gap: 0;
+    padding: 0 6px 8px;
+    justify-content: space-between;
+  }
+  #spotlight nav button {
+    padding: 6px clamp(4px, 1.25vw, 8px);
+    font-size: 12px;
+  }
+  #spotlight .sp-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  #spotlight .sp-preview {
+    padding: 15px 17px;
+  }
+  #spotlight .sp-tile {
+    float: right;
+    width: 44%;
+    margin: 10px 0 10px 12px;
+  }
+  #spotlight footer {
+    gap: 4px;
+    padding: 8px;
+    min-height: 48px;
+  }
+  #spotlight .sp-actions {
+    gap: 4px;
+  }
+  #spotlight .sp-actions button {
+    font-size: 12px;
+    padding: 8px;
+    gap: 5px;
+  }
+}
+@media (max-height: 500px) {
+  #spotlight {
+    height: calc(100dvh - 12px);
+    width: calc(100vw - 14px);
+  }
+  #spotlight header {
+    padding: 5px 12px;
+  }
+  #spotlight header input {
+    font-size: 18px;
+  }
+  #spotlight nav {
+    padding-bottom: 5px;
+  }
+  #spotlight .sp-columns {
+    grid-template-columns: 46% minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #spotlight .sp-preview {
+    padding: 12px;
+  }
+  #spotlight .sp-preview h2 {
+    font-size: 20px;
+  }
+  #spotlight .sp-print > .sp-cameo {
+    width: 36px;
+    height: 36px;
+  }
+  #spotlight .sp-row {
+    padding: 6px;
+    gap: 1px 6px;
+  }
+  #spotlight .sp-tile {
+    float: none;
+    width: 100%;
+    margin: 8px 0;
+  }
+  #spotlight footer {
+    padding: 4px 9px;
+    min-height: 42px;
+  }
+}
+
+#spotlight .sp-guide {
+  margin-right: auto;
+  color: var(--sp-quiet);
+  padding-left: 14px;
+  border-left: 1px solid var(--sp-rule);
+  font-size: 12px;
+}
+@media (max-width: 680px), (pointer: coarse) {
+  #spotlight .sp-guide {
+    display: none;
+  }
+}

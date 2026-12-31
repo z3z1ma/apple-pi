@@ -1,3 +1,4 @@
+import { foot, ridge } from "./garden-ridge.js";
 import { deckY, onDeck } from "./promenade-plan.js";
 import * as T from "./graphics.js";
 // In metres, shared with the printed map. The collar of each front walk
@@ -40,7 +41,7 @@ export const trails = [
       [20, -0.25],
       [26, 0.48],
       [35, 0.05],
-      [43, 1.4],
+      [43, 0],
     ],
     width: 3.1,
   },
@@ -166,6 +167,47 @@ for (const s of [-1, 1]) {
   }
 }
 
+// Both wings have doors. Branch out of the side alleys, up the
+// embankment, and around the trees to the east overlook.
+for (const s of [-1, 1]) {
+  const walk = (points, width) => trails.push({ points: points.map(([x, z]) => [x, z * s]), width, edged: true });
+  walk(
+    [
+      [36, 17],
+      [41, 17.6],
+      [46, 18.6],
+      [51, 18.4],
+      [55, 17.7],
+      [60, 18.5],
+      [64.8, 17.8],
+      [65.55, 13],
+      [65.55, 0],
+    ],
+    2.12,
+  );
+  walk(
+    [
+      [55, 15],
+      [55, 18],
+      [55, 22],
+      [57, 26],
+      [61.7, 28],
+      [65.5, 27],
+    ],
+    2.48,
+  );
+  walk(
+    [
+      [35, 27],
+      [41, 27],
+      [47, 25],
+      [52, 22.5],
+      [55, 22],
+    ],
+    2.4,
+  );
+}
+
 export function curve(points, closed = false) {
   return new T.CatmullRomCurve3(
     points.map(([x, z]) => new T.Vector3(x, 0, z)),
@@ -206,6 +248,7 @@ export function rampHeight(x) {
 // The arch is a cosine in world X, not distance along the centre line:
 // the shoes and every swept timber share the same surface on the bends.
 export function ground(x, z) {
+  if (x > foot) return ridge(x);
   if (x <= rampFoot - rampRun) return onDeck(x, z) ? deckY : 0;
   if (onRamp(x, z)) return rampHeight(x);
   if (x <= -10 || x >= -2 || z <= -9.65 || z >= -2.45 || !nearWalk(x, z)) return 0;

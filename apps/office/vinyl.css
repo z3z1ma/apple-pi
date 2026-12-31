@@ -351,7 +351,16 @@
   padding-bottom: 16px;
   border-bottom: 2px solid currentColor;
 }
+.kh-stamp canvas {
+  width: clamp(52px, 7vw, 86px);
+  vertical-align: middle;
+  transform: rotate(-5deg);
+  border: 3px solid #fffdf4;
+  box-shadow: 0 2px 4px #5a35166e;
+  margin: 0 12px 0 0;
+}
 #vinyl .kh-aim {
+  height: auto;
   width: 100%;
   border: none;
   border-bottom: 1px dashed #926e4c82;
@@ -438,6 +447,7 @@
   min-width: 0;
 }
 .kh-jot select {
+  height: auto;
   width: 100%;
   border: 1px solid #83562966;
   background: #fff8ea;

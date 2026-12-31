@@ -35,6 +35,10 @@ export function clipping(cards, quotes, note) {
   return parts.join("\n\n");
 }
 
+function quoteLabel(hit, sheet, disabled) {
+  if (!hit) return sheet ? "Select in Source" : "Select in Plain";
+  return disabled ? "Select ≤ 4,000 characters" : "Quote selection";
+}
 function selectedPaper(node, selection, saved, entries) {
   const range = selection.getRangeAt(0);
   const target = range.commonAncestorContainer;
@@ -71,7 +75,7 @@ export function selections(node, saved, entries, insert) {
     const hit = captureQuote(root, source.textContent, selection);
     action.hidden = false;
     action.disabled = !hit || hit.quote.length > 4000;
-    action.textContent = !hit ? "Select in Source" : action.disabled ? "Select ≤ 4,000 characters" : "Quote selection";
+    action.textContent = quoteLabel(hit, part.sheet, action.disabled);
     action.title = hit ? `Add the passage and ${card.ref} to your draft` : "Can't match the selection to source text";
     action.onclick = () => {
       selection.removeAllRanges();
@@ -87,4 +91,34 @@ export function selections(node, saved, entries, insert) {
       clear();
     },
   };
+}
+
+// Another window can ask to insert a passage, never to offer a host draft.
+// Check both sides before changing anything so a bad comparison inserts neither.
+export function fromSources(insert, card, text, note, other) {
+  const pairs = other ? [{ card, text }, other] : [{ card, text }];
+  const quote = !!(text || note || other);
+  const cards = pairs.map((pair) => checkedSource(pair, quote));
+  if (note && (typeof note !== "string" || note.length > 1000)) throw Error("Keep the note within 1,000 characters.");
+  insert(
+    cards,
+    quote
+      ? clipping(
+          cards,
+          pairs.map((pair) => pair.text),
+          note,
+        )
+      : undefined,
+  );
+}
+function checkedSource({ card, text }, quote) {
+  if (card?.local || typeof card?.ref !== "string" || !card.ref.trim() || /[\r\n]/.test(card.ref))
+    throw Error("This source has no shareable reference.");
+  if (quote) checkPassage(text, card.body);
+  return { ...card, title: card.title || card.ref };
+}
+function checkPassage(text, body) {
+  if (typeof text !== "string" || !text.trim() || text.length > 4000)
+    throw Error("Select up to 4,000 characters in each source.");
+  if (typeof body !== "string" || !body.includes(text)) throw Error("Select this passage again in the source text.");
 }

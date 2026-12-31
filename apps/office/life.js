@@ -20,8 +20,8 @@ function character(ctx, person, seedString) {
   const start = spawn(ctx, { random });
   if (!start) return null;
   const group = new T.Group();
-  const aim = face(start, { x: random() * 14 - 7, z: random() * 12 - 6 });
-  group.position.set(start.x, 0, start.z);
+  const aim = start.yaw ?? face(start, { x: random() * 14 - 7, z: random() * 12 - 6 });
+  group.position.set(start.x, ground(start.x, start.z), start.z);
   group.rotation.y = aim;
   const body = new T.Group();
   group.add(body);
@@ -139,7 +139,7 @@ function settle(a, dt) {
 }
 function shelter(ctx, a) {
   const p = a.group.position;
-  if (ctx.rain <= 0.23 || !exposed(p) || a.sit) return 0;
+  if (ctx.rain <= 0.23 || !exposed(p, 0.55) || a.sit) return 0;
   if (dist(ctx.player, p) < 1.48 || dist(ctx.eye, p) < 1.23) return 0;
   if (ctx.actors.some((b) => b !== a && dist(p, b.group.position) < 1.53)) return 0;
   // Fold before arriving at a door, wall or tree. Probe around the canopy

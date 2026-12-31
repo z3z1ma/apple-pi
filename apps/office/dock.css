@@ -12,7 +12,7 @@
 .os-glass-tray {
   position: relative;
   isolation: isolate;
-  font-size: min(11.25cqw, 75cqh);
+  font-size: min(9.95cqw, 75cqh);
   height: 1.32em;
   padding: 0 0.32em;
   display: flex;
@@ -92,6 +92,13 @@
 .os-glass-tray .os-running::after {
   opacity: 1;
 }
+.os-glass-tray .os-minimized::after {
+  background: #3d5672;
+  box-shadow: inset 0 0 0 1px #d8fbff;
+}
+.os-glass-tray .os-minimized > span::after {
+  content: " · Minimized";
+}
 .os-glass-tray [aria-current="true"]::after {
   box-shadow: 0 0 0.12em 0.05em #c5f6ff;
 }
@@ -120,8 +127,8 @@
   filter: brightness(0.72);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .os-glass-tray button:is(:hover, :focus-visible) .os-icon {
-    transform: translateY(-0.08em) scale(1.13);
+  #desk:not(.os-still) .os-glass-tray button:is(:hover, :focus-visible) .os-icon {
+    transform: translateY(-0.14em) scale(1.19);
   }
 }
 

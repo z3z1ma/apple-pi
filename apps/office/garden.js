@@ -1,3 +1,6 @@
+import { foot, ridge } from "./garden-ridge.js";
+import { ridgeGarden, shade } from "./garden-terrace.js";
+import { glasshouse } from "./conservatory.js";
 import * as T from "./graphics.js";
 import { nursery, paint, pondPrint } from "./garden-art.js";
 import { ponds } from "./garden-water.js";
@@ -31,19 +34,32 @@ function crown(g, p, s, card, full) {
     );
   }
 }
-function tree(g, x, z, s, card = g.green, full = true) {
-  const bark = card === g.pink ? 0x926165 : 0x7a6457;
-  const root = new T.Vector3(x, 0, z),
+function trunk(g, x, z, s, bark) {
+  const root = new T.Vector3(x, ridge(x), z),
     bend = root.clone().add(new T.Vector3(0.37 - g.r() * 0.74, 1.3, 0.19).multiplyScalar(s));
   const fork = bend.clone().add(new T.Vector3(0.52 - g.r(), 0.88, -0.39).multiplyScalar(s));
+  // Lift the orchard boughs above head height and espalier the two
+  // crowns framing the glasshouse, keeping the fanlight in view.
+  if (x > foot) {
+    bend.y = root.y + Math.max(2.16, 1.3 * s);
+    bend.x = x + 0.45 * (bend.x - x);
+    fork.y = bend.y + 0.88 * s;
+  }
   g.branch(root, bend, 0.58 * s, bark);
   g.branch(bend, fork, 0.43 * s, bark);
-  g.block(x, z, 0.62 * s, 0.62 * s, 0, 2.6 * s);
-  g.ao(x, z, 3 * s, 2.7 * s);
+  g.block(x, z, 0.62 * s, 0.62 * s, 0, x > foot ? fork.y + 0.42 * s : 2.6 * s);
+  shade(g, x, z, 3 * s, 2.7 * s);
+  return { bend, fork };
+}
+function tree(g, x, z, s, card, full = true) {
+  const bark = card === g.pink ? 0x926165 : 0x7a6457;
+  const { bend, fork } = trunk(g, x, z, s, bark);
+  const clipped = x > 30 && Math.abs(z) < 4;
   const spin = g.r() * tau;
   for (let i = 0; i < (full ? 8 : 5); i++) {
     const a = spin + i * 2.4,
       v = new T.Vector3(Math.cos(a), 0, Math.sin(a));
+    if (clipped) v.z *= 0.39;
     const start = i === 0 && s > 1 ? bend : fork;
     const mid = start.clone().addScaledVector(v, s * (0.6 + g.r()));
     mid.y += s * (0.78 + i * 0.23);
@@ -51,18 +67,28 @@ function tree(g, x, z, s, card = g.green, full = true) {
     const p = mid.clone().addScaledVector(v, s * (1.05 - 0.11 * i));
     p.y += s * (0.5 + g.r() * 0.66);
     g.branch(mid, p, s * 0.124, bark);
-    crown(g, p, s * (0.78 + g.r() * 0.52), card, full);
+    crown(g, p, (clipped ? 0.76 : 1) * s * (0.78 + g.r() * 0.52), card, full);
   }
 }
 function bank(g, x, z, size) {
-  g.ao(x, z, size * 2.1, size * 1.7);
+  if (x > foot) size = Math.min(1.51, size);
+  shade(g, x, z, size * 2.1, size * 1.7);
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4,
       h = size * (0.5 + g.r() * 0.53),
       dx = x + size * g.r() * Math.cos(a) * 0.58,
       dz = z + size * g.r() * Math.sin(a) * 0.45;
-    g.green(dx, h * 0.42, dz, h * 1.44, h, 1, i % 3 === 0 ? 0xc1d5a6 : 0xffffff, a, 0.1 + g.r() * 0.85);
-    g.grass(dx + 0.41 * Math.sin(a), h * 0.24, dz + 0.4 * Math.cos(a), h * 0.71, h * 0.62, 1, 0xffffff, a);
+    g.green(dx, ridge(dx) + h * 0.42, dz, h * 1.44, h, 1, i % 3 === 0 ? 0xc1d5a6 : 0xffffff, a, 0.1 + g.r() * 0.85);
+    g.grass(
+      dx + 0.41 * Math.sin(a),
+      ridge(dx + 0.41 * Math.sin(a)) + h * 0.24,
+      dz + 0.4 * Math.cos(a),
+      h * 0.71,
+      h * 0.62,
+      1,
+      0xffffff,
+      a,
+    );
   }
 }
 function light(g, x, z) {
@@ -166,9 +192,9 @@ function signFace(g, x, z, direction) {
 }
 function edge(g) {
   for (const j of both) {
-    g.box(0, 0.46, 38.75 * j, 88, 0.92, 0.45, stone);
-    g.box(0, 0.94, 38.75 * j, 88, 0.075, 0.53, ink);
-    g.block(0, 38.75 * j, 88, 0.5);
+    g.box((foot - 44) / 2, 0.46, 38.75 * j, foot + 44, 0.92, 0.45, stone);
+    g.box((foot - 44) / 2, 0.94, 38.75 * j, foot + 44, 0.075, 0.53, ink);
+    g.block((foot - 44) / 2, 38.75 * j, foot + 44, 0.5);
     for (let k = -5; k <= 5; k++) {
       const x = k * 7.3 + g.r() * 2,
         z = (34 + g.r() * 2) * j;
@@ -177,8 +203,8 @@ function edge(g) {
     }
     for (const i of both) {
       // Keep the west canopy off the vendor roofs and three crossings.
-      const row = i < 0 ? [7.8, 12.2, 17.4, 28.8, 32.7] : [6, 12, 18, 24, 30];
-      const [offset, scale, spread] = i < 0 ? [39.25, 0.72, 2.4] : [39.7, 1, 2.9];
+      const row = i < 0 ? [7.8, 12.2, 17.4, 28.8, 32.7] : [6.3, 12, 20.75, 24.1, 31];
+      const [offset, scale, spread] = i < 0 ? [39.25, 0.72, 2.4] : [38.8, 0.59, 2.32];
       for (const [k, station] of row.entries()) {
         const x = (offset + g.r() * 2) * i,
           z = station * j;
@@ -321,6 +347,8 @@ export function garden(kit) {
   verges(g);
   approaches(g);
   const market = promenade(g);
+  const terrace = ridgeGarden(g, tree, bank);
+  const glass = glasshouse(g);
   g.plant();
   return (frame) => {
     g.lamp.opacity = frame.night * 0.72;
@@ -328,6 +356,8 @@ export function garden(kit) {
     water(frame);
     wind(frame);
     market(frame);
+    glass(frame);
+    terrace(frame);
     fall(frame.time);
   };
 }

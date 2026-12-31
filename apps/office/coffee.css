@@ -1,0 +1,405 @@
+#coffee {
+  --paper: #fff1cb;
+  --jade: #174946;
+  --red: #a32e1d;
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(ellipse at 35% 15%, #7db29742, transparent 70%),
+    repeating-linear-gradient(98deg, #ffffff03 0 2px, transparent 2px 7px, #20111406 8px 9px),
+    linear-gradient(#1b524d, #103835 78%, #0e302e);
+  color: var(--paper);
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+}
+#coffee * {
+  box-sizing: border-box;
+}
+#coffee :is(button, select) {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  min-height: 36px;
+  height: auto;
+  border-radius: 5px;
+  padding: 6px 11px;
+  border: 1px solid #713a2547;
+  background: #fffbec66;
+  line-height: 1.25;
+  font-weight: 530;
+}
+#coffee button:hover {
+  background: #fff9e5;
+}
+#coffee :focus-visible {
+  outline: 3px solid #da652f;
+  outline-offset: 2px;
+}
+.ko-shell {
+  width: min(94%, 1270px, max(840px, 151vh));
+  margin: auto;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(14px, 3vh, 32px);
+  padding: clamp(14px, 3vh, 32px) 0;
+}
+#coffee header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  border-bottom: 1px solid #ebd4a777;
+  padding-bottom: 13px;
+}
+#coffee header strong {
+  font:
+    italic bold clamp(30px, 4.6vh, 49px)/1 Georgia,
+    serif;
+  letter-spacing: -0.045em;
+}
+#coffee header span {
+  font: 500 14px serif;
+  letter-spacing: 0.25em;
+  color: #ffd498;
+}
+#coffee header button {
+  background: #02323044;
+  border-color: #ecc89b77;
+}
+#coffee header button:hover {
+  background: #fff4c924;
+}
+.ko-vinyl {
+  margin-left: auto;
+}
+#coffee .ko-back {
+  width: 37px;
+  height: 37px;
+  padding: 0 0 4px;
+  font: 24px/1 system-ui;
+  border-radius: 50%;
+}
+.ko-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(326px, 32%, 406px);
+  align-items: center;
+  gap: clamp(16px, 3vw, 46px);
+  padding-bottom: 12px;
+}
+.ko-art {
+  width: 100%;
+  aspect-ratio: 4/3;
+  display: block;
+  user-select: none;
+  border-radius: 7px;
+  box-shadow:
+    0 0 0 2px #f8c883,
+    0 4px 0 2px #79481e,
+    0 7px 1px 2px #382112,
+    0 16px 28px #0519149c;
+}
+#coffee:is([data-stage="grind"], [data-stage="brew"], [data-stage="milk"]) .ko-art {
+  touch-action: none;
+  cursor: grab;
+}
+#coffee[data-stage="milk"] .ko-art {
+  cursor: crosshair;
+}
+#coffee .ko-art:active {
+  cursor: grabbing;
+}
+.ko-slip {
+  position: relative;
+  min-width: 0;
+  background: linear-gradient(100deg, #f7e6c2, #fff1d4 18%, #ffeccb 98%);
+  box-shadow: 0 10px 19px #04181791;
+  padding: clamp(18px, 2vw, 30px);
+  color: #38251f;
+}
+.ko-slip:after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 -7px;
+  background:
+    linear-gradient(135deg, #ffedcd 50%, transparent 51%) 0 0 / 12px 12px repeat-x,
+    linear-gradient(-135deg, #ffedcd 50%, transparent 51%) 0 0 / 12px 12px repeat-x;
+}
+.ko-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(8px, 1.5vh, 17px);
+}
+.ko-stamp {
+  font:
+    700 12px/1.2 ui-monospace,
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.17em;
+  color: var(--red);
+  text-align: center;
+  padding-bottom: 12px;
+  border-bottom: 3px double currentColor;
+  margin-bottom: 16px;
+}
+#coffee h2 {
+  font:
+    italic bold clamp(27px, 3.5vh, 38px)/1.05 Georgia,
+    serif;
+  color: var(--jade);
+  letter-spacing: -0.03em;
+  text-align: center;
+  margin: 0;
+}
+#coffee p {
+  margin: 0;
+}
+#coffee .ko-note {
+  font:
+    italic 16px/1.4 Georgia,
+    serif;
+  text-align: center;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed #724b365e;
+}
+.ko-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ko-choice span {
+  flex: none;
+  width: 43px;
+  font-weight: 600;
+  font-size: 13px;
+}
+#coffee .ko-choice button {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  padding: 6px 2px;
+}
+#coffee .ko-choice [aria-pressed="true"] {
+  color: #fff3ce;
+  background: var(--jade);
+  border-color: var(--jade);
+  box-shadow: 0 2px #0e2a29;
+}
+.ko-choice canvas {
+  height: 17px;
+  width: 17px;
+  vertical-align: middle;
+  margin: -3px 3px 0 0;
+}
+.ko-choice[data-key="pastry"] {
+  align-items: stretch;
+}
+.ko-choice[data-key="pastry"] span {
+  align-self: center;
+}
+#coffee .ko-choice[data-key="pastry"] button {
+  font-size: 12px;
+}
+.ko-choice[data-key="pastry"] canvas {
+  width: 32px;
+  height: 32px;
+  display: block;
+  margin: 0 auto 2px;
+}
+#coffee .ko-main {
+  background: var(--red);
+  border: 1px solid #9f2e1e;
+  color: #fff5d7;
+  box-shadow: 0 3px #641e19;
+  font-weight: 700;
+  min-height: 43px;
+  margin-top: 6px;
+}
+#coffee .ko-main:hover {
+  background: #c43820;
+}
+#coffee button:disabled {
+  opacity: 0.74;
+  cursor: default;
+}
+#coffee .ko-link {
+  border: none;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: #663c2480;
+  color: var(--jade);
+}
+.ko-guide {
+  font:
+    18px/1.55 Georgia,
+    serif;
+}
+.ko-box progress {
+  width: 100%;
+  accent-color: var(--jade);
+}
+.ko-pours {
+  display: flex;
+  gap: 6px;
+}
+#coffee .ko-pours button {
+  flex: auto;
+  padding: 6px;
+}
+#coffee .ko-prompt {
+  border-top: 1px dashed #724b365e;
+  margin-top: 10px;
+  padding-top: 17px;
+}
+#coffee select {
+  width: 100%;
+  background: #fff8e5;
+}
+@media (width < 760px) {
+  .ko-shell {
+    max-width: 490px;
+  }
+  .ko-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  #coffee header span {
+    display: none;
+  }
+  .ko-art {
+    max-width: min(100%, 65vh);
+    margin: auto;
+  }
+  .ko-box {
+    gap: 9px;
+  }
+  .ko-slip {
+    padding: 16px 12px;
+  }
+  .ko-guide {
+    font-size: 16px;
+  }
+}
+@media (height < 620px) {
+  .ko-shell {
+    gap: 10px;
+    padding: 8px 0;
+  }
+  #coffee header {
+    padding-bottom: 6px;
+  }
+  .ko-slip {
+    padding: 14px;
+  }
+  .ko-box {
+    gap: 6px;
+  }
+  .ko-stamp {
+    padding-bottom: 7px;
+    margin-bottom: 8px;
+  }
+  #coffee .ko-note {
+    padding-bottom: 6px;
+  }
+  .ko-choice[data-key="pastry"] canvas {
+    width: 24px;
+    height: 24px;
+  }
+}
+@media (width < 355px) {
+  .ko-choice span {
+    width: 37px;
+    font-size: 11px;
+  }
+  #coffee .ko-choice button {
+    font-size: 12px;
+  }
+  .ko-choice[data-key="cup"] canvas {
+    margin: 0 auto 2px;
+    display: block;
+  }
+}
+@media (width < 760px) and (height < 965px) {
+  .ko-shell {
+    gap: 12px;
+    padding: 10px 0;
+  }
+  #coffee header {
+    padding-bottom: 6px;
+  }
+  .ko-choice[data-key="pastry"] canvas {
+    width: 26px;
+    height: 26px;
+  }
+  .ko-stamp {
+    padding-bottom: 7px;
+    margin-bottom: 9px;
+  }
+  #coffee .ko-note {
+    padding-bottom: 6px;
+  }
+  .ko-box {
+    gap: 7px;
+  }
+  .ko-slip {
+    padding: 14px;
+  }
+}
+@media (width >= 605px) and (height < 655px) {
+  .ko-shell {
+    max-width: min(960px, max(675px, calc(130vh + 232px)));
+  }
+  .ko-grid {
+    grid-template-columns: minmax(0, 1fr) min(48%, 326px);
+    gap: 17px;
+  }
+  .ko-art {
+    max-width: none;
+  }
+  .ko-slip {
+    padding: 14px;
+  }
+}
+@media (width >= 605px) and (height < 500px) {
+  .ko-shell {
+    gap: 8px;
+    padding: 6px 0;
+  }
+  .ko-stamp {
+    display: none;
+  }
+  .ko-choice[data-key="pastry"] canvas {
+    display: none;
+  }
+  #coffee header {
+    padding-bottom: 0;
+    border: 0;
+  }
+  .ko-box {
+    gap: 5px;
+  }
+  .ko-slip {
+    padding: 10px;
+  }
+  #coffee .ko-box button {
+    font-size: 12px;
+    min-height: 31px;
+  }
+  #coffee .ko-main {
+    margin-top: 0;
+  }
+  #coffee h2 {
+    font-size: 22px;
+  }
+  #coffee .ko-prompt {
+    padding-top: 6px;
+    margin-top: 2px;
+  }
+  .ko-guide {
+    font-size: 16px;
+  }
+}

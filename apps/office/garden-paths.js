@@ -1,3 +1,4 @@
+import { foot, crest, east, ridge } from "./garden-ridge.js";
 import * as T from "./graphics.js";
 import { paint } from "./garden-art.js";
 import { trails, basins, ground, curve, bridge, centres, landing, rampCentres, rampFoot } from "./garden-plan.js";
@@ -19,12 +20,15 @@ function gatePaths(paths) {
 }
 // Draw all paths on one mask so junctions can flare without mitres or
 // competing layers. Tile fine shell grit independently at walking scale.
+const span = east + 1 + 44,
+  maskWidth = 3072,
+  maskHeight = 2048;
 function paths(c, r) {
-  c.scale(2048 / 88, 2048 / 78);
+  c.scale(maskWidth / span, maskHeight / 78);
   c.translate(44, 39);
   c.lineCap = c.lineJoin = "round";
   const paths = [];
-  for (const { points, cedar, width } of trails) {
+  for (const { points, cedar, width, edged } of trails) {
     if (cedar) continue;
     const road = curve(points),
       n = Math.ceil(road.getLength() * 3);
@@ -34,6 +38,7 @@ function paths(c, r) {
       const p = road.getPointAt(i / n),
         tangent = road.getTangentAt(i / n);
       path.lineTo(p.x, p.z);
+      if (edged) continue;
       for (const s of [-1, 1]) {
         const offset = s * (width * 0.5 + r() * 0.075);
         border.push([p.x + tangent.z * offset, p.z - tangent.x * offset]);
@@ -53,6 +58,9 @@ function paths(c, r) {
       c.stroke(path);
     }
   }
+  scatter(c, paths, r);
+}
+function scatter(c, paths, r) {
   for (const { border } of paths)
     for (const [x, z] of border) {
       c.fillStyle = r() > 0.6 ? "#fff" : "#999";
@@ -62,18 +70,25 @@ function paths(c, r) {
     }
 }
 export function earth(g, lawn, grit) {
-  const shape = polygon([
-    { x: -44, z: -39 },
-    { x: 44, z: -39 },
-    { x: 44, z: 39 },
-    { x: -44, z: 39 },
-  ]);
-  shape.holes = banks.map(polygon);
-  const geo = new T.ShapeGeometry(shape);
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + uv.getX(i) / 88, 0.5 + uv.getY(i) / 78);
-  geo.rotateX(-Math.PI / 2);
-  const alphaMap = paint(2048, 2048, (c) => paths(c, g.r));
+  function strip(a, b, holes = []) {
+    const shape = polygon([
+      { x: a, z: -39 },
+      { x: b, z: -39 },
+      { x: b, z: 39 },
+      { x: a, z: 39 },
+    ]);
+    shape.holes = holes;
+    const geo = new T.ShapeGeometry(shape);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (44 + uv.getX(i)) / span, 0.5 + uv.getY(i) / 78);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, ridge(pos.getX(i)));
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const geo = T.mergeGeometries([strip(-44, foot, banks.map(polygon)), strip(foot, crest), strip(crest, east + 1)]);
+  const alphaMap = paint(maskWidth, maskHeight, (c) => paths(c, g.r));
   for (const material of [
     new T.MeshLambertMaterial({ map: lawn }),
     new T.MeshLambertMaterial({ map: grit, alphaMap, alphaTest: 0.26 }),

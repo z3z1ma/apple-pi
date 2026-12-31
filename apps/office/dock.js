@@ -82,6 +82,34 @@ export function icon(id) {
       )
     );
   }
+  function sources() {
+    // Clothbound index, thumb tabs, inset gold rule and a brass loupe.
+    const brass = shade("93501c ffe99a b8702e ffe297", "slant");
+    const tabs = ["#ffcc55", "#49c9b8", "#7391e6"];
+    return (
+      group(
+        "rotate(-9 48 50)",
+        box(11, 10, 68, 80, 5, shade("752322 481724"), "#381519", 1.5) +
+          box(13, 14, 64, 73, 4, shade("fffbde f5daa9 e8c796"), "#693b22") +
+          repeat(2, (i) => path(`M16 ${82 + i * 2}H75`, "none", "#b88757")) +
+          repeat(3, (i) => box(72, 16 + i * 19, 10, 16, 2, tabs[i], "#6a231580")) +
+          box(11, 6, 65, 74, 5, shade("fa8163 b73933 851827", "slant"), "#641c1d", 1.5) +
+          box(22, 10, 49, 65, 2, "none", brass, 1.5) +
+          box(12, 7, 9, 73, 3, shade("9e3430 fb9775 702221", "across")) +
+          repeat(4, (i) => path(`M29 ${22 + i * 6}H${i === 3 ? 48 : 63}`, "none", brass, 2.8)) +
+          path("M26 81V96L32 91L38 96V81Z", shade("3d78ab 60cefe"), "#1a517d"),
+      ) +
+      group(
+        "rotate(-38 68 60)",
+        box(64, 74, 9, 28, 4, shade("522620 d58749 311a18", "across"), "#28130f", 1.5) +
+          box(62, 74, 13, 8, 2, brass, "#713612") +
+          oval(68, 57, 22, 22, brass, "#633210", 1.5) +
+          oval(68, 57, 18, 18, shade("efffff 8fcee7 3974a4", "glow"), "#583521", 1.5) +
+          oval(67, 51, 14, 9, gloss()) +
+          path("M54 58Q56 70 68 71", "none", "#fff9", 2),
+      )
+    );
+  }
   function terminal() {
     return (
       box(3, 10, 94, 80, 7, shade("ffffff a5a7ab 888d92 5d6064"), "#343539", 1.5) +
@@ -244,7 +272,7 @@ export function icon(id) {
       )
     );
   }
-  const draw = { chat, files: folder, terminal, notes, photos, settings, trash, folder, paper, disk, app };
+  const draw = { chat, files: folder, sources, terminal, notes, photos, settings, trash, folder, paper, disk, app };
   const body = Object.hasOwn(draw, id) ? draw[id]() : app();
   return `<svg class="os-icon" aria-hidden="true" viewBox="0 0 100 100" width="100%" height="100%" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${body}</svg>`;
 }
@@ -257,15 +285,17 @@ export function dock(root, open) {
   const buttons = Object.entries(names).map(([id, title]) => {
     const b = document.createElement("button");
     b.type = "button";
+    b.dataset.launch = id;
     b.setAttribute("aria-label", title);
     b.innerHTML = icon(id) + `<span aria-hidden="true">${title}</span>`;
     b.onclick = () => open(id);
     shelf.append(b);
     return [id, b];
   });
-  return (openIds, activeId) => {
+  return (windows, activeId) => {
     for (const [id, b] of buttons) {
-      b.classList.toggle("os-running", openIds.includes(id));
+      b.classList.toggle("os-running", !!windows[id]);
+      b.classList.toggle("os-minimized", !!windows[id]?.min);
       b.setAttribute("aria-current", String(id === activeId));
     }
   };

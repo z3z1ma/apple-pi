@@ -1,5 +1,8 @@
 import * as T from "./graphics.js";
 
+export const boulevard = 75,
+  railX = 86;
+
 // One repeating district of unlit/occupied windows. The three channels are
 // independent stencils (glass, lamplight, concrete), not surface colour.
 function balcony(c, x, y, rand) {
@@ -41,7 +44,7 @@ varying vec2 road;
 void main(){
  mat4 basis=modelMatrix*instanceMatrix;
  vec4 world=basis*vec4(position,1.);
- road=(normal.y>.99&&abs(basis[3].x-54.)<.01&&basis[3].y<-.31)?world.xz:vec2(0.);
+ road=(normal.y>.99&&abs(basis[3].x-${boulevard}.)<.01&&basis[3].y<-.31)?world.xz:vec2(0.);
  vec3 n=normalize(mat3(basis)*normal);
  vec3 ray=normalize(world.xyz-cameraPosition);
  float sun=max(0.,dot(n,solar));
@@ -91,7 +94,7 @@ void main(){
  c=mix(c,vec3(1.,.83,.528),mask.g*light);
  if(road.x>0.){
    float d=mod(road.y+46.,10.)-5.;
-   vec2 path=vec2((road.x-58.)*.59,d);
+   vec2 path=vec2((road.x-${boulevard + 4}.)*.59,d);
    float pool=exp(-.19*dot(path,path))*(1.-smoothstep(39.,45.,abs(road.y)));
    c+=pool*vec3(.377,.215,.094)*(night+.3*rain);
    c+=rain*(.035+.085*night)*vec3(.67,.84,1.);
@@ -188,17 +191,53 @@ export function railway(base) {
   for (let i = -142; i < 142; i++) box(i, -6.31, -17, 0.29, 0.11, 2.5, 0x60556e);
   box(0, -6.55, -14.95, 814, 0.25, 0.15, cream);
   for (let x = -240; x <= 240; x += 10) {
-    box(x, -13 - deckRise * 0.5, -17, 1.7, 13.7 + deckRise, 2.7, 0x777392);
+    box(x, -13 - deckRise * 0.5, -17, 1.7, 10.9 + deckRise, 2.7, 0x777392);
     box(x, -8, -17, 3, 0.8, 3.76, 0x79778c);
     box(x, -8.44, -17, 2.5, 0.22, 3.1, 0x564c70);
     box(x, -7.5, -15, 9.94, 0.26, 0.09, shadow);
     box(x, -6.89, -15, 9.94, 0.32, 0.16, 0xcdb59f);
+    if (Math.abs(x) < 105) trestle(box, x);
     box(x, -4, -18.8, 0.16, 5, 0.2, shadow);
-    box(x, -1.5, -17, 0.15, 0.15, 3.7, shadow);
+    box(x, -1.5, -17.46, 0.15, 0.15, 2.97, shadow);
+    box(x, -1.71, -17, 0.14, 0.39, 0.14, shadow);
   }
-  box(0, -1.6, -17, 814, 0.05, 0.05, shadow);
+  box(0, -1.87, -17, 814, 0.05, 0.05, shadow);
 }
-export function train(box) {
+function trestle(box, x) {
+  box(x, -7.72, -15.47, 10, 0.22, 0.27, shadow);
+  box(x, -7.06, -14.89, 9.99, 0.056, 0.06, shadow);
+  box(x, -11.46, -15.59, 0.14, 6.26, 0.15, shadow);
+  for (const y of [-9, -11, -13]) box(x, y, -15.56, 0.23, 0.079, 0.22, cream);
+  for (const side of [-1, 1]) {
+    box(x + side * 1.19, -8.73, -16, 0.24, 1.77, 0.38, 0x666680, -side * 0.63);
+    box(x + side * 0.77, -7.08, -14.88, 0.16, 0.69, 0.13, 0x918391);
+  }
+  box(x, -7.49, -14.84, 0.99, 0.18, 0.22, shadow);
+  box(x, -7.52, -14.72, 0.75, 0.096, 0.08, amber);
+}
+function pantograph(box, x) {
+  box(x, -3.67, -17, 2.06, 0.24, 1.33, shadow);
+  for (const side of [-1, 1]) {
+    box(x + side * 0.55, -3.21, -17, 1.36, 0.09, 0.21, shadow, side * 0.63);
+    box(x + side * 0.55, -2.43, -17, 1.36, 0.09, 0.21, shadow, -side * 0.63);
+  }
+  box(x, -2.04, -17, 0.43, 0.11, 1.45, shadow);
+}
+function riders(box, x, i) {
+  for (let j = 0; j < 9; j++) {
+    const wx = x - 5.2 + j * 1.3;
+    const door = j === 1 || j === 7;
+    box(wx, -4.61, -15.72, 1.04, 0.82, 0.08, (i + j) % 6 || door ? amber : 0x879299);
+    if (door || (j + i) % 3 !== 1) continue;
+    const ox = wx + Math.cos(5 * i + j) * 0.19,
+      head = -4.68 + Math.sin(7 * j + i) * 0.11;
+    box(ox, head, -15.65, 0.23, 0.27, 0.12, shadow);
+    box(ox, head + 0.087, -15.64, 0.29, 0.132, 0.14, shadow);
+    box(ox, head - 0.241, -15.64, 0.43, 0.26, 0.1, shadow);
+  }
+}
+export function train(base) {
+  const box = (x, y, ...args) => base(x, y + 0.12, ...args);
   for (let i = 0; i < 5; i++) {
     const x = i * 12;
     box(x, -5, -17, 11.8, 2.34, 2.3, 0xf4d5ac);
@@ -210,23 +249,22 @@ export function train(box) {
       box(x + offset, -3.61, -17, 3.5, 0.36, 1.63, 0xaca2a6);
       for (let k = -1; k <= 1; k++) box(x + offset + k, -3.42, -17, 0.76, 0.06, 1.29, shadow);
     }
-    box(x, -6.22, -17, 10, 0.34, 2.1, shadow);
+    box(x, -6.16, -17, 10.8, 0.18, 2.1, shadow);
+    box(x, -5.88, -15.834, 11.72, 0.078, 0.1, 0x746477);
+    if (i % 2) pantograph(box, x);
+    riders(box, x, i);
     for (const offset of [-3.9, 3.9]) {
       box(x + offset, -4.97, -15.76, 1.36, 2.12, 0.07, 0xada5a7);
       box(x + offset, -4.97, -15.69, 0.055, 2.13, 0.05, shadow);
       box(x + offset, -6, -15.74, 1.46, 0.08, 0.24, shadow);
     }
-    for (let j = 0; j < 9; j++) {
-      const wx = x - 5.2 + j * 1.3;
-      box(wx, -4.61, -15.72, 1.04, 0.82, 0.08, (i + j) % 6 ? amber : 0x879299);
-      if ((i + j) % 3 === 1) {
-        box(wx + 0.16, -4.75, -15.65, 0.24, 0.29, 0.12, shadow);
-        box(wx + 0.15, -4.94, -15.64, 0.46, 0.2, 0.1, shadow);
-      }
-    }
   }
   box(53.96, -4.58, -17, 0.16, 1.1, 2.2, shadow);
-  for (const z of [-17.8, -16.2]) box(54, -5.48, z, 0.2, 0.32, 0.34, amber);
+  box(-5.96, -4.58, -17, 0.16, 1.1, 2.2, shadow);
+  for (const z of [-17.8, -16.2]) {
+    box(54, -5.48, z, 0.2, 0.32, 0.34, amber);
+    box(-6, -5.48, z, 0.2, 0.27, 0.29, 0xf03822);
+  }
 }
 const plaster = [0xcab4ba, 0x7b90aa, 0x9285a0, 0xe2c6ac, 0x8799a0, 0xb49599, 0xb4b6bf, 0xb6a59d];
 function clearView(x, z) {
@@ -280,24 +318,34 @@ function house(box, rand, x, z) {
     box(x + 1.12, 3.62, street, 3.5, 0.11, 1, cream);
   }
 }
+// Keep the railway clear to the vanishing point and open a stage for
+// the observation wheel across the low rooftops.
+function eastView(x, z) {
+  if (x >= 57 && x <= railX + 10) return true;
+  return x > railX && Math.abs(z - 14) < 53;
+}
 export function district(box, rand) {
   for (let x = -209; x <= 209; x += 19) {
     for (let z = -209; z <= 209; z += 19) {
       if (Math.abs(z) < 88 && x < -30 && x > -90) continue;
       if (Math.abs(z) < 72 && Math.abs(x) < 89) continue;
-      if (Math.abs(x - 66) < 12) continue;
+      if (eastView(x, z)) continue;
       skylineBlock(box, rand, x + rand() * 2, z + rand() * 2);
     }
   }
   outskirts(box, rand);
 }
 function outskirts(box, rand) {
-  for (let x = -24; x <= 80; x += 13) {
-    if (x > 46 && x < 79) continue;
+  for (let x = -24; x <= 41; x += 13) {
     for (const z of [-58, 56]) house(box, rand, x, z);
+  }
+  // Low wooden homes beyond the two ends of the garden.
+  for (const sign of [-1, 1]) {
+    for (const x of [53, 65]) house(box, rand, x, sign * 59);
+    for (const x of [51, 63]) house(box, rand, x, sign * 73);
   }
   for (let z = -40; z <= 40; z += 13) {
     if (Math.abs(z) > 12) house(box, rand, -83, z);
-    house(box, rand, 81, z);
+    house(box, rand, 98, z);
   }
 }

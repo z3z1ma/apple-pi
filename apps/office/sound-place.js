@@ -1,3 +1,4 @@
+import { inside, glassSpace } from "./sound-glasshouse.js";
 import { ground, landing, nearWalk } from "./garden-plan.js";
 import { onDeck, runner } from "./promenade-plan.js";
 import { place, places, relative } from "./places.js";
@@ -15,6 +16,7 @@ const roofs = Object.values(stalls);
 // In the garden, rain hits the passage roofs and entrance canopies
 // rather than the listener. AudioParam smoothing softens their edges.
 export function covered({ x, z }) {
+  if (x >= 44.5) return inside({ x, z }) || (x < 46 && abs(z) <= 2.8);
   if (x < -43) return roofs.some((s) => abs(x - s.x) < s.depth && abs(z - s.z) < s.span);
   if (abs(abs(x) - 12) < 3 && abs(abs(z) - 17) < 2.25) return true;
   return places.some((p) => p.z && abs(p.x - x) < 3.2 && abs(z - p.z + Math.sign(p.z) * 8) < 1.1);
@@ -35,9 +37,10 @@ export function surface(state) {
 }
 
 // At the crown, more of the free span answers the impact.
-export const lift = ({ x, z }) => (x < -10 ? 0 : ground(x, z) / 0.62);
+export const lift = ({ x, z }) => (x < -10 || x >= -2 ? 0 : ground(x, z) / 0.62);
 
 export function acoustics(state) {
+  if (inside(state)) return glassSpace(state);
   if (!state.indoors) return { canopy: covered(state), outside: 1, vault: 0 };
   const { x, z } = relative(place(state.zone), state.x, state.z);
   // Open doorways let the garden follow a few paces into a pavilion.

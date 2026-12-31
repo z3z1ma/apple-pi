@@ -1,3 +1,5 @@
+import { foot, crest } from "./garden-ridge.js";
+
 // Journeys are local choreography, never evidence that an agent visited a
 // place or spoke with someone. Only the roster and work data are assertions.
 const rooms = [
@@ -18,6 +20,16 @@ const overlooks = [
   [-47.22, 5.25, -1.57],
   [41, -0.7, -1.57],
 ];
+// Stand off the centre aisle: watch the pond from either side, or
+// look back from the end of a bench, clear of the three label sightlines.
+const glasshouse = [
+  [54, -3, -2.03],
+  [54, 3, -1.11],
+  [52.7, -9.4, 1.96],
+  [52.7, 9.4, 1.18],
+  [57.3, -9.4, -1.96],
+  [57.3, 9.4, -1.18],
+];
 const starts = [
   [-3, 0.6],
   [1.1, -4.6],
@@ -27,14 +39,14 @@ const starts = [
   [-12, -10],
   [12, 11],
   [0, -13],
-  [24, 13],
+  glasshouse[2],
   [-24, 13],
   [-47.63, -11],
   [-12, 17],
   [24, -13],
   [-24, -13],
   [0.8, 13],
-  [-20, 0.5],
+  glasshouse[5],
   [19, -0.8],
   [-47.06, 13.67],
 ];
@@ -42,10 +54,22 @@ const { abs, sin, cos, atan2, hypot } = Math;
 export const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
 export const face = (a, b) => atan2(a.x - b.x, a.z - b.z);
 export const delta = (a, b) => atan2(sin(b - a), cos(b - a));
-export function exposed(p) {
+// Match the dry footprints in weather.js, including the projecting
+// west awning. Start folding a canopy before the walker gets there.
+export function exposed(p, margin = 0) {
   const x = abs(p.x),
     z = abs(p.z);
-  return !(z >= 8.5 && z <= 25.5 && (x <= 10.5 || abs(x - 24) <= 10.5)) && !(abs(z - 17) <= 2 && abs(x - 12) <= 3);
+  const bay = Math.min(x, abs(x - 24));
+  const under = (dx, dz, w, d) => dx <= w + margin && dz <= d + margin;
+  return !(
+    under(abs(p.x - 55), z, 9.26, 15.26) ||
+    under(abs(p.x - 45.175), z, 0.825, 2.95) ||
+    under(bay, abs(z - 17), 10.64, 8.64) ||
+    under(bay, abs(z - 9), 3.46, 1.49) ||
+    under(abs(x - 12), abs(z - 17), 3.13, 2.39) ||
+    under(abs(p.x + 45.37), abs(p.z + 5.65), 1.47, 2.4) ||
+    under(abs(p.x + 45.25), Math.min(abs(p.z - 5.25), abs(p.z - 10.7)), 1.2, 2)
+  );
 }
 function pick(a, list) {
   return list[Math.floor(a.random() * list.length)];
@@ -55,8 +79,8 @@ function vacant(ctx, p, radius) {
 }
 export function spawn(ctx, a) {
   for (let i = 0; i < 60; i++) {
-    const [x, z] = starts[(ctx.actors.length + Math.floor(i / 3)) % starts.length];
-    const p = { x: x + a.random() - 0.5, z: z + a.random() - 0.5 };
+    const [x, z, yaw] = starts[(ctx.actors.length + Math.floor(i / 3)) % starts.length];
+    const p = { x: x + a.random() - 0.5, z: z + a.random() - 0.5, yaw };
     if (ctx.free(p.x, p.z) && vacant(ctx, p, 1.2)) return p;
   }
   return null;
@@ -132,12 +156,33 @@ function gathering(ctx, a) {
   }
   return null;
 }
+function orchard(ctx, a) {
+  const side = a.group.position.z > 0 ? 1 : -1;
+  if (a.random() < 0.61) {
+    const bench = seatDestination(ctx, a, 60.5, side * 30.05);
+    if (bench) return bench;
+  }
+  return { x: 63, z: side * 28, yaw: -1.57 };
+}
+function terrace(ctx, a, wet) {
+  const p = a.group.position;
+  // Cross the ridge occasionally, then take shorter walks between
+  // the wings and the orchard. In rain, stay under glass for longer.
+  if (p.x < foot) {
+    if (wet || a.random() > 0.068) return null;
+  } else if (a.random() > (wet ? 0.87 : 0.59)) return null;
+  if (!wet && p.x > crest && a.random() < 0.34) return orchard(ctx, a);
+  const [x, z, yaw] = pick(a, glasshouse);
+  return { x, z, yaw };
+}
 function destination(ctx, a) {
   const wet = ctx.rain > 0.23;
   if (a.random() < 0.53 && !wet) {
     const group = gathering(ctx, a);
     if (group) return group;
   }
+  const visit = terrace(ctx, a, wet);
+  if (visit) return visit;
   if (!wet && a.random() < (a.person.working ? 0.2 : 0.42)) return outdoors(ctx, a);
   return indoors(ctx, a, room(a, wet));
 }
@@ -176,7 +221,7 @@ function crowds(p, next, other) {
   return gap < 0.61 && gap < dist(p, other);
 }
 function occupied(ctx, a, p, next) {
-  if (ctx.eye.y < 2.2 && crowds(p, next, ctx.eye)) return true;
+  if (ctx.eye.y < p.y + 2.2 && crowds(p, next, ctx.eye)) return true;
   if (crowds(p, next, ctx.player) || ctx.extra.some((q) => crowds(p, next, q))) return true;
   return ctx.actors.some((b) => b !== a && (crowds(p, next, b.group.position) || (b.sit && crowds(p, next, b.anchor))));
 }
@@ -186,7 +231,7 @@ function step(ctx, a, target, dt) {
   const v = { x: (target.x - p.x) / d, z: (target.z - p.z) / d, speed: 1, turn: 0 };
   for (const b of ctx.actors) if (a !== b) steer(p, b.group.position, v, a.open + b.open > 0.9 ? 1.28 : 0.79);
   steer(p, ctx.player, v, 1.02);
-  if (ctx.player.third && ctx.eye.y < 2.2) steer(p, ctx.eye, v, 0.76);
+  if (ctx.player.third && ctx.eye.y < p.y + 2.2) steer(p, ctx.eye, v, 0.76);
   for (const q of ctx.extra) steer(p, q, v, 0.85);
   const length = Math.min(d, (a.speed * dt * v.speed) / hypot(1, v.turn));
   const dx = length * (v.x - v.z * v.turn),

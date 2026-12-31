@@ -17,7 +17,7 @@ function coping(g, x, a, b) {
   g.box(x, 0.46, z, 0.45, 0.92, b - a, granite);
   g.box(x, 0.94, z, 0.53, 0.075, b - a, coal);
   g.block(x, z, 0.5, b - a, 0, 0.98);
-  if (x < 0) masonry(g, x, a, b);
+  masonry(g, x, a, b);
 }
 // Three staggered courses of dressed stone, with the joints kept just
 // behind the faces. The wall is also the sill of the market seen inland.
@@ -189,5 +189,4 @@ export function approaches(g) {
     approach(g, z);
   }
   coping(g, -43.75, last, 38.5);
-  coping(g, 43.75, -38.5, 38.5);
 }

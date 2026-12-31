@@ -1,0 +1,865 @@
+/* The garden outside the glass, the oak-green collector's cabinet, and a single
+   unbound folio. Only local reading state belongs to the desk. */
+#herbarium {
+  --ink: #183b31;
+  --rust: #984327;
+  --gilt: #eac588;
+  --rule: #77623c47;
+  --muted: #5a6053;
+  --paper: #f8f1df;
+  --face: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  padding: 0 clamp(16px, 2.8vw, 55px) clamp(12px, 3.7vh, 46px);
+  color: #fbf4de;
+  background:
+    radial-gradient(ellipse at 28% 0%, #6d8f6b3d, transparent 50%),
+    radial-gradient(ellipse at 80% 130%, #9f986f55, transparent 60%),
+    linear-gradient(100deg, #102e28f7, #15382dec 68%, #0b2925f2);
+  font:
+    14px system-ui,
+    sans-serif;
+  letter-spacing: normal;
+}
+#herbarium::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: repeating-linear-gradient(
+    104deg,
+    transparent 0 72px,
+    #ecf8be08 74px 138px,
+    #071c1024 140px 143px,
+    transparent 145px 221px
+  );
+  mask-image: linear-gradient(160deg, #000, transparent 49%);
+}
+#herbarium * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+#herbarium :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+#herbarium :is(button, select) {
+  cursor: pointer;
+}
+#herbarium button {
+  height: auto;
+  white-space: normal;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  padding: 8px 13px;
+  min-height: 35px;
+  background: #ffffff21;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.28;
+}
+#herbarium button:disabled {
+  opacity: 0.47;
+  cursor: default;
+}
+#herbarium button:enabled:hover {
+  background: #9671351b;
+  border-color: #95764799;
+}
+#herbarium :focus-visible {
+  outline: 3px solid #c48037;
+  outline-offset: -3px;
+}
+#herbarium button:active {
+  translate: 0 1px;
+}
+#herbarium :is(h1, h2, h3, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#herbarium :is(h1, h2, h3) {
+  font-family: var(--face);
+  font-weight: 500;
+  line-height: 1.13;
+  text-wrap: pretty;
+}
+#herbarium h2 {
+  font-size: 28px;
+}
+#herbarium :is(.hb-mast, .hb-workspace, .hb-status) {
+  width: 100%;
+  max-width: 1660px;
+  justify-self: center;
+}
+#herbarium
+  :is(.hb-mast, .hb-filter, .hb-caption, .hb-dialog-head, .hb-actions, .hb-tools, .hb-tabs, .hb-ref, .hb-brand) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.hb-mast {
+  height: clamp(64px, 10vh, 100px);
+  grid-row: 1;
+}
+#herbarium .hb-brand {
+  margin-right: auto;
+  font: clamp(24px, 2.45vw, 38px)/1 var(--face);
+  gap: 16px;
+  letter-spacing: -0.033em;
+}
+.hb-brand svg {
+  width: clamp(40px, 4vw, 64px);
+  color: var(--gilt);
+}
+.hb-brand i {
+  color: var(--gilt);
+  font-weight: 400;
+}
+#herbarium .hb-mast button {
+  background: none;
+  border-color: #fdf1c93d;
+  color: #fffae9;
+  min-height: 37px;
+}
+#herbarium .hb-mast button:hover {
+  border-color: var(--gilt);
+  background: #eef7e616;
+}
+#herbarium .hb-mast .hb-discover {
+  color: var(--gilt);
+}
+.hb-discover::before {
+  content: "✧";
+  margin-right: 7px;
+  font:
+    18px/12px Georgia,
+    serif;
+}
+#herbarium :is(.hb-close, .hb-refresh) {
+  padding: 0;
+  width: 38px;
+  flex: none;
+  font: 24px/1 system-ui;
+  border-radius: 50%;
+}
+#herbarium .hb-refresh {
+  font-size: 19px;
+}
+.hb-status {
+  grid-row: 2;
+  padding: 5px 0 14px;
+  color: #ffdb9d;
+  font-size: 13px;
+}
+.hb-workspace {
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: clamp(212px, 21vw, 322px) minmax(0, 1fr);
+  gap: clamp(16px, 2vw, 36px);
+  min-height: 0;
+}
+.hb-shelf,
+.hb-index,
+.hb-list {
+  min-height: 0;
+}
+.hb-shelf,
+.hb-index {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hb-index {
+  flex: 1;
+}
+.hb-filter {
+  justify-content: space-between;
+}
+#herbarium .hb-scope {
+  min-height: 40px;
+  max-height: none;
+  font: 21px/1.3 var(--face);
+  height: auto;
+  padding: 3px 3px 3px 0;
+  background: transparent;
+  border: none;
+  max-width: 85%;
+}
+.hb-scope option {
+  color: var(--ink);
+  background: var(--paper);
+}
+.hb-label {
+  font:
+    600 10.5px/1.4 ui-monospace,
+    Menlo,
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.135em;
+  color: var(--rust);
+}
+.hb-shelf .hb-label {
+  color: var(--gilt);
+}
+#herbarium .hb-query {
+  background: #071f203b;
+  border: 1px solid #ecf0cd42;
+  padding: 10px 12px;
+  border-radius: 7px;
+  font-size: 14px;
+  flex: none;
+  min-height: 39px;
+}
+.hb-shelf .hb-query::placeholder {
+  color: #d0dbc8;
+}
+#herbarium .hb-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  scrollbar-width: thin;
+  scrollbar-color: #bcccab55 transparent;
+}
+.hb-nothing,
+.hb-limit {
+  line-height: 1.5;
+  opacity: 0.83;
+}
+.hb-limit {
+  font-size: 12px;
+}
+#herbarium .hb-entry {
+  display: flex;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 10px;
+  align-items: center;
+  border: 0;
+  border-bottom: 1px solid #b2b09142;
+  border-radius: 0;
+  background: none;
+  line-height: 1.4;
+}
+#herbarium button.hb-entry:not([aria-current="true"]):hover {
+  background: #eff9dc12;
+}
+#herbarium button.hb-entry[aria-current="true"],
+#herbarium button.hb-entry[aria-current="true"]:hover {
+  background: #e8e6ca;
+  color: var(--ink);
+  border-radius: 7px;
+}
+.hb-thumb {
+  flex: none;
+  width: 42px;
+  height: 50px;
+  background: #f9f3df;
+  border-radius: 3px;
+  padding: 1px;
+  box-shadow: 0 1px 4px #0b37232a;
+}
+.hb-entry-text {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+}
+.hb-entry-text strong {
+  font-weight: 550;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.hb-entry-text span {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hb-book,
+.hb-dialog {
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow:
+    0 1px #cbbf9b,
+    0 3px #fef5d9,
+    0 4px #ac9b73,
+    0 7px #e0d7b9,
+    0 16px 32px #060f0c4f;
+  border-radius: 5px 10px 10px 5px;
+}
+.hb-book {
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 31% 28%, #fffbed, #f6efdc 66%, #f3eddc);
+}
+.hb-single,
+.hb-pair,
+.hb-pages,
+.hb-reader,
+.hb-plate {
+  display: grid;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.hb-single {
+  grid-template-columns: minmax(258px, 41%) minmax(0, 1fr);
+}
+.hb-plate {
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: linear-gradient(90deg, #fbf6df00 68%, #ba965419 93%, #654c261f 99%, #58401c3b);
+  padding: clamp(17px, 2.1vw, 34px);
+  padding-right: clamp(20px, 2.8vw, 45px);
+  gap: 22px;
+}
+.hb-frame {
+  position: relative;
+  min-height: 0;
+  border: 1px solid #a4854970;
+  outline: 1px solid #a485493d;
+  outline-offset: 4px;
+  padding: clamp(12px, 1.2vw, 24px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: radial-gradient(ellipse at center, #fffdf6aa, #d2b5790c);
+}
+.hb-frame::before,
+.hb-frame::after {
+  position: absolute;
+  content: "";
+  width: 20px;
+  height: 20px;
+  border: solid #ac8647;
+  pointer-events: none;
+}
+.hb-frame::before {
+  inset: -1px auto auto -1px;
+  border-width: 2px 0 0 2px;
+}
+.hb-frame::after {
+  inset: auto -1px -1px auto;
+  border-width: 0 2px 2px 0;
+}
+.hb-caption,
+.hb-dialog-head {
+  justify-content: space-between;
+}
+#herbarium .hb-lift {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: zoom-in;
+}
+.hb-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.hb-plus {
+  position: absolute;
+  bottom: 4px;
+  right: 0;
+  font: 20px/1 system-ui;
+  color: var(--rust);
+}
+.hb-legend {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  padding-top: 8px;
+}
+.hb-legend em {
+  font: italic clamp(18px, 1.65vw, 26px)/1.14 var(--face);
+}
+.hb-legend span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.hb-rings {
+  min-height: 82px;
+}
+.hb-rings .hb-caption {
+  min-height: 32px;
+}
+.hb-rail {
+  display: flex;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#herbarium .hb-edition {
+  flex: 1;
+  min-width: 44px;
+  position: relative;
+  padding: 23px 2px 7px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.hb-edition::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  height: 1px;
+  inset-inline: 0;
+  background: var(--rule);
+}
+.hb-edition:first-child::before {
+  left: 50%;
+}
+.hb-edition:last-child::before {
+  right: 50%;
+}
+.hb-edition::after {
+  content: "";
+  position: absolute;
+  border: 1px solid #8a704e;
+  left: calc(50% - 5px);
+  top: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+#herbarium .hb-edition[aria-current="true"] {
+  color: var(--rust);
+  font-weight: 700;
+}
+.hb-edition[aria-current="true"]::after {
+  background: var(--rust);
+  box-shadow: 0 0 0 3px #ebdfc6;
+}
+.hb-reader,
+.hb-pair {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.hb-reader {
+  background: linear-gradient(90deg, #47320b21, #7c5a1c08 2%, transparent 6%);
+}
+.hb-tabs,
+.hb-tools {
+  padding: 14px clamp(14px, 2vw, 32px);
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hb-tabs {
+  border-bottom: 1px solid var(--rule);
+}
+#herbarium .hb-tabs button[aria-pressed] {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  padding-inline: 7px;
+}
+#herbarium .hb-tabs button[aria-pressed="true"] {
+  color: var(--rust);
+  box-shadow: inset 0 -2px;
+  border-radius: 0;
+}
+#herbarium .hb-tabs .hb-compare {
+  margin-left: auto;
+}
+.hb-page {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #80764d7a transparent;
+  padding: clamp(18px, 3vw, 48px);
+}
+.hb-intro {
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 20px;
+}
+#herbarium h1 {
+  font-size: clamp(27px, 2.55vw, 44px);
+  letter-spacing: -0.022em;
+  margin: 13px 0 16px;
+  line-height: 1.07;
+}
+.hb-by,
+.hb-reason {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.hb-ref {
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+#herbarium code {
+  font:
+    11.5px/1.5 ui-monospace,
+    Menlo,
+    monospace;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+#herbarium :is(.hb-ref button, .hb-link) {
+  font-size: 12px;
+  min-height: 26px;
+  color: var(--rust);
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-decoration-color: #a65e3366;
+  text-underline-offset: 3px;
+}
+#herbarium :is(.hb-ref button, .hb-link):hover {
+  text-decoration-color: currentColor;
+}
+.hb-prose,
+.hb-raw {
+  font: clamp(17px, 1.37vw, 21px)/1.58 var(--face);
+  color: #233b32;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+#herbarium .hb-prose :is(p, h3) {
+  margin-block: 0 1em;
+}
+#herbarium .hb-prose h3 {
+  font-size: 1.3em;
+  margin-top: 1.3em;
+  font-weight: 600;
+}
+.hb-summary {
+  font-style: italic;
+  color: #47604c;
+  font-size: 1.12em;
+}
+.hb-questions,
+.hb-change {
+  padding: 12px 16px;
+  border-left: 2px solid #b68042;
+  background: #ca994411;
+  margin-block: 12px;
+}
+.hb-change {
+  font-size: 14px;
+  line-height: 1.5;
+}
+#herbarium .hb-change p {
+  margin-top: 4px;
+}
+.hb-tools {
+  border-top: 1px solid var(--rule);
+  justify-content: flex-end;
+  background: #c5a5690a;
+}
+#herbarium .hb-tools .hb-link {
+  margin-right: auto;
+}
+#herbarium button.hb-primary {
+  color: #fff8df;
+  background: #205541;
+  border-color: #174c39;
+}
+#herbarium button.hb-primary:hover {
+  background: #123d30;
+}
+#herbarium .hb-trace .hb-reason {
+  margin-top: 10px;
+}
+.hb-branch {
+  position: relative;
+  padding: 15px 0 16px 23px;
+  margin: 10px 0 0 6px;
+  box-shadow: -1px 0 var(--rule);
+}
+.hb-branch::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  left: -6px;
+  width: 11px;
+  height: 11px;
+  border-radius: 0 75%;
+  background: #437e5c;
+}
+#herbarium .hb-turn {
+  border: 0;
+  background: none;
+  text-align: left;
+  display: block;
+  padding: 6px 0;
+  color: #25513d;
+  font: 22px/1.16 var(--face);
+  overflow-wrap: anywhere;
+}
+.hb-pages {
+  grid-template-columns: 1fr 1fr;
+}
+.hb-pages article {
+  padding: clamp(14px, 2.2vw, 36px);
+}
+.hb-pages article + article {
+  border-left: 1px solid var(--rule);
+}
+.hb-pages .hb-caption {
+  margin-bottom: 20px;
+}
+#herbarium .hb-pages h1 {
+  font-size: clamp(23px, 2vw, 35px);
+}
+.hb-pages mark {
+  color: inherit;
+  background: #edc7a6;
+}
+.hb-pages article + article mark {
+  background: #c1dcb9;
+}
+.hb-pages mark.hb-here {
+  outline: 2px solid var(--rust);
+}
+.hb-pages mark:empty::before {
+  content: "│";
+  color: var(--rust);
+}
+.hb-dialog {
+  border: 1px solid #9e7d45;
+  max-height: 90dvh;
+  width: min(510px, 92vw);
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.hb-dialog::backdrop {
+  background: #071d18b8;
+  backdrop-filter: blur(5px);
+}
+.hb-dialog-head {
+  margin-bottom: 16px;
+}
+.hb-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hb-dialog .hb-query {
+  background: #fff5 !important;
+  border-color: var(--rule) !important;
+}
+#herbarium .hb-dialog .hb-entry:hover {
+  background: #82744416;
+}
+.hb-dialog.hb-chooser {
+  height: min(735px, 87dvh);
+}
+.hb-chosen {
+  color: var(--rust);
+  font-style: italic;
+}
+.hb-dialog textarea {
+  width: 100%;
+  padding: 12px;
+  resize: vertical;
+  min-height: 120px;
+  background: #fff5;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.hb-dialog strong {
+  overflow-wrap: anywhere;
+}
+.hb-actions {
+  justify-content: flex-end;
+}
+.hb-loupe {
+  width: min(80dvh, 94vw);
+}
+.hb-magnified {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+}
+.hb-magnified .hb-art {
+  cursor: zoom-in;
+  max-height: 65dvh;
+}
+.hb-zoom .hb-art {
+  width: 1260px;
+  height: 1500px;
+  max-height: none;
+  cursor: zoom-out;
+}
+.hb-empty {
+  gap: 22px;
+}
+@media (min-width: 1050px) {
+  #herbarium .hb-find {
+    display: none;
+  }
+}
+@media (max-width: 1049px) {
+  .hb-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hb-shelf {
+    display: none;
+  }
+}
+@media (max-width: 730px) {
+  #herbarium {
+    padding: 0 9px 13px;
+  }
+  #herbarium .hb-mast {
+    gap: 5px;
+    height: 57px;
+  }
+  #herbarium .hb-mast button {
+    padding-inline: 8px;
+    font-size: 12px;
+    min-height: 32px;
+  }
+  #herbarium .hb-mast .hb-close,
+  #herbarium .hb-mast .hb-refresh {
+    font-size: 18px;
+    width: 32px;
+  }
+  .hb-brand svg,
+  .hb-discover::before {
+    display: none;
+  }
+  #herbarium .hb-brand {
+    font-size: 20px;
+  }
+  .hb-single {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .hb-plate {
+    display: flex;
+    height: clamp(107px, 20vh, 188px);
+    gap: 16px;
+    padding: 10px 16px;
+    align-items: center;
+    border-bottom: 1px solid var(--rule);
+  }
+  .hb-frame {
+    padding: 2px;
+    width: 34%;
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .hb-frame .hb-caption,
+  .hb-frame .hb-legend {
+    display: none !important;
+  }
+  .hb-rings {
+    flex: 1;
+  }
+  .hb-plus {
+    font-size: 15px;
+    bottom: 2px;
+  }
+  #herbarium .hb-tabs,
+  #herbarium .hb-tools {
+    gap: 5px;
+    padding: 9px 13px;
+  }
+  #herbarium .hb-tabs button,
+  #herbarium .hb-tools button {
+    padding: 6px 8px;
+    font-size: 12px;
+    min-height: 31px;
+  }
+  .hb-pages {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .hb-pages article + article {
+    border-left: 0;
+    border-top: 2px solid var(--rule);
+  }
+  .hb-pages .hb-caption {
+    margin-bottom: 9px;
+  }
+}
+@media (max-width: 520px) {
+  #herbarium .hb-brand i {
+    display: none;
+  }
+  #herbarium .hb-brand {
+    font-size: 18px;
+  }
+  #herbarium .hb-mast {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 9px 0;
+  }
+  .hb-dialog {
+    padding: 17px;
+  }
+}
+@media (max-height: 520px) {
+  #herbarium .hb-mast {
+    height: auto;
+    padding: 7px 0;
+  }
+  .hb-plate {
+    gap: 6px;
+  }
+  .hb-frame .hb-caption,
+  .hb-legend {
+    display: none !important;
+  }
+  .hb-frame {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #herbarium .hb-tabs,
+  #herbarium .hb-tools {
+    padding-block: 4px;
+  }
+}
+
+#herbarium .hb-page:focus-visible {
+  outline: 1px solid #9b7a4447;
+}
+
+#herbarium .hb-rail {
+  scrollbar-width: thin;
+  scrollbar-color: #86754766 transparent;
+}
+#herbarium .hb-empty {
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  align-items: center;
+  text-align: center;
+  padding: 30px;
+}
+.hb-empty .hb-art {
+  max-height: 38vh;
+  width: min(280px, 90%);
+}
+@media (max-width: 730px) {
+  #herbarium .hb-edition {
+    min-width: 39px;
+    font-size: 10px;
+    padding-inline: 1px;
+  }
+}

@@ -17,6 +17,9 @@ import { replay } from "./orrery.js";
 import { deliberation } from "./deliberation.js";
 import { vinyl } from "./vinyl.js";
 import { lightbox } from "./lightbox.js";
+import { spotlight } from "./spotlight.js";
+import { coffee } from "./coffee.js";
+import { herbarium } from "./herbarium.js";
 import { post } from "./post.js";
 import { fieldCamera } from "./field-camera.js";
 import { darkroom } from "./darkroom.js";
@@ -86,9 +89,31 @@ function meet(id) {
   if (!model.people.has(id)) return notice("Not in the active directory");
   start("encounter", { id }, () => panels.encounter(true, id));
 }
-const locationName = () => (nav.player.x <= -44 ? "West Market" : locate(nav.player).name);
+function locationName() {
+  const p = nav.player;
+  if (p.x <= -44) return "West Market";
+  if (Math.abs(p.x - 55) <= 9 && Math.abs(p.z) <= 15) return "Glasshouse";
+  return locate(p).name;
+}
+function seek() {
+  if (layout.active || (mode && $(mode).inert)) return;
+  nav.release();
+  nav.resetInput();
+  $("mix").hidden = true;
+  openSearch();
+}
+function project(id) {
+  start("board", world.board, () => showBoard(true, id));
+}
 const api = {
   locationName,
+  search: seek,
+  project,
+  jump,
+  route,
+  jumpTo,
+  routeTo,
+  openCard: (card) => browse(card.kind, card),
   meet,
   canvas,
   getStyle: (id) => model.styles[id] ?? 0,
@@ -120,6 +145,7 @@ const api = {
   layOut: (cards) => explore("chalk", null, cards),
   decision: (id, revision) => explore("deliberation", null, id, revision),
 };
+const openSearch = spotlight($("spotlight"), api);
 const machine = system($("desk"), {
   ...api,
   find,
@@ -166,7 +192,20 @@ try {
 const book = world.actions.find((a) => a.kind === "study");
 const showStudy = studyRoom($("study"), api, book);
 const showBoard = board($("board"), { ...api, find, paint: world.paint });
-const rooms = { post, camera: fieldCamera, darkroom, encounter, gazette, chalk, replay, deliberation, vinyl, lightbox };
+const rooms = {
+  herbarium,
+  coffee,
+  post,
+  camera: fieldCamera,
+  darkroom,
+  encounter,
+  gazette,
+  chalk,
+  replay,
+  deliberation,
+  vinyl,
+  lightbox,
+};
 const panels = Object.fromEntries(Object.entries(rooms).map(([id, create]) => [id, create($(id), api)]));
 function explore(kind, item, ...args) {
   if (kind === "study") return study();
@@ -216,7 +255,8 @@ function volume(id) {
   return +$(id).value / 100;
 }
 function mix(time = performance.now() / 1000) {
-  const p = mode === "vinyl" ? { x: -30.4, z: 18, yaw: Math.PI } : mode === "study" ? book : nav.player,
+  const p =
+      mode === "vinyl" || mode === "coffee" ? { x: -30.4, z: 18, yaw: Math.PI } : mode === "study" ? book : nav.player,
     zone = locate(p).id;
   audio.mix({
     ...p,
@@ -272,6 +312,7 @@ const handlers = {
   board: (o) => start("board", o?.kind === "board" ? o : world.board, () => showBoard(true)),
   people: find,
   ...Object.fromEntries(Object.keys(experiences).map((kind) => [kind, (item) => explore(kind, item)])),
+  herbarium: (o) => explore("herbarium", o, o.ref?.()),
   sit,
 };
 function useProp(obj) {
@@ -426,9 +467,17 @@ function arrival(p) {
   }
   return null;
 }
+function returnToWalk() {
+  snapshot();
+  hide();
+  if (nav.busy) {
+    nav.back(true);
+    nav.tick(0);
+  }
+}
 function jump(id) {
   const p = place(id);
-  hide();
+  returnToWalk();
   goal = null;
   const to = arrival(p);
   if (!to) {
@@ -438,7 +487,7 @@ function jump(id) {
   nav.teleport(to.x, to.z, p.yaw);
 }
 function jumpTo(p) {
-  hide();
+  returnToWalk();
   for (const step of [0, 0.82, -0.82, 1.52, -1.52]) {
     const x = p.x + Math.cos(p.yaw) * step,
       z = p.z - Math.sin(p.yaw) * step;
@@ -451,7 +500,7 @@ function jumpTo(p) {
   notice("Crowded · Follow the waypoint");
 }
 function routeTo(p) {
-  hide();
+  returnToWalk();
   goal = p;
 }
 function route(id, person) {
@@ -545,6 +594,7 @@ function bind() {
   $("skipwalk").onclick = study;
   $("resume").onclick = () => inspect(false);
   $("leave").onclick = close;
+  $("seek").onclick = seek;
   $("find").onclick = find;
   $("tasks").onclick = handlers.board;
   $("bag").onclick = bag;
@@ -620,6 +670,10 @@ function escape() {
 }
 function keyboard(e) {
   if (reserved(e)) return;
+  if (e.key === "`" && !e.target.matches("input,textarea,select,[contenteditable]")) {
+    e.preventDefault();
+    return seek();
+  }
   if (nav.strolling && !["c", "shift"].includes(e.key.toLowerCase())) {
     nav.release();
     if (e.key === "Escape") return;

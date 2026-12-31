@@ -81,6 +81,7 @@
   max-width: 16vw;
 }
 .os-top .os-exit {
+  color: #173455;
   font-weight: 600;
 }
 .os-top button:hover,
@@ -107,13 +108,19 @@
   padding: 5px 0;
 }
 .os-menu-list button {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  min-height: 24px;
+  height: auto;
   text-align: left;
   width: 100%;
   padding: 3px 21px;
   overflow-wrap: anywhere;
 }
 .os-menu-list button:disabled {
+  opacity: 1;
   color: #858585;
   cursor: default;
 }
@@ -200,9 +207,9 @@
 }
 .os-pane.os-front {
   box-shadow:
-    0 0 0 1px #0006,
-    0 14px 35px #0007,
-    0 2px 5px #0004;
+    0 0 0 1px #11172980,
+    0 15px 38px -5px #0307188c,
+    0 2px 7px #060c2340;
 }
 .os-title {
   height: 25px;
@@ -221,7 +228,11 @@
 }
 .os-front .os-title {
   color: #171717;
-  background: linear-gradient(#e3e3e3, #b0b0b0);
+  background: linear-gradient(#eeeeee, #ccc 48%, #c7c7c7 50%, #b6b6b6);
+  box-shadow:
+    inset 0 1px #fff,
+    inset 0 -1px #ffffff22,
+    0 1px #777;
   text-shadow: 0 1px #ffffff9e;
 }
 .os-lights {
@@ -332,13 +343,11 @@
   color: #555;
 }
 @media (max-width: 850px) {
-  .os-top .os-owner,
   .os-top .os-extra {
     display: none;
   }
 }
 @media (max-width: 590px) {
-  .os-top .os-time,
   .os-top .os-windows {
     display: none;
   }
@@ -347,5 +356,79 @@
   }
   .os-pane .os-caption {
     font-size: 12px;
+  }
+}
+.os-menu-list button > span {
+  opacity: 0.72;
+}
+.os-menu-list button:focus-visible {
+  outline: none;
+  color: white;
+  background: linear-gradient(#579bf8, #1254c5);
+}
+.os-calendar {
+  padding: 8px 14px;
+  text-align: center;
+}
+.os-calendar > div {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(7, 25px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  line-height: 25px;
+  font-size: 12px;
+}
+.os-calendar b {
+  color: #566170;
+  font-size: 11px;
+}
+.os-calendar [aria-current] {
+  color: white;
+  background: linear-gradient(#539ef8, #1454c6);
+  border-radius: 50%;
+}
+.os-top svg {
+  display: block;
+  pointer-events: none;
+}
+.os-top .os-all,
+.os-top .os-search {
+  padding-inline: 7px;
+}
+.os-top .os-time {
+  font-variant-numeric: tabular-nums;
+}
+.os-top .os-pull {
+  margin-left: 5px;
+  box-shadow: -1px 0 #0002;
+}
+.os-shortcut {
+  height: auto;
+}
+.os-pane:focus {
+  outline: none;
+}
+.os-pane:focus-visible {
+  outline: 2px solid #8ecbff;
+}
+@media (max-width: 1060px) {
+  .os-top .os-owner {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .os-top .os-time {
+    display: none;
+  }
+}
+@media (max-width: 375px) {
+  .os-top .os-pull {
+    display: none;
+  }
+}
+@media (max-width: 305px) {
+  .os-top .os-appname {
+    display: none;
   }
 }

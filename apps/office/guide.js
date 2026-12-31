@@ -5,8 +5,8 @@ import { illustration, atmosphere } from "./atlas-print.js";
 // One original for the atlas and its thumbnails. Consumers can sample
 // this canvas with drawImage; only the map mounts it or adds live marks.
 let original;
-function printAtlas() {
-  if (!original) {
+export function printAtlas(paint = true) {
+  if (!original && paint) {
     const canvas = document.createElement("canvas");
     canvas.className = "print";
     canvas.setAttribute("aria-label", "Campus map · North is up");
@@ -18,7 +18,7 @@ function printAtlas() {
 
 // These stops belong to the garden, not the architectural coordinate system.
 // Their points are on the public side of each counter, facing the action.
-const market = [
+export const market = [
   ["News", "Newsstand", -47.85, -5.65, "Read the Campus Gazette under the awning on the west promenade."],
   ["Tea", "Tea stall", -47.85, 5.25, "Take the middle ramp, then turn south for riverside matcha."],
   ["Dango", "Dango stall", -47.85, 10.7, "Try the three-colour dumplings on the way to the south lookout."],
@@ -35,11 +35,25 @@ const market = [
   yaw: tag === "Sunset" ? 1.426 : tag === "Seats" ? -Math.atan2(1, 0.45) : -Math.PI / 2,
   pitch: tag === "Sunset" ? 0.15 : tag === "Seats" ? -0.72 : 0,
 }));
+export const glasshouse = {
+  id: "glasshouse",
+  name: "Glasshouse",
+  x: 48,
+  z: 0,
+  yaw: -Math.PI / 2,
+  pitch: 0.1,
+  hint: "Glasshouse of Ideas · East terrace",
+};
 const [news] = market;
-const destinations = [...places, news];
+const destinations = [...places, news, glasshouse];
+export function roomPoint(kind) {
+  if (kind === "gazette") return news;
+  if (kind === "herbarium") return glasshouse;
+  return place(experiences[kind].place);
+}
 const rooms = new Map();
-for (const [kind, room] of Object.entries(experiences)) {
-  const p = kind === "gazette" ? news : place(room.place);
+for (const kind of Object.keys(experiences)) {
+  const p = roomPoint(kind);
   if (!rooms.has(p)) rooms.set(p, []);
   rooms.get(p).push(kind);
 }
@@ -48,6 +62,7 @@ function stopAt(z) {
   return market.reduce((a, b) => (Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b));
 }
 function hereAt(point) {
+  if (Math.abs(point.x - 55) <= 9 && Math.abs(point.z) <= 15) return glasshouse;
   return point.x <= -44 ? stopAt(point.z) : locate(point);
 }
 function caption(p, query = "") {
@@ -56,7 +71,7 @@ function caption(p, query = "") {
   return experiences[match ?? kinds[0]].label;
 }
 function position(node, x, z) {
-  node.style.left = `${((x + 60) * 100) / 108}%`;
+  node.style.left = `${((x + 60) * 100) / 132}%`;
   node.style.top = `${50 + (z * 100) / 84}%`;
 }
 function button(parent, cls, label, run) {
@@ -81,15 +96,16 @@ function overlay(chart, select) {
   const pin = chart.querySelector(".market-pin");
   for (const p of destinations) {
     const label = button(chart, "landmark", p.tag ? "Market" : p.name, () => select(p));
-    if (p.tag) label.classList.add("west");
+    label.dataset.place = p.id;
     label.title = caption(p);
     labels.set(p, label);
   }
   chart.onclick = (e) => {
     if (e.target !== original) return;
     const box = chart.getBoundingClientRect();
-    const x = ((e.clientX - box.left) * 108) / box.width - 60,
+    const x = ((e.clientX - box.left) * 132) / box.width - 60,
       z = ((e.clientY - box.top) * 84) / box.height - 42;
+    if (Math.abs(x - 55) <= 10 && Math.abs(z) < 16) return select(glasshouse);
     if (x < -39 && Math.abs(z) < 32) return select(stopAt(z));
     // The overhanging eaves are part of the illustrated hit area, not
     // part of the building for purposes of locating a person.
@@ -114,8 +130,8 @@ function overlay(chart, select) {
   // Keep the player's arrow visible even on the narrowest sheet. The
   // reader can stand anywhere along the outer walks, behind the captions.
   function captionDepth(z) {
-    if (z < 20.5 || z > 37.5) return 29;
-    return z < 28 ? 36.5 : z - 8.5;
+    if (z < 18) return 29;
+    return z < 24 ? 35 : z - 11;
   }
   function orient(player, zone, target) {
     chart.classList.toggle("compass-left", player.x > 27 && player.z < -23);
@@ -123,17 +139,22 @@ function overlay(chart, select) {
     pin.hidden = Boolean(target || !zone?.tag);
     if (!pin.hidden) position(pin, zone.x, zone.z);
   }
+  function marketDepth({ x, z }) {
+    if (x >= -42 || Math.abs(z) >= 16) return 0;
+    return z < 0 ? 17 : -17;
+  }
   function captions(player, zone, target) {
     orient(player, zone, target);
     for (const [p, label] of labels) {
       label.setAttribute("aria-pressed", String(p.id === zone?.id && !target));
       // A courtyard label belongs on open ground; move it to the opposite
       // side of the crossing when the reader passes underneath.
-      if (p.tag) position(label, -54, player.x < -42 && Math.abs(player.z) < 16 ? (player.z < 0 ? 17 : -17) : 0);
+      if (p.tag) position(label, -54, marketDepth(player));
+      else if (p === glasshouse) position(label, 53, player.x > 28 && player.z > 8 ? -14 : 21);
       else if (!p.z) position(label, player.x > 0 ? -24 : 24, 0);
       else {
         const side = Math.sign(p.z);
-        position(label, p.x, side * captionDepth(side * player.z));
+        position(label, p.x * 1.1 - 1.5, side * captionDepth(side * player.z));
       }
     }
   }
@@ -178,7 +199,7 @@ function directory(container, input, select) {
   function results(query) {
     for (const node of container.querySelectorAll(".place-result")) node.remove();
     if (!query && !placesOnly) return;
-    const options = query ? [...places, ...market] : destinations;
+    const options = query ? [...places, ...market, glasshouse] : destinations;
     if (query) options.sort((a, b) => Number(fold(b.name).startsWith(query)) - Number(fold(a.name).startsWith(query)));
     for (const p of options) {
       if (!matches(p, query)) continue;
@@ -228,7 +249,8 @@ function directory(container, input, select) {
   };
 }
 const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const features = {
+export const features = {
+  glasshouse: "Trace an idea from seed to bloom under the wisteria beside the lily pool.",
   library: "Follow the water path to a reading desk beneath the copper vaults.",
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
   atelier: "Sketch ideas beside the desks under the sawtooth roof.",
@@ -237,6 +259,9 @@ const features = {
   cafe: "Drop the needle on a record at Koharu, under the striped awnings.",
   gallery: "Look for the winged roof. Compare two images under the skylight.",
 };
+function pointOf({ x, z, name, yaw, pitch }) {
+  return { x, z, name, yaw, pitch };
+}
 function placeDistance(player, zone, here) {
   if (zone === here && zone.id !== "garden" && !zone.tag) return "Here";
   return distance(player, zone);
@@ -277,7 +302,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
   <header><h2>Campus atlas</h2><button class="fold" aria-label="Close map">×</button></header>
   <div class="plate">
     <div class="chart">
-      <canvas class="air" width="1620" height="1260" aria-hidden="true"></canvas>
+      <canvas class="air" width="1980" height="1260" aria-hidden="true"></canvas>
       <i class="market-pin" hidden></i><i class="bearing" title="You"></i><b class="north">N</b><span class="scale">10 m</span>
     </div>
     <div class="key"><button class="here"></button><button class="people-key">People</button><button class="water-key" title="Preview the walk from Atelier to Library">Water path ↗</button></div>
@@ -326,11 +351,10 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     last = -Infinity;
     update();
   };
-  way.onclick = () =>
-    zone.tag && !target ? routeTo({ x: zone.x, z: zone.z, name: zone.name }) : route(zone.id, target);
+  way.onclick = () => (!target && (zone.tag || zone === glasshouse) ? routeTo(pointOf(zone)) : route(zone.id, target));
   go.onclick = () => {
     if (target) visit(target);
-    else if (zone.tag) jumpTo({ x: zone.x, z: zone.z, name: zone.name, yaw: zone.yaw, pitch: zone.pitch });
+    else if (zone.tag || zone === glasshouse) jumpTo(pointOf(zone));
     else jump(zone.id);
   };
   function unavailable(person) {

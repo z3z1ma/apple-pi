@@ -1,6 +1,7 @@
 import { trainPosition } from "./skyline.js";
 import { noise, sample, tau } from "./sound-sample.js";
 import { basins, grove, waterfall } from "./garden-plan.js";
+import { glasshouse } from "./sound-glasshouse.js";
 import { acoustics } from "./sound-place.js";
 import { foley } from "./sound-foley.js";
 import { source, wash } from "./sound-spatial.js";
@@ -77,12 +78,12 @@ function weather(output) {
   const roof = wash(output, shower, 0.69, 1120);
   const garden = water(output);
   const fan = wash(output, air, 0.91, 860);
-  return (now, state, { outside, canopy }) => {
+  return (now, state, { outside, canopy, glass }) => {
     const breeze = (1 + 0.21 * sin(now * 0.53) + 0.14 * sin(now * 1.21)) * (1 - 0.28 * state.night);
     leaves(0.019 + 0.04 * breeze * outside, 250 + 240 * breeze * outside);
     // The glass canopy takes the sting out of the rain but leaves the
     // garden clear. Inside, hear the weather through the roof instead.
-    const open = state.indoors ? 0.26 * outside ** 2 : canopy ? 0.43 : 1;
+    const open = state.indoors || glass ? 0.26 * outside ** 2 : canopy ? 0.43 : 1;
     rain(state.rain * (0.026 + 0.076 * open), 920 + 6300 * open);
     const ceiling = state.zone === "library" ? 0.034 : 0.064;
     roof(state.rain * (canopy ? 0.051 : ceiling * (1 - outside)), canopy ? 2300 : 890);
@@ -101,10 +102,11 @@ function rail(output) {
     return noise() * (0.33 + bump) + 0.044 * sin(tau * 130 * t) + bump * 0.21 * sin(tau * 85 * t);
   });
   const train = wash(output, wheels, 1, 710);
-  return (state) => {
+  return (state, space) => {
+    const indoors = state.indoors || space.glass;
     const pos = trainPosition(state.time ?? 0);
     const express = source(state, pos.x, pos.z, 38);
-    train(express.gain * (state.indoors ? 0.048 : 0.175), state.indoors ? 290 : 710, express.pan);
+    train(express.gain * (indoors ? 0.048 : 0.175), indoors ? 290 : 710, express.pan);
   };
 }
 
@@ -151,12 +153,18 @@ function reflections(output) {
     ["gallery", 0.26],
     ["ops", 0.15],
   ]);
-  function set(zone, { vault, canopy }) {
+  // The glass crown is another 12.7 m above the listener. Keep the
+  // earlier steel-frame reflections as the dome comes into earshot.
+  let crown;
+  function set(zone, { vault, canopy, glass }) {
+    if (glass) crown ??= returnPath(dry, tone, 0.074);
+    crown?.(glass ? 0.12 * vault : 0);
     porch(canopy ? 0.16 : 0);
     dome(vault * 0.15);
     const cutoff = zone === "library" ? 1250 + 2350 * vault : 4100;
     tone.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.14);
-    wet.gain.setTargetAtTime((levels.get(zone) ?? 0.015) + 0.2 * vault, ctx.currentTime, 0.14);
+    const base = glass ? 0.19 : (levels.get(zone) ?? 0.015);
+    wet.gain.setTargetAtTime(base + 0.2 * vault, ctx.currentTime, 0.14);
   }
   return { dry, set };
 }
@@ -196,6 +204,7 @@ export function campus(output) {
   const room = reflections(output);
   const fx = foley(room.dry);
   const river = canal(output, fx.at);
+  const greenhouse = glasshouse(fx.at);
   let space,
     call = 0,
     eaves = 0,
@@ -208,13 +217,14 @@ export function campus(output) {
       // Even a short dash under the eaves catches a run of drops.
       if (space.canopy && !previous?.canopy) eaves = now;
       room.set(state.zone, space);
-      train(state);
+      train(state, space);
       river(now, state);
       ambience(now, state, space);
     },
     tick(now, state) {
       fx.tick(now, state);
-      if (now >= call && state.rain < 0.96) call = now + wildlife(fx.at, state);
+      greenhouse(now, state, space);
+      if (!space.glass && now >= call && state.rain < 0.96) call = now + wildlife(fx.at, state);
       if (now >= eaves && state.rain > 0.1) {
         eaves = now + patter(fx.at, state, space);
       }

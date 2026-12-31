@@ -56,6 +56,11 @@ function voices(ctx) {
       const trill = sin(tau * 25 * t + breath);
       return (sin(tau * 100 * t + 4 * breath) + 0.21 * noise()) * trill ** 4 * Math.abs(breath);
     }),
+    trill: sample(ctx, 0.24, (t) => {
+      const pulse = sin(tau * (15 * t - 8 * t * t)) ** 6;
+      const rasp = noise() * 0.39 + sin(tau * (3180 * t + 430 * t * t));
+      return pulse * rasp * sin((Math.PI * t) / 0.24);
+    }),
     bird: sample(ctx, 0.145, (t) => {
       const pitch = 1560 * t + 3340 * t * t + 0.32 * sin(114 * t);
       return sin(tau * pitch) * sin((Math.PI * t) / 0.145) ** 2;
@@ -97,6 +102,7 @@ const gestures = {
   sit,
   seat: sit,
   paper: page,
+  herbarium: page,
   gazette: page,
   study: page,
   carry: page,

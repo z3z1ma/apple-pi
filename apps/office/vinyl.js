@@ -163,9 +163,9 @@ function controls(root, api) {
 // Keep the high-resolution jacket and deck canvases off the campus startup path.
 export function vinyl(root, api) {
   let show;
-  return (on) => {
+  return (on, request) => {
     if (on) show ??= listeningRoom(root, api);
-    show?.(on);
+    show?.(on, request);
   };
 }
 function listeningRoom(root, api) {
@@ -192,10 +192,10 @@ function listeningRoom(root, api) {
     exit = root.querySelector(".kh-exit");
   const player = controls(root, api),
     timer = quietTable(quiet, api, player.stop, tab);
-  function page(on) {
+  function page(on, request) {
     main.hidden = on;
     quiet.hidden = !on;
-    timer.refresh();
+    timer.refresh(request);
     root.scrollTop = 0;
   }
   exit.onclick = api.close;
@@ -220,12 +220,12 @@ function listeningRoom(root, api) {
     if (quiet.hidden) player.update(state, instant.checked || motion.matches);
     else timer.music(title, state.playing);
   }
-  return (on) => {
+  return (on, request) => {
     cancelAnimationFrame(frame);
     root.hidden = !on;
     if (!on) return;
     player.refresh();
-    page(timer.active());
+    page(request ? request.quiet : timer.active(), request);
     previous = -Infinity;
     paint(performance.now());
     tab.focus({ preventScroll: true });

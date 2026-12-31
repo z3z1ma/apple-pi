@@ -1,3 +1,5 @@
+import { ridge } from "./garden-ridge.js";
+import { shade } from "./garden-terrace.js";
 import * as T from "./graphics.js";
 
 const slate = 0x565a56,
@@ -188,9 +190,9 @@ function drift(g, x, z, w, d) {
       u = x + w * r * Math.sin(a),
       v = z + d * r * Math.cos(a);
     const h = 0.16 + 0.39 * g.r() * (1 - 0.61 * r);
-    g.grass(u, h * 0.42, v, h * 1.3, h, 1, i % 3 ? 0xcfe3cb : 0xfcdda8, a);
-    if (i % 3 === 0) g.flowers(u, h * 0.57, v, h * 1.3, h * 1.42, 1, i % 2 ? 0xffc681 : 0xfff8f3, a + 0.47);
-    if (i % 7 === 0) g.ao(u, v, h * 3, h * 1.4);
+    g.grass(u, ridge(u) + h * 0.42, v, h * 1.3, h, 1, i % 3 ? 0xcfe3cb : 0xfcdda8, a);
+    if (i % 3 === 0) g.flowers(u, ridge(u) + h * 0.57, v, h * 1.3, h * 1.42, 1, i % 2 ? 0xffc681 : 0xfff8f3, a + 0.47);
+    if (i % 7 === 0) shade(g, u, v, h * 3, h * 1.4);
   }
 }
 export function verges(g) {
@@ -220,7 +222,8 @@ export function verges(g) {
       drift(g, s * 13.85, j * 11.73, 0.7, 2.53);
       drift(g, s * 10.41, j * 21.74, 0.77, 2.52);
       drift(g, s * 35.27, j * 12.23, 1.04, 2.4);
-      drift(g, s * 39.67, j * 21.23, 1.56, 4.3);
+      if (s > 0) drift(g, 39.67, j * 22.36, 2, 3.35);
+      else drift(g, -39.67, j * 21.23, 1.56, 4.3);
       drift(g, s * 23.86, j * 31.34, 5.47, 1.18);
       drift(g, s * 8.9, j * 26.24, 6.35, 0.87);
     }

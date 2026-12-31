@@ -14,7 +14,7 @@ function jot(root, api) {
     carry = root.querySelector("button");
   let selected,
     bag = [];
-  function refresh() {
+  function refresh(request) {
     bag = api.getBag();
     pick.replaceChildren(new Option("Read a paper from your bag…", ""));
     for (const [i, paper] of bag.entries()) pick.add(new Option(paper.title || paper.ref, String(i)));
@@ -23,6 +23,10 @@ function jot(root, api) {
       article.hidden = true;
       selected = null;
     }
+    if (request?.paper && bag.includes(request.paper)) {
+      pick.value = String(bag.indexOf(request.paper));
+      pick.onchange();
+    }
     pick.hidden = !bag.length;
     carry.disabled = !notes.value.trim();
   }
@@ -30,7 +34,7 @@ function jot(root, api) {
     selected = bag[pick.value];
     article.hidden = !selected;
     article.textContent = selected
-      ? [selected.subtitle, selected.body || selected.ref].filter(Boolean).join("\n\n")
+      ? [selected.title, selected.subtitle, selected.body || selected.ref].filter(Boolean).join("\n\n")
       : "";
     article.scrollTop = 0;
   };
@@ -57,7 +61,7 @@ function jot(root, api) {
 }
 function ticket(root) {
   root.innerHTML = `<div class="kh-ticket">
-    <div class="kh-stamp">小春 &nbsp; / &nbsp; QUIET TABLE</div>
+    <div class="kh-stamp"><canvas hidden width="192" height="144"></canvas>小春 &nbsp; / &nbsp; QUIET TABLE</div>
     <input class="kh-aim" aria-label="Intention for this session" placeholder="One thing for this sitting…" maxlength="140">
     <div class="kh-time" role="timer"></div><progress value="0" max="1" aria-label="Session progress"></progress>
     <div class="kh-minutes"><label><input type="number" min="1" max="180" step="1" value="25" required> min</label></div>
@@ -155,10 +159,16 @@ export function quietTable(root, api, stop, tab) {
   const song = get(".kh-music span");
   return {
     active: () => !!total,
-    refresh() {
+    refresh(request) {
       tick();
       render();
-      if (!root.hidden) papers();
+      if (request?.cup) {
+        const photo = get(".kh-stamp canvas");
+        photo.getContext("2d").drawImage(request.cup.coffeePrint, 0, 0, photo.width, photo.height);
+        photo.setAttribute("aria-label", request.cup.title);
+        photo.hidden = false;
+      }
+      if (!root.hidden) papers(request);
     },
     music(title, playing) {
       music.hidden = !playing;

@@ -71,6 +71,15 @@ function catalog(cards, choose, empty, current) {
   return box;
 }
 function proof(page, card) {
+  if (card.coffeePrint instanceof HTMLCanvasElement) {
+    const copy = el("canvas", "proof");
+    copy.width = card.coffeePrint.width;
+    copy.height = card.coffeePrint.height;
+    copy.setAttribute("aria-label", title(card));
+    copy.getContext("2d").drawImage(card.coffeePrint, 0, 0);
+    page.append(copy);
+    return;
+  }
   if (!card.ref.startsWith("gallery:waterline:")) return;
   const canvas = el("canvas", "proof");
   canvas.width = 480;
@@ -230,9 +239,12 @@ function changes(bodies, tokenize) {
   });
   return stops;
 }
+export function markChanges(bodies) {
+  return changes(bodies, wordsOf) ?? changes(bodies, linesOf);
+}
 function markComparison(pages, actions, status) {
   const bodies = pages.map((p) => p.querySelector(".pf-body"));
-  const stops = changes(bodies, wordsOf) ?? changes(bodies, linesOf);
+  const stops = markChanges(bodies);
   if (!stops?.length) {
     status.textContent = stops ? "Same body text" : "Text too long to mark changes";
     return;

@@ -22,6 +22,7 @@ export function absolute(p, x, z) {
   return { x: p.x + x * sign, z: p.z + z * sign };
 }
 export const titles = {
+  transcript: "Transcript",
   people: "Directory",
   agents: "Working now",
   work: "Work returned",
@@ -48,6 +49,8 @@ export const experiences = {
   study: { key: "r", label: "Reading room", place: "library" },
   replay: { key: "t", label: "Flight recorder", place: "ops" },
   deliberation: { key: "j", label: "Decision table", place: "forum" },
+  coffee: { key: "u", label: "Coffee bar", place: "cafe" },
+  herbarium: { key: "o", label: "Herbarium", place: "garden" },
   vinyl: { key: "f", label: "Record player", place: "cafe" },
   lightbox: { key: "g", label: "Lightbox", place: "gallery" },
   post: { key: "i", label: "Post office", place: "forum" },

@@ -18,7 +18,7 @@
 }
 .field-guide .map-binding {
   display: grid;
-  width: min(96cqw, calc(117cqh + 320px), 1360px);
+  width: min(96cqw, calc(136cqh + 320px), 1360px);
   height: min(94cqh, 910px);
   grid-template-columns: minmax(0, 1fr) clamp(310px, 29cqw, 385px);
   border: 1px solid #ffe9b8;
@@ -43,8 +43,8 @@
 }
 .field-guide .chart {
   position: relative;
-  width: min(100cqw, calc((100cqh - 48px) * 9 / 7));
-  aspect-ratio: 9/7;
+  width: min(100cqw, calc((100cqh - 48px) * 11 / 7));
+  aspect-ratio: 11/7;
   container: sheet / inline-size;
   isolation: isolate;
   user-select: none;
@@ -79,7 +79,7 @@
   box-shadow: 0 2px 5px #302c207a;
 }
 .field-guide .landmark {
-  font-size: clamp(11px, 2.24cqw, 19px);
+  font-size: clamp(11px, 1.95cqw, 19px);
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1.48;
@@ -316,7 +316,7 @@
   border-top: 1px solid #5342256b;
   gap: 5px;
   height: 100%;
-  font-size: clamp(11px, 2.69cqw, 14px);
+  font-size: clamp(11px, 2.5cqw, 14px);
 }
 .field-guide .key button {
   height: 100%;
@@ -388,7 +388,7 @@
 .field-guide .scale {
   bottom: 3.5%;
   left: 3.5%;
-  width: 9.259259%;
+  width: calc(100% * 10 / 132);
   white-space: nowrap;
   font: 650 clamp(10px, 1.85cqw, 16px) system-ui;
   padding-bottom: 2px;
@@ -450,7 +450,7 @@
     grid-template-rows: minmax(0, 1fr) 35px;
   }
   .field-guide .chart {
-    width: min(100cqw, calc((100cqh - 35px) * 9 / 7));
+    width: min(100cqw, calc((100cqh - 35px) * 11 / 7));
   }
   .field-guide .destination {
     padding: 10px 14px;
@@ -501,7 +501,7 @@
 @container atlas ((max-width:730px) and (max-aspect-ratio: 9 / 10) and (min-height: 566px)) or (max-width:464px) {
   .field-guide .map-binding {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(260px, min(calc(77.778cqw + 35px), 100cqh - 306px)) auto auto minmax(50px, 1fr);
+    grid-template-rows: auto minmax(260px, min(calc(63.636cqw + 35px), 100cqh - 306px)) auto auto minmax(50px, 1fr);
   }
   .field-guide header {
     grid-column: 1;
@@ -523,7 +523,7 @@
   }
   .field-guide .map-binding {
     scroll-padding-top: 48px;
-    grid-template-rows: auto minmax(250px, min(calc(77.778cqw + 35px), 100cqh - 198px)) auto auto auto;
+    grid-template-rows: auto minmax(250px, min(calc(63.636cqw + 35px), 100cqh - 198px)) auto auto auto;
   }
   .field-guide .names {
     overflow: visible;
@@ -534,7 +534,7 @@
     display: none;
   }
 }
-@container sheet (max-width:410px) {
+@container sheet (max-width:462px) {
   .field-guide .landmark {
     padding-inline: 0.28em;
     font-size: 10px;
@@ -554,7 +554,7 @@
   right: 3.5%;
 }
 
-.field-guide .landmark.west {
+.field-guide .landmark[data-place="market"] {
   transform: translate(-50%, -50%) rotate(-90deg);
   background: #6d3722;
 }
@@ -606,7 +606,13 @@
     padding-block: 6px;
   }
 }
-@container sheet (max-width:300px) {
+@container sheet (max-width:316px) {
+  .field-guide .bearing {
+    width: 13px;
+  }
+  .field-guide .landmark[data-place="atelier"] {
+    margin-left: -2%;
+  }
   .field-guide .landmark {
     font-size: 9.5px;
     padding-inline: 0.18em;

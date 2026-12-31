@@ -1,11 +1,12 @@
+import { wheel } from "./sky-wheel.js";
 import { boats } from "./sky-boats.js";
 import { almanac, sunPath, evening } from "./atmosphere.js";
 import { streetLife } from "./sky-street.js";
 import { air } from "./sky-air.js";
-import { blocks, pigment, district, railway, train, tower, deckRise } from "./sky-town.js";
+import { blocks, pigment, district, railway, train, tower, deckRise, railX } from "./sky-town.js";
 
 export function trainPosition(time) {
-  return { x: 66, z: ((time * 13 + 303) % 710) - 366 };
+  return { x: railX, z: ((time * 13 + 303) % 710) - 366 };
 }
 export function skyline({ group }) {
   let seed = 731;
@@ -20,10 +21,11 @@ export function skyline({ group }) {
   mast.position.set(38, 24, -145);
   const line = blocks(group, material, railway);
   line.rotation.y = -Math.PI / 2;
-  line.position.x = 49;
+  line.position.x = railX - 17;
   const express = blocks(group, material, train);
   express.rotation.y = -Math.PI / 2;
   express.position.y = deckRise;
+  wheel(group, weather);
   const fleet = boats(group, weather);
   return (frame) => {
     const { time, rain, night } = frame;

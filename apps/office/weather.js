@@ -21,6 +21,17 @@ void main(){
  bool paper=abs(xz.x+45.37)<1.47&&abs(xz.y+5.65)<2.4;
  bool stall=abs(xz.x+45.25)<1.2&&(abs(xz.y-5.25)<2.||abs(xz.y-10.7)<2.);
  float stop=stall||paper?4.7:roof?11.4:(canopy||arcade?4.:0.);
+ // Follow the eastern slope, then the awning, gables and glazed dome.
+ if(xz.x>37. && xz.x<67.5 && p.y<38.5){
+   stop=1.2*min(1.,(xz.x-37.)/7.);
+   vec2 house=abs(xz-vec2(55.,0.));
+   if(xz.x>44.35 && xz.x<46. && p.y<2.95)stop=5.2;
+   if(house.x<9.26 && house.y<15.26){
+     float dome=sqrt(max(0.,8.65*8.65-dot(house,house)));
+     float wing=house.y>8.86?3.-house.x/3.:0.;
+     stop=7.25+max(wing,dome);
+   }
+ }
  vec3 point=vec3(xz.x+.025*head,height-.25*head,xz.y);
  float dist=distance(cameraPosition,point);
  opacity=(.29-.08*night)*rain*(.54+.46*head)*smoothstep(.55,2.5,dist)*(1.-smoothstep(14.,26.,dist));

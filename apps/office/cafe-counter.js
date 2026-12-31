@@ -173,14 +173,17 @@ function bakery(k) {
 }
 export function counter(k) {
   machine(k);
-  brew(
-    k,
-    0.152,
-    "espresso",
-    "House espresso",
-    0xac5427,
-    "A double shot with notes of black cherry and dark chocolate.",
-  );
+  k.kit.action({
+    id: "barista",
+    label: "Make your own coffee",
+    kind: "coffee",
+    x: 0.152,
+    y: 1.4,
+    z: -2.53,
+    w: 0.582,
+    h: 0.72,
+    d: 0.49,
+  });
   brew(k, 0.748, "hojicha", "Hojicha latte", 0xe2a567, "Roasted green tea with steamed milk and a drop of honey.");
   bakery(k);
   service(k);

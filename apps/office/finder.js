@@ -87,7 +87,7 @@ async function contents(a, api, where) {
   });
   if (key === "apps")
     items.unshift(
-      ...["chat", "terminal", "notes", "photos", "settings"].map((app) => ({
+      ...["chat", "terminal", "sources", "notes", "photos", "settings"].map((app) => ({
         title: app[0].toUpperCase() + app.slice(1),
         app,
         icon: app,

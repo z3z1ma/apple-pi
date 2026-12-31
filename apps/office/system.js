@@ -1,9 +1,11 @@
+import { menuBar } from "./menubar.js";
 import "./system.css";
 import { names, album, session, landscape, background, remember, resume, publish } from "./workspace.js";
 import { button, el, panes, gesture } from "./panes.js";
 import { desktop } from "./desktop.js";
 import { dock, icon } from "./dock.js";
 import { finder, terminal } from "./finder.js";
+import { sources, revealSource } from "./sources.js";
 import { photos, notes, trash } from "./shoebox.js";
 import { capture } from "./scanline.js";
 
@@ -67,121 +69,6 @@ function preferences(root, s, apply, api) {
   }
   check();
 }
-function menuBar(root, api, a, s) {
-  const bar = el("div", "os-top"),
-    menu = el("div", "os-menu-list"),
-    time = button("", () => toggle(time, calendar), "os-time");
-  const calendar = () => [[new Date().toLocaleDateString(undefined, { dateStyle: "full" })]];
-  const date = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
-  function tick() {
-    time.textContent = date.format(new Date());
-  }
-  tick();
-  const timer = setInterval(tick, 10000);
-  let anchor;
-  function dismiss() {
-    menu.hidden = true;
-    anchor?.removeAttribute("aria-expanded");
-    anchor = null;
-  }
-  function toggle(b, choices) {
-    const prior = anchor;
-    dismiss();
-    if (b === prior) return;
-    anchor = b;
-    b.setAttribute("aria-expanded", "true");
-    menu.replaceChildren();
-    menu.hidden = false;
-    for (const [name, fn] of choices()) {
-      if (!name) {
-        menu.append(el("hr", ""));
-        continue;
-      }
-      const entry = button(name, () => {
-        dismiss();
-        fn();
-      });
-      entry.disabled = !fn;
-      menu.append(entry);
-    }
-    menu.style.left = Math.max(2, Math.min(root.clientWidth - menu.offsetWidth - 2, b.offsetLeft)) + "px";
-  }
-  function add(text, choices, cls = "") {
-    const b = button(text, () => toggle(b, choices), cls);
-    bar.append(b);
-    return b;
-  }
-  const run = (id) => [names[id], () => api.open(id)];
-  const command = (key, label, active) => [label, active ? () => api[key](active) : null];
-  const system = () => [
-    [a.name + "’s computer"],
-    [],
-    run("settings"),
-    ["Switch desks…", api.find],
-    ["Lean back", api.inspect],
-    [],
-    ["Leave desk", api.close],
-  ];
-  const windows = () => {
-    const active = api.front();
-    return [
-      command("Minimize", "Minimize", active),
-      command("Zoom", "Zoom", active),
-      command("Close", "Close window", active),
-      ["Arrange windows", api.reset],
-      [],
-      ...s.order.map(run),
-    ];
-  };
-  add("π", system, "os-pi").title = "Computer";
-  const app = add("Desktop", () => Object.keys(names).map(run), "os-appname");
-  add(
-    "File",
-    () => [run("files"), run("notes"), run("photos"), [], ["Open bag…", api.bag], ["Switch desks…", api.find]],
-    "os-extra",
-  );
-  add(
-    "View",
-    () => [
-      ["Lean back", api.inspect],
-      ["Desktop picture…", () => api.open("settings")],
-      ["Show desktop", () => s.order.forEach(api.Minimize)],
-    ],
-    "os-extra",
-  );
-  add("Window", windows, "os-windows");
-  const person = button(a.name, api.find, "os-owner");
-  person.title = "Switch desks";
-  bar.append(
-    el("span", "os-flex"),
-    person,
-    time,
-    button("Lean back", api.inspect, "os-pull"),
-    button("← Campus", api.close, "os-exit"),
-  );
-  root.append(bar, menu);
-  dismiss();
-  function away(e) {
-    if (!bar.contains(e.target) && !menu.contains(e.target)) dismiss();
-  }
-  root.addEventListener("pointerdown", away, true);
-  root.onkeydown = (e) => {
-    if (e.key === "Escape" && anchor) {
-      dismiss();
-      e.stopPropagation();
-    }
-  };
-  return {
-    update(id) {
-      app.textContent = names[id] ?? "Desktop";
-    },
-    stop() {
-      clearInterval(timer);
-      root.removeEventListener("pointerdown", away, true);
-      root.onkeydown = null;
-    },
-  };
-}
 function icons(root, s, api) {
   const nodes = [];
   for (const [i, [kind, text, action]] of [
@@ -232,6 +119,7 @@ function computer(root, a, options, chat) {
     shelf = el("div", "os-dock");
   wall.width = 1440;
   wall.height = 810;
+  root.classList.toggle("os-still", !!options.getReduced?.());
   root.append(wall, shelf);
   background(wall, s);
   function change() {
@@ -246,12 +134,12 @@ function computer(root, a, options, chat) {
       return () => chat.show(null);
     }
     if (id === "settings") return preferences(node, s, change, api);
-    const app = { files: finder, terminal, notes, photos, trash }[id](node, a, api);
+    const app = { files: finder, sources, terminal, notes, photos, trash }[id](node, a, api);
     return typeof app === "function" ? app : app?.destroy;
   }
   function refresh(active) {
     menu.update(active);
-    updateDock(s.order, active);
+    updateDock(s.windows, active);
   }
   const manager = panes(root, s, caption, mount, refresh);
   const api = {
@@ -259,6 +147,15 @@ function computer(root, a, options, chat) {
     ...manager,
     icon,
     album,
+    findChat() {
+      manager.open("chat");
+      chat.root.querySelector(".dk-search")?.click();
+    },
+    quote(...args) {
+      if (!wall.isConnected) throw Error("This desk has closed.");
+      manager.open("chat");
+      return chat.show.quote(a.id, ...args);
+    },
     setPhoto: (item) => {
       s.photo = item;
       change();
@@ -267,6 +164,7 @@ function computer(root, a, options, chat) {
   const menu = menuBar(root, api, a, s),
     clear = icons(root, s, api),
     updateDock = dock(shelf, manager.open);
+  wall.ondblclick = manager.missionControl;
   manager.start();
   // Clicking the glass may select a window or a Dock app. Never replay a
   // synthetic click into a document, composer or host permission surface.
@@ -275,16 +173,16 @@ function computer(root, a, options, chat) {
       y = (1 - uv.y) * root.clientHeight;
     const contains = (node) => {
       const r = node.getBoundingClientRect();
-      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     };
-    const apps = Object.keys(names);
-    const i = Array.from(shelf.querySelectorAll("button")).findIndex(contains);
-    if (i >= 0) return manager.open(apps[i]);
-    const match = s.order.findLast((id) => contains(root.querySelector(`[data-app="${id}"]`)));
+    const launch = Array.from(shelf.querySelectorAll("[data-launch]")).find(contains);
+    if (launch) return manager.open(launch.dataset.launch);
+    const match = s.order.findLast((id) => contains(root.querySelector(`:scope > .os-pane[data-app="${id}"]`)));
     if (match) manager.open(match);
   }
   return {
     point,
+    source: (card) => revealSource(a, api, card),
     open: manager.open,
     snapshot() {
       return capture(root, wall);
@@ -301,8 +199,8 @@ function computer(root, a, options, chat) {
 export function system(root, api) {
   void resume();
   const client = el("div", "os-chat");
-  const chat = { root: client, show: desktop(client, api) };
   let active, owner, initial;
+  const chat = { root: client, show: desktop(client, { ...api, source: (card) => active?.source(card) }) };
   function snapshot() {
     if (!active) return;
     const current = owner;

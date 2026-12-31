@@ -1,3 +1,4 @@
+import { ground } from "./garden-plan.js";
 import * as T from "./graphics.js";
 import { capture, blend, blocked, workstation } from "./drive-desk.js";
 import { locomotion } from "./drive-motion.js";
@@ -21,7 +22,7 @@ function shoulder(camera, clip) {
     const drop = player.seated ? 0.24 : 0.38;
     end.set(sin(yaw) * back + cos(yaw) * right, -sin(slope) * radius - drop, cos(yaw) * back - sin(yaw) * right);
     // Stay under the transoms and slatted shade even when jumping.
-    if (end.y > 0) end.multiplyScalar(clamp((2.68 - anchor.y) / end.y, 0, 1));
+    if (end.y > 0) end.multiplyScalar(clamp((2.68 + ground(player.x, player.z) - anchor.y) / end.y, 0, 1));
     end.add(anchor);
     const clear = clip(anchor, end).distanceTo(anchor);
     reach = Math.min(clear, damp(reach, clear, 10, dt));

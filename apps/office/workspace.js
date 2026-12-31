@@ -2,6 +2,7 @@ import { wallpaper } from "./wallpaper.js";
 export const names = {
   chat: "Chat",
   files: "Files",
+  sources: "Sources",
   terminal: "Terminal",
   notes: "Notes",
   photos: "Photos",
@@ -14,6 +15,7 @@ export const album = [];
 const defaults = {
   chat: [0.234, 0.16, 0.564, 0.708],
   terminal: [0.057, 0.072, 0.42, 0.51],
+  sources: [0.15, 0.095, 0.63, 0.73],
   files: [0.11, 0.11, 0.55, 0.68],
   notes: [0.49, 0.26, 0.28, 0.47],
   photos: [0.08, 0.066, 0.66, 0.72],
@@ -44,7 +46,7 @@ export function session(id) {
 }
 // Private to this revision and shell session. Keep desk geometry separate
 // from the Library bookmark. Neither is part of a shared layout publication.
-const layout = ({ id, variant, order, windows, icons }) => ({ id, variant, order, windows, icons });
+const layout = ({ id, variant, order, windows, icons, pair }) => ({ id, variant, order, windows, icons, pair });
 let saveTimer, bookmark, starting;
 const host = window.applePi?.app;
 export function resume() {
@@ -154,13 +156,19 @@ function template(data) {
     windows[id] = geometry(data.windows[id]);
     order.push(id);
   }
-  return { windows, order, icons: iconPositions(data), variant: data.variant };
+  const result = { windows, order, icons: iconPositions(data), variant: data.variant };
+  if (data.pair) restorePair(result, data.pair);
+  return result;
+}
+function restorePair(result, { first, second, ratio }) {
+  const visible = (id) => result.order.includes(id) && !result.windows[id].min;
+  if (first !== second && visible(first) && visible(second) && fraction(ratio)) result.pair = { first, second, ratio };
 }
 function iconPositions(data) {
   const icons = {};
   for (let i = 0; i < 4; i++) {
     const xy = data.icons?.[i];
-    if (Array.isArray(xy) && xy.length === 2 && xy.every(fraction)) icons[i] = xy;
+    if (Array.isArray(xy) && xy.length === 2 && xy.every(fraction)) icons[i] = [...xy];
   }
   return icons;
 }
@@ -178,10 +186,11 @@ export async function loadDesktop(id) {
   }
 }
 export async function publish(s) {
+  const arrangement = template(s);
   await loadDesktop(s.id);
   if (!shared.has(s.id)) throw Error("Shared layout unavailable.");
   try {
-    const revision = await host.state.set(`desktop/${s.id}`, template(s), shared.get(s.id));
+    const revision = await host.state.set(`desktop/${s.id}`, arrangement, shared.get(s.id));
     shared.set(s.id, revision);
   } catch (e) {
     if (e.status === 409) throw Error("This desk changed elsewhere. Reopen Office to review the new layout.");

@@ -1,6 +1,7 @@
 import "./desktop.css";
 import { place, places } from "./places.js";
-import { clipping, notebook, selections } from "./desk-clippings.js";
+import { threadFind } from "./desk-find.js";
+import { clipping, notebook, selections, fromSources } from "./desk-clippings.js";
 // Read the window under the lens, not a long-running agent’s entire record.
 const page = 36;
 const pi = window.applePi;
@@ -45,11 +46,14 @@ function picture(part, ref) {
 function block(part, article, ref) {
   if (part.type === "text" && part.text.trim()) article.append(el("div", part.text, "dk-words"));
   if (part.type === "image") article.append(picture(part, ref));
+  if (part.type === "attachmentNotice") article.append(el("small", part.text, "dk-attachments"));
   if (part.type !== "toolCall") return false;
   const args = part.arguments;
-  const command = ["bash", "pipe"].includes(part.name);
-  const body = command ? args.command : JSON.stringify(args, null, 2);
-  article.append(fold(`${part.name}   ${body?.slice(0, 120) ?? ""}`, body));
+  const command = ["bash", "pipe", "monitor"].includes(part.name);
+  const body = command ? args?.command : JSON.stringify(args, null, 2);
+  const details = fold(`${part.name}   ${body?.slice(0, 120) ?? ""}`, body);
+  details.classList.toggle("dk-shell", command);
+  article.append(details);
   return command;
 }
 function resultBody(article, body, msg, content) {
@@ -59,7 +63,7 @@ function resultBody(article, body, msg, content) {
     .join("\n");
   const label = msg.isError ? "Error" : "Result";
   body.append(fold(`${label} · ${msg.toolName}   ${output.slice(0, 110)}`, output, msg.isError));
-  article.classList.toggle("dk-command", ["bash", "pipe"].includes(msg.toolName));
+  article.classList.toggle("dk-command", ["bash", "pipe", "monitor"].includes(msg.toolName));
 }
 function messageContent(msg) {
   return typeof msg.content === "string" ? [{ type: "text", text: msg.content }] : (msg.content ?? []);
@@ -75,7 +79,7 @@ function delivery(entry) {
       content: [
         parts[0],
         ...parts.slice(1).map((p) => (p.type === "image" ? p : { type: "omitted" })),
-        { type: "text", text: `${count} attached · open entry to inspect` },
+        { type: "attachmentNotice", text: `${count} attached · open entry to inspect` },
       ],
     };
   return { content: parts };
@@ -86,20 +90,24 @@ function isChat(row, msg) {
 // Keep only a reading copy in the bag. The reference, not the transcription,
 // goes into a citation; excerpts are only added by an explicit Quote action.
 function entryCard(entry, body, markdown) {
-  const selector = markdown ? ".dk-words, .dk-picture" : ".dk-words, pre, .dk-error:not(details), .dk-picture";
-  const text = Array.from(body.querySelectorAll(selector), (n) => n.querySelector("img")?.alt ?? n.textContent).join(
-    "\n\n",
-  );
-
+  // A visual caption, generated attachment label or truncation notice is not
+  // source text. Keep them out of both quote surfaces, including the Bag.
+  const prose = body.querySelector(".dk-words");
+  const selector = markdown ? (prose ? ".dk-words" : ".dk-shell > pre") : ".dk-words, pre, .dk-error:not(details)";
+  const text = Array.from(body.querySelectorAll(selector), (n) => n.textContent).join("\n\n");
+  const notes = [entry.subtitle];
+  if (body.querySelector(".dk-attachments, .dk-picture")) notes.push("Open entry for attachments");
+  if (text.length > 64000) notes.push("Excerpt · first 64,000 characters");
   return {
     ...entry,
-    markdown,
-    body: text.length > 8000 ? `${text.slice(0, 8000)}\n… Open entry for full text.` : text,
+    subtitle: notes.join(" · "),
+    markdown: markdown && !!prose,
+    body: text.slice(0, 64000).replace(/[\uD800-\uDBFF]$/, ""),
   };
 }
 // Read a carried copy beside the conversation. Keeping it on this desk never
 // publishes it, and taking it out of the bag doesn't alter a prepared draft.
-function readingPane(node, saved) {
+function readingPane(node, saved, source) {
   const aside = node.querySelector("aside"),
     tray = node.querySelector(".dk-chips");
   const page = el("div", null, "dk-sheet");
@@ -130,7 +138,8 @@ function readingPane(node, saved) {
       el("small", card.subtitle),
       el("p", card.body),
       el("code", card.ref),
-      reveal("Open source ↗", card.ref),
+      button("Read in Sources", () => source(card)),
+      reveal("Apple Pi ↗", card.ref),
     );
     if (card.markdown && pi.render) {
       const mount = el("div", null, "dk-copy");
@@ -286,7 +295,7 @@ function fillPicker(picker, options, saved, insert) {
 function papers(node, options, saved) {
   const { carry, getBag, bag } = options;
   const label = node.querySelector(".dk-bag"),
-    attachments = readingPane(node, saved),
+    attachments = readingPane(node, saved, options.source),
     picker = node.querySelector(".dk-picker"),
     choose = node.querySelector(".dk-choose");
   label.onclick = () => bag();
@@ -367,12 +376,16 @@ function papers(node, options, saved) {
     take.dataset.reference = ref;
     paint(take, held);
     const attach = button("Cite", () => cite([card()]), `Attach ${ref} to your draft`);
-    row.append(take, attach);
+    row.append(
+      take,
+      attach,
+      button("Sources", () => options.source(card()), `Read ${ref} in Sources`),
+    );
     return row;
   }
   sync();
   const entries = new WeakMap();
-  return { controls, sync, entries, quotes: selections(node, saved, entries, cite) };
+  return { controls, sync, entries, cite, quotes: selections(node, saved, entries, cite) };
 }
 function entryInfo(msg, body, name, { entry, seq }, a) {
   const source = msg.toolName || body.querySelector("summary")?.textContent.split(" ")[0] || name;
@@ -404,7 +417,7 @@ function fillEntry(row, a, msg, name, article, body, margin) {
       if (block(part, body, `entry:${a.id}/${row.entry.id}#image=${i}`)) article.classList.add("dk-command");
     if (msg.errorMessage) body.append(el("div", msg.errorMessage, "dk-error"));
 
-    if (body.querySelector(".dk-words, .dk-picture")) {
+    if (body.querySelector(".dk-words, .dk-picture, .dk-attachments")) {
       body.prepend(el("strong", name, row.source === "self" ? "dk-voice" : "dk-other"));
       if (isChat(row, msg)) chatTrim(article, body, margin, name, msg.role !== "assistant");
     }
@@ -416,6 +429,7 @@ function entryNode(row, a, papers) {
   if (!msg) return;
   const article = el("article"),
     body = el("div", null, "dk-body");
+  article.dataset.seq = seq;
   const name = actor(a, row);
   const stamp = reveal(`#${seq}   ${time.format(new Date(entry.timestamp))}`, `entry:${a.id}/${entry.id}`, "dk-stamp");
   stamp.title = `${new Date(entry.timestamp).toLocaleString()} · Open entry in Apple Pi`;
@@ -447,13 +461,14 @@ function formatReply(article, body, tools) {
     source.before(mount);
   }
   const raw = button(
-    "Source",
+    "Plain",
     () => {
       const open = article.classList.toggle("dk-source");
-      raw.textContent = open ? "Read" : "Source";
+      raw.textContent = open ? "Rich" : "Plain";
       raw.setAttribute("aria-pressed", String(open));
     },
     "Switch between original Markdown and formatted reply",
+    "dk-raw",
   );
   tools.append(raw);
 }
@@ -616,7 +631,7 @@ function compose(node, a, saved) {
       const recipient = s.trajectories.find((t) => t.id === a.id);
       if (recipient?.name !== a.name) throw new Error("Recipient changed. Reopen this desk.");
       pi.draft(message, { to: [recipient.name], refs });
-      note.textContent = `Review in Apple Pi. “Use” drafts to ${recipient.name}; “Append” keeps your previous recipients.`;
+      note.textContent = `Check Apple Pi’s composer before sending to ${recipient.name}. “Append” keeps existing recipients.`;
     } catch (e) {
       note.textContent = e.message;
     } finally {
@@ -640,11 +655,12 @@ async function earlierChat(name, before) {
   );
   return result.flat();
 }
-function history(node, a, papers, saved) {
+function history(node, a, papers, saved, search) {
   const scroller = node.querySelector(".dk-scroll"),
     list = node.querySelector(".dk-list"),
     empty = node.querySelector(".dk-empty");
   const earlier = node.querySelector(".dk-earlier"),
+    later = node.querySelector(".dk-later"),
     latest = node.querySelector(".dk-last");
   let first,
     last,
@@ -652,6 +668,8 @@ function history(node, a, papers, saved) {
     chatEnd = false,
     hasPrevious = false,
     busy = false,
+    browsing = false,
+    version = 0,
     wanted = 0;
   const modes = node.querySelectorAll("[data-filter]");
   function newEntries(added) {
@@ -666,13 +684,13 @@ function history(node, a, papers, saved) {
   }
   // A desk can accrue thousands of tool calls while nobody is sitting here.
   // Don't replay the gap. Keep the old page until the reader asks to jump.
-  const far = () => wanted - last > page * 2;
+  const far = () => browsing || wanted - last > page * 2;
   function attention() {
     const tab = node.querySelector('nav [aria-pressed="true"]');
     if (!scroller.clientHeight) return;
     if (far()) {
       latest.hidden = false;
-      latest.textContent = "↓ Jump to new entries";
+      latest.textContent = "↓ Jump to latest";
       return;
     }
     latest.hidden = bottom();
@@ -686,7 +704,7 @@ function history(node, a, papers, saved) {
   }
   const bottom = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 24;
   function check() {
-    attention();
+    later.hidden = !browsing;
     earlier.hidden = node.dataset.mode === "chat" ? chatEnd || !hasPrevious : !hasPrevious;
     const selector = { chat: ".dk-talk", commands: ".dk-command" }[node.dataset.mode] ?? "article";
     empty.hidden = Boolean(list.querySelector(selector));
@@ -695,14 +713,41 @@ function history(node, a, papers, saved) {
         commands: "No shell calls in these entries.",
         chat: "No conversation in these entries. Check the transcript or load earlier entries.",
       }[node.dataset.mode] ?? "No messages in these entries.";
+    attention();
   }
   let pinnedTop = 0,
     pinnedRange = 0;
+  // Earlier rows arrive as plain text; the host can typeset them (or load
+  // an image) several layouts later. Keep the same row under the reader's
+  // eye only while the scrollbar remains where we put it.
+  let anchor;
+  function bookmark() {
+    const top = scroller.getBoundingClientRect().top;
+    const row = Array.from(list.children).find((n) => n.offsetHeight && n.getBoundingClientRect().bottom > top);
+    const y = row && row.getBoundingClientRect().top - top;
+    const height = scroller.scrollHeight;
+    return () => {
+      scroller.scrollTop += scroller.scrollHeight - height;
+      anchor = row && { row, y, at: scroller.scrollTop };
+      preserve();
+    };
+  }
+  function preserve() {
+    if (!anchor) return;
+    if (scroller.scrollTop !== anchor.at || !anchor.row.offsetHeight || latest.hidden) {
+      anchor = undefined;
+      return;
+    }
+    scroller.scrollTop += anchor.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.y;
+    anchor.at = scroller.scrollTop;
+  }
   function jump() {
+    anchor = undefined;
     scroller.scrollTop = scroller.scrollHeight;
     check();
   }
   latest.onclick = () => {
+    search.close();
     if (far()) void read(false, true);
     else jump();
   };
@@ -714,16 +759,21 @@ function history(node, a, papers, saved) {
     if (latest.hidden && (scroller.scrollTop >= pinnedTop || range !== pinnedRange) && !bottom()) return;
     attention();
   };
+  function switchTab(tab) {
+    anchor = undefined;
+    node.classList.remove("dk-expanded");
+    node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
+    saved.offsets[node.dataset.mode] = bottom() ? null : scroller.scrollTop;
+    saved.mode = node.dataset.mode = tab.dataset.filter;
+    for (const b of modes) b.setAttribute("aria-pressed", String(b === tab));
+    check();
+    scroller.scrollTop = saved.offsets[saved.mode] ?? scroller.scrollHeight;
+    attention();
+  }
   for (const tab of modes)
     tab.onclick = () => {
-      node.classList.remove("dk-expanded");
-      node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
-      saved.offsets[node.dataset.mode] = bottom() ? null : scroller.scrollTop;
-      saved.mode = node.dataset.mode = tab.dataset.filter;
-      for (const b of modes) b.setAttribute("aria-pressed", String(b === tab));
-      check();
-      scroller.scrollTop = saved.offsets[saved.mode] ?? scroller.scrollHeight;
-      attention();
+      search.close();
+      switchTab(tab);
     };
   function tail(rows) {
     return rows.at(-1)?.seq ?? last ?? 0;
@@ -736,24 +786,30 @@ function history(node, a, papers, saved) {
     if (next) next.before(...added);
     else list.append(...added);
   }
+  function followTail() {
+    return last === undefined || (!browsing && bottom() && !saved.resume);
+  }
   function insert(rows, back) {
-    const follow = (bottom() && !saved.resume) || last === undefined;
+    const follow = followTail();
     if (!back) saved.resume = false;
-    const height = scroller.scrollHeight;
+    const restore = back && bookmark();
     const added = rows.map((row) => entryNode(row, a, papers)).filter(Boolean);
     if (!back) newEntries(added);
     if (back || first === undefined) {
       prependWindow(rows, added);
     } else list.append(...added);
-    if (!back) last = tail(rows);
+    if (!back) {
+      last = tail(rows);
+      browsing = browsing && last < wanted;
+    }
     check();
-    if (back) scroller.scrollTop += scroller.scrollHeight - height;
+    if (back) restore();
     else if (follow) jump();
   }
-  async function extendChat(auto) {
+  async function extendChat(auto, request) {
     const rows = await earlierChat(a.id, Math.min(first, chatStart ?? first));
-    if (!node.isConnected) return;
-    const height = scroller.scrollHeight;
+    if (!node.isConnected || request !== version) return;
+    const restore = bookmark();
     const follow = auto && bottom() && node.dataset.mode === "chat";
     chatEnd = rows.length < 6;
     chatStart = rows[0]?.seq;
@@ -767,57 +823,99 @@ function history(node, a, papers, saved) {
     list.prepend(...additions);
     check();
     if (follow) jump();
-    else scroller.scrollTop += scroller.scrollHeight - height;
+    else restore();
   }
   function reset() {
+    anchor = undefined;
     list.replaceChildren();
     first = last = chatStart = undefined;
-    chatEnd = false;
+    chatEnd = browsing = false;
     saved.offsets = {};
   }
   function windowAt(back, fresh) {
     return fresh ? {} : back ? { before: first } : { after: last };
   }
-  async function load(back, fresh) {
+  async function load(back, fresh, request) {
     if (back && node.dataset.mode === "chat") {
-      await extendChat(false);
+      await extendChat(false, request);
       return true;
     }
     const at = windowAt(back, fresh);
     const rows = await pi.api.entries({ name: a.id, count: page, ...at });
-    if (!node.isConnected) return false;
+    if (!node.isConnected || request !== version) return false;
     if (fresh) reset();
     const initial = last === undefined;
     insert(rows, back);
-    if (initial && hasPrevious && list.querySelectorAll(".dk-talk").length < 3) await extendChat(true);
+    if (initial && hasPrevious && list.querySelectorAll(".dk-talk").length < 3) await extendChat(true, request);
     return back || rows.length > 0;
   }
+  function retry(error, back, fresh) {
+    const fault = node.querySelector(".dk-fault");
+    fault.hidden = false;
+    fault.textContent = `Retry read · ${error.message}`;
+    fault.onclick = () => read(back || (last >= wanted && node.dataset.mode === "chat" && hasPrevious), fresh && far());
+  }
+  const needsMore = (advanced) => advanced && last < wanted && !far();
   async function read(back = false, fresh = false) {
     if (busy || !node.isConnected) return;
-    busy = earlier.disabled = true;
+    const request = version;
+    busy = earlier.disabled = later.disabled = true;
     let more = false;
     try {
-      const advanced = await load(back, fresh);
-      more = advanced && last < wanted && !far();
+      const advanced = await load(back, fresh, request);
+      if (request !== version) return;
+      more = needsMore(advanced);
       node.querySelector(".dk-fault").hidden = true;
     } catch (e) {
-      const fault = node.querySelector(".dk-fault");
-      fault.hidden = false;
-      fault.textContent = `Retry read · ${e.message}`;
-      fault.onclick = () =>
-        read(back || (last >= wanted && node.dataset.mode === "chat" && hasPrevious), fresh && far());
+      if (request === version) retry(e, back, fresh);
     } finally {
-      busy = earlier.disabled = false;
+      if (request === version) busy = earlier.disabled = later.disabled = false;
     }
     if (more) void read();
   }
   earlier.onclick = () => read(true);
-  return (seq) => {
+  later.onclick = () => read();
+  function cancel() {
+    anchor = undefined;
+    version++;
+    busy = earlier.disabled = later.disabled = false;
+  }
+  // Reuse the window (including any live view state) whenever possible. A
+  // distant jump reads one centered page and stays there until the human
+  // requests a later page or explicitly returns to the live tail.
+  async function locate(hit, active) {
+    if (!Number.isSafeInteger(hit.seq)) return;
+    let target = list.querySelector(`:scope > article[data-seq="${hit.seq}"]:not([data-early])`);
+    if (!target) {
+      const rows = await pi.api.entries({ name: a.id, at: hit.seq, count: page });
+      if (!active() || !rows.some((row) => row.seq === hit.seq)) return;
+      const articles = rows.map((row) => entryNode(row, a, papers));
+      target = articles[rows.findIndex((row) => row.seq === hit.seq)];
+      if (!target) throw Error(`No displayable message at #${hit.seq}.`);
+      cancel();
+      reset();
+      prependWindow(rows, articles.filter(Boolean));
+      hasPrevious = first > 1;
+      last = tail(rows);
+      browsing = last < wanted;
+      node.querySelector(".dk-fault").hidden = true;
+    }
+    const mode = hitMode(target, hit, node.dataset.mode);
+    switchTab(node.querySelector(`[data-filter="${mode}"]`));
+    return target;
+  }
+  function refresh(seq) {
     wanted = seq ?? 0;
     if (far()) attention();
     else if (last === undefined || last < wanted) void read();
     else saved.resume = false;
-  };
+  }
+  return { refresh, locate, cancel, preserve };
+}
+function hitMode(target, hit, current) {
+  if (current === "all") return "all";
+  if (hit.kind === "Commands" || hit.kind === "Output") return target.matches(".dk-command") ? "commands" : "all";
+  return target.matches(".dk-talk") ? "chat" : "all";
 }
 function station(a, options, saved) {
   const { visit, find } = options;
@@ -826,12 +924,13 @@ function station(a, options, saved) {
   desk.innerHTML = `<nav>
       <button class="dk-find" title="Switch agent…"><span class="dk-light"></span><b></b><span class="dk-status"></span></button>
       <div class="dk-segments"><button data-filter="chat">Chat</button><button data-filter="all">Transcript</button><button data-filter="commands">Shell</button></div>
+      <button class="dk-search" title="Find in thread (⌘ / Ctrl + F)" aria-label="Find in thread" aria-expanded="false"><svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="2" fill="none"><circle cx="6.25" cy="6.25" r="4.5"/><path d="M9.5 9.5 14 14" stroke-linecap="round"/></svg></button>
       <button class="dk-bag" title="Open bag"></button><button class="dk-info" aria-expanded="false" title="Show desk information"></button></nav>
       <main><button class="dk-fault" hidden></button>
-      <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p></div></div>
+      <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p><button class="dk-later" hidden>↓ Later entries</button></div></div>
       <footer><button class="dk-quote" hidden>Quote selection</button><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input">
       <button class="dk-choose" aria-expanded="false" title="Attach from bag, table or notebook" aria-label="Attach from bag, table or notebook"><svg width="18" height="19" viewBox="0 0 18 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 11 13 4a1.6 1.6 0 0 1 2.3 2.3l-8.2 8.2a3 3 0 1 1-4.3-4.3L11 2a4.5 4.5 0 0 1 6.4 6.4L9 17" transform="translate(-1 0)"/></svg></button>
-      <div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-draft" title="Review in Apple Pi · ⌘ / Ctrl + Enter">Draft…</button></div></footer></main>
+      <div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-draft" title="Offer draft to Apple Pi for review · ⌘ / Ctrl + Enter · Never sends">Draft…</button></div></footer></main>
       <aside><div class="dk-resources"></div></aside>`;
   const get = (q) => desk.querySelector(q);
   get(".dk-find").onclick = () => find();
@@ -844,16 +943,26 @@ function station(a, options, saved) {
   const scroll = get(".dk-scroll");
   const replies = typeset(scroll);
   const resize = new ResizeObserver(() => {
-    if (get(".dk-last").hidden && scroll.clientHeight) scroll.scrollTop = scroll.scrollHeight;
+    if (!scroll.clientHeight) return;
+    read?.preserve();
+    if (get(".dk-last").hidden) scroll.scrollTop = scroll.scrollHeight;
   });
   const rack = papers(desk, options, saved);
+  const search = threadFind(desk, a.id, (hit, active) => {
+    if (!read) throw Error("Wait for the record to load.");
+    return read.locate(hit, active);
+  });
   for (const tab of desk.querySelectorAll("[data-filter]"))
     tab.setAttribute("aria-pressed", String(tab.dataset.filter === saved.mode));
   let read;
   let signature;
   const current = {
     name: a.name,
+    id: a.id,
     desk,
+    quote(...args) {
+      fromSources(rack.cite, ...args);
+    },
     status: get(".dk-status"),
     save() {
       resize.disconnect();
@@ -862,6 +971,8 @@ function station(a, options, saved) {
       if (scroll.clientHeight) saved.top = scroll.scrollTop;
       saved.side = get(".dk > aside").scrollTop;
       saved.expanded = desk.classList.contains("dk-expanded");
+      search.stop();
+      read?.cancel();
       rack.quotes.stop();
       replies.stop();
     },
@@ -874,6 +985,7 @@ function station(a, options, saved) {
       const copy = get(".dk-copy:empty");
       if (copy)
         pi.render(copy, { type: "Markdown", props: { text: copy.nextElementSibling.textContent, external: true } });
+      search.start();
       rack.quotes.start();
       replies.start();
       resize.observe(scroll);
@@ -889,8 +1001,8 @@ function station(a, options, saved) {
       get(".dk-find b").textContent = live.name;
       get(".dk-find").title = `${live.name} · ${status(live)} — Switch agent…`;
       get(".dk-light").dataset.status = status(live);
-      read ??= history(desk, live, rack, saved);
-      read(live.last_seq);
+      read ??= history(desk, live, rack, saved, search);
+      read.refresh(live.last_seq);
       const data = resources(s, live),
         key = JSON.stringify(data);
       if (key === signature) return;
@@ -935,7 +1047,7 @@ export function desktop(root, options) {
     }
   }
   pi?.onChange(refresh);
-  return (a) => {
+  function show(a) {
     active?.save();
     active = null;
     root.replaceChildren();
@@ -959,5 +1071,11 @@ export function desktop(root, options) {
     root.append(active.desk);
     active.restore();
     void refresh();
+  }
+  show.quote = (id, ...args) => {
+    if (!active || active.id !== id || !active.desk.isConnected || active.desk.closest("[hidden],[inert]"))
+      throw Error("Open Chat at the original desk before inserting this source.");
+    active.quote(...args);
   };
+  return show;
 }

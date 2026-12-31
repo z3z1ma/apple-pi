@@ -1,6 +1,6 @@
 import { river, reflections, halos } from "./sky-quay.js";
 import * as T from "./graphics.js";
-import { blocks } from "./sky-town.js";
+import { blocks, boulevard } from "./sky-town.js";
 
 const steel = 0x374053,
   ivory = 0xe6d6b9,
@@ -8,9 +8,9 @@ const steel = 0x374053,
 function street(box) {
   box(0, -0.61, 0, 520, 0.42, 520, 0x4e6667);
   for (const sign of [-1, 1]) {
-    box(4.5, -0.33, 46 * sign, 98, 0.18, 8, 0x575869);
-    for (let x = -42; x <= 48; x += 6) box(x, -0.21, 46 * sign, 3, 0.038, 0.13, ivory);
-    for (let x = -42; x <= 42; x += 14) {
+    box(13.25, -0.33, 46 * sign, 115.5, 0.18, 8, 0x575869);
+    for (let x = -42; x <= 68; x += 6) box(x, -0.21, 46 * sign, 3, 0.038, 0.13, ivory);
+    for (let x = -42; x <= 56; x += 14) {
       const z = sign * 50.8;
       box(x, 3.4, z, 0.162, 7.6, 0.162, steel);
       box(x, 6.77, z, 0.14, 0.14, 1.7, steel);
@@ -18,23 +18,24 @@ function street(box) {
       box(x, 5.65, z, 0.29, 0.6, 0.32, steel);
       box(x, 4.2, z - sign * 0.7, 0.13, 0.12, 1.46, steel);
       box(x, 4.1, z - sign * 1.43, 0.34, 0.14, 0.64, light);
-      if (x < 42) wires(box, x, z);
+      if (x < 56) wires(box, x, z);
     }
   }
   avenue(box);
 }
 function avenue(box) {
-  box(54, -0.35, 0, 8, 0.16, 364, 0x454958);
-  for (const x of [50.6, 57.4]) box(x, -0.25, 0, 0.12, 0.036, 143, ivory);
-  for (let z = -69; z <= 69; z += 6) box(54, -0.22, z, 0.15, 0.034, 3, ivory);
-  for (const x of [48.4, 59, 62]) box(x, -0.24, 0, 0.62, 0.26, 82, 0x797885);
+  const x = boulevard;
+  box(x, -0.35, 0, 8, 0.16, 364, 0x454958);
+  for (const lane of [-3.4, 3.4]) box(x + lane, -0.25, 0, 0.12, 0.036, 143, ivory);
+  for (let z = -69; z <= 69; z += 6) box(x, -0.22, z, 0.15, 0.034, 3, ivory);
+  for (const curb of [-5.6, 5, 8]) box(x + curb, -0.24, 0, 0.62, 0.26, 82, 0x797885);
   for (let z = -41; z <= 41; z += 10) {
-    box(59, 2.3, z, 0.12, 5, 0.12, steel);
-    box(58.4, 4.78, z, 1.35, 0.142, 0.15, steel);
-    box(57.9, 4.69, z, 0.86, 0.15, 0.35, light);
+    box(x + 5, 2.3, z, 0.12, 5, 0.12, steel);
+    box(x + 4.4, 4.78, z, 1.35, 0.142, 0.15, steel);
+    box(x + 3.9, 4.69, z, 0.86, 0.15, 0.35, light);
   }
   for (const z of [-43, 43]) {
-    for (let x = 51; x <= 57; x += 0.86) box(x, -0.193, z, 0.51, 0.03, 2.85, ivory);
+    for (let lane = -3; lane <= 3; lane += 0.86) box(x + lane, -0.193, z, 0.51, 0.03, 2.85, ivory);
   }
 }
 function wires(box, x, z) {
@@ -139,6 +140,17 @@ function woodline(weather, rand) {
  }`,
   });
 }
+function ridgeTrees(grove, rand, sign) {
+  // Deep tree line on the two ends of the ridge. The express
+  // and the tower remain in view from the raised garden walk.
+  for (let x = 39; x <= 69; x += 1.3) grove(x, sign * (52 + rand() * 0.93), 2.1 + rand() ** 2 * 4.1);
+  for (let z = 56; z < 154; z += 2.5) {
+    grove(67 + rand() * 2, sign * z, 2.7 + rand() * 4);
+    grove(81 + rand() * 1.4, sign * z, 1.7 + rand() * 3.1);
+  }
+  for (let x = 44; x <= 66; x += 2.3) grove(x, sign * (80 + rand() * 7), 3.1 + rand() * 5.6);
+  for (let z = 1; z < 59; z += 1.9) grove(105 + rand() * 3, sign * z, 3 + rand() * 4.5);
+}
 function trees(group, weather, rand) {
   // Low riverbank cedars in two planes of colour. Keep a gap in the near
   // screen for the mountain lookout and the matching railway overlook.
@@ -156,14 +168,15 @@ function trees(group, weather, rand) {
       }
       for (let z = -51; z < 54; z += 1.8) {
         grove(-67.45 - rand() * 0.24, z, 0.68 + rand() ** 2 * 1.55);
-        grove(61 + rand(), z, 1.32 + rand() * 3.8);
-        if (Math.abs(z) > 12) grove(46.6, z, 0.8 + rand() ** 2 * 3.6);
+        grove(81 + rand(), z, 1.32 + rand() * 3.8);
+        if (Math.abs(z) > 12) grove(69.6, z, 0.8 + rand() ** 2 * 2.5);
       }
       for (let x = -40; x <= 48; x += 1.3) {
         for (const sign of [-1, 1]) grove(x, sign * (51.3 + rand() * 0.45), 1.1 + rand() ** 3 * 4.2);
       }
       for (let z = -50; z <= 50; z += 2) grove(-78 - rand() * 16, z, 2 + rand() * 5);
       for (const sign of [-1, 1]) {
+        ridgeTrees(grove, rand, sign);
         for (let z = 0; z < 30; z += 1.2) grove(-71, sign * z, 1.63 + rand() * 0.74);
         for (let x = -72; x <= -34; x += 1.4) grove(x, sign * (81 + rand() * 2), 2 + rand() * 5);
         for (const z of [7.7, 6.6, 27, 28, 52, 54, 62, 63, 69, 71, 73]) grove(-69, sign * z, 2.9 + rand() * 3.5);
@@ -194,7 +207,7 @@ function car(box, x, z, sign, color) {
   }
 }
 function traffic(group, material, sign) {
-  const lane = 54 + 1.74 * sign;
+  const lane = boulevard + 1.74 * sign;
   const axles = blocks(
     group,
     material,

@@ -1,3 +1,4 @@
+import { coffee } from "./coffee-sound.js";
 import { locate } from "./places.js";
 import { campus } from "./sound-scene.js";
 import { player, silent } from "./sound-player.js";
@@ -12,6 +13,7 @@ function channel(ctx) {
 function studio(ctx, onClose) {
   const room = channel(ctx);
   const music = channel(ctx);
+  const counter = coffee(room);
   let state, world, song, interval, pause, updated;
   window.addEventListener(
     "pagehide",
@@ -32,6 +34,7 @@ function studio(ctx, onClose) {
   }
 
   function mix(next) {
+    if (state?.ambient && !next.ambient) counter.stop();
     state = next;
     updated = ctx.currentTime;
     music.gain.setTargetAtTime(state.music, updated, 0.036);
@@ -45,10 +48,15 @@ function studio(ctx, onClose) {
     run(state.music || state.ambient);
   }
 
+  // pagehide may close the device before a pending transition settles.
+  function transitionError(error) {
+    if (ctx.state !== "closed") throw error;
+  }
+
   function run(enabled) {
     if (enabled) {
       clearTimeout(pause);
-      if (ctx.state !== "running" && navigator.userActivation.isActive) void ctx.resume();
+      if (ctx.state !== "running" && navigator.userActivation.isActive) void ctx.resume().catch(transitionError);
       if (!interval) {
         schedule();
         interval = setInterval(schedule, 125);
@@ -56,7 +64,7 @@ function studio(ctx, onClose) {
     } else if (interval) {
       clearInterval(interval);
       interval = undefined;
-      pause = setTimeout(() => ctx.suspend(), 300);
+      pause = setTimeout(() => ctx.suspend().catch(transitionError), 300);
     }
   }
   return {
@@ -65,6 +73,7 @@ function studio(ctx, onClose) {
     seek: (progress) => song?.seek(progress) ?? false,
     play(id, pose) {
       if (!state.ambient) return;
+      if (counter.play(id)) return;
       if (!pose) return world.play(id, state);
       // Foot contacts run between ambient updates. Use the position at
       // impact, especially for a sprint across a material boundary.
