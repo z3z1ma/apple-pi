@@ -1,6 +1,7 @@
 import * as T from "./graphics.js";
 import { batch } from "./batch.js";
 import { basin, mobile } from "./gallery-mobile.js";
+import { motion } from "./gallery-motion.js";
 import { projector } from "./gallery-projector.js";
 import { lightboxFace, frontispiece, printWall, proofs } from "./gallery-prints.js";
 
@@ -375,6 +376,7 @@ export function gallery(kit) {
   }
   const runPress = press(kit, f);
   const turn = projector(kit, f, art);
+  const animate = motion(kit, f);
   studio(kit, f);
   lightTable(kit, f);
   batch(f.base);
@@ -382,6 +384,7 @@ export function gallery(kit) {
   return ({ dt, data, reduced }) => {
     move(dt, reduced);
     turn(dt, reduced);
+    animate(dt, reduced);
     runPress(reduced ? 2 : dt);
     wall.update(data);
   };

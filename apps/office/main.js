@@ -4,6 +4,7 @@ import { press as letterpress } from "./press.js";
 import { telescope } from "./telescope.js";
 import { tea } from "./tea.js";
 import { dispatch } from "./dispatch.js";
+import { motion } from "./motion.js";
 import { switchboard } from "./switchboard.js";
 import { wardrobe } from "./wardrobe.js";
 import "./office.css";
@@ -254,6 +255,7 @@ const rooms = {
   press: letterpress,
   tea,
   dispatch,
+  motion,
   switchboard,
   wardrobe,
   cruise,

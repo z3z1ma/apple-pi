@@ -69,6 +69,12 @@ export const experiences = {
     place: "ops",
     approach: { x: 28.2, z: -17.14, yaw: Math.PI, pitch: -0.029 },
   },
+  motion: {
+    key: ".",
+    label: "Motion studio",
+    place: "gallery",
+    approach: { x: 20.08, z: 16.18, yaw: Math.PI, pitch: -0.15 },
+  },
   switchboard: {
     key: "3",
     label: "Switchboard",

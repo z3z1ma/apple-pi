@@ -1,0 +1,54 @@
+.mo-stage {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+  place-items: center;
+  overflow: hidden;
+}
+.mo-film {
+  position: relative;
+  width: min(100%, 177.77778cqh);
+  box-shadow: 0 7px 26px #060913aa;
+  aspect-ratio: 16 / 9;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+  -webkit-touch-callout: none;
+}
+.mo-film::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px #ffcb72b8;
+}
+.mo-film:focus-visible {
+  outline: 2px solid var(--mo-gold);
+  outline-offset: -2px;
+}
+.mo-film svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.mo-film [data-actor],
+.mo-film [data-hit],
+.mo-film [data-move] {
+  cursor: grab;
+}
+.mo-film [data-handle="rotate"] {
+  fill: var(--mo-mint);
+  cursor: crosshair;
+}
+.mo-film [data-handle="scale"] {
+  fill: var(--mo-gold);
+  cursor: nwse-resize;
+}
+.mo-film [data-handle]:hover {
+  fill: var(--mo-paper);
+}
+.mo-film[data-drag] {
+  cursor: grabbing;
+}

@@ -1,0 +1,221 @@
+button.mo-music,
+dialog.mo-score button,
+dialog.mo-score select {
+  box-sizing: border-box;
+  font:
+    600 13px/1.25 system-ui,
+    sans-serif;
+  border-radius: 9px;
+  border: 1px solid var(--mo-line);
+  color: var(--mo-paper);
+  background: var(--mo-panel);
+  height: 36px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+button.mo-music {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+button.mo-music svg {
+  color: var(--mo-gold);
+}
+button.mo-music[data-scored] {
+  color: var(--mo-mint);
+  border-color: currentColor;
+}
+button.mo-music[data-scored] svg {
+  color: inherit;
+}
+button.mo-music:hover,
+dialog.mo-score :is(button, select):enabled:hover {
+  border-color: var(--mo-gold);
+  filter: brightness(1.15);
+}
+button.mo-music:focus-visible,
+dialog.mo-score :focus-visible {
+  outline: 2px solid var(--mo-mint);
+  outline-offset: 2px;
+}
+dialog.mo-score {
+  box-sizing: border-box;
+  width: min(480px, 100dvw - 24px);
+  max-width: calc(100dvw - 24px);
+  touch-action: auto;
+  pointer-events: auto;
+  overflow: auto;
+  white-space: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  max-height: calc(100dvh - 18px);
+  padding: clamp(16px, 4vw, 26px);
+  background: radial-gradient(ellipse at top, #487bac42, transparent 65%), var(--mo-ink);
+  color: var(--mo-paper);
+  border: 1px solid var(--mo-gold);
+  border-radius: 18px;
+  box-shadow:
+    inset 0 0 0 5px var(--mo-ink),
+    inset 0 0 0 6px var(--mo-line),
+    0 4px #b4563f,
+    0 7px #5c302f,
+    0 20px 64px #080c15a6;
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+  text-align: center;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+}
+dialog.mo-score::backdrop {
+  background: #0d1728be;
+  backdrop-filter: blur(3px);
+}
+dialog.mo-score h2 {
+  margin: 4px 0 0;
+  color: var(--mo-paper);
+  font:
+    italic 500 clamp(27px, 6vw, 33px)/1.1 Georgia,
+    serif;
+}
+dialog.mo-score p {
+  margin: 10px 0 14px;
+  color: var(--mo-faint);
+  text-wrap: balance;
+}
+dialog.mo-score .mo-score-error {
+  color: var(--mo-red);
+}
+.mo-score-error:empty {
+  display: none;
+}
+.mo-score-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(5px, 2vw, 14px);
+}
+.mo-score-head svg {
+  width: clamp(38px, 12vw, 66px);
+  filter: drop-shadow(0 2px #08192f63);
+}
+.mo-score-head svg:last-child {
+  transform: scaleX(-1);
+}
+.mo-score-brand {
+  color: var(--mo-gold);
+  font:
+    700 10px/1.4 system-ui,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.21em;
+}
+.mo-score-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+dialog.mo-score select {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+dialog.mo-score .mo-score-add {
+  background: var(--mo-gold);
+  color: var(--mo-ink);
+}
+dialog.mo-score .mo-score-remove {
+  color: var(--mo-red);
+  margin-right: auto;
+}
+dialog.mo-score .mo-score-hear {
+  width: 84px;
+  color: var(--mo-mint);
+}
+dialog.mo-score button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.mo-score-roll {
+  --labels: 54px;
+  position: relative;
+  margin: 16px 0 12px;
+  background: #08101e57;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--mo-line);
+}
+.mo-score-lane {
+  display: flex;
+  align-items: center;
+  color: var(--mo-gold);
+  font:
+    600 11px/1 system-ui,
+    sans-serif;
+}
+.mo-score-lane + .mo-score-lane {
+  border-top: 1px solid var(--mo-line);
+}
+.mo-score-lane[data-part="strings"] {
+  color: var(--mo-red);
+}
+.mo-score-lane[data-part="flute"] {
+  color: var(--mo-mint);
+}
+.mo-score-lane[data-quiet="true"] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.mo-score-lane span {
+  width: var(--labels);
+}
+.mo-score-lane svg {
+  width: calc(100% - var(--labels));
+  height: 40px;
+  background:
+    linear-gradient(90deg, var(--mo-line) 1px, transparent 1px) 0 0/25% 100%,
+    linear-gradient(90deg, #bcd1ff12 1px, transparent 1px) 0 0/6.25% 100%;
+}
+.mo-score-roll i {
+  position: absolute;
+  inset-block: -2px;
+  width: 2px;
+  background: var(--mo-paper);
+  box-shadow: 0 0 6px var(--mo-gold);
+}
+@media (max-width: 640px) {
+  button.mo-music {
+    width: 36px;
+    padding: 0;
+  }
+  button.mo-music span {
+    display: none;
+  }
+  dialog.mo-score button {
+    padding-inline: 9px;
+  }
+}
+@media (max-height: 440px) {
+  dialog.mo-score {
+    padding-block: 14px;
+  }
+  .mo-score-brand {
+    display: none;
+  }
+  .mo-score-roll {
+    margin-block: 10px;
+  }
+  .mo-score-lane svg {
+    height: 23px;
+  }
+  dialog.mo-score h2 {
+    font-size: 26px;
+  }
+  .mo-score-head svg {
+    width: 40px;
+  }
+  dialog.mo-score p {
+    margin-block: 8px;
+  }
+}

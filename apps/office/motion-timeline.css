@@ -1,0 +1,325 @@
+.mot-timeline {
+  container: mot / size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  font:
+    600 12px/1.1 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--mo-paper);
+  white-space: nowrap;
+}
+.mot-controls,
+.mot-steps,
+.mot-foot,
+.mot-controls button,
+.mot-ease {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mot-controls {
+  padding: 10px 14px 8px;
+}
+.mot-controls button,
+.mot-ease {
+  position: relative;
+  justify-content: center;
+  color: var(--mo-paper);
+  background: linear-gradient(#fff6cf0b, #ffffff01), var(--mo-panel);
+  border: 1px solid var(--mo-line);
+  border-radius: 9px;
+  box-shadow: 0 2px 0 #080d1e50;
+  box-sizing: border-box;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.mot-controls [data-mot="play"] {
+  border-radius: 50%;
+  background: var(--mo-gold);
+  border-color: var(--mo-paper);
+  color: var(--mo-ink);
+  box-shadow: 0 2px 0 #a46246;
+}
+.mot-controls [data-mot="add"] {
+  padding: 0 9px;
+  color: var(--mo-mint);
+}
+.mot-controls button:not(:disabled):hover,
+.mot-ease:not(:has(:disabled)):hover {
+  border-color: var(--mo-gold);
+  filter: brightness(1.18);
+}
+.mot-controls button:disabled,
+.mot-ease:has(:disabled) {
+  opacity: 0.48;
+  cursor: default;
+  box-shadow: none;
+}
+.mot-timeline :focus-visible,
+.mot-ease:focus-within {
+  outline: 2px solid var(--mo-mint);
+  outline-offset: 2px;
+}
+.mot-ease {
+  width: 105px;
+}
+.mot-ease::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.mot-ease select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.mot-steps {
+  gap: 0;
+}
+.mot-steps button:first-child {
+  border-radius: 9px 0 0 9px;
+}
+.mot-steps button:last-child {
+  border-radius: 0 9px 9px 0;
+  margin-left: -1px;
+}
+.mot-readout {
+  color: var(--mo-faint);
+  width: 82px;
+  padding-left: 4px;
+}
+.mot-readout b {
+  color: var(--mo-gold);
+  font-size: 14px;
+}
+.mot-layer {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font:
+    italic bold 16px/1.35 Georgia,
+    serif;
+  padding: 0 5px;
+}
+.mot-strip {
+  flex: 1;
+  position: relative;
+  margin: 0 14px;
+  border: 1px solid var(--mo-line);
+  border-radius: 9px;
+  background: linear-gradient(180deg, #0d1729, #162238);
+  box-shadow: inset 0 2px 4px #080d1e60;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.mot-strip.mot-grab {
+  cursor: grab;
+}
+.mot-strip.mot-grab:active {
+  cursor: grabbing;
+}
+.mot-scale {
+  --lane: 47%;
+  position: absolute;
+  inset: 0 20px;
+  pointer-events: none;
+}
+.mot-scale span {
+  position: absolute;
+  top: 5px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--mo-faint);
+}
+.mot-ticks {
+  position: absolute;
+  height: 15%;
+  bottom: var(--lane);
+  width: 100%;
+  color: #c4d7e085;
+  overflow: visible;
+  shape-rendering: crispEdges;
+}
+.mot-rail {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: var(--lane);
+  background: linear-gradient(
+    transparent calc(50% - 0.5px),
+    var(--mo-line) calc(50% - 0.5px) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+.mot-rail::before {
+  content: "";
+  position: absolute;
+  inset: 0 -20px;
+  border-top: 1px solid var(--mo-line);
+  border-radius: 0 0 8px 8px;
+  background: #75b6ce0d;
+}
+.mot-rail i {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--mo-ink);
+  border-radius: 2px;
+  background: var(--mo-mint);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.mot-rail.mot-overview i {
+  background: var(--mo-faint);
+  opacity: 0.6;
+  width: 9px;
+  height: 9px;
+}
+.mot-rail i.mot-current,
+.mot-rail i.mot-moving {
+  z-index: 2;
+  box-shadow: 0 0 0 1px var(--mo-paper);
+  background: var(--mo-red);
+}
+.mot-head {
+  position: absolute;
+  bottom: 0;
+  height: calc(100% - 20px);
+  width: 2px;
+  background: var(--mo-red);
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 1px #0d172977;
+}
+.mot-head::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -5px;
+  width: 12px;
+  height: 10px;
+  background: var(--mo-red);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+}
+.mot-foot {
+  justify-content: space-between;
+  padding: 7px 16px 10px;
+  color: var(--mo-faint);
+  font-size: 11px;
+}
+.mot-count {
+  color: var(--mo-mint);
+}
+@container mot (max-width:640px) {
+  .mot-controls {
+    gap: 4px;
+    padding: 8px;
+  }
+  .mot-readout {
+    width: 49px;
+  }
+  .mot-readout span,
+  .mot-controls button span {
+    display: none;
+  }
+  .mot-controls [data-mot="add"] {
+    padding: 0;
+  }
+  .mot-strip {
+    margin: 0 8px;
+  }
+  .mot-foot {
+    padding: 7px 10px;
+  }
+}
+@container mot (max-width:500px) {
+  .mot-ease {
+    width: 38px;
+    gap: 2px;
+  }
+  .mot-ease span,
+  .mot-count {
+    display: none;
+  }
+  .mot-foot {
+    justify-content: center;
+  }
+  .mot-layer {
+    font-size: 14px;
+    padding: 0;
+  }
+  .mot-scale span {
+    font-size: 10px;
+  }
+}
+@container mot (max-width:390px) {
+  .mot-controls {
+    gap: 3px;
+    padding: 7px 5px;
+  }
+  .mot-controls button,
+  .mot-ease {
+    min-width: 30px;
+    height: 32px;
+  }
+  .mot-readout {
+    padding-left: 1px;
+    width: 43px;
+  }
+  .mot-layer {
+    font-size: 13px;
+    text-align: center;
+  }
+  .mot-steps {
+    margin-left: auto;
+  }
+}
+@container mot (max-width:369px) {
+  .mot-layer {
+    display: none;
+  }
+}
+@container mot (max-width:305px) {
+  .mot-controls [data-mot="start"] {
+    display: none;
+  }
+  .mot-scale span:nth-child(even) {
+    display: none;
+  }
+  .mot-foot {
+    font-size: 10px;
+  }
+}
+@container mot (max-height:124px) {
+  .mot-foot {
+    display: none;
+  }
+  .mot-controls {
+    padding-block: 5px 6px;
+  }
+  .mot-controls button,
+  .mot-ease {
+    height: 30px;
+    min-width: 30px;
+  }
+  .mot-strip {
+    margin-bottom: 5px;
+  }
+  .mot-scale span {
+    top: 3px;
+  }
+}
