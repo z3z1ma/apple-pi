@@ -46,7 +46,9 @@ export const titles = {
 export const experiences = {
   gazette: { key: "y", label: "Campus Gazette", place: "garden" },
   chalk: { key: "k", label: "Whiteboard", place: "atelier" },
+  cruise: { key: "1", label: "Canal ferry", place: "garden" },
   study: { key: "r", label: "Reading room", place: "library" },
+  bindery: { key: "q", label: "Bindery", place: "library" },
   replay: { key: "t", label: "Flight recorder", place: "ops" },
   deliberation: { key: "j", label: "Decision table", place: "forum" },
   coffee: { key: "u", label: "Coffee bar", place: "cafe" },

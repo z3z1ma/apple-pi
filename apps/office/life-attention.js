@@ -11,7 +11,7 @@ const from = new T.Vector3(),
 // Use the visitor's gaze, not the overhead camera or the boom behind them.
 export function approach(frame, actors, desks, clip) {
   if (frame.encounter) return frame.encounter;
-  if (frame.editing || frame.station != null) return;
+  if (frame.ferry || frame.editing || frame.station != null) return;
   const q = frame.player;
   let nearest,
     score = Infinity;

@@ -6,6 +6,8 @@ import { search } from "./spot-index.js";
 // a live update must not silently put a different destination under Return.
 const descriptions = {
   herbarium: "Explore the collection of ideas in the Glasshouse.",
+  cruise: "Board the Seto River Line boat at West Market. Watch the campus pass from the bow, cabin or stern.",
+  bindery: "Make an illustrated book from notes and clippings, or read a volume from the shared shelf.",
   study: "Read two papers side by side, mark a passage or save a comparison in your notebook.",
   chalk: "Arrange evidence and draw connections on a whiteboard before sharing it.",
   coffee: "Visit the café counter to choose a coffee and prepare a drink.",

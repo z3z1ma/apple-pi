@@ -1,0 +1,286 @@
+.trials {
+  container-type: size;
+  width: min(860px, 96%);
+  height: min(880px, 94%);
+  max-width: none;
+  max-height: none;
+  color: var(--ink);
+  color-scheme: light;
+  background: linear-gradient(110deg, #fdf6e6, #fffcf5 58%, #faf2df);
+  padding: 0;
+  border: 1px solid #b8b5a6;
+  border-radius: 10px;
+  box-shadow: 0 14px 68px #060e1f99;
+  overflow: hidden;
+}
+.trials[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.trials::backdrop {
+  background: #0d172cc9;
+}
+@scope (.trials) {
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .test-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px clamp(14px, 4cqw, 32px);
+    border-bottom: 1px solid var(--rule);
+  }
+  .test-bar strong {
+    font: 500 23px/1.2 var(--book);
+  }
+  .test-bar:last-child {
+    border-bottom: none;
+    border-top: 1px solid var(--rule);
+    background: #ede8dc;
+  }
+  .test-bar button:last-child {
+    margin-left: auto;
+  }
+  code,
+  small,
+  .test-hint {
+    font: 12px/1.5 var(--mono);
+    color: var(--muted);
+  }
+  .test-hint {
+    color: var(--cinnabar);
+    padding-top: 4px;
+  }
+  .test-hint:empty {
+    display: none;
+  }
+  :is(button, input, textarea) {
+    color: inherit;
+    font: inherit;
+    min-height: 38px;
+    background: #fffdf7;
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    padding: 8px 12px;
+  }
+  :is(button, summary) {
+    cursor: pointer;
+    font-weight: 550;
+  }
+  button:disabled {
+    opacity: 0.53;
+    cursor: default;
+  }
+  .test-review-key {
+    background: var(--ink);
+    color: #fffaf2;
+  }
+  button:enabled:hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  :focus-visible {
+    outline: 2px solid var(--cinnabar);
+    outline-offset: 2px;
+  }
+  .test-scroll {
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+    outline-offset: -3px;
+    line-height: 1.5;
+    padding: clamp(16px, 4cqw, 32px) clamp(18px, 5cqw, 44px) 40px;
+  }
+  .test-scroll :is(h2, h3, p, code, strong),
+  .test-review .test-pair > div {
+    white-space: pre-wrap;
+    unicode-bidi: plaintext;
+  }
+  h2 {
+    font: 500 clamp(24px, 4.4cqw, 35px)/1.16 var(--book);
+    letter-spacing: -0.02em;
+    text-wrap: pretty;
+    margin: 0;
+  }
+  h3 {
+    font-size: 18px;
+    font-weight: 560;
+    line-height: 1.35;
+    margin: 0 0 5px;
+  }
+  p {
+    font-size: 15px;
+    margin: 8px 0;
+  }
+  summary {
+    color: var(--jade);
+    padding: 6px 0;
+  }
+  .test-intro details {
+    display: inline-block;
+  }
+  .test-intro details[open] {
+    display: block;
+  }
+  .test-intro .test-clear {
+    margin-inline-start: 8px;
+    color: var(--cinnabar);
+    font-size: 13px;
+    background: transparent;
+    border: 1px solid transparent;
+  }
+  .test-context {
+    margin-top: 10px;
+  }
+  .test-context small {
+    display: block;
+    margin-top: 8px;
+  }
+  .test-context .prose {
+    white-space: pre-wrap;
+    font-size: 15px;
+  }
+  .test-intro {
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 14px;
+  }
+  .test-field {
+    border-bottom: 1px solid var(--rule);
+    padding: 22px 0;
+  }
+  .test-field:last-child {
+    border: 0;
+  }
+  .test-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 54px 54px;
+    gap: 12px;
+    align-items: center;
+    padding: 11px 0;
+    border-top: 1px dashed var(--rule);
+  }
+  .test-row:first-of-type {
+    margin-top: 16px;
+  }
+  .test-label strong {
+    font-size: 16px;
+    font-weight: 560;
+  }
+  .test-label code {
+    display: block;
+  }
+  .test-label p {
+    margin: 3px 0;
+    color: #545451;
+  }
+  .token {
+    border-radius: 50%;
+    aspect-ratio: 1;
+    width: 100%;
+    color: var(--column);
+    font: 600 14px/1 var(--mono);
+    border: 1px solid currentColor;
+    padding: 0;
+  }
+  .token[data-side="A"],
+  .test-pair > :first-child {
+    --column: var(--cinnabar);
+  }
+  .token[data-side="B"],
+  .test-pair > :nth-child(2) {
+    --column: var(--jade);
+  }
+  .token[aria-pressed="true"] {
+    background: var(--column);
+    color: white;
+    border: 4px double #fffaf0;
+    box-shadow: 0 1px 4px #42331c38;
+  }
+  .test-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 14px;
+  }
+  .test-pair label {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: 8px;
+    color: var(--column);
+    font: 600 15px/1.45 var(--mono);
+  }
+  .test-pair :is(input, textarea) {
+    font:
+      400 16px/1.4 Geist,
+      system-ui,
+      sans-serif;
+    color: var(--ink);
+    border-left: 3px solid var(--column);
+  }
+  textarea.inactive {
+    background: #eeeae1;
+    color: var(--muted);
+    text-decoration: line-through;
+  }
+  textarea {
+    min-height: 88px;
+    resize: vertical;
+  }
+  .test-review .test-pair > div {
+    border-left: 3px solid var(--column);
+    padding: 9px 12px;
+    background: #fffef9;
+    font-size: 16px;
+  }
+  .test-review > h3 {
+    margin-top: 20px;
+  }
+  @container (width < 540px) {
+    .test-bar {
+      gap: 6px;
+      padding: 6px 10px;
+    }
+    .test-bar button {
+      font-size: 13px;
+      padding-inline: 7px;
+    }
+    .test-bar strong {
+      font-size: 19px;
+    }
+    .test-row {
+      grid-template-columns: minmax(0, 1fr) 44px 44px;
+      gap: 7px;
+    }
+    .token {
+      font-size: 13px;
+    }
+    .test-pair {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    .test-field {
+      padding: 16px 0;
+    }
+    .test-bar code {
+      font-size: 11px;
+    }
+  }
+  @container (height < 430px) {
+    .test-bar {
+      padding-block: 3px;
+    }
+  }
+  @media (pointer: coarse) {
+    :is(button, input, summary) {
+      min-height: 42px;
+    }
+  }
+  @media (forced-colors: active) {
+    .token[aria-pressed="true"] {
+      border: 4px double Highlight;
+    }
+  }
+}

@@ -18,6 +18,9 @@ import { deliberation } from "./deliberation.js";
 import { vinyl } from "./vinyl.js";
 import { lightbox } from "./lightbox.js";
 import { spotlight } from "./spotlight.js";
+import { cruise } from "./cruise.js";
+import { ferryPose } from "./ferry.js";
+import { bindery } from "./bindery.js";
 import { coffee } from "./coffee.js";
 import { herbarium } from "./herbarium.js";
 import { post } from "./post.js";
@@ -89,7 +92,21 @@ function meet(id) {
   if (!model.people.has(id)) return notice("Not in the active directory");
   start("encounter", { id }, () => panels.encounter(true, id));
 }
+let passage;
+function ride(seat, pan = 0, tilt = 0) {
+  if (mode !== "cruise") return;
+  if (!passage) audio.play("board-ferry");
+  passage = { seat, pan, tilt };
+}
+function aboard(time) {
+  const { seat, pan, tilt } = passage;
+  const pose = ferryPose(time, seat);
+  pose.yaw += pan;
+  pose.pitch = Math.min(1.35, Math.max(-1.35, pose.pitch + tilt));
+  return pose;
+}
 function locationName() {
+  if (passage) return "Canal ferry";
   const p = nav.player;
   if (p.x <= -44) return "West Market";
   if (Math.abs(p.x - 55) <= 9 && Math.abs(p.z) <= 15) return "Glasshouse";
@@ -106,6 +123,18 @@ function project(id) {
   start("board", world.board, () => showBoard(true, id));
 }
 const api = {
+  ride,
+  snap: () => {
+    if (passage) shutter = true;
+  },
+  sky: (id) => $(id).click(),
+  rain: (on) => {
+    if (on !== raining) $("weather").click();
+  },
+  worldSound: (on) => {
+    if (on !== !!volume("ambient")) $("soundwalk").click();
+  },
+  getSky: () => ({ sky: sunset === 1 ? "dusk" : sunset ? "golden" : "day", rain: raining, sound: !!volume("ambient") }),
   locationName,
   search: seek,
   project,
@@ -169,6 +198,7 @@ function photo() {
   if (!shutter) return;
   shutter = false;
   if (album.length >= 24) return notice("Camera full · Empty Trash in Photos");
+  if (passage) audio.play("camera");
   const shot = document.createElement("canvas");
   shot.width = Math.max(1, Math.min(960, Math.round((1200 * canvas.width) / canvas.height)));
   shot.height = Math.max(1, Math.round((shot.width * canvas.height) / canvas.width));
@@ -193,6 +223,8 @@ const book = world.actions.find((a) => a.kind === "study");
 const showStudy = studyRoom($("study"), api, book);
 const showBoard = board($("board"), { ...api, find, paint: world.paint });
 const rooms = {
+  cruise,
+  bindery,
   herbarium,
   coffee,
   post,
@@ -254,12 +286,20 @@ function update(agents, poses, styles) {
 function volume(id) {
   return +$(id).value / 100;
 }
+function listener(time) {
+  if (passage) return aboard(time);
+  return mode === "vinyl" || mode === "coffee"
+    ? { x: -30.4, z: 18, yaw: Math.PI }
+    : mode === "study"
+      ? book
+      : nav.player;
+}
 function mix(time = performance.now() / 1000) {
-  const p =
-      mode === "vinyl" || mode === "coffee" ? { x: -30.4, z: 18, yaw: Math.PI } : mode === "study" ? book : nav.player,
+  const p = listener(time),
     zone = locate(p).id;
   audio.mix({
     ...p,
+    ferry: passage?.seat,
     time,
     zone,
     track,
@@ -418,6 +458,11 @@ function hide() {
   if (panels[mode]) panels[mode](false);
   else views[mode](null);
   exposure = null;
+  if (passage) {
+    passage = null;
+    shutter = false;
+    audio.play("land-ferry");
+  }
   $(mode).hidden = true;
   mode = "";
   selected = null;
@@ -727,8 +772,18 @@ function atmosphere(dt) {
   rain += (Number(raining) - rain) * (nav.reduced ? 1 : 1 - Math.exp(-3 * dt));
   night += (sunset - night) * (nav.reduced ? 1 : 1 - Math.exp(-0.45 * dt));
 }
-function view(dt) {
+function view(dt, time) {
   nav.tick(dt);
+  if (passage) {
+    const pose = aboard(time),
+      { camera } = nav;
+    camera.position.copy(pose);
+    camera.rotation.set(pose.pitch, pose.yaw, 0, "YXZ");
+    camera.fov = 70 + Math.max(0, 1 - camera.aspect) * 20;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    return;
+  }
   if (fieldOfView != null) {
     nav.camera.fov = fieldOfView;
     nav.camera.updateProjectionMatrix();
@@ -741,7 +796,7 @@ function expose() {
   photo();
 }
 function paused() {
-  return mode && !$(mode).inert && mode !== "encounter" && mode !== "camera";
+  return !passage && mode && !$(mode).inert && mode !== "encounter" && mode !== "camera";
 }
 function render(time, dt) {
   if (time - lastSound > 0.2) {
@@ -754,9 +809,10 @@ function render(time, dt) {
   }
   if (paused()) return;
   atmosphere(dt);
-  view(dt);
+  view(dt, time);
   if (!nav.player.seated && $("notice").textContent === "Space to stand") notice("");
   frameData = {
+    ferry: passage?.seat,
     time,
     dt,
     night,

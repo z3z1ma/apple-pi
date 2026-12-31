@@ -123,16 +123,45 @@ function river(c, r) {
   }
   // The setting sun broken into little patches on the water.
   for (let i = 0; i < 75; i++) rect(c, i % 2 ? "#ffbf6cce" : paper, -589 + 80 * r(), (r() - r()) * 54, 2 + r() * 18, 2);
+  const z = 252;
+  oval(c, "#2145539c", -533, z, 12, 28);
+  shape(c, brick, -537, z - 30, -527, z - 9, -530, z + 23, -539, z + 30, -546, z + 9, -546, z - 17);
+  stroke(c, shadow, 2);
+  oval(c, honey, -537, z, 7, 23);
+  rect(c, ink, -545, z - 12, 16, 20);
+  for (let j = -2; j <= 2; j++) rect(c, "#d4d9ba", -544, z - 3 + j * 3, 14, 1);
+  oval(c, vermilion, -537, z + 14, 4);
+}
+// Seto River Line. The sun roundel on the wheelhouse echoes the sign
+// on shore. This is a printed symbol, not the launch's current position.
+function ferry(c) {
+  c.save();
+  c.translate(-547, -249);
   for (const side of both) {
-    const z = side * 252;
-    oval(c, "#2145539c", -533, z, 12, 28);
-    shape(c, brick, -537, z - 30, -527, z - 9, -530, z + 23, -539, z + 30, -546, z + 9, -546, z - 17);
-    stroke(c, shadow, 2);
-    oval(c, honey, -537, z, 7, 23);
-    rect(c, ink, -545, z - 12, 16, 20);
-    for (let j = -2; j <= 2; j++) rect(c, "#d4d9ba", -544, z - 3 + j * 3, 14, 1);
-    oval(c, vermilion, -537, z + 14, 4);
+    shape(c, "#bcebdc", side * 14, -5, side * 30, -49, side * 18, -35);
+    rect(c, paper, side * 23 - 4, -28, 8, 2);
   }
+  oval(c, shadow, 4, 1, 20, 43);
+  c.beginPath();
+  c.moveTo(-15, -37);
+  c.quadraticCurveTo(-23, 24, 0, 41);
+  c.quadraticCurveTo(23, 24, 15, -37);
+  c.closePath();
+  c.fillStyle = ink;
+  c.fill();
+  stroke(c, paper, 3);
+  rect(c, honey, -12, -33, 24, 55);
+  for (const y of [-30, -26, 18]) rect(c, brick, -12, y, 24, 2);
+  rect(c, ink, -14, -22, 28, 39);
+  for (const x of [-10, -2, 6]) rect(c, "#8bd4c2", x, 9, 5, 5);
+  rect(c, paper, -12, -20, 24, 27);
+  oval(c, vermilion, 0, -6, 8);
+  shape(c, vermilion, 0, -29, -22, -39, 0, -39);
+  oval(c, gold, 0, 26, 4);
+  c.restore();
+  oval(c, ink, -485, -249, 12);
+  stroke(c, paper, 3);
+  oval(c, "#fd9051", -485, -249, 7);
 }
 function quay(c) {
   c.save();
@@ -626,6 +655,7 @@ export function illustration(canvas) {
   river(c, r);
   quay(c);
   stalls(c);
+  ferry(c);
   for (const p of places.slice(1)) print(c, p);
   terrace(c, r);
   conservatory(c, r);
@@ -700,9 +730,23 @@ function weather(c, { night, rain }, time) {
     c.globalAlpha = 1;
   }
 }
-export function atmosphere(c, frame, reduce, preview) {
+export function atmosphere(c, frame, reduce, preview, sailing) {
   const time = reduce || frame.reduced ? 0 : performance.now() / 1000;
   weather(c, frame, time);
+  if (sailing) {
+    // The return leg is beyond the western edge of this sheet.
+    c.save();
+    c.setLineDash([12, 11]);
+    c.lineDashOffset = -time * 23;
+    c.beginPath();
+    c.moveTo(-547, -379);
+    c.lineTo(-547, -292);
+    c.moveTo(-547, -202);
+    c.lineTo(-547, 375);
+    stroke(c, ink, 7);
+    stroke(c, paper, 4);
+    c.restore();
+  }
   if (!preview) return;
   c.save();
   c.lineJoin = c.lineCap = "round";

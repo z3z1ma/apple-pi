@@ -1,4 +1,4 @@
-import { river, reflections, halos } from "./sky-quay.js";
+import { river, reflections, halos, streamers } from "./sky-quay.js";
 import * as T from "./graphics.js";
 import { blocks, boulevard } from "./sky-town.js";
 
@@ -151,6 +151,12 @@ function ridgeTrees(grove, rand, sign) {
   for (let x = 44; x <= 66; x += 2.3) grove(x, sign * (80 + rand() * 7), 3.1 + rand() * 5.6);
   for (let z = 1; z < 59; z += 1.9) grove(105 + rand() * 3, sign * z, 3 + rand() * 4.5);
 }
+function bridgeTrees(grove, rand) {
+  for (const sign of [-1, 1]) {
+    for (let z = 61; z < 80; z += 1.34) grove(-42.7 + rand(), sign * z, 2.5 + rand() * 3.6);
+    for (let z = 33; z <= 40; z += 1.77) grove(-43.3, sign * z, 1.1 + rand() ** 2 * 2.1);
+  }
+}
 function trees(group, weather, rand) {
   // Low riverbank cedars in two planes of colour. Keep a gap in the near
   // screen for the mountain lookout and the matching railway overlook.
@@ -181,6 +187,7 @@ function trees(group, weather, rand) {
         for (let x = -72; x <= -34; x += 1.4) grove(x, sign * (81 + rand() * 2), 2 + rand() * 5);
         for (const z of [7.7, 6.6, 27, 28, 52, 54, 62, 63, 69, 71, 73]) grove(-69, sign * z, 2.9 + rand() * 3.5);
       }
+      bridgeTrees(grove, rand);
     },
     new T.PlaneGeometry(),
   );
@@ -255,7 +262,7 @@ function current(group, weather, rand) {
     float dark=smoothstep(.52,1.,night);
     float warm=dusk*(1.-rain);
     float u=atan(d.z,-d.x)*.15915+.5;
-    vec4 mountain=texture2D(land,vec2(u,(d.y*662.+28.)/384.));
+    vec4 mountain=textureLod(land,vec2(u,(d.y*662.+28.)/384.),1.);
     float sun=length(d-solar);
     vec3 sky=mix(vec3(.487,.798,.856),vec3(1.,.629,.427),warm);
     vec3 paint=mix(sky,mountain.rgb*vec3(.58,.74,.94),mountain.a*.78);
@@ -272,11 +279,11 @@ function current(group, weather, rand) {
     vec3 water=mix(pines,paint,shade*.84+.16);
     float edge=max(0.,x+66.);
     // Reflect regularly spaced lanterns from the opposite promenade.
-    float bank=z+(z-cameraPosition.z)*edge/max(.1,cameraPosition.x-x);
+    float bank=z+d.z*edge/max(.04,-d.x);
     float stripe=abs(mod(bank+.31*chop,8.)-4.);
     vec2 reflected=vec2(z,-.186)+d.zy*(x+69.)/max(.05,-d.x);
     reflected+=vec2(.31*crossSea,.48*chop);
-    vec2 mask=texture2D(inns,vec2(reflected.x/128.+.5,reflected.y*.125)).rg;
+    vec2 mask=texture2D(inns,vec2(reflected.x/128.+.5,clamp(reflected.y*.0625,0.,.498))).rg;
     float cover=mask.r*smoothstep(.06,.25,-d.x);
     vec3 timber=mix(vec3(.25,.29,.373),vec3(.095,.116,.238),dark);
     water=mix(water,timber,.61*cover);
@@ -284,7 +291,22 @@ function current(group, weather, rand) {
     // Quieter, cooler under the two bridges.
     water*=.69+.31*smoothstep(.2,3.6,abs(abs(z)-58.)+.44*chop);
     float lamps=(1.-smoothstep(.03,.24+.032*edge,stripe))*smoothstep(-65.9,-64.8,x)*(1.-smoothstep(-60.,-53.,x));
-    water+=lamps*vec3(.93,.522,.213)*night*(.68+.32*chop);
+    water+=lamps*vec3(.93,.522,.213)*night*(.68+.32*chop)*smoothstep(.05,.47,-d.x)*(1.-smoothstep(76.,79.,abs(bank)));
+    // Second band of the same map: the red promenade, gate and stalls.
+    vec2 deck=vec2(z,-.186)+d.zy*(-49.6-x)/max(.05,d.x)+vec2(.28*crossSea,.37*chop);
+    vec2 market=texture2D(inns,vec2(deck.x/128.+.5,max(.502,deck.y*.0625+.5))).rg;
+    float shore=smoothstep(.0,.25,d.x)*(1.-smoothstep(-49.8,-49.,x));
+    water=mix(water,timber+vec3(.14,.018,.0)*(1.-dark),market.r*.83*shore);
+    water+=market.g*shore*vec3(.97,.42,.085)*(.48+.5*night)*(.79+.18*chop);
+    // Tip the red span and its lanterns into the channel.
+    vec2 arch=vec2(x+55.375,-.186)+d.xy*(56.4-sign(d.z)*z)/max(.05,abs(d.z));
+    float h=arch.y+.0149*arch.x*arch.x+.35*chop;
+    float span=(1.-smoothstep(10.,12.,abs(arch.x)))*smoothstep(.28,.64,abs(d.z))*(1.-smoothstep(56.,57.,abs(z)));
+    water=mix(water,mix(vec3(.435,.19,.213),vec3(.078,.101,.209),dark),span*(1.-smoothstep(.41,1.,abs(h-6.1)))*.84);
+    float lights=1.-smoothstep(.07,.39,abs(mod(arch.x+.72+.16*crossSea,1.44)-.72));
+    water+=span*lights*vec3(.98,.53,.186)*(.22+.65*night)*(1.-smoothstep(.24,.77,abs(h-4.48)))*step(d.z,0.);
+    water*=.58+.42*smoothstep(-.5,2.,-49.88-x+.23*chop+5.1*smoothstep(29.,31.,abs(z)));
+    water*=.73+.27*smoothstep(0.,5.,78.8-abs(z)+.47*chop);
     water+=chop*.017;
     if(rain>.001){
       // A new impact point each cycle. Keep the expanding ring inside its cell.
@@ -345,6 +367,7 @@ export function streetLife(group, material, weather, rand) {
   });
   current(group, weather, rand);
   halos(group, weather);
+  streamers(group, weather);
   trees(group, weather, rand);
   const inbound = traffic(group, material, 1),
     outbound = traffic(group, material, -1);

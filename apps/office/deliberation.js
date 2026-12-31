@@ -1,4 +1,7 @@
 import "./deliberation.css";
+import { compare } from "./deliberation-compare.js";
+import { createBrief } from "./deliberation-brief.js";
+import { rehearsals } from "./deliberation-rehearsal.js";
 import { listDecisions, pageSize, readDecision } from "./deliberation-data.js";
 import { button, node, sheet, status } from "./deliberation-sheet.js";
 
@@ -55,34 +58,126 @@ function titlebar(close, browse, reload) {
   );
   return bar;
 }
-function chapter(bar, article, selector, label) {
-  const target = article.querySelector(selector);
-  if (!target) return;
-  bar.append(
-    button(label, () => {
-      target.tabIndex = -1;
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: "start" });
-    }),
-  );
+function chapters(r, article) {
+  const menu = node("select", "chapters");
+  menu.setAttribute("aria-label", "Jump to a section");
+  menu.add(new Option("Jump to…", ""));
+  const parts = [
+    ["header", "Top"],
+    [".answered", "Answer"],
+    [".proposal", "Proposal"],
+    [".proposal .citations", "Evidence"],
+    [".advice", `Advice · ${r.advice.length}${r.moreAdvice ? "+" : ""}`],
+    [".history", "History"],
+    [".report", `Reports · ${r.updates.length}${r.moreUpdates ? "+" : ""}`],
+  ];
+  for (const [selector, label] of parts) if (article.querySelector(selector)) menu.add(new Option(label, selector));
+  menu.onchange = () => {
+    if (!menu.value) return;
+    const target = article.querySelector(menu.value);
+    menu.selectedIndex = 0;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  };
+  return menu;
 }
-function ribbon(r, article) {
+function ribbon(r, article, tools) {
   const bar = node("nav", "ribbon");
-  bar.setAttribute("aria-label", "Decision chapters");
+  bar.setAttribute("aria-label", "Read and explore this revision");
   const ref = `decision:${r.id}@${r.revision}`;
   const address = node("code", null, ref);
   const clock = node("span", "asof", `Read at ${new Date().toLocaleTimeString()}`);
-  bar.append(address, clock, native(ref, "Open source"));
-  const chapters = node("div", "chapters");
-  chapter(chapters, article, "header", "Top");
-  chapter(chapters, article, ".proposal", "Proposal");
-  chapter(chapters, article, ".proposal .citations", "Evidence");
-  chapter(chapters, article, ".advice", `Advice ${r.advice.length}${r.moreAdvice ? "+" : ""}`);
-  chapter(chapters, article, ".history", line("History", r.currentRevision > 1 && `${r.currentRevision} revisions`));
-  chapter(chapters, article, ".report", `Reports ${r.updates.length}${r.moreUpdates ? "+" : ""}`);
-  bar.append(chapters);
+  const links = node("div", "anchors");
+  links.append(address, clock, chapters(r, article), native(ref, "Open source"));
+  const actions = node("div", "methods");
+  const prepare = () => tools.trials.summary(r);
+  const notes = tools.brief.button(r, article, prepare);
+  if (r.currentRevision > 1) {
+    const compareKey = button("Compare", () => tools.differences.open(r), "compare-key");
+    compareKey.title = "Compare revisions and advice";
+    actions.append(compareKey);
+  }
+  if (r.spec.fields?.length) {
+    const tryKey = button("Try A/B", () => tools.trials.open(r, () => notes.click()), "trial-key");
+    tryKey.title = "Explore two private alternatives without answering";
+    actions.append(tryKey);
+  }
+  actions.append(notes);
+  const margin = node("span", "annotation-hint", "Select text for your notebook");
+  actions.append(margin);
+  bar.append(links, actions);
   return bar;
 }
+
+// Read two exact revisions anew. Closing the dialog, changing either end
+// or moving to another record invalidates all in-flight comparison reads.
+function revisionPair(root) {
+  const dialog = node("dialog", "differences");
+  dialog.setAttribute("aria-label", "Compare revisions");
+  const body = node("div", "comparison-body");
+  const header = node("div", "pair-tools");
+  dialog.append(header, body);
+  root.append(dialog);
+  let generation = 0;
+  function dispose() {
+    ++generation;
+    body.replaceChildren();
+    header.replaceChildren();
+  }
+  function close() {
+    dialog.close();
+    dispose();
+  }
+  dialog.onclose = () => {
+    if (!dialog.open) dispose();
+  };
+  function picker(r, initial, label) {
+    const box = node("label", null, label);
+    const menu = node(r.moreRevisions ? "input" : "select");
+    if (r.moreRevisions) {
+      menu.type = "number";
+      menu.min = "1";
+      menu.max = String(r.currentRevision);
+    } else for (const { revision } of r.revisions) menu.add(new Option(String(revision), revision));
+    menu.value = String(initial);
+    box.append(menu);
+    return { menu, box };
+  }
+  function open(r) {
+    const newest = r.revision === r.currentRevision;
+    const before = picker(r, newest ? r.revision - 1 : r.revision, "From");
+    const after = picker(r, r.currentRevision, "To");
+    async function update() {
+      const version = ++generation;
+      const left = Number(before.menu.value),
+        right = Number(after.menu.value);
+      if (!(left > 0 && right > left && right <= r.currentRevision)) {
+        body.replaceChildren(message(`Choose an earlier and a later revision, from 1 to ${r.currentRevision}.`));
+        return;
+      }
+      body.replaceChildren(message("Reading both revisions…"));
+      try {
+        const pair = await Promise.all([readDecision(r.id, left), readDecision(r.id, right)]);
+        if (version === generation && dialog.open) body.replaceChildren(compare(...pair));
+      } catch {
+        if (version === generation) body.replaceChildren(message("Could not compare these revisions.", update));
+      }
+    }
+    header.replaceChildren(
+      node("strong", null, `Decision #${r.id}`),
+      before.box,
+      node("span", null, "→"),
+      after.box,
+      button("Back", close),
+    );
+    before.menu.onchange = after.menu.onchange = update;
+    dialog.showModal();
+    void update();
+  }
+  return { open, close };
+}
+
 function controls(refresh) {
   const box = node("div", "filters");
   const search = node("input");
@@ -122,6 +217,10 @@ export function deliberation(root, api) {
   frame.append(bar, index, detail);
   index.append(box, list);
   root.append(frame);
+  const tools = { brief: createBrief(api), trials: rehearsals(root), differences: revisionPair(root) };
+  function dismiss() {
+    for (const tool of Object.values(tools)) tool.close();
+  }
   let selected,
     revision,
     timer,
@@ -184,7 +283,7 @@ export function deliberation(root, api) {
   function mount(r, focus) {
     const article = sheet(r, (next) => read(r.id, next));
     article.dataset.key = `${r.id}@${r.revision}/${r.currentRevision}/${r.status}`;
-    detail.replaceChildren(ribbon(r, article), article);
+    detail.replaceChildren(ribbon(r, article, tools), article);
     if (!focus && bookmark?.key === article.dataset.key) {
       const feedback = article.querySelector("details");
       if (feedback) feedback.open = !!bookmark.expanded;
@@ -193,6 +292,7 @@ export function deliberation(root, api) {
     if (focus) article.focus({ preventScroll: true });
   }
   async function read(id, rev, focus = true) {
+    dismiss();
     const version = ++detailVersion;
     selected = id;
     revision = rev;
@@ -227,7 +327,7 @@ export function deliberation(root, api) {
     else loadIndex(0, 0, true);
   };
   root.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.isComposing) return;
+    if (e.key !== "Escape" || e.isComposing || e.target.closest("dialog")) return;
     if (e.target === search && search.value) {
       search.value = "";
       loadIndex(0);
@@ -239,7 +339,10 @@ export function deliberation(root, api) {
     e.stopPropagation();
   });
   return (on, id, rev) => {
-    if (!on) remember();
+    if (!on) {
+      dismiss();
+      remember();
+    }
     root.hidden = !on;
     if (!on) {
       ++indexVersion;

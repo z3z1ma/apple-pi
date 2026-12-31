@@ -349,7 +349,23 @@
   vertical-align: middle;
   margin-right: 5px;
 }
-.field-guide .water-key[aria-pressed="true"] {
+.field-guide .key .ferry-key {
+  color: #14616a;
+}
+.field-guide .ferry-key:before {
+  content: "";
+  display: inline-block;
+  width: 1.45em;
+  margin-right: 5px;
+  border-top: 3px dashed currentColor;
+  vertical-align: middle;
+}
+@container plate (max-width:415px) {
+  .field-guide .key .ferry-key {
+    display: none;
+  }
+}
+.field-guide .key button[aria-pressed="true"] {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -501,7 +517,7 @@
 @container atlas ((max-width:730px) and (max-aspect-ratio: 9 / 10) and (min-height: 566px)) or (max-width:464px) {
   .field-guide .map-binding {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(260px, min(calc(63.636cqw + 35px), 100cqh - 306px)) auto auto minmax(50px, 1fr);
+    grid-template-rows: auto minmax(244px, min(calc(63.636cqw + 35px), 100cqh - 316px)) auto auto minmax(50px, 1fr);
   }
   .field-guide header {
     grid-column: 1;
@@ -572,13 +588,14 @@
 }
 .field-guide .stops {
   display: flex;
-  justify-content: space-between;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 4px;
   color: #fff5df;
   margin-block: 2px;
 }
 .field-guide .stops button {
-  flex: auto;
+  flex: 1 0 21%;
+  white-space: nowrap;
   padding-block: 5px;
   font-size: 13px;
   border-radius: 4px;
@@ -631,7 +648,8 @@
   padding-inline: 4px;
 }
 .field-guide .experiences .stroll {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
+  padding-inline: 3px;
 }
 @container atlas (max-width:730px) or (max-height:560px) {
   .field-guide .experiences .enter-room {
@@ -655,5 +673,28 @@
 @container sheet (max-width:270px) {
   .field-guide .scale {
     font-size: 9px;
+  }
+}
+@container atlas (max-width:530px) or (max-height:360px) {
+  .field-guide .stops {
+    gap: 2px;
+  }
+  .field-guide .stops button {
+    padding-block: 2px;
+  }
+  .field-guide .experiences .stroll {
+    font-size: 11px;
+  }
+}
+
+@container atlas (max-height:300px) {
+  .field-guide .destination:has(.stops:not([hidden])) {
+    padding-block: 2px;
+  }
+  .field-guide .ways {
+    margin-top: 4px;
+  }
+  .field-guide .finder {
+    padding-block: 2px;
   }
 }

@@ -1,6 +1,6 @@
 import { id as newId } from "./chalk-view.js";
 
-const key = "chalkboard";
+export const key = "chalkboard";
 const text = (s, max) => typeof s === "string" && s.length <= max;
 const coordinate = (n) => Number.isFinite(n) && Math.abs(n) <= 1e6;
 const dimension = (n) => Number.isFinite(n) && n > 0 && n <= 1e5;
@@ -131,8 +131,27 @@ function connect(result, local, remote, keepBoth) {
   return [...new Set([...remote.keys(), ...result.keys()])].map((id) => result.get(id)).filter(Boolean);
 }
 
-function validRevision(rev, value) {
-  return rev === null ? value === undefined : Number.isSafeInteger(rev) && rev > 0 && value && only(value, ["items"]);
+export function boardChanges(before, after) {
+  const a = index(before),
+    b = index(after),
+    changes = [];
+  for (const id of new Set([...a.keys(), ...b.keys()])) {
+    const from = a.get(id),
+      to = b.get(id);
+    if (!same(from, to))
+      changes.push({ id, before: from, after: to, kind: !from ? "added" : to ? "changed" : "removed" });
+  }
+  return changes;
+}
+
+// Historical reads and the live subscription admit exactly the same schema.
+export function decodeBoard(value, revision) {
+  if (revision === null && value === undefined) return [];
+  if (!Number.isSafeInteger(revision) || revision <= 0 || !value || !only(value, ["items"]))
+    throw Error("Invalid board data");
+  const invalid = problem(value.items);
+  if (invalid) throw Error(invalid);
+  return value.items;
 }
 
 export function createChalkStore(onChange) {
@@ -174,10 +193,11 @@ export function createChalkStore(onChange) {
       deferred = () => receive(value, rev);
       return;
     }
-    const incoming = rev === null ? [] : value?.items;
-    const invalid = validRevision(rev, value) ? problem(incoming) : "Invalid board data";
-    if (invalid) {
-      readError = "Cannot load shared board · " + invalid;
+    let incoming;
+    try {
+      incoming = decodeBoard(value, rev);
+    } catch (error) {
+      readError = "Cannot load shared board · " + error.message;
       onChange(false);
       return;
     }
@@ -284,6 +304,26 @@ export function createChalkStore(onChange) {
       if (busy || locked || !pending) return false;
       const merged = combine(base, items, pending.items, true);
       return !!merged && replace(pending, merged);
+    },
+    // Never move the publication guard backwards. Replay the private delta
+    // on an old board and let the ordinary undoable editor adopt the result.
+    restoration(historical) {
+      if (!ready() || pending || busy || locked) throw Error("Review the latest shared board first.");
+      const proposed = dirty ? combine(base, items, historical, false) : historical;
+      const draft = proposed ?? combine(base, items, historical, true);
+      const invalid = problem(draft);
+      if (invalid) throw Error(invalid);
+      const expectedItems = items,
+        expectedRevision = revision;
+      return {
+        draft,
+        conflict: !proposed,
+        valid: () =>
+          expectedItems === items && expectedRevision === revision && ready() && !pending && !busy && !locked,
+      };
+    },
+    get incoming() {
+      return pending;
     },
     get items() {
       return items;

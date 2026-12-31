@@ -45,8 +45,7 @@ function current(ctx) {
   }
   return bed;
 }
-function water(output) {
-  const flow = current(output.context);
+function water(output, flow) {
   const poolsBed = wash(output, flow, 0.74, 2300);
   const falls = wash(output, flow, 1.37, 5400);
   return (now, state, outside) => {
@@ -58,7 +57,7 @@ function water(output) {
   };
 }
 
-function weather(output) {
+function weather(output, flow) {
   const ctx = output.context;
   const air = sample(ctx, 2.6, noise, 2);
   let wet = 0,
@@ -76,14 +75,14 @@ function weather(output) {
   const leaves = wash(output, air, 0.63, 450);
   const rain = wash(output, shower, 1, 8100);
   const roof = wash(output, shower, 0.69, 1120);
-  const garden = water(output);
+  const garden = water(output, flow);
   const fan = wash(output, air, 0.91, 860);
   return (now, state, { outside, canopy, glass }) => {
     const breeze = (1 + 0.21 * sin(now * 0.53) + 0.14 * sin(now * 1.21)) * (1 - 0.28 * state.night);
     leaves(0.019 + 0.04 * breeze * outside, 250 + 240 * breeze * outside);
     // The glass canopy takes the sting out of the rain but leaves the
     // garden clear. Inside, hear the weather through the roof instead.
-    const open = state.indoors || glass ? 0.26 * outside ** 2 : canopy ? 0.43 : 1;
+    const open = state.indoors || glass ? 0.26 * outside ** 2 : canopy ? 0.43 * outside ** 2 : 1;
     rain(state.rain * (0.026 + 0.076 * open), 920 + 6300 * open);
     const ceiling = state.zone === "library" ? 0.034 : 0.064;
     roof(state.rain * (canopy ? 0.051 : ceiling * (1 - outside)), canopy ? 2300 : 890);
@@ -186,7 +185,10 @@ function wildlife(at, state) {
 
 function patter(at, state, { canopy, outside }) {
   const drop = at(noise() * 0.77, state.rain);
-  if (canopy && state.x < -43) {
+  if (canopy && state.ferry) {
+    drop("wood", 0, 0.019, noise() * 7 + 5);
+    drop("glass", 0.04 + random() * 0.06, 0.012, noise() * 6 - 6);
+  } else if (canopy && state.x < -43) {
     // Tiled stall roofs: a low rattle, not the glass walk's ping.
     drop("wood", 0, 0.025, noise() * 6 + 7);
     drop("splash", 0.05, 0.037, noise() * 4 - 5);
@@ -199,11 +201,12 @@ function patter(at, state, { canopy, outside }) {
 }
 
 export function campus(output) {
-  const ambience = weather(output);
+  const flow = current(output.context);
+  const ambience = weather(output, flow);
   const train = rail(output);
   const room = reflections(output);
   const fx = foley(room.dry);
-  const river = canal(output, fx.at);
+  const river = canal(output, fx.at, flow);
   const greenhouse = glasshouse(fx.at);
   let space,
     call = 0,
@@ -218,7 +221,7 @@ export function campus(output) {
       if (space.canopy && !previous?.canopy) eaves = now;
       room.set(state.zone, space);
       train(state, space);
-      river(now, state);
+      river(now, state, space);
       ambience(now, state, space);
     },
     tick(now, state) {

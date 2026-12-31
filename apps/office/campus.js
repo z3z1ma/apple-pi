@@ -107,8 +107,8 @@ function traveller(scene, getBag) {
   const me = avatar("Camellia afternoon");
   scene.add(me.group);
   me.group.add(carry.book);
-  return ({ player, time, editing }) => {
-    me.group.visible = player.third && !editing;
+  return ({ player, time, editing, ferry }) => {
+    me.group.visible = player.third && !editing && !ferry;
     if (!me.group.visible) return;
     me.group.position.set(player.x, player.y, player.z);
     me.group.rotation.y = player.bodyYaw;

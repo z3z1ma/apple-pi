@@ -1,4 +1,5 @@
 import { workshop, oak, honey, walnut, jade, vermilion, brass, ink, paper } from "./library-craft.js";
+import { bindery } from "./library-bindery.js";
 import { stacks } from "./library-stacks.js";
 import { moon } from "./library-print.js";
 import { windowSeat } from "./library-cat.js";
@@ -176,10 +177,12 @@ export function library(kit) {
   const desk = study(kit, frame(-4.75, 0, 3.92), print);
   lounge(kit, frame(4.73, 0, 3.92));
   pendants(frame);
+  const press = bindery(frame(4.3, 0, -2.45));
   finish();
   return (state) => {
     purr(state);
     desk(state);
+    press(state);
     refresh(state.data);
   };
 }

@@ -1,6 +1,7 @@
 import { sections } from "./promenade-plan.js";
 import { boatPosition, scullPhase } from "./sky-boats.js";
 import { noise, play, sample, tau } from "./sound-sample.js";
+import { aboard, passage } from "./sound-ferry.js";
 import { stalls } from "./sound-place.js";
 import { source, wash } from "./sound-spatial.js";
 const { sin, random, min, max } = Math;
@@ -39,19 +40,27 @@ function sculler(at) {
   };
 }
 
-function fleet(output, at) {
+function fleet(output, at, flow) {
+  const ride = passage(output, at, flow);
   const row = sculler(at);
   const engine = diesel(output.context);
   const pitches = [1, 1.32, 0, 1.53];
   const motors = pitches.map((rate) => rate && wash(output, engine, rate, 830));
-  return (state, open) => {
+  return (now, state, open, outside) => {
     const time = state.time ?? 0;
     let wake = 0;
     for (const [i, motor] of motors.entries()) {
-      const { x, z, speed } = boatPosition(time, i);
+      const boat = boatPosition(time, i);
+      const { x, z, speed } = boat;
+      if (!i) ride(now, state, boat, outside);
       const hull = source(state, x, z, i ? 7 : 10);
       const power = speed / 2.8;
-      if (motor) {
+      if (!i && state.ferry) {
+        const aft = aboard(state, boat, 0, -2.48, 3.9);
+        // Low firing pulses travel up through the floorboards as well
+        // as through the air. Keep some in both ears at the window.
+        motor(0.103 * power * aft.gain, 290 + 1330 * outside * aft.gain, 0.64 * aft.pan, 0.76 + 0.24 * power);
+      } else if (motor) {
         const volume = (i ? 0.07 : 0.14) * power * hull.gain * open;
         motor(volume, 260 + 1740 * hull.gain, hull.pan, (0.76 + 0.24 * power) * pitches[i]);
       } else row(time, hull, open);
@@ -147,18 +156,18 @@ function counter({ x, z }, gesture) {
   };
 }
 
-export function canal(output, at) {
+export function canal(output, at, flow) {
   const market = [counter(stalls.gazette, papers), counter(stalls.tea, tea), counter(stalls.dango, skewers)];
   let boats,
     shore,
     active = false;
-  return (now, state) => {
-    const open = state.indoors ? 0 : min(1, max(0, (-state.x - 32) / 12));
+  return (now, state, { outside }) => {
+    const open = state.indoors ? 0 : min(1, max(0, (-state.x - 32) / 12)) * Math.sqrt(outside);
     if (!open && !active) return;
     active = !!open;
-    boats ??= fleet(output, at);
+    boats ??= fleet(output, at, flow);
     shore ??= pilings(output);
-    const wake = boats(state, open);
+    const wake = boats(now, state, open, outside);
     shore(now, state, open, wake);
     if (open) for (const stall of market) stall(now, state, at);
   };

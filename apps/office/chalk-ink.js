@@ -56,19 +56,35 @@ function attach(card, [u, v]) {
   const k = Math.min((card.w / 2 + 6) / Math.abs(dx), (card.h / 2 + 6) / Math.abs(dy));
   return [x + dx * k, y + dy * k];
 }
+function bow(start, ctrl, end) {
+  const angle = (Math.atan2(end[1] - ctrl[1], end[0] - ctrl[0]) * 180) / Math.PI;
+  return { d: `M${start}Q${ctrl} ${end}`, end, angle, label: start.map((n, i) => (n + 2 * ctrl[i] + end[i]) / 4) };
+}
 export function arc(a, b) {
   const [x, y] = middle(a),
     [u, v] = middle(b),
     dx = u - x,
     dy = v - y;
   const curve = Math.min(0.24, 92 / Math.max(1, Math.hypot(dx, dy)));
-  let ctrl = [(x + u) / 2 - dy * curve, (y + v) / 2 + dx * curve];
   const crowded = Math.abs(dx) < (a.w + b.w) / 2 + 48 && Math.abs(dy) < (a.h + b.h) / 2 + 48;
-  if (crowded) ctrl = [(x + u) / 2, Math.min(a.y, b.y) - Math.max(180, Math.abs(dy))];
-  const start = attach(a, ctrl),
-    end = attach(b, ctrl);
-  const angle = (Math.atan2(end[1] - ctrl[1], end[0] - ctrl[0]) * 180) / Math.PI;
-  return { d: `M${start}Q${ctrl} ${end}`, end, angle, label: start.map((n, i) => (n + 2 * ctrl[i] + end[i]) / 4) };
+  if (!crowded) {
+    const ctrl = [(x + u) / 2 - dy * curve, (y + v) / 2 + dx * curve];
+    return bow(attach(a, ctrl), ctrl, attach(b, ctrl));
+  }
+  // Leave both cards on an exposed side, rather than running the arrow
+  // behind a vertical stack. Reciprocal connections use opposite sides.
+  if (Math.abs(dy) > Math.abs(dx)) {
+    const side = dy > 0 ? 1 : -1;
+    const start = x + side * (a.w / 2 + 6),
+      end = u + side * (b.w / 2 + 6);
+    const outside = side * Math.max(side * start, side * end);
+    return bow([start, y], [outside + side * 250, (y + v) / 2], [end, v]);
+  }
+  const side = dx >= 0 ? -1 : 1;
+  const start = y + side * (a.h / 2 + 6),
+    end = v + side * (b.h / 2 + 6);
+  const outside = side * Math.max(side * start, side * end);
+  return bow([x + side * a.w * 0.1, start], [(x + u) / 2, outside + side * 166], [u - side * b.w * 0.1, end]);
 }
 const tints = { supports: "#1a745c", disputes: "#af4229", related: "#505c74" };
 export function link(item, from, to, selected) {
@@ -87,6 +103,9 @@ export function link(item, from, to, selected) {
   const short = caption.length > 26 ? caption.slice(0, 25) + "…" : caption;
   const w = Math.max(72, short.length * 7.8 + 22);
   const badge = svg("g", { transform: `translate(${label})`, "pointer-events": "all", class: "ck-hit" });
+  // A narrow gap can put the caption over the arrowhead. In a tour the
+  // full label lives beside the canvas, so preserve the direction instead.
+  if (Math.abs(end[0] - label[0]) < w / 2 + 17 && Math.abs(end[1] - label[1]) < 28) badge.classList.add("ck-crowded");
   badge.append(
     svg("rect", {
       x: -w / 2,

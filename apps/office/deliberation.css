@@ -18,7 +18,7 @@
   --mono: "Geist Mono", ui-monospace, monospace;
   --book: "Iowan Old Style", Georgia, serif;
 }
-@scope (#deliberation) {
+@scope (#deliberation) to (.private-surface) {
   * {
     box-sizing: border-box;
     min-width: 0;
@@ -207,13 +207,125 @@
     border-radius: 2px 6px 4px 2px;
   }
   .ribbon {
-    display: flex;
-    align-items: center;
-    gap: 4px 14px;
-    flex-wrap: wrap;
-    padding: 9px 18px 0;
+    padding: 8px 16px 0;
     border-bottom: 1px solid var(--rule);
     font-size: 13px;
+  }
+  .anchors,
+  .methods {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .methods {
+    margin: 4px 0 0;
+    gap: 2px 8px;
+    padding: 4px 0 7px;
+  }
+  .methods button {
+    color: var(--jade);
+    border-color: var(--rule);
+    border-radius: 4px;
+    font-weight: 560;
+    background: #fffbf4;
+  }
+  .annotation-hint {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .methods .trial-key:before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    background: linear-gradient(125deg, var(--cinnabar) 45%, transparent 45% 55%, var(--jade) 55%);
+    border-radius: 50%;
+  }
+  .ribbon .chapters {
+    margin-left: auto;
+    max-width: 112px;
+    flex: none;
+  }
+  .ribbon select,
+  .differences :is(select, input) {
+    background: none;
+    border-color: var(--rule);
+  }
+  .ribbon .source {
+    margin-left: 0;
+  }
+  .differences {
+    width: min(1190px, 98%);
+    height: min(920px, 98%);
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    color-scheme: light;
+    color: var(--ink);
+    background: #fff9ed;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    box-shadow: 0 16px 80px #0006;
+  }
+  .differences[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .differences::backdrop {
+    background: #0d172cc9;
+  }
+  .comparison-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .pair-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .pair-tools :focus-visible {
+    outline-color: var(--jade);
+  }
+  .pair-tools label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pair-tools strong {
+    font: 500 22px/1.1 var(--book);
+    margin-right: auto;
+  }
+  .pair-tools input {
+    width: 66px;
+  }
+  .pair-tools button {
+    margin-left: auto;
+    border-color: var(--rule);
+  }
+  .pair-tools button:hover,
+  .methods button:hover {
+    color: var(--jade);
+    background: #215f5812;
+  }
+  @container (width < 630px) {
+    .annotation-hint {
+      display: none;
+    }
+    .pair-tools strong {
+      font-size: 17px;
+    }
+    .pair-tools {
+      padding: 6px 9px;
+      gap: 4px 8px;
+    }
   }
   code,
   .ref {
@@ -242,17 +354,6 @@
   .source:focus-visible {
     outline-color: var(--gold);
   }
-  .chapters {
-    display: flex;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    margin-left: -8px;
-  }
-  .chapters button {
-    color: #4f5763;
-    padding: 6px 9px;
-  }
-  .chapters button:enabled:hover,
   article :is(button, summary):hover {
     background: #21424c0e;
     color: var(--jade);
@@ -523,11 +624,22 @@
       padding: 6px 10px 0;
       gap: 2px 5px;
     }
-    .chapters {
-      margin: 0;
+    .anchors,
+    .methods {
+      gap: 4px;
     }
-    .chapters button {
+    .methods {
+      justify-content: space-between;
+    }
+    .methods button {
+      padding-inline: 8px;
+      flex: auto;
+    }
+    .ribbon .source {
       padding-inline: 6px;
+    }
+    .ribbon .chapters {
+      max-width: 85px;
     }
     .page {
       padding-inline: 17px;
@@ -553,13 +665,32 @@
       padding-top: 2px;
       gap: 0 10px;
     }
-    .chapters {
-      flex-basis: auto;
-      order: -1;
-      margin: 0;
+    .methods {
+      margin-top: 0;
+      padding-block: 2px;
     }
     .asof {
       display: none;
+    }
+  }
+  @container (width < 370px) {
+    .ribbon {
+      padding-inline: 6px;
+    }
+    .ribbon code {
+      font-size: 11px;
+    }
+    .anchors {
+      flex-wrap: nowrap;
+    }
+    .ribbon .source {
+      flex: none;
+    }
+    .ribbon .chapters {
+      max-width: 76px;
+    }
+    .methods button {
+      padding-inline: 5px;
     }
   }
   @media (pointer: coarse) {
@@ -574,5 +705,14 @@
     .entry[aria-current] {
       border-left: 4px solid SelectedItem;
     }
+  }
+}
+
+/* A gradient alone goes transparent in forced-colour mode. Keep the
+   underlying agenda from showing through a private page. */
+@media (forced-colors: active) {
+  #deliberation :is(dialog, .register, .detail) {
+    background: Canvas;
+    color: CanvasText;
   }
 }

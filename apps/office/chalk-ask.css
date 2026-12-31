@@ -1,0 +1,85 @@
+#chalk .ck-modal.ck-ask {
+  width: min(94%, 630px);
+}
+#chalk .ck-ask .ck-fields {
+  gap: 10px;
+}
+#chalk .ck-ask .ck-address {
+  max-width: calc(100% - 28px);
+  border-color: var(--line);
+  background: #e0eee5;
+  color: var(--evergreen);
+  white-space: normal;
+  text-align: left;
+}
+#chalk .ck-ask .ck-address::after {
+  content: "⌄";
+  margin-left: 5px;
+}
+#chalk .ck-ask textarea.ck-field {
+  min-height: 96px;
+  font-size: 17px;
+}
+#chalk .ck-starters .ck-btn {
+  padding: 4px 9px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  border-radius: 20px;
+}
+#chalk .ck-ask-summary {
+  font-size: 14px;
+  margin-top: 6px;
+}
+#chalk .ck-ask-quote {
+  padding: 14px 16px;
+  border-left: 3px solid #b88848;
+  background: #f6f0de;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  font-size: 14px;
+  line-height: 1.5;
+  max-height: clamp(108px, 23vh, 270px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#chalk .ck-ask-quote > div {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2lh;
+}
+#chalk .ck-ask-link {
+  font-size: 14px;
+}
+#chalk .ck-ask-link label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  cursor: pointer;
+}
+#chalk .ck-ask-link input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--evergreen);
+  margin: 0;
+}
+#chalk .ck-ask footer .ck-hint {
+  flex: 1 1 240px;
+}
+#chalk .ck-ask .ck-reference {
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+}
+@container (min-height: 440px) {
+  #chalk .ck-ask[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  #chalk .ck-ask .ck-fields {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  #chalk .ck-ask .ck-fields > * {
+    flex: none;
+  }
+}

@@ -40,6 +40,8 @@ export function surface(state) {
 export const lift = ({ x, z }) => (x < -10 || x >= -2 ? 0 : ground(x, z) / 0.62);
 
 export function acoustics(state) {
+  if (state.ferry === "cabin") return { canopy: true, outside: 0.19, vault: 0 };
+  if (state.ferry === "side") return { canopy: true, outside: 0.68, vault: 0 };
   if (inside(state)) return glassSpace(state);
   if (!state.indoors) return { canopy: covered(state), outside: 1, vault: 0 };
   const { x, z } = relative(place(state.zone), state.x, state.z);

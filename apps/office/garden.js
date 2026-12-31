@@ -1,3 +1,4 @@
+import { boarding } from "./ferry.js";
 import { foot, ridge } from "./garden-ridge.js";
 import { ridgeGarden, shade } from "./garden-terrace.js";
 import { glasshouse } from "./conservatory.js";
@@ -347,6 +348,7 @@ export function garden(kit) {
   verges(g);
   approaches(g);
   const market = promenade(g);
+  boarding(g);
   const terrace = ridgeGarden(g, tree, bank);
   const glass = glasshouse(g);
   g.plant();

@@ -607,6 +607,7 @@ export function paper(root, ctx) {
         bag(),
         attach,
         button("Compare", compare),
+        button("Bindery", () => ctx.explore("bindery", null, first)),
         layOut,
         draft,
         ...(reading ? [reading.toggle] : []),

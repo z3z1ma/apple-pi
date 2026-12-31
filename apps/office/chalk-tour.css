@@ -1,0 +1,347 @@
+#chalk .ck-tour {
+  --tour-rule: #1e423427;
+  --tour-mono: 600 11px/1.4 ui-monospace, monospace;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  color: #203f38;
+  background: #fffdf5;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  container: tour / size;
+}
+#chalk .ck-tour[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) clamp(290px, 30%, 420px);
+}
+#chalk .ck-walk-head,
+#chalk .ck-walk-controls,
+#chalk .ck-walk-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 18px;
+}
+#chalk .ck-walk-head {
+  grid-column: 1/-1;
+  color: #fff9e9;
+  background: var(--evergreen);
+  gap: 15px;
+}
+#chalk .ck-walk-head h2,
+#chalk .ck-route h2 {
+  font:
+    italic 26px/1 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  margin: 0;
+  white-space: nowrap;
+}
+#chalk .ck-walk-version {
+  font: var(--tour-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #bcdbca;
+  margin-right: auto;
+}
+#chalk .ck-walk-head .ck-btn {
+  border-color: #fff3;
+}
+#chalk .ck-walk-head .ck-btn:hover:not(:disabled) {
+  background: #ffffff22;
+  color: #fffdf4;
+}
+#chalk .ck-screen {
+  position: relative;
+  overflow: clip;
+  outline: 0;
+  background:
+    radial-gradient(#47655532 1px, transparent 1.15px) center / 22px 22px,
+    radial-gradient(ellipse at 42% 44%, #fefdf7, #edeadf);
+}
+#chalk .ck-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 44px #75572d0b;
+}
+#chalk .ck-screen [data-id]:not(.ck-lit) {
+  opacity: 0.22;
+}
+#chalk .ck-screen .ck-crowded {
+  display: none;
+}
+#chalk .ck-screen .ck-paper {
+  cursor: pointer;
+}
+#chalk .ck-screen .ck-cards {
+  isolation: isolate;
+}
+#chalk .ck-screen .ck-paper.ck-lit {
+  z-index: 1;
+}
+#chalk .ck-screen .ck-faint {
+  display: none;
+}
+#chalk .ck-screen .ck-paper:focus-visible {
+  outline: calc(2px * var(--inv)) solid #1467a2;
+}
+#chalk .ck-transcript {
+  border-left: 1px solid var(--tour-rule);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  min-width: 0;
+}
+#chalk .ck-reader {
+  overscroll-behavior: contain;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#chalk .ck-reading-stop,
+#chalk .ck-route {
+  padding: clamp(16px, 2cqw, 30px);
+  overflow-wrap: anywhere;
+}
+#chalk .ck-route h2 {
+  font-style: normal;
+  font-size: 31px;
+  margin-bottom: 18px;
+}
+#chalk .ck-route p {
+  margin: 0 0 15px;
+  font-size: 14px;
+  color: #506760;
+}
+#chalk .ck-walk-hint {
+  position: absolute;
+  right: 18px;
+  color: #506760;
+  font-size: 13px;
+}
+#chalk .ck-waypoint {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: baseline;
+  text-align: left;
+  height: auto;
+  border: 0;
+  border-bottom: 1px solid var(--tour-rule);
+  padding: 14px 6px;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.35;
+}
+#chalk .ck-waypoint:first-of-type {
+  border-top: 1px solid var(--tour-rule);
+}
+#chalk .ck-waypoint:hover {
+  background: #1b463c0b;
+}
+#chalk .ck-waypoint b {
+  font: var(--tour-mono);
+  padding: 3px 4px;
+  justify-self: start;
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px #23180118;
+}
+#chalk .ck-waypoint span span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#chalk .ck-verb,
+#chalk .ck-bridge strong,
+#chalk .ck-byline {
+  display: block;
+  font: var(--tour-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+#chalk .ck-verb {
+  margin: 5px 0;
+}
+#chalk .ck-tour [data-verb="supports"] {
+  color: #176550;
+}
+#chalk .ck-tour [data-verb="disputes"] {
+  color: #a13c25;
+}
+#chalk .ck-tour [data-verb="related"] {
+  color: #4a5876;
+}
+#chalk .ck-passage {
+  user-select: text;
+}
+#chalk .ck-byline {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #52665d;
+  margin-bottom: 8px;
+}
+#chalk .ck-byline::before {
+  display: block;
+  content: "";
+  width: 15px;
+  height: 15px;
+  background: var(--tint);
+  border: 1px solid #2c190c1a;
+  transform: rotate(-5deg);
+  flex: none;
+}
+#chalk .ck-passage h3 {
+  font:
+    600 clamp(20px, 2cqw, 27px)/1.18 Georgia,
+    serif;
+  letter-spacing: -0.03em;
+  margin: 8px 0 10px;
+}
+#chalk .ck-passage details {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #53625b;
+}
+#chalk .ck-passage code {
+  font-size: 12px;
+}
+#chalk .ck-passage p {
+  font-size: clamp(16px, 1.42cqw, 20px);
+  line-height: 1.45;
+  letter-spacing: -0.014em;
+}
+#chalk .ck-bridge {
+  margin: 20px 0;
+  user-select: text;
+}
+#chalk .ck-bridge strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#chalk .ck-bridge strong::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: currentColor;
+  opacity: 0.34;
+}
+#chalk .ck-bridge[data-verb="disputes"] strong::after {
+  background: repeating-linear-gradient(to right, currentColor 0 6px, transparent 6px 10px);
+}
+#chalk .ck-reading-stop p {
+  white-space: pre-wrap;
+  margin: 0;
+}
+#chalk .ck-bridge p {
+  font:
+    italic 19px/1.35 Georgia,
+    serif;
+  margin-top: 6px;
+}
+#chalk .ck-walk-controls {
+  position: relative;
+  grid-column: 1/-1;
+  border-top: 1px solid var(--tour-rule);
+}
+#chalk .ck-walk-controls .ck-btn:first-child {
+  position: absolute;
+  left: 18px;
+}
+#chalk .ck-walk-line {
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 3px;
+  transform-origin: left;
+  background: #c45839;
+}
+#chalk .ck-walk-count {
+  text-align: center;
+  min-width: 85px;
+  font:
+    600 14px ui-monospace,
+    monospace;
+}
+#chalk .ck-walk-tools {
+  border-top: 1px solid var(--tour-rule);
+  gap: 6px;
+}
+#chalk .ck-walk-tools .ck-btn {
+  border-color: var(--tour-rule);
+  flex: 1;
+}
+#chalk .ck-walk-tools span:only-child {
+  font-size: 13px;
+}
+@media (width < 740px) and (orientation: portrait) {
+  #chalk .ck-tour[open] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 41%) auto;
+  }
+  #chalk .ck-transcript {
+    border-left: 0;
+    border-top: 1px solid var(--tour-rule);
+  }
+}
+@container tour (width < 740px) {
+  #chalk .ck-walk-hint {
+    display: none;
+  }
+  #chalk .ck-walk-controls,
+  #chalk .ck-walk-head,
+  #chalk .ck-walk-tools {
+    gap: 4px;
+    padding: 7px 8px;
+  }
+  #chalk .ck-walk-controls .ck-btn:first-child {
+    left: 8px;
+  }
+  #chalk .ck-walk-head h2 {
+    font-size: 21px;
+  }
+  #chalk .ck-walk-head .ck-btn {
+    padding: 6px;
+  }
+  #chalk .ck-walk-head .ck-btn:last-child .ck-label {
+    display: none;
+  }
+  #chalk .ck-walk-version {
+    font-size: 10px;
+    margin-left: 4px;
+  }
+  #chalk .ck-walk-tools {
+    padding-block: 4px;
+  }
+  #chalk .ck-bridge {
+    margin: 13px 0;
+  }
+}
+@container tour (width < 495px) {
+  #chalk .ck-walk-head h2 {
+    display: none;
+  }
+  #chalk .ck-walk-controls .ck-btn:first-child .ck-label {
+    display: none;
+  }
+  #chalk .ck-walk-tools {
+    border-top: 0;
+  }
+}
+@media (width < 740px) and (orientation: landscape) {
+  #chalk .ck-tour[open] {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 42%);
+  }
+  #chalk .ck-walk-tools .ck-btn {
+    padding: 4px;
+  }
+}

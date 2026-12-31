@@ -1,3 +1,4 @@
+import { boatPosition } from "./sky-boats.js";
 import * as T from "./graphics.js";
 import { sunPath, moon, evening } from "./atmosphere.js";
 
@@ -5,6 +6,7 @@ import { sunPath, moon, evening } from "./atmosphere.js";
 // Keep both ends of each streak clear of eaves, canopies and arcades; the
 // indoor floor alone is a much smaller footprint than the shelter above it.
 const rainfall = `uniform float time,rain,night;
+uniform vec4 ferry;
 varying float opacity;
 void main(){
  float head=mod(float(gl_VertexID),2.);
@@ -21,6 +23,10 @@ void main(){
  bool paper=abs(xz.x+45.37)<1.47&&abs(xz.y+5.65)<2.4;
  bool stall=abs(xz.x+45.25)<1.2&&(abs(xz.y-5.25)<2.||abs(xz.y-10.7)<2.);
  float stop=stall||paper?4.7:roof?11.4:(canopy||arcade?4.:0.);
+ // Rotate the rain column into the launch's frame. The margin includes
+ // motion of the roof in pitch and roll, and the slant of the streak.
+ vec2 boat=abs(mat2(ferry.z,ferry.w,-ferry.w,ferry.z)*(xz-ferry.xy));
+ if(boat.x<1.22 && boat.y<2.18)stop=2.46;
  // Follow the eastern slope, then the awning, gables and glazed dome.
  if(xz.x>37. && xz.x<67.5 && p.y<38.5){
    stop=1.2*min(1.,(xz.x-37.)/7.);
@@ -48,7 +54,7 @@ function drops(scene) {
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(seeds, 3));
-  const uniforms = { time: { value: 0 }, rain: { value: 0 }, night: { value: 0 } };
+  const uniforms = { ferry: { value: new T.Vector4() }, time: { value: 0 }, rain: { value: 0 }, night: { value: 0 } };
   const lines = new T.LineSegments(
     geo,
     new T.ShaderMaterial({
@@ -64,6 +70,9 @@ function drops(scene) {
   scene.add(lines);
   return ({ rain, time, night, editing }) => {
     lines.visible = rain > 0.01 && !editing;
+    if (!lines.visible) return;
+    const { x, z, yaw } = boatPosition(time);
+    uniforms.ferry.value.set(x, z, Math.cos(yaw), Math.sin(yaw));
     uniforms.time.value = time;
     uniforms.rain.value = rain;
     uniforms.night.value = night;

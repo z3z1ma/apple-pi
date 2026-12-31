@@ -1,0 +1,188 @@
+/* The last look before the press runs. Never truncate an approved field. */
+#bindery .bs-review {
+  --proof-ink: #30291e;
+  --proof-red: #8c3727;
+  --proof-rule: #896e4b59;
+  --proof-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  color-scheme: light;
+  box-sizing: border-box;
+  width: min(595px, 96vw);
+  max-width: 96vw;
+  max-height: 94vh;
+  padding: clamp(14px, 3.4vw, 28px);
+  margin: auto;
+  background: linear-gradient(103deg, #f1e6ca, #fff8e6 18%, #fff9eb 75%, #f6ecd8);
+  color: var(--proof-ink);
+  font:
+    14px/1.5 Geist,
+    system-ui,
+    sans-serif;
+  border: 1px solid #ba9a67;
+  border-radius: 5px;
+  box-shadow:
+    inset 0 0 0 5px #f5ebd8,
+    inset 0 0 0 6px var(--proof-rule),
+    0 3px #dbc49a,
+    0 4px #70512c,
+    0 7px #e5d2b5,
+    0 16px 50px #1f151588;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#bindery .bs-review[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bs-review::backdrop {
+  background: #121c20a6;
+}
+.bs-review :is(.bs-heading, .bs-foot) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  flex-wrap: wrap;
+}
+.bs-review .bs-heading {
+  border-bottom: 3px double var(--proof-red);
+  padding: 0 0 10px;
+}
+.bs-heading strong {
+  font: italic 500 clamp(24px, 4.6vw, 32px)/1.08 var(--proof-serif);
+  letter-spacing: -0.025em;
+}
+.bs-review .bs-label {
+  display: block;
+  font:
+    640 10px/1.35 Geist,
+    system-ui,
+    sans-serif;
+  color: var(--proof-red);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+.bs-review :is(.bs-detail, .bs-info) {
+  margin: 0;
+  flex: none;
+  white-space: normal;
+  text-wrap: pretty;
+}
+.bs-review .bs-info {
+  color: var(--proof-red);
+  font-weight: 580;
+}
+.bs-review .bs-info:empty {
+  display: none;
+}
+.bs-review .bs-pages {
+  min-height: 110px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--proof-rule);
+  padding: 20px 16px;
+  background: #c1a36c0f;
+  scrollbar-color: #a2845b77 transparent;
+  scrollbar-width: thin;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.bs-pages .bs-words {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  margin: 6px 0 12px;
+  user-select: text;
+  tab-size: 4;
+}
+.bs-pages h2.bs-words {
+  font: 500 30px/1.13 var(--proof-serif);
+  letter-spacing: -0.02em;
+}
+.bs-pages h3.bs-words {
+  font: 580 21px/1.2 var(--proof-serif);
+}
+.bs-pages .bs-leaf {
+  border-top: 1px solid var(--proof-rule);
+  padding-top: 16px;
+  margin-top: 18px;
+}
+.bs-pages :is(blockquote, p).bs-words {
+  font: 400 17px/1.48 var(--proof-serif);
+}
+.bs-pages blockquote.bs-words {
+  color: var(--proof-ink);
+  padding-left: 14px;
+  border-left: 2px solid var(--proof-red);
+}
+.bs-pages code.bs-words {
+  display: block;
+  font:
+    12px/1.5 "Geist Mono",
+    ui-monospace,
+    monospace;
+  color: #335650;
+}
+.bs-omitted {
+  padding: 10px 12px;
+  background: #a3681816;
+  color: #694516;
+  font-size: 13px;
+}
+#bindery .bs-review .bs-foot button {
+  min-height: 38px;
+  height: auto;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--proof-rule);
+  border-radius: 5px;
+  color: var(--proof-ink);
+  background: transparent;
+  font:
+    550 14px/1.4 Geist,
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+  white-space: normal;
+}
+#bindery .bs-review .bs-foot .bs-publish {
+  background: #194b43;
+  color: #fff9e8;
+  border-color: #11372f;
+}
+#bindery .bs-review .bs-foot button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#bindery .bs-review .bs-foot button:enabled:hover {
+  box-shadow: 0 0 0 2px #a6714785;
+}
+#bindery .bs-review :focus-visible {
+  outline: 2px solid #b24832;
+  outline-offset: 2px;
+}
+@media (max-width: 415px) {
+  .bs-review .bs-foot {
+    gap: 6px;
+  }
+  .bs-review .bs-foot button {
+    flex: auto;
+  }
+  #bindery .bs-review .bs-heading .bs-label {
+    display: none;
+  }
+  .bs-review .bs-pages {
+    padding: 12px 8px;
+  }
+}
+@media (max-height: 500px) {
+  #bindery .bs-review[open] {
+    display: block;
+  }
+  .bs-review .bs-pages {
+    margin: 10px 0;
+  }
+  .bs-review .bs-foot {
+    margin-top: 12px;
+  }
+}

@@ -173,6 +173,21 @@ const gestures = {
     note("motor", 0, 0.034, 14);
     note("china", 0.19, 0.032, -14);
   },
+  "board-ferry"(note) {
+    // Ticket punch, then two strokes of the ship's bell.
+    note("page", 0, 0.105, -1);
+    note("key", 0.1, 0.061, -7);
+    note("crack", 0.106, 0.13, -3);
+    note("brass", 0.23, 0.058, -10);
+    note("brass", 0.57, 0.046, -10);
+  },
+  "land-ferry"(note) {
+    note("cloth", 0, 0.14, -5);
+    note("cedar", 0.06, 0.091, -2);
+    note("scuff", 0.11, 0.104, -7);
+    note("wood", 0.24, 0.048, -6);
+    note("brass", 0.33, 0.029, -10);
+  },
   board(note) {
     note("page", 0, 0.085, 1);
     note("key", 0.15, 0.07, -4);

@@ -1,3 +1,4 @@
+import { openable } from "./sources-library.js";
 // Everything received from a decision, including previews and advice, is
 // quoted as text. Only the native record can take an answer.
 export function node(tag, cls, text) {
@@ -28,18 +29,18 @@ function evidence(parent, refs) {
   for (const ref of refs) {
     // External URLs and shorthand are not navigable from an app frame.
     const target = ref.replace(/^elicitation:(?=\d)/, "decision:");
-    const local = /^(entry|file|task|state|run|observation|message|decision|agent|view):/.test(target);
+    const local = openable(target);
     group.append(
       local && window.applePi?.open ? button(ref, () => window.applePi.open(target), "ref") : node("code", null, ref),
     );
   }
   parent.append(group);
 }
-function formatValue(field, value) {
+export function formatValue(field, value) {
   const label = field?.options?.find((o) => o.value === value)?.label;
   return label && label !== value ? `${label} (${value})` : String(value);
 }
-function valueList(field, value) {
+export function valueList(field, value) {
   const ordered = field?.kind === "ranked_choice";
   if (!Array.isArray(value)) return prose(formatValue(field, value));
   if (!value.length) return prose("[]");
@@ -103,7 +104,7 @@ const kinds = {
   number: "Number",
   boolean: "True or false",
 };
-function constraints(f) {
+export function constraints(f) {
   return line(
     kinds[f.kind],
     f.required === false ? "Optional" : "Required",
@@ -183,7 +184,8 @@ function contribution(list, a, fields) {
     item.append(node("strong", "rubric", "Suggested values · not a decision"));
     values(item, fields, a.answer);
   }
-  if (a.hasVisual) item.append(note("Visual in source"));
+  if (a.hasVisual) item.append(note(line("Visual in source", a.visualTitle)));
+  for (const file of a.attachments ?? []) item.append(note(`Attachment in source · ${file.name}`));
   evidence(item, a.refs);
 }
 function revisionEvent(list, r, rev, choose) {

@@ -1,3 +1,4 @@
+import { ferryDeck, steeringWheel } from "./ferry-deck.js";
 import * as T from "./graphics.js";
 import { place, mesh, box, beam, panel } from "./architecture-kit.js";
 import { batch } from "./batch.js";
@@ -7,22 +8,55 @@ const pi = Math.PI,
 export function scullPhase(time) {
   return (time * 1.26 + 8) * 1.61;
 }
-// Shared time/distance law for the sound sources and visible fleet. Ease
-// off the throttle at each hairpin; no teleport under either bridge.
+// Average a short length of rail around the keel. Integrate straight
+// and circular portions separately. The tangent is the chord between
+// the endpoints: steering eases in with no kick entering a hairpin.
+function bend(q) {
+  const half = 1.32,
+    span = half * 2;
+  if (q <= -half) return { width: 4, run: q, angle: 0, rate: 1, turn: 0 };
+  const a = Math.max(0, q - half) / 4,
+    b = (q + half) / 4,
+    straight = Math.max(0, half - q),
+    dx = 4 * (Math.cos(a) - Math.cos(b)),
+    dz = 4 * (Math.sin(b) - Math.sin(a)) + straight;
+  return {
+    width: (4 * dz) / span,
+    run: (4 * dx - (straight * straight) / 2) / span,
+    angle: Math.atan2(dx, dz),
+    turn: 1 - straight / span,
+    rate: Math.hypot(dx, dz) / span,
+  };
+}
+export const ferryPeriod = 98;
 export function boatPosition(time, index = 0) {
-  const cycle = time / 49 + phases[index],
-    side = Math.floor(cycle) % 2 === 0 ? 1 : -1,
-    phase = cycle - Math.floor(cycle),
-    arc = pi * 4,
-    length = 88 + arc,
+  const cycle = (time * 2) / ferryPeriod + phases[index],
+    lap = Math.floor(cycle),
+    side = lap % 2 === 0 ? 1 : -1,
+    phase = cycle - lap,
+    length = 88 + pi * 4,
     t = 2 * pi * phase,
-    s = (phase - (0.36 * Math.sin(t)) / (2 * pi)) * length - arc / 2,
-    speed = ((1 - 0.36 * Math.cos(t)) * length) / 49,
-    a = (s - Math.max(0, Math.min(s, 88))) / 4,
-    x = -58.7 + side * 4 * Math.cos(a),
-    z = side * (Math.max(-44, Math.min(s - 44, 44)) + 4 * Math.sin(a)),
-    yaw = (side === 1 ? 0 : pi) - a;
-  return { x, z, yaw, speed };
+    s = (phase - 0.5 - (0.36 * Math.sin(t)) / (2 * pi)) * length,
+    { width, run, angle, rate, turn } = bend(Math.abs(s) - 44);
+  return {
+    x: -58.7 + side * width,
+    z: side * Math.sign(s) * (44 + run),
+    yaw: -lap * pi - Math.sign(s) * angle,
+    turn,
+    speed: ((1 - 0.36 * Math.cos(t)) * length * rate * 2) / ferryPeriod,
+  };
+}
+// A passenger's eye follows the deck, but not its pitch or roll. Keep
+// this launch heavier than the little market boats even when unoccupied.
+export function ferryMotion(time) {
+  const boat = boatPosition(time),
+    u = time * 1.26;
+  return {
+    ...boat,
+    y: water + 0.014 * Math.sin(1.81 * u),
+    trim: 0.005 * Math.cos(u * 0.93) - boat.speed * 0.002,
+    roll: 0.009 * Math.sin(u) + 0.004 * Math.cos(u * 1.89),
+  };
 }
 // Line work stays crisp after merging. A full red channel is reserved for
 // illuminated paper and glass; the rest takes its colour from the same
@@ -30,6 +64,7 @@ export function boatPosition(time, index = 0) {
 const paint = `uniform vec3 solar;
 uniform float time,night,dusk,rain;
 varying vec3 pigment;
+varying vec3 grain;
 void main(){
   vec3 p=position;
   if(color.b>.999) p.x+=.093*sin(13.*p.z+time*4.4)*smoothstep(2.84,3.45,-p.z);
@@ -46,13 +81,23 @@ void main(){
   vec3 light=vec3(.836,.791,.841)+n.y*.136+sun*vec3(.38,.32,.21);
   light=mix(light,light*vec3(1.17,.78,.72),dusk*(1.-rain));
   vec3 tone=dye*mix(light,vec3(.337,.405,.594)+.09*n.y,dark);
+  vec3 viewDir=normalize(cameraPosition-world.xyz);
+  // Narrow glints down the spun brass fittings. A green channel at
+  // full intensity is reserved for the starboard running light.
+  float metal=step(.68,dye.r)*step(.53,dye.g)*(1.-step(.55,dye.b))*(1.-step(.999,color.r));
+  float glint=pow(max(0.,dot(n,normalize(viewDir+solar))),14.);
+  tone+=metal*vec3(.46,.36,.20)*(glint*(1.-dark)+.14);
+  float timber=step(.31,dye.r)*(1.-step(.52,dye.g))*step(1.37*dye.g,dye.r)*(1.-step(.97,color.r));
+  grain=vec3(p.x+p.z,p.y+p.z*.31,timber*(1.-smoothstep(2.,6.,distance(cameraPosition,world.xyz))));
   float lamps=.16+.84*smoothstep(0.,.58,night)+.16*rain;
-  if(color.r>.999) tone=mix(tone,dye*vec3(1.13,1.,.97),min(1.,lamps));
+  if(color.r>.999 || (color.g>.981 && color.b<.8)) tone=mix(tone,dye*vec3(1.13,1.,.97),min(1.,lamps));
   float reflected=.37*lamps*max(0.,1.-abs(position.y-.81)*1.6);
   tone+=reflected*vec3(.39,.113,.026)*abs(n.x);
   // Warm bounce under the awning and across the caulked foredeck.
   float lamp=min(length(p-vec3(0.,1.66,.49)),length(p-vec3(0.,1.35,3.81)));
   tone+=vec3(.26,.113,.046)*(1.-smoothstep(.39,1.79,lamp))*lamps;
+  float cabin=1.-smoothstep(.0,.84,abs(p.z)-1.18);
+  tone+=vec3(.205,.095,.024)*cabin*lamps*smoothstep(.67,1.54,p.y);
   float dist=distance(cameraPosition,world.xyz);
   vec3 mist=mix(vec3(.98,.814-.3*dusk,.741-.3*dusk),vec3(.119,.17,.27),dark);
   pigment=mix(tone,mist,smoothstep(14.,123.,dist)*.85);
@@ -247,50 +292,9 @@ function buoy(g, s, z) {
 }
 function ferry(g) {
   hull(g, navy, milk);
-  box(g, milk, 0, 0.919, 0, 1.917, 0.706, 5.685);
-  box(g, navy, 0, 0.745, 0, 1.949, 0.187, 5.706);
-  box(g, lacquer, 0, 0.633, 0, 1.974, 0.059, 5.734);
-  box(g, silk, 0, 1.607, 0, 1.823, 0.762, 5.459);
-  box(g, ink, 0, 2.017, 0, 2.093, 0.161, 5.898);
-  box(g, milk, 0, 2.106, 0, 2.116, 0.079, 5.949);
-  for (const s of sides) {
-    for (let i = -4; i <= 4; i++) {
-      const z = i * 0.668;
-      box(g, navy, s * 0.924, 1.63, z, 0.106, 0.775, 0.078);
-      if (i < 4) porthole(g, s, z + 0.334, i);
-    }
-    box(g, navy, s * 0.938, 1.775, 0, 0.069, 0.055, 5.373);
-    for (const z of [-2.071, 1.013]) buoy(g, s, z);
-    for (let i = -2; i <= 2; i++) box(g, navy, i * 0.388, 1.625, s * 2.735, 0.074, 0.76, 0.079);
-    box(g, ink, 0, 1.811, s * 2.738, 1.867, 0.038, 0.1);
-    box(g, navy, 0, 1.288, s * 2.86, 1.896, 0.061, 0.088);
-    for (const d of sides) {
-      drum(g, navy, d * 0.531, 1.051, s * 2.861, 0.151, 0.151, 0.053).rotation.x = pi / 2;
-      drum(g, silk, d * 0.531, 1.051, s * 2.893, 0.101, 0.101, 0.023).rotation.x = pi / 2;
-    }
-    box(g, s === 1 ? red : silk, s * 0.906, 2.195, 1.867, 0.157, 0.117, 0.184);
-    for (let i = 0; i <= 3; i++) box(g, milk, s * (0.7 - i * 0.16), 0.975, 2.969 + i * 0.317, 0.035, 0.5, 0.036);
-    beam(g, navy, [0.7 * s, 1.214, 2.939], [0.195 * s, 1.214, 3.96], 0.038);
-  }
-  drum(g, navy, 0, 2.395, -1.358, 0.261, 0.335, 0.571);
-  drum(g, lacquer, 0, 2.538, -1.358, 0.298, 0.298, 0.168);
-  drum(g, ink, 0, 2.705, -1.358, 0.348, 0.348, 0.162);
-  box(g, ink, 0, 2.465, 0.669, 0.069, 0.661, 0.071);
-  box(g, milk, 0, 2.654, 0.669, 0.916, 0.065, 0.108);
-  ball(g, silk, 0, 2.837, 0.669, 0.117);
-  pennant(g, 0x414fff);
-}
-function porthole(g, s, z, i) {
-  const x = s * 0.933;
-  box(g, i % 3 ? 0xffb95f : 0x395377, x, 1.507, z, 0.06, 0.501, 0.547);
-  box(g, navy, s * 0.964, 1.288, z, 0.052, 0.053, 0.603);
-  if (i % 3 === 0) return;
-  const face = i % 2 ? 1 : -1;
-  const y = 1.54 + 0.038 * Math.sin(i * 2.9);
-  ball(g, i % 2 ? navy : dark, s * 0.959, 1.351, z, 0.042, 0.142, 0.182);
-  ball(g, 0x9e5739, s * 0.966, y, z + face * 0.042, 0.044, 0.122, 0.098);
-  ball(g, ink, s * 0.972, y + 0.04, z, 0.046, 0.131, 0.106);
-  if (i % 2) ball(g, ink, s * 0.971, y + 0.098, z - face * 0.07, 0.043, 0.059, 0.075);
+  ferryDeck(g);
+  for (const side of sides) for (const z of [-1.335, 1.16]) buoy(g, side, z);
+  pennant(place(g, -0.739, 0, 0), 0x972aff);
 }
 function skiff(g) {
   hull(g, 0x883b23, oak);
@@ -421,6 +425,13 @@ void main(){
   float churn=smoothstep(3.49,4.29,-p.y)*(1.-smoothstep(4.23,9.71,-p.y));
   float r=abs(p.x)+wave*.18;
   wake+=churn*(1.-smoothstep(.19,1.21,r))*(.55+.39*cos(r*17.+p.y*7.+t*4.));
+  // Prop wash seen looking astern: lace the whitecaps with the
+  // darker troughs beneath, rather than drawing a single white line.
+  float tail=smoothstep(3.96,5.29,-p.y)*(1.-smoothstep(6.,12.2,-p.y));
+  float swirl=.5+.5*sin(13.*r+5.*p.y+4.*t+wave*1.8);
+  float wash=tail*(1.-smoothstep(.59,1.68+.12*tail,r))*(.39+.61*swirl);
+  color=mix(color,vec4(.025,.31,.37,.79),wash*(1.-.51*night));
+  wake+=tail*smoothstep(.57,.98,swirl)*(1.-smoothstep(.41,1.54,r));
   vec3 foam=mix(vec3(.86,1.,.958),vec3(.44,.669,.79),night);
   float f=clamp(wake*(.69+.31*wave),0.,1.);
   gl_FragColor=vec4(mix(color.rgb,foam,sqrt(f)),max(f,color.a));
@@ -451,6 +462,7 @@ function launch(group, material, weather, index) {
   else cabin(vessel, index);
   batch(vessel);
   const oar = index === 2 ? scull(vessel) : null;
+  const wheel = index === 0 ? batch(steeringWheel(vessel)) : null;
   vessel.traverse((m) => {
     if (!m.isMesh) return;
     m.geometry.deleteAttribute("uv");
@@ -461,9 +473,18 @@ function launch(group, material, weather, index) {
   ripple(track, weather, index);
   if (index === 2) track.scale.setScalar(0.74);
   return (time) => {
-    const { x, z, yaw, speed } = boatPosition(time, index);
+    const motion = index === 0 ? ferryMotion(time) : boatPosition(time, index);
+    const { x, z, yaw, speed } = motion;
     track.position.set(x, water, z);
     track.rotation.y = yaw;
+    if (wheel) {
+      // The red whipping on the king spoke marks amidships. Roll the
+      // helm over to starboard through each hairpin, then ease it back.
+      wheel.rotation.z = 1.31 * motion.turn ** 2 * (3 - 2 * motion.turn) + 0.024 * Math.sin(time * 0.91);
+      vessel.position.y = motion.y - water;
+      vessel.rotation.set(motion.trim, 0, motion.roll);
+      return;
+    }
     const u = time * 1.26 + index * 4;
     vessel.rotation.x = 0.011 * Math.cos(u * 0.93) - speed * 0.003;
     vessel.rotation.z = 0.024 * Math.sin(u) + 0.011 * Math.cos(u * 1.89);
@@ -481,7 +502,12 @@ export function boats(group, weather) {
     vertexColors: true,
     side: T.DoubleSide,
     vertexShader: paint,
-    fragmentShader: `varying vec3 pigment; void main(){gl_FragColor=vec4(pigment,1.);}`,
+    fragmentShader: `varying vec3 pigment,grain;
+    void main(){
+      float seam=grain.y*218.+1.37*sin(grain.x*3.+grain.y*32.);
+      float stripe=(.034*sin(seam)+.025*cos(seam*1.45+grain.x*14.))*grain.z;
+      gl_FragColor=vec4(pigment*(1.+stripe),1.);
+    }`,
   });
   const fleet = phases.map((_, i) => launch(group, material, weather, i));
   return ({ time }) => {

@@ -19,13 +19,15 @@ export async function listDecisions(search = "", status = "all", offset = 0) {
 }
 
 // One statement: a revision or resolution arriving mid-read must not mix two snapshots.
-// Strip HTML at its JSON path before transport, retaining preview and presentation titles.
+// Keep HTML inside the database. Pair its fingerprint with its original path so
+// a changed program is visible even when the author keeps its title.
 const detail = `WITH RECURSIVE
   selected AS (
     SELECT r.* FROM decisions d JOIN decision_revisions r ON r.decision_id=d.id
     WHERE d.id=? AND r.revision=coalesce(?,d.revision)
   ),
-  visuals AS (SELECT row_number() OVER () n,fullkey FROM selected,json_tree(spec) WHERE key='html'),
+  visuals AS MATERIALIZED (SELECT row_number() OVER () n,fullkey,sha256(value) digest
+    FROM selected,json_tree(spec) WHERE key='html'),
   stripped(n,spec) AS (
     SELECT 0,spec FROM selected UNION ALL
     SELECT v.n,json_remove(s.spec,v.fullkey) FROM stripped s JOIN visuals v ON v.n=s.n+1
@@ -37,6 +39,7 @@ const detail = `WITH RECURSIVE
   SELECT ${header},d.revision currentRevision,r.revision,d.target_person targetPerson,
     (SELECT spec FROM stripped ORDER BY n DESC LIMIT 1) spec,
     EXISTS(SELECT 1 FROM visuals) hasVisual,
+    (SELECT json_group_object(fullkey,digest) FROM visuals) visuals,
     CASE WHEN d.revision=r.revision THEN d.resolved_at END resolvedAt,
     CASE WHEN d.revision=r.revision THEN d.resolved_by END resolvedBy,
     CASE WHEN d.revision=r.revision THEN d.dismissed END dismissed,
@@ -51,9 +54,11 @@ const detail = `WITH RECURSIVE
     )) revisions,
     (SELECT json_group_array(json_object(
       'id',id,'revision',revision,'createdAt',created_at,'author',json(author),'body',body,'refs',json(refs),
-      'answer',json(answer),'hasVisual',hasVisual,'replyTo',reply_to,'advisor',advisor)) FROM (
+      'answer',json(answer),'hasVisual',hasVisual,'visualTitle',visualTitle,'replyTo',reply_to,'advisor',advisor,
+      'attachments',json(attachments))) FROM (
         SELECT c.id,c.revision,c.created_at,c.author,c.body,c.refs,c.answer,c.visual IS NOT NULL hasVisual,
-          c.reply_to,x.advisor FROM decision_contributions c LEFT JOIN network_decision_context x ON x.contribution=c.id
+          json_extract(c.visual,'$.title') visualTitle,c.reply_to,x.advisor,x.attachments
+        FROM decision_contributions c LEFT JOIN network_decision_context x ON x.contribution=c.id
         WHERE c.decision_id=d.id AND c.revision=r.revision ORDER BY c.id DESC LIMIT ${historyLimit + 1}
     )) advice,
     (SELECT json_group_array(json_object(
@@ -76,6 +81,7 @@ export async function readDecision(id, revision = null) {
 
 function decode(row) {
   for (const key of ["spec", "answer", "feedback", "resolvedBy", "targetPerson"]) row[key] = JSON.parse(row[key]);
+  row.visuals = JSON.parse(row.visuals ?? "{}");
   row.title = row.spec.title;
   row.hasVisual = Boolean(row.hasVisual);
   row.dismissed = Boolean(row.dismissed);

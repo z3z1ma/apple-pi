@@ -18,22 +18,54 @@ export function printAtlas(paint = true) {
 
 // These stops belong to the garden, not the architectural coordinate system.
 // Their points are on the public side of each counter, facing the action.
+const benchView = [-Math.atan2(1, 0.45), -0.72];
 export const market = [
+  [
+    "Ferry",
+    "Ferry landing",
+    -46.4,
+    -24.9,
+    "Board the Seto canal boat at the sun sign by the north ramp. Try the view from the bow.",
+    Math.PI / 2,
+    -0.08,
+  ],
   ["News", "Newsstand", -47.85, -5.65, "Read the Campus Gazette under the awning on the west promenade."],
   ["Tea", "Tea stall", -47.85, 5.25, "Take the middle ramp, then turn south for riverside matcha."],
   ["Dango", "Dango stall", -47.85, 10.7, "Try the three-colour dumplings on the way to the south lookout."],
-  ["Sunset", "Sunset frame", -48.4, 0.43, "Aim west through the round frame at golden hour for a sunset portrait."],
-  ["Seats", "North bench", -50.1, -17.1, "Sit on the north lookout above the river and watch the sun go down."],
-  ["Seats", "South bench", -50.1, 17, "Sit on the south lookout above the river and watch the sun go down."],
-].map(([tag, name, x, z, hint]) => ({
+  [
+    "Sunset",
+    "Sunset frame",
+    -48.4,
+    0.43,
+    "Aim west through the round frame at golden hour for a sunset portrait.",
+    1.426,
+    0.15,
+  ],
+  [
+    "Seats",
+    "North bench",
+    -50.1,
+    -17.1,
+    "Sit on the north lookout above the river and watch the sun go down.",
+    ...benchView,
+  ],
+  [
+    "Seats",
+    "South bench",
+    -50.1,
+    17,
+    "Sit on the south lookout above the river and watch the sun go down.",
+    ...benchView,
+  ],
+].map(([tag, name, x, z, hint, yaw = -Math.PI / 2, pitch = 0]) => ({
   id: "market",
   tag,
   name,
   x,
   z,
   hint,
-  yaw: tag === "Sunset" ? 1.426 : tag === "Seats" ? -Math.atan2(1, 0.45) : -Math.PI / 2,
-  pitch: tag === "Sunset" ? 0.15 : tag === "Seats" ? -0.72 : 0,
+  yaw,
+  pitch,
 }));
 export const glasshouse = {
   id: "glasshouse",
@@ -44,9 +76,11 @@ export const glasshouse = {
   pitch: 0.1,
   hint: "Glasshouse of Ideas · East terrace",
 };
-const [news] = market;
+const news = market.find((p) => p.tag === "News");
+const ferry = market.find((p) => p.tag === "Ferry");
 const destinations = [...places, news, glasshouse];
 export function roomPoint(kind) {
+  if (kind === "cruise") return ferry;
   if (kind === "gazette") return news;
   if (kind === "herbarium") return glasshouse;
   return place(experiences[kind].place);
@@ -57,7 +91,7 @@ for (const kind of Object.keys(experiences)) {
   if (!rooms.has(p)) rooms.set(p, []);
   rooms.get(p).push(kind);
 }
-for (const stop of market.slice(1)) rooms.set(stop, ["camera", "darkroom"]);
+for (const stop of market) if (!rooms.has(stop)) rooms.set(stop, ["camera", "darkroom"]);
 function stopAt(z) {
   return market.reduce((a, b) => (Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b));
 }
@@ -106,7 +140,7 @@ function overlay(chart, select) {
     const x = ((e.clientX - box.left) * 132) / box.width - 60,
       z = ((e.clientY - box.top) * 84) / box.height - 42;
     if (Math.abs(x - 55) <= 10 && Math.abs(z) < 16) return select(glasshouse);
-    if (x < -39 && Math.abs(z) < 32) return select(stopAt(z));
+    if (x < -39 && z < 32) return select(stopAt(z));
     // The overhanging eaves are part of the illustrated hit area, not
     // part of the building for purposes of locating a person.
     select(places.find((p) => p.z && Math.abs(p.x - x) < 10.25 && Math.abs(p.z - z) < 8.3) ?? place("garden"));
@@ -162,7 +196,7 @@ function overlay(chart, select) {
     const { player } = frame;
     position(me, player.x, player.z);
     me.style.transform = `translate(-50%,-50%) rotate(${-player.yaw}rad)`;
-    atmosphere(air, frame, reduce.matches, zone?.id === "library" && !target);
+    atmosphere(air, frame, reduce.matches, zone?.id === "library" && !target, zone === ferry && !target);
     captions(player, zone, target);
     for (const [id, point] of points) if (people.has(id)) mark(id, point, people.get(id), id === target);
     for (const [id, node] of marks)
@@ -174,7 +208,7 @@ function overlay(chart, select) {
 }
 function matches(p, query) {
   const terms = p.tag ? `West market ${p.tag} ${p === news ? "newspaper gazette" : ""}` : features[p.id];
-  const actions = p.tag && p !== news ? [] : rooms.get(p);
+  const actions = p.tag && p !== news && p !== ferry ? [] : rooms.get(p);
   const haystack = fold(`${p.name} ${p.hint} ${actions.map((k) => `${k} ${experiences[k].label}`).join(" ")} ${terms}`);
   return query.split(/\s+/).every((q) => haystack.includes(q));
 }
@@ -251,7 +285,7 @@ function directory(container, input, select) {
 const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 export const features = {
   glasshouse: "Trace an idea from seed to bloom under the wisteria beside the lily pool.",
-  library: "Follow the water path to a reading desk beneath the copper vaults.",
+  library: "Follow the water path to the reading desk, or bind a book of your own.",
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
   atelier: "Sketch ideas beside the desks under the sawtooth roof.",
   ops: "Replay the history of the workspace beneath the telescope.",
@@ -278,10 +312,15 @@ function distance(from, to) {
 function entrances(container, explore) {
   const stroll = container.querySelector(".stroll");
   const buttons = Object.entries(experiences).map(([kind, room]) => {
-    const node = button(container, "enter-room", kind === "study" ? "Read now" : room.label, () => explore(kind));
+    const node = button(
+      container,
+      "enter-room",
+      kind === "study" ? "Read" : kind === "cruise" ? "Board canal ferry" : room.label,
+      () => explore(kind),
+    );
     const key = document.createElement("kbd");
     key.textContent = room.key.toUpperCase();
-    node.title = `From campus · ${key.textContent}`;
+    node.title = `${room.label} · From campus · ${key.textContent}`;
     key.setAttribute("aria-hidden", "true");
     node.append(key);
     return { node, kind };
@@ -305,13 +344,13 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
       <canvas class="air" width="1980" height="1260" aria-hidden="true"></canvas>
       <i class="market-pin" hidden></i><i class="bearing" title="You"></i><b class="north">N</b><span class="scale">10 m</span>
     </div>
-    <div class="key"><button class="here"></button><button class="people-key">People</button><button class="water-key" title="Preview the walk from Atelier to Library">Water path ↗</button></div>
+    <div class="key"><button class="here"></button><button class="people-key">People</button><button class="ferry-key" title="Preview the Seto River Line at West Market">Canal ferry ↗</button><button class="water-key" title="Preview the walk from Atelier to Library">Water path ↗</button></div>
   </div>
   <section class="destination">
     <div class="headings"><h3 aria-live="polite"></h3><small class="distance" title="Straight-line distance and compass bearing"></small></div>
     <div class="notes"></div><div class="stops" role="group" aria-label="West Market" hidden></div><p class="feature"></p>
     <div class="ways"><button class="route">Set waypoint</button><button class="jump">Go now ↗</button></div>
-    <div class="ways experiences"><button class="stroll" title="From Atelier to the Library reading desk">Walk the water path</button></div>
+    <div class="ways experiences"><button class="stroll" title="From Atelier to the Library reading desk" aria-label="Walk the water path">Walk path</button></div>
 
   </section>
   <div class="finder"><input type="search" aria-label="Find people, places or rooms" placeholder="Person, place or room…" autocomplete="off"></div><div class="names"></div></div>`;
@@ -344,6 +383,7 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     input.focus();
     input.select();
   };
+  $(".ferry-key").onclick = () => select(ferry);
   $(".water-key").onclick = () => select(place("library"));
   $(".stroll").onclick = () => stroll();
   const roomActions = entrances($(".experiences"), explore);
@@ -393,14 +433,16 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
   }
   function actions(person, point) {
     $("h3").title = person ? person.name : "";
-    roomActions(target ? null : zone);
-    $(".water-key").setAttribute("aria-pressed", String(zone.id === "library" && !target));
+    const selected = target ? null : zone;
+    roomActions(selected);
+    $(".ferry-key").setAttribute("aria-pressed", String(selected === ferry));
+    $(".water-key").setAttribute("aria-pressed", String(selected?.id === "library"));
     setText($(".feature"), person ? "" : zone.tag ? zone.hint : features[zone.id]);
 
     way.hidden = Boolean(person && !point);
     setText(way, person ? "Follow on foot" : "Set waypoint");
     way.title = `Set waypoint · ${$("h3").textContent}`;
-    setText(go, person ? "Visit desk ↗" : "Go now ↗");
+    setText(go, person ? "Visit desk ↗" : zone === ferry ? "To landing ↗" : "Go now ↗");
   }
   function update() {
     if (!frame) return;

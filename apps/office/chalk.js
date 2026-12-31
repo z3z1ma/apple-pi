@@ -1,8 +1,23 @@
 import "./chalk.css";
-import { createChalkStore } from "./chalk-store.js";
+import { createChalkStore, boardChanges } from "./chalk-store.js";
 import { space, translated, frame, overlaps } from "./chalk-space.js";
-import { node, button, modal, help, primary, id, papers, inks, palette } from "./chalk-view.js";
+import {
+  node,
+  button,
+  modal,
+  help,
+  primary,
+  id,
+  papers,
+  inks,
+  palette,
+  findOnBoard,
+  changeList,
+} from "./chalk-view.js";
 import { sources, write } from "./chalk-sources.js";
+import { historyPanel } from "./chalk-history.js";
+import { tourPanel } from "./chalk-tour.js";
+import { askPanel } from "./chalk-ask.js";
 
 function newCard(at, source) {
   const w = source ? 280 : 240,
@@ -41,53 +56,53 @@ function clones(items, selection) {
       copies.set(v.id, { ...v, id: id(), from: copies.get(v.from).id, to: copies.get(v.to).id });
   return [...copies.values()];
 }
-function diff(before, after) {
-  const old = new Map(before.map((v) => [v.id, v]));
-  let added = 0,
-    edited = 0;
-  for (const v of after) {
-    const prev = old.get(v.id);
-    if (!prev) added++;
-    else if (prev !== v && JSON.stringify(prev) !== JSON.stringify(v)) edited++;
-    old.delete(v.id);
-  }
-  return `${added} added · ${edited} changed · ${old.size} removed`;
+function safeReview(store, revision, draft) {
+  return store.ready && !store.busy && store.revision === revision && store.items === draft;
 }
-function review(root, store, shared) {
+function review(root, store, notice) {
   const { d, body, foot } = modal(root, "Publish to this office?", () => {});
+  const { revision, items, base } = store;
+  d.classList.add("ck-review");
+  const changes = boardChanges(base, items);
   body.append(
-    node("strong", null, diff(store.base, store.items)),
+    changeList(revision ? `Since r${revision}` : "First publication", changes, base, items),
     node(
       "p",
       null,
-      "Everyone in this office can see and edit the board. This shares the drawing, all notes and links, and evidence titles and references. It won’t post messages or change the sources.",
+      "Everyone in this office can see and edit the published board. Earlier versions remain in history. Publishing won’t send messages or change your sources.",
     ),
   );
-  const refs = store.items.filter((v) => v.source);
+  const refs = items.filter((v) => v.source);
   if (refs.length) {
-    const list = node("details");
-    list.append(node("summary", null, `Review ${refs.length} evidence titles`));
+    const list = node("details", "revisions");
+    list.append(
+      node(
+        "summary",
+        null,
+        `Sharing ${refs.length} evidence ${refs.length === 1 ? "title" : "titles"} and ${refs.length === 1 ? "reference" : "references"}`,
+      ),
+    );
     for (const { source } of refs) list.append(node("p", null, source.title), node("code", "reference", source.ref));
     body.append(list);
   }
+  if (base.length && !items.length) body.append(node("strong", "warning", "This will clear the shared board."));
+  async function publish() {
+    d.close();
+    if (!safeReview(store, revision, items) || store.remote)
+      return notice("Board changed. Review the latest edits before publishing.");
+    if (await store.save()) notice("Board published.");
+    else notice(store.error || "New shared edits arrived. Review before publishing.");
+  }
   foot.append(
     button("Keep editing", () => d.close()),
-    primary(
-      button(
-        "Publish board",
-        async () => {
-          d.close();
-          if (await store.save()) shared();
-        },
-        "publish",
-      ),
-    ),
+    primary(button("Publish board", publish, "publish")),
   );
   d.showModal();
 }
-function reconcile(root, store) {
+function reconcile(root, store, notice) {
   const { d, body, foot } = modal(root, "The board changed", () => {});
-  const conflict = store.conflict;
+  d.classList.add("ck-review");
+  const { incoming, items, base, revision, conflict } = store;
   body.append(
     node(
       "p",
@@ -96,17 +111,26 @@ function reconcile(root, store) {
         ? "Some edits overlap. Keep both to retain the shared version and copy your conflicting changes. This may restore deleted cards needed by connections."
         : "Your edits are separate from the new shared edits. Combine them in this window and review before publishing.",
     ),
+    changeList(
+      incoming.revision ? `Shared · r${incoming.revision}` : "Shared board removed",
+      boardChanges(base, incoming.items),
+      base,
+      incoming.items,
+    ),
+    changeList("This window", boardChanges(base, items), base, items),
     node("small", "hint", "Combining starts a new undo history. Nothing will be posted."),
   );
+  function combine() {
+    d.close();
+    if (!safeReview(store, revision, items) || store.incoming !== incoming)
+      return notice("A newer board arrived. Review edits again.");
+    const ok = conflict ? store.keepBoth() : store.merge();
+    if (!ok) notice("Could not combine. Your draft is unchanged.");
+    else if (store.dirty) notice("Combined in this window. Review before publishing.");
+  }
   foot.append(
     button("Cancel", () => d.close()),
-    primary(
-      button(conflict ? "Keep both" : "Combine drafts", () => {
-        d.close();
-        if (conflict) store.keepBoth();
-        else store.merge();
-      }),
-    ),
+    primary(button(conflict ? "Keep both" : "Combine drafts", combine)),
   );
   d.showModal();
 }
@@ -136,6 +160,22 @@ function welcome(note, bring) {
     row,
   );
   return box;
+}
+function withEnds(rows) {
+  const ids = new Set();
+  for (const row of rows) {
+    ids.add(row.id);
+    if (row.type === "link") {
+      ids.add(row.from);
+      ids.add(row.to);
+    }
+  }
+  return ids;
+}
+function withNeighbors(items, rows) {
+  const ids = withEnds(rows);
+  const links = items.filter((v) => v.type === "link" && (ids.has(v.from) || ids.has(v.to)));
+  return withEnds([...rows, ...links]);
 }
 const pens = new Set(["pen", "marker"]);
 const shortcuts = { v: "select", e: "evidence", n: "note", p: "pen", h: "marker", l: "link" };
@@ -203,7 +243,26 @@ export function chalk(root, api) {
   const bring = sources(root, api, place);
   const intro = welcome(() => edit(), bring);
   view.after(intro);
-  head.append(exit, title, status, revert, assist, publish);
+  const context = { root, api, store, board, notice, selection, pick, locate, restore };
+  const ask = askPanel(context);
+  const revisions = historyPanel(context),
+    tour = tourPanel({ ...context, ask });
+  const archive = button("History", () => revisions(), "history");
+  archive.title = "Explore published boards (R)";
+  const present = button("Tour", () => tour(), "tour");
+  present.title = "Walk through the board from your selection (T)";
+  const find = button(
+    "Find",
+    () => {
+      if (tool === "link") findOnBoard(context, { connect, start: selection()[0] });
+      else findOnBoard(context);
+    },
+    "search",
+  );
+  find.title = "Find a card, connection or drawing (/)";
+  const sessions = node("div", "sessions");
+  sessions.append(archive, present);
+  head.append(exit, title, status, sessions, revert, assist, publish);
   for (const [key, label] of Object.entries(tools)) {
     const b = button(label, () => choose(key), key);
     const hot = Object.keys(shortcuts).find((k) => shortcuts[k] === key);
@@ -211,7 +270,7 @@ export function chalk(root, api) {
     modes.set(key, b);
     rack.append(b);
   }
-  rack.append(node("i", "divider"), undo, redo);
+  rack.append(node("i", "divider"), undo, redo, find);
   zoom.append(
     button("Zoom out", () => board.scale(0.8), "minus", true),
     percent,
@@ -229,8 +288,8 @@ export function chalk(root, api) {
   function share() {
     if (store.busy) return;
     if (!store.ready) return store.show();
-    if (store.remote) return reconcile(root, store);
-    if (store.dirty) review(root, store, () => notice("Board published."));
+    if (store.remote) return reconcile(root, store, notice);
+    if (store.dirty) review(root, store, notice);
   }
   function statusLine() {
     if (store.busy) return "Publishing…";
@@ -243,20 +302,26 @@ export function chalk(root, api) {
   function updateStatus() {
     status.textContent = status.title = statusLine();
     status.classList.toggle("ck-alert", !!store.error || store.remote);
+    archive.disabled = store.busy;
+    present.disabled = find.disabled = store.busy || !store.items.length;
     undo.disabled = store.busy || !past.length;
     redo.disabled = store.busy || !future.length;
     revert.hidden = !store.dirty;
     revert.disabled = store.busy;
-    const label = !store.ready ? "Retry" : store.remote ? "Review edits" : "Publish";
-    publish.querySelector("span").textContent = label;
-    publish.title = publish.ariaLabel = label;
-    publish.disabled = store.busy || (store.ready && !store.remote && !store.dirty);
+    publishStatus();
     for (const [key, b] of modes) {
       b.disabled = store.busy;
       b.setAttribute("aria-pressed", String(key === tool));
     }
   }
+  function publishStatus() {
+    const label = !store.ready ? "Retry" : store.remote ? "Review edits" : "Publish";
+    publish.querySelector("span").textContent = label;
+    publish.title = publish.ariaLabel = label;
+    publish.disabled = store.busy || (store.ready && !store.remote && !store.dirty);
+  }
   function contextual() {
+    if (actions.contains(document.activeElement)) board.focused();
     actions.replaceChildren();
     view.dataset.tool = tool;
     intro.hidden = !!store.items.length || tool !== "select" || store.busy || store.dirty;
@@ -270,20 +335,50 @@ export function chalk(root, api) {
       );
     if (tool === "link")
       return actions.append(
-        node("span", "hint", selected.size ? "Choose the destination card" : "Choose the starting card"),
+        node(
+          "span",
+          "hint",
+          selected.size ? "Choose the destination card · / to find" : "Choose the starting card · / to find",
+        ),
         button("Cancel", () => choose("select")),
       );
     if (!selected.size)
-      return actions.append(node("span", "hint", "Double-click to write　·　Drag to pan　·　Scroll to zoom"));
+      return actions.append(
+        node(
+          "span",
+          "hint",
+          store.items.length
+            ? "Select a card to ask an agent　·　Shift-drag to group"
+            : "Double-click to write　·　Drag to pan　·　Scroll to zoom",
+        ),
+      );
     selectionActions();
+  }
+  function hasNeighbors(card) {
+    return card.type === "card" && store.items.some((v) => v.from === card.id || v.to === card.id);
+  }
+  function singleActions(item) {
+    if (item.type === "stroke") return;
+    actions.append(button(item.source ? "Read & annotate" : "Edit", () => edit(item), "pen"));
+    if (item.type === "card") actions.append(button("Connect", () => choose("link"), "link"));
   }
   function selectionActions() {
     const rows = selection(),
       first = rows[0];
-    if (rows.length === 1 && first.type !== "stroke")
-      actions.append(button(first.source ? "Read & annotate" : "Edit", () => edit(first), "pen"));
-    if (rows.length === 1 && first.type === "card") actions.append(button("Connect", () => choose("link"), "link"));
+    if (rows.length === 1) singleActions(first);
+    else actions.append(node("small", "selection-count", `${rows.length} selected`));
     if (rows.filter((v) => v.type === "card").length > 1) actions.append(button("Tidy", tidy, "grid"));
+    if (rows.some((v) => v.type !== "stroke")) {
+      const inquire = button("Ask", () => ask(), "ask");
+      inquire.title = "Draft a question for an agent (A)";
+      inquire.classList.add("ck-inquire");
+      actions.append(inquire);
+    }
+    if (rows.length === 1 && hasNeighbors(first)) {
+      const group = button("Select connected cards", () => locate([first.id], true), "neighborhood", true);
+      group.title = "Select this card, its neighbors and their links (G)";
+      actions.append(group);
+    }
     if (rows.some((v) => v.type !== "link")) actions.append(button("Duplicate", duplicate, "evidence", true));
     actions.append(button(`Delete ${rows.length}`, remove, "trash", true));
   }
@@ -304,6 +399,28 @@ export function chalk(root, api) {
     }
     if (store.remote && !stale) notice("A new version is available. Review edits to combine.");
     stale = store.remote;
+  }
+  function restore(items, revision) {
+    if (!visible || board.dragging() || store.busy || store.remote || !store.ready || items.length > 1000) return false;
+    tool = "select";
+    commit(items, []);
+    board.fit();
+    notice(`From r${revision} · ${store.dirty ? "Draft only" : "Same as the shared board"} · Undo to return`);
+    return true;
+  }
+  function locate(ids, neighbors = false) {
+    const desired = new Set(ids),
+      rows = store.items.filter((v) => desired.has(v.id));
+    if (!rows.length || rows.length !== desired.size) return notice("The board changed. Find the item again.");
+    tool = "select";
+    pick(neighbors ? withNeighbors(store.items, rows) : desired);
+    const scope = withEnds(selection());
+    board.fit(
+      store.items.filter((v) => scope.has(v.id)),
+      1.35,
+    );
+    updateStatus();
+    board.focused();
   }
   function pick(ids) {
     selected = new Set(ids);
@@ -470,6 +587,12 @@ export function chalk(root, api) {
     if (Object.hasOwn(shifts, key) && selected.size) return () => nudge(shifts[key], e.shiftKey ? 20 : 2);
     if (key === "enter" && e.target.closest("button")) return;
     const misc = {
+      "/": () => find.click(),
+      r: () => archive.click(),
+      t: () => present.click(),
+      g: () => (selected.size ? locate(selected, true) : notice("Select a card or connection first.")),
+      a: () =>
+        selection().some((v) => v.type !== "stroke") ? ask() : notice("Choose a card or connection to ask about."),
       "?": () => help(root),
       " ": () => board.space(true),
       f: () => board.fit(),
@@ -494,6 +617,16 @@ export function chalk(root, api) {
       fn();
     }
   };
+  // A live refresh can remove the originating card or toolbar button while
+  // a dialog is open. Return shortcuts to the canvas, not the campus.
+  root.addEventListener(
+    "close",
+    (e) => {
+      const lost = document.activeElement === document.body || e.target.contains(document.activeElement);
+      if (visible && !root.inert && lost && !root.querySelector("dialog[open]")) board.focused();
+    },
+    true,
+  );
   root.onkeyup = (e) => {
     if (e.key === " ") board.space(false);
   };

@@ -1,5 +1,5 @@
 import { node, cardFace, id } from "./chalk-view.js";
-import { stroke, link } from "./chalk-ink.js";
+import { stroke, link, arc } from "./chalk-ink.js";
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 export const translated = (item, dx, dy) => (item.type === "link" ? item : { ...item, x: item.x + dx, y: item.y + dy });
@@ -24,8 +24,18 @@ function bounds(item) {
 }
 export function frame(items) {
   const points = [];
+  let byId;
   for (const item of items) {
-    if (item.type === "link") continue;
+    if (item.type === "link") {
+      byId ??= new Map(items.map((v) => [v.id, v]));
+      const from = byId.get(item.from),
+        to = byId.get(item.to);
+      if (from && to) {
+        const [x, y] = arc(from, to).label;
+        points.push([x - 115, y - 18], [x + 115, y + 18]);
+      }
+      continue;
+    }
     const { x, y, w, h } = bounds(item);
     points.push([x, y], [x + w, y + h]);
   }
@@ -41,7 +51,7 @@ function layer(world) {
   return svg;
 }
 // Retain unchanged DOM while dragging: a move only affects its own elements and incident edges.
-function scene(world) {
+export function scene(world) {
   const below = layer(world),
     cards = node("div", "cards");
   world.append(cards);
@@ -157,7 +167,10 @@ export function space(view, ctx) {
       map(shown, { x: -tx / zoom, y: -ty / zoom, w: w / zoom, h: h / zoom });
     });
   }
-  function camera(z, point, anchor) {
+  let viewport, framing;
+  function camera(z, point, anchor, scope = null) {
+    viewport = size();
+    framing = scope;
     zoom = clamp(z, 0.03, 4);
     tx = anchor.x - point.x * zoom;
     ty = anchor.y - point.y * zoom;
@@ -176,13 +189,21 @@ export function space(view, ctx) {
     camera(zoom * factor, worldAt(anchor), anchor);
   }
   function fit(items = ctx.items(), max = 1) {
-    const b = frame(items);
-    if (!b) return camera(1, { x: 0, y: 0 }, mid());
+    fitArea({ b: frame(items), max });
+  }
+  function fitArea(scope) {
     const { w, h } = size();
+    const { b, max } = scope;
+    if (!w || !h) {
+      framing = scope;
+      return;
+    }
+    if (!b) return camera(1, { x: 0, y: 0 }, mid());
     camera(
       Math.min(max, Math.max(1, w - 58) / Math.max(1, b.w), Math.max(1, h - 108) / Math.max(1, b.h)),
       { x: b.x + b.w / 2, y: b.y + b.h / 2 },
       mid(),
+      scope,
     );
   }
   const pointers = new Map();
@@ -368,7 +389,21 @@ export function space(view, ctx) {
     if (!drag)
       scale(Math.exp(-clamp(e.deltaY * (e.deltaMode ? 16 : 1), -180, 180) * (e.ctrlKey ? 0.01 : 0.002)), local(e));
   };
-  new ResizeObserver(schedule).observe(view);
+  // Keep a fitted region framed until the user takes the camera. A hidden
+  // view has no meaningful midpoint, so retain the last visible dimensions.
+  new ResizeObserver(() => {
+    const { w, h } = size();
+    if (!w || !h) return;
+    if (drag) {
+      viewport = { w, h };
+      framing = null;
+      return schedule();
+    }
+    if (framing) return fitArea(framing);
+    if (viewport) camera(zoom, worldAt({ x: viewport.w / 2, y: viewport.h / 2 }), mid());
+    else viewport = { w, h };
+    schedule();
+  }).observe(view);
   return {
     fit,
     scale,
