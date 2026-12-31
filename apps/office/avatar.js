@@ -381,6 +381,11 @@ export function closeup(seedString) {
   return rig({ ...wardrobe(seedString), closeup: true });
 }
 
+export function traveler(seedString) {
+  const style = wardrobe(seedString);
+  return { ...rig({ ...style, pack: true }), style };
+}
+
 export function avatar(seedString, look) {
   return rig(look ? { ...dressing(seedString, look), player: true } : wardrobe(seedString));
 }
@@ -447,5 +452,5 @@ function rig(style) {
     });
     for (const map of maps) map.dispose();
   }
-  return { group, update, dispose };
+  return { group, body, update, dispose };
 }

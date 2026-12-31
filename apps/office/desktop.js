@@ -1,3 +1,4 @@
+import { teamDrafts, matches, addressable } from "./desk-team.js";
 import { quickLook } from "./desk-look.js";
 import "./desktop.css";
 import { trail } from "./desk-trail.js";
@@ -694,16 +695,16 @@ function compose(node, a, saved) {
       if (
         visit !== saved.visit ||
         node.closest("[hidden], [inert]") ||
+        document.querySelector("dialog[open]") ||
         text.value !== message ||
         JSON.stringify(refs) !== JSON.stringify(Array.from(saved.refs.keys()))
       )
         return;
-      const recipient = s.trajectories.find((t) => t.id === a.id);
-      if (recipient?.name !== a.name) throw new Error("Recipient changed. Reopen this desk.");
-      pi.draft(message, { to: [recipient.name], refs });
+      if (!matches(s.trajectories.filter(addressable), a)) throw new Error("Recipient changed. Reopen this desk.");
+      pi.draft(message, { to: [a.name], refs });
       saved.undo = null;
       node.querySelector(".dk-undo")?.remove();
-      note.textContent = `Check Apple Pi’s composer before sending to ${recipient.name}. “Append” keeps existing recipients.`;
+      note.textContent = `Check Apple Pi’s composer before sending to ${a.name}. “Append” keeps existing recipients.`;
     } catch (e) {
       note.textContent = e.message;
     } finally {
@@ -1054,6 +1055,7 @@ function station(a, options, saved) {
       <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p><button class="dk-later" hidden>↓ Later entries</button></div></div>
       <footer><div class="dk-writing-title private-surface"></div><button class="dk-quote" hidden>Quote selection</button><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input">
       <button class="dk-choose" aria-expanded="false" title="Attach from bag, table or notebook" aria-label="Attach from bag, table or notebook"><svg width="18" height="19" viewBox="0 0 18 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 11 13 4a1.6 1.6 0 0 1 2.3 2.3l-8.2 8.2a3 3 0 1 1-4.3-4.3L11 2a4.5 4.5 0 0 1 6.4 6.4L9 17" transform="translate(-1 0)"/></svg></button>
+      <button class="dk-team-open" title="Team Drafts · Address a separate message to one or more agents" aria-label="Team Drafts" aria-haspopup="dialog"><svg width="19" height="16" aria-hidden="true" viewBox="0 0 21 16" fill="currentColor"><circle cx="14" cy="5" r="3"/><path d="M13 9q7-1 7 5h-6z"/><circle cx="7" cy="4.5" r="3.6"/><path d="M.5 15q0-6 6.5-6t6.5 6z"/></svg><span>Team…</span></button>
       <div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-grow"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 7v5h5M7 2h5v5M2 12 12 2"/></svg></button><button class="dk-draft" title="Offer draft to Apple Pi for review · ⌘ / Ctrl + Enter · Never sends">Draft…</button></div></footer></main>
       <aside><div class="dk-resources"></div></aside>`;
   const get = (q) => desk.querySelector(q);
@@ -1076,6 +1078,7 @@ function station(a, options, saved) {
     return read.locate(hit, active);
   });
   const rack = papers(desk, options, saved, search, a);
+  const team = teamDrafts(desk, saved, a.name);
   let pending = saved.place;
   for (const tab of desk.querySelectorAll("[data-filter]"))
     tab.setAttribute("aria-pressed", String(tab.dataset.filter === saved.mode));
@@ -1096,6 +1099,7 @@ function station(a, options, saved) {
     insert({ cards, text }) {
       rack.cite(cards, text, true);
     },
+    brief: (value) => team.brief(value),
     status: get(".dk-status"),
     save() {
       resize.disconnect();
@@ -1106,6 +1110,7 @@ function station(a, options, saved) {
       saved.expanded = desk.classList.contains("dk-expanded");
       if (scroll.clientHeight) saved.place = get(".dk-last").hidden ? null : rack.path.place();
       pending = null;
+      team.close();
       rack.look.close();
       rack.path.close();
       search.stop();
@@ -1230,6 +1235,7 @@ export function desktop(root, options) {
     active.insert(draft);
     return true;
   }
+  show.brief = async (id, value) => (active?.id === id && active?.desk.isConnected ? active.brief(value) : false);
   show.prepare = (id, value) => transfer(id, prepared, value);
   show.review = (id, value) => transfer(id, reviewed, value);
   show.jump = (id, seq) => {

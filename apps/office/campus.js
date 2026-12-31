@@ -132,7 +132,7 @@ function traveller(scene, getBag) {
 function visitors(crowd, desks) {
   const actors = [...crowd.actors];
   for (const d of desks) {
-    if (!d.agent) continue;
+    if (!d.agent || d.walking) continue;
     actors.push({ id: d.agent.id, group: { position: d.tag } });
   }
   return actors;
@@ -173,6 +173,7 @@ export function campus(canvas, camera, api) {
     const params = { ...frame, eye: camera.position, indoors: indoor };
     sky(params);
     me.tick(params);
+    crowd.prepare(frame.companion);
     params.approach = work.tick(params, crowd.actors);
     crowd.tick(params, work.desks);
     actors = visitors(crowd, work.desks);

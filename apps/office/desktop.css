@@ -73,6 +73,7 @@
   .dk nav button,
   .dk .dk-findbar button,
   .dk .dk-draft,
+  .dk .dk-team-open,
   .dk .dk-choose,
   .dk .dk-last,
   .dk .dk-quote,
@@ -610,14 +611,28 @@
       0 0 4px 2px #4599ed,
       inset 0 1px 2px #0003;
   }
-  .dk .dk-choose {
+  .dk .dk-choose,
+  .dk .dk-team-open {
     padding: 0 4px;
     height: 25px;
     color: #414141;
   }
+  .dk .dk-team-open svg,
   .dk .dk-choose svg {
     vertical-align: middle;
     filter: drop-shadow(0 1px white);
+  }
+  .dk .dk-team-open span {
+    margin-inline: 4px 2px;
+  }
+  .dk .dk-team-open.dk-kept {
+    color: #11477e;
+    border-color: #527ca4;
+  }
+  @container thread (width < 505px) {
+    .dk .dk-team-open span {
+      display: none;
+    }
   }
   .dk .dk-draft {
     font-size: 12px;
@@ -1178,7 +1193,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: auto auto 1fr;
+    grid-template-columns: auto auto auto 1fr;
     grid-template-rows: minmax(0, 1fr) auto;
     gap: 5px;
   }

@@ -211,7 +211,7 @@
 }
 .sp-arrange {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
 }
 .sp-arrange button {
@@ -242,7 +242,7 @@
 }
 .sp-apps {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(11, minmax(0, 1fr));
   padding: 14px;
   gap: 4px;
 }
@@ -270,9 +270,12 @@
   max-width: 68px;
   filter: drop-shadow(0 3px 2px #0005);
 }
-@media (max-width: 745px) {
+@media (max-width: 825px) {
+  .sp-arrange {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .sp-apps {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
   .sp-apps button {
     grid-template-rows: clamp(38px, 13vh, 66px) 32px 16px;

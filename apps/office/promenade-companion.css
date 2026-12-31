@@ -1,0 +1,502 @@
+/* A folded ticket against the scene; the itinerary and collected pages only
+   take the foreground when the visitor opens them. */
+#floor .cw-ticket,
+.cw-book {
+  --pine: #173f36;
+  --rust: #8d3925;
+  --ivory: #fff4d4;
+  --brass: #e4b564;
+  --paper: radial-gradient(ellipse at 57% 20%, #fffdf3, #fff4d8 78%, #eed5a5);
+  color-scheme: light;
+  box-sizing: border-box;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  & * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  & .cw-kicker {
+    font:
+      650 11px/1.4 system-ui,
+      sans-serif;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--rust);
+  }
+}
+#floor .cw-ticket {
+  position: absolute;
+  right: 16px;
+  top: 14px;
+  width: 272px;
+  max-width: calc(100% - 16px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  background: linear-gradient(120deg, #214d41f7, #102d28f7);
+  color: var(--ivory);
+  border-radius: 12px 5px 5px 12px;
+  box-shadow:
+    0 2px 0 #0e1e1b,
+    0 4px 15px #301e1152,
+    inset 0 0 0 1px #ffda8791,
+    inset 0 0 0 3px #12352e;
+  padding: 4px;
+  & button:focus-visible {
+    outline: 2px solid var(--brass);
+    outline-offset: -2px;
+  }
+  & .cw-open {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-content: start;
+    gap: 0 9px;
+    text-align: left;
+    padding: 3px 8px 3px 4px;
+    min-height: 48px;
+  }
+  & .cw-disc {
+    display: flex;
+    grid-row: span 2;
+    align-items: center;
+    justify-content: center;
+    background: var(--paper);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--brass);
+  }
+  & .cw-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  & .cw-cue {
+    flex: none;
+    color: #ffedc4;
+    font:
+      550 11px/1.2 system-ui,
+      sans-serif;
+  }
+  & .cw-name,
+  & .cw-status {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .cw-name {
+    font:
+      italic 18px/1.26 Georgia,
+      serif;
+    letter-spacing: -0.025em;
+  }
+  & .cw-leg {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: #ffda91;
+    font-size: 12px;
+  }
+  & .cw-bearing {
+    position: relative;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    background: linear-gradient(90deg, #fff4d5 0 50%, #ffb664 50%);
+    clip-path: polygon(50% 0, 90% 100%, 50% 76%, 10% 100%);
+  }
+  & .cw-meter {
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+  & .cw-stop {
+    border-left: 1px solid #ffdb9963;
+    border-radius: 2px 5px 5px 2px;
+    color: #ffedd0;
+    font: 550 12px system-ui;
+  }
+  & .cw-stop:hover {
+    background-color: #9f4833;
+  }
+  & .cw-clipping {
+    grid-column: 1/-1;
+    display: grid;
+    gap: 4px;
+    justify-content: stretch;
+    margin-top: 4px;
+    background: linear-gradient(90deg, #b25037 4px, transparent 4px), var(--paper);
+    padding: 10px 14px;
+    text-align: left;
+    white-space: normal;
+    color: var(--pine);
+    border-radius: 2px;
+  }
+  & .cw-clipping:hover {
+    filter: brightness(1.05);
+  }
+  & .cw-clipping strong {
+    font:
+      18px/1.12 Georgia,
+      serif;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  & .cw-read {
+    font:
+      italic 15px Georgia,
+      serif;
+    text-align: right;
+    color: var(--rust);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #floor .cw-clipping {
+    animation: cw-unfold 0.33s ease-out;
+    transform-origin: top;
+  }
+  @keyframes cw-unfold {
+    from {
+      opacity: 0.1;
+      transform: perspective(360px) rotateX(-64deg);
+    }
+  }
+}
+#floor:has(.cw-ticket:not([hidden])) #compass {
+  max-width: calc(100% - 320px);
+  flex-wrap: wrap;
+}
+#floor:has(.cw-ticket:not([hidden])) :is(#goal, #guide, #here) {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#floor:has(#mix:not([hidden])) .cw-ticket {
+  display: none;
+}
+@media (max-width: 680px) {
+  #floor .cw-ticket {
+    width: min(246px, 61vw);
+    right: 7px;
+    top: 8px;
+    & .cw-open {
+      gap: 0 6px;
+      min-height: 41px;
+      padding: 2px 5px 2px 2px;
+    }
+    & .cw-disc canvas {
+      max-width: 34px;
+      max-height: 34px;
+    }
+    & .cw-stop {
+      padding: 0 5px;
+      font-size: 12px;
+    }
+    & .cw-name {
+      font-size: 16px;
+    }
+    & .cw-leg {
+      font-size: 11px;
+      gap: 3px;
+    }
+    & .cw-bearing {
+      width: 11px;
+      height: 11px;
+    }
+    & .cw-clipping {
+      padding: 7px 11px;
+    }
+    & .cw-clipping strong {
+      font-size: 16px;
+    }
+    & .cw-kicker {
+      font-size: 10px;
+      letter-spacing: 0.05em;
+    }
+  }
+  #floor:has(.cw-ticket:not([hidden])) #compass {
+    top: 9px;
+    left: 7px;
+    max-width: calc(39vw - 18px);
+    & button {
+      padding: 0 7px;
+      gap: 4px;
+      font-size: 12px;
+    }
+    & svg {
+      flex: none;
+    }
+    & kbd {
+      display: none;
+    }
+  }
+}
+@media (max-width: 395px) {
+  #floor .cw-ticket .cw-disc {
+    display: none;
+  }
+  #floor .cw-ticket .cw-open {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 1020px) {
+  body:has(.cw-clipping:not([hidden])) #notice {
+    top: auto;
+    bottom: 120px;
+  }
+}
+.cw-book {
+  width: min(545px, 96vw);
+  height: min(637px, 94dvh);
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 11px 13px;
+  color: var(--pine);
+  background: linear-gradient(99deg, #102822, #215342 5%, #103129 78%, #255e4c);
+  box-shadow:
+    inset 0 0 0 3px #12352b,
+    inset 0 0 0 4px #eec36fce,
+    0 4px #061712,
+    0 18px 54px #051b199c;
+  overflow: hidden;
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  &::backdrop {
+    background: #101f214f;
+    backdrop-filter: blur(4px);
+  }
+  & button {
+    height: auto;
+    min-height: 38px;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    padding: 0 10px;
+    background: none;
+    color: inherit;
+    font:
+      600 13px/1.25 system-ui,
+      sans-serif;
+  }
+  & button:hover {
+    background-color: #a8793721;
+  }
+  & button:focus-visible {
+    outline: 2px solid #b96231;
+    outline-offset: -2px;
+  }
+  & .cw-heading,
+  & .cw-foot,
+  & .cw-tabs {
+    display: flex;
+    align-items: center;
+    flex: none;
+    background: var(--paper);
+    gap: 6px;
+  }
+  & .cw-heading {
+    gap: 12px;
+    padding: 12px 14px 11px 18px;
+    border-radius: 5px 5px 0 0;
+  }
+  & .cw-heading canvas {
+    flex: none;
+  }
+  & .cw-heading-copy {
+    flex: auto;
+  }
+  & .cw-heading h2 {
+    margin: 0 0 2px;
+    font:
+      italic 27px/1.13 Georgia,
+      serif;
+    letter-spacing: -0.025em;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  & .cw-local {
+    color: #6c573c;
+    font-size: 12px;
+  }
+  & .cw-close {
+    font:
+      25px Georgia,
+      serif;
+    flex: none;
+    color: var(--rust);
+  }
+  & .cw-tabs {
+    padding: 6px;
+    justify-content: center;
+    gap: 2px;
+    background: linear-gradient(#dcb87b47, transparent), #f7e9c9;
+    border-top: 1px solid #93693650;
+  }
+  & .cw-tab {
+    position: relative;
+    flex: 1;
+    display: grid;
+    gap: 1px;
+    justify-items: center;
+    align-content: center;
+    max-width: 120px;
+    min-height: 63px;
+    padding: 3px 0;
+    font-size: 12px;
+    color: #655841;
+  }
+  & .cw-tab:not(.cw-found) canvas {
+    filter: sepia(1);
+    opacity: 0.59;
+  }
+  & .cw-tab[aria-pressed="true"] {
+    box-shadow: inset 0 -2px var(--rust);
+    background: #fff8e3;
+    color: var(--pine);
+  }
+  & .cw-tab.cw-found::after {
+    content: "✓";
+    position: absolute;
+    left: calc(50% + 9px);
+    top: 1px;
+    color: var(--ivory);
+    background: var(--pine);
+    border-radius: 50%;
+    width: 16px;
+    height: 16px;
+    line-height: 16px;
+  }
+  & .cw-page {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template: minmax(0, 1fr)/minmax(0, 1fr);
+  }
+  & .cw-invitation {
+    overflow: auto;
+    display: grid;
+    justify-items: center;
+    align-content: safe center;
+    gap: 11px;
+    text-align: center;
+    background: var(--paper);
+    padding: 18px;
+    border-block: 3px double #a07741;
+  }
+  & .cw-invitation h3 {
+    margin: 0;
+    font:
+      italic clamp(30px, 6vw, 46px)/1.07 Georgia,
+      serif;
+    letter-spacing: -0.04em;
+  }
+  & .cw-note {
+    font:
+      18px/1.4 Georgia,
+      serif;
+    color: #675235;
+    max-width: 300px;
+    text-wrap: balance;
+  }
+  & .cw-foot {
+    padding: 10px 14px;
+    border-radius: 0 0 4px 4px;
+    box-shadow:
+      0 2px #ae915e,
+      0 4px #e2c698;
+    border-top: 1px solid #976b3c52;
+  }
+  & .cw-foot .cw-end {
+    margin-right: auto;
+    color: var(--rust);
+  }
+  & .cw-primary {
+    background: var(--pine);
+    color: var(--ivory);
+    padding-inline: 16px;
+    box-shadow:
+      inset 0 0 0 3px var(--pine),
+      inset 0 0 0 4px #dbb56c8a;
+  }
+  & .cw-primary:hover {
+    background-color: #286453;
+  }
+}
+@media (max-width: 470px), (max-height: 540px) {
+  .cw-book {
+    padding: 8px 8px 12px;
+    & .cw-heading {
+      padding: 6px 7px;
+      gap: 7px;
+    }
+    & .cw-heading h2 {
+      font-size: 21px;
+    }
+    & .cw-local {
+      font-size: 11px;
+    }
+    & .cw-tabs {
+      padding: 3px;
+    }
+    & .cw-tab {
+      min-height: 47px;
+    }
+    & .cw-tab span {
+      font-size: 10px;
+    }
+    & .cw-tab canvas {
+      max-width: 29px;
+      max-height: 29px;
+    }
+    & .cw-foot {
+      padding: 5px;
+      gap: 1px;
+    }
+    & .cw-foot button {
+      font-size: 12px;
+      padding: 0 7px;
+    }
+    & .cw-foot .cw-primary {
+      padding: 0 10px;
+    }
+    & .cw-invitation {
+      padding: 8px;
+      gap: 6px;
+    }
+    & .cw-invitation canvas:first-child {
+      max-width: 72px;
+      max-height: 72px;
+    }
+    & .cw-note {
+      font-size: 16px;
+    }
+  }
+}
+@media (max-width: 381px) {
+  .cw-book .cw-tab span {
+    display: none;
+  }
+}
+@media (max-height: 420px) {
+  .cw-book {
+    & .cw-tab span,
+    & .cw-invitation canvas {
+      display: none;
+    }
+    & .cw-tab {
+      min-height: 37px;
+    }
+    & .cw-heading canvas {
+      max-width: 36px;
+      max-height: 36px;
+    }
+  }
+}

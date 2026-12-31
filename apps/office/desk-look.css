@@ -1,6 +1,6 @@
 /* Quick Look owns its own top-layer window. Keep our window chrome outside
    the native renderer – its controls, typography and charts belong to it. */
-@scope (.dk-look) to ([data-apple-pi-part]) {
+@scope (.dk-look, .dk-team) to ([data-apple-pi-part]) {
   :scope {
     --rim: #555b65;
     position: fixed;
@@ -26,7 +26,7 @@
     overflow-wrap: anywhere;
     user-select: text;
   }
-  :scope[open] {
+  :scope.dk-look[open] {
     display: grid;
     grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
@@ -107,6 +107,8 @@
     background:
       radial-gradient(ellipse 50% 30% at 50% 18%, #fff, transparent), linear-gradient(#b22212, #fd6042, #ffb38a);
   }
+}
+@scope (.dk-look) to ([data-apple-pi-part]) {
   .dk-switcher {
     justify-content: center;
     gap: 0;

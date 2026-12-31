@@ -307,7 +307,40 @@ export function icon(id) {
         stripes,
     );
   }
+  function projects() {
+    // An architect’s drawing board with a rolling rule and brass-pivot dividers.
+    const board = group(
+      "rotate(-6 50 50)",
+      box(8, 7, 81, 84, 4, shade("fcfff8 bac9dd 546f99"), "#2a3446", 1.5) +
+        box(10, 9, 77, 79, 2, shade("58b7fb 1565c1 163885", "slant"), "#ffffff") +
+        repeat(9, (i) => path(`M${16 + i * 8} 10V87 M11 ${16 + i * 8}H86`, "none", "#c2f4ff5c", 0.8)) +
+        box(16, 16, 65, 65, 0, "none", "#d7f8ff", 1.4) +
+        oval(48, 48, 24, 24, "none", "#e8ffff", 2) +
+        path("M19 48H78M48 19V78 M32 31L65 65 M25 77L47 34L73 77Z", "none", "#bcecff", 1.4) +
+        path("M11 47V10H86V20Q37 26 11 47", shade("ffffff4d ffffff03")),
+    );
+    const rule = group(
+      "rotate(28 50 50)",
+      box(26, 11, 14, 88, 2, "#13274177") +
+        box(24, 8, 14, 88, 2, shade("fff4af fbc24c d88014", "across"), "#8c520f", 1.3) +
+        repeat(19, (i) => path(`M25 ${12 + i * 4.4}h${i % 4 === 0 ? 8 : 4}`, "none", "#592d11", 1.2)),
+    );
+    const leg =
+      path("M58 30L60 77L65 93L69 77L68 30Z", chrome(), "#243145", 1.4) + box(57, 70, 13, 8, 1, steel(), "#313b46");
+    return (
+      board +
+      rule +
+      path("M63 23L89 88L88 95L64 51L42 94L40 82Z", "#09154666") +
+      group("rotate(24 63 30)", leg) +
+      group("rotate(-24 63 30)", leg) +
+      box(59, 8, 8, 20, 2, chrome(), "#253449") +
+      oval(63, 30, 12, 12, steel(), "#17243b", 2) +
+      oval(63, 30, 7, 7, shade("ffffec fccc5a 994715"), "#73471a") +
+      path("M59 33L67 27", "none", "#77410d", 2)
+    );
+  }
   const draw = {
+    projects,
     finder,
     mail,
     chat,

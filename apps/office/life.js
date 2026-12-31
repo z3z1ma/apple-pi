@@ -1,3 +1,4 @@
+import { companion } from "./companion-motion.js";
 import { ground } from "./garden-plan.js";
 import * as T from "./graphics.js";
 import { avatar, wardrobe, appearance } from "./avatar.js";
@@ -68,6 +69,7 @@ function dispose(a) {
 function readRoster(ctx, people, seatIds, styles) {
   const seed = (id) => appearance(id, styles[id]);
   const excluded = new Set(seatIds);
+  if (ctx.partner) excluded.add(ctx.partner.id);
   const present = new Set(ctx.actors.map((a) => a.id));
   // A refresh may bring many new active people while the panel is open.
   // Keep a visitor in view, but only while they're still on the roster.
@@ -141,6 +143,7 @@ function shelter(ctx, a) {
   const p = a.group.position;
   if (ctx.rain <= 0.23 || !exposed(p, 0.55) || a.sit) return 0;
   if (dist(ctx.player, p) < 1.48 || dist(ctx.eye, p) < 1.23) return 0;
+  if (ctx.extra.some((q) => dist(p, q) < 1.53)) return 0;
   if (ctx.actors.some((b) => b !== a && dist(p, b.group.position) < 1.53)) return 0;
   // Fold before arriving at a door, wall or tree. Probe around the canopy
   // only during rain, using the same metre-scale clearance as route finding.
@@ -255,20 +258,38 @@ function render(ctx, a, time) {
 export function life(scene, { path, seats, move, free }) {
   const actors = [];
   const ctx = { scene, path, seats, move, free, actors, extra: [], equip: props(), player: { x: 0, z: 10 } };
+  let roster;
   function update(people, seatIds, styles = {}) {
+    roster = { people, seatIds, styles };
     readRoster(ctx, people, seatIds, styles);
+  }
+  function prepare(walk) {
+    const old = ctx.partner;
+    if (old?.id === walk?.id && old?.seed === walk?.seed) return;
+    old?.dispose();
+    ctx.partner = walk ? companion(scene, walk) : null;
+    if (roster) readRoster(ctx, roster.people, roster.seatIds, roster.styles);
+  }
+  function obstacles(desks) {
+    ctx.extra.length = 0;
+    for (const d of desks) {
+      if (!d.pose && abs(d.turn) <= 0.12) continue;
+      ctx.extra.push(d.chair);
+      if (!d.walking) ctx.extra.push(d.tag);
+    }
   }
   const last = new T.Vector3();
   function tick(frame, desks = []) {
     const { time, dt, rain, eye, data, player } = frame;
-    ctx.extra.length = 0;
-    for (const d of desks) if (d.pose || abs(d.turn) > 0.12) ctx.extra.push(d.chair, d.tag);
+    obstacles(desks);
     Object.assign(ctx, { rain, eye, data, frame, player: player ?? eye, routed: false, built: false });
     // First-person strafing decouples the camera and body from travel.
     // Predict crossings from actual displacement; ignore teleports.
     const moved = dist(last, ctx.player);
     ctx.heading = moved > 0.001 && moved <= dt * 6.1 ? face(last, ctx.player) : ctx.player.yaw;
     last.set(ctx.player.x, 0, ctx.player.z);
+    ctx.partner?.tick(ctx, moved);
+    if (ctx.partner?.placed) ctx.extra.push(ctx.partner.group.position);
     const elapsed = min(dt, 0.07);
     for (const a of actors) {
       walkCycle(ctx, a, elapsed);
@@ -277,5 +298,12 @@ export function life(scene, { path, seats, move, free }) {
       render(ctx, a, time);
     }
   }
-  return { update, tick, actors };
+  return {
+    update,
+    prepare,
+    tick,
+    get actors() {
+      return ctx.partner?.placed ? [...actors, ctx.partner] : actors;
+    },
+  };
 }

@@ -57,6 +57,7 @@ function commands(api, a, s) {
     ],
     apps: () => [switchApps, ["Previous App", () => api.previous(false), "⌃`"], [], ...Object.keys(names).map(run)],
     file: () => [
+      run("projects"),
       run("mail"),
       run("files"),
       run("sources"),

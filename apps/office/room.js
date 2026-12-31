@@ -33,13 +33,16 @@ function swivel(obj, frame, feet) {
   if (!obj.reaction) return;
   const r = obj.reaction;
   const side = bearing(feet, obj.point.yaw, frame.player, obj.turn);
-  const ready = !obj.pose && !frame.reduced && r.pose.attention > 0.77;
+  const ready = !obj.walking && !obj.pose && !frame.reduced && r.pose.attention > 0.77;
   const target = ready ? T.MathUtils.clamp(side * 0.69, -1.47, 1.47) : 0;
   obj.turn = T.MathUtils.damp(obj.turn, target, 5.7, frame.dt);
   obj.desk.seat.rotation.y += obj.turn;
   // The outside cuff sweeps wider than the cushion. Roll back a palm's
   // width when turning so even the lowered elbow clears the desk edge.
   obj.desk.seat.position.z += 0.105 * T.MathUtils.smoothstep(Math.abs(obj.turn), 0, 0.79);
+}
+function atKeyboard(obj, working, away) {
+  return working && !away && !obj.reaction.held && Math.abs(obj.turn) < 0.025;
 }
 function station(scene, index, agent, style) {
   const group = new T.Group();
@@ -92,14 +95,14 @@ function station(scene, index, agent, style) {
       .add(scene.position);
     if (!person) return;
     feet.copy(tag).setY(0);
-    person.group.visible = frame.station !== index && !inLens(frame.eye, feet, person.group.visible);
+    person.group.visible = !obj.walking && frame.station !== index && !inLens(frame.eye, feet, person.group.visible);
     obj.personVisible = person.group.visible;
     person.group.position.set(x, 0, depth);
     person.group.rotation.y = yaw + obj.turn;
     reaction.pose.beat = obj.pose?.beat;
     regard(reaction, frame, feet, point.yaw + yaw + obj.turn, 1 - away, 0, 0);
     greeting(reaction, 1 - away, 1 - 4 * away * (1 - away));
-    const typing = working && !away && !reaction.held && Math.abs(obj.turn) < 0.025;
+    const typing = atKeyboard(obj, working, away);
     person.update(t, typing, away, stride, reaction.pose);
   };
   return obj;
@@ -189,7 +192,11 @@ export function office(kit, traffic) {
   }
   function tick(frame, actors) {
     const who = approach(frame, actors, desks, traffic.clip);
-    for (const d of desks) if (d.agent) notice(d.reaction, d.agent.id, d.tag, frame, who);
+    for (const d of desks) {
+      if (!d.agent) continue;
+      d.walking = d.agent.id === frame.companion?.id;
+      notice(d.reaction, d.agent.id, d.tag, frame, who);
+    }
     wander(desks, frame, actors);
     for (const d of desks) d.tick(frame);
     return who;

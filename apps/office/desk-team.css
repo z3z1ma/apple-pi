@@ -1,0 +1,363 @@
+@scope (.dk-team) to ([data-apple-pi-part]) {
+  :scope[open] {
+    width: min(690px, 96vw);
+    height: min(570px, 94dvh);
+    display: flex;
+    flex-direction: column;
+    background: #fefefe;
+  }
+  header,
+  footer,
+  .dk-folder {
+    flex: none;
+  }
+  header {
+    padding: 6px 10px;
+  }
+  .dk-folder {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    background: linear-gradient(#eff3fa, #cad6e4);
+    border-bottom: 1px solid #96a7b7;
+    text-shadow: 0 1px #fff9;
+    box-shadow: inset 0 1px #fff;
+  }
+  select,
+  input {
+    flex: 1;
+    border-radius: 5px;
+    border: 1px solid #7b8ca0;
+    box-shadow:
+      inset 0 1px 2px #0002,
+      0 1px #fff9;
+    padding: 3px 7px;
+    background: white;
+    color: #142e4f;
+    font: inherit;
+    height: 25px;
+    text-overflow: ellipsis;
+  }
+  .dk-edit,
+  .dk-confirm {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+  .dk-fields {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    max-height: 34%;
+    overflow: auto;
+    flex: none;
+    background: linear-gradient(#fff, #f2f4f7);
+    border-bottom: 1px solid #bcc4ce;
+    padding: 1px 13px;
+  }
+  .dk-fields label {
+    color: #5a6572;
+    text-align: right;
+    padding: 9px 9px 8px 0;
+  }
+  .dk-fields > div {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    padding: 5px 0;
+    flex-wrap: wrap;
+  }
+  .dk-fields > div + label,
+  .dk-fields > div + label + div {
+    border-top: 1px solid #d6dde5;
+  }
+  .dk-person,
+  .dk-source {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 4px 1px 8px;
+    border-radius: 16px;
+    color: #163858;
+    font-weight: 600;
+    text-shadow: 0 1px #fffb;
+    background: linear-gradient(#e0efff, #b6d8ff);
+    box-shadow:
+      inset 0 1px #ffffffba,
+      0 1px #fff;
+    border: 1px solid #83aadd;
+  }
+  .dk-source {
+    font:
+      11px/1.4 Menlo,
+      monospace;
+    background: linear-gradient(#fff8d7, #f4e4ac);
+    border-color: #cbb576;
+    border-radius: 4px;
+    color: #553e19;
+  }
+  .dk-source span {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  button.dk-delete,
+  button.dk-add {
+    font: inherit;
+    text-shadow: inherit;
+    color: inherit;
+    padding: 0 2px;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+  button.dk-delete {
+    font:
+      16px/18px Arial,
+      sans-serif;
+  }
+  button.dk-add {
+    color: #185297;
+    font-size: 11px;
+    margin-left: auto;
+    min-height: 23px;
+  }
+  button.dk-delete:enabled:hover,
+  button.dk-add:enabled:hover {
+    background: #fff9;
+  }
+  textarea,
+  .dk-envelope {
+    font:
+      15px/1.48 Helvetica,
+      Arial,
+      sans-serif;
+    resize: none;
+    border: none;
+    padding: 16px 21px;
+    color: #152333;
+    background: #fff;
+    box-shadow: inset 0 2px 4px #20365016;
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    border-radius: 0;
+  }
+  .dk-envelope {
+    background: #e8edf4;
+    padding: 12px;
+  }
+  .dk-destinations {
+    display: block;
+    color: #113c6d;
+    font:
+      bold 15px/1.35 Helvetica,
+      Arial,
+      sans-serif;
+    padding: 9px 16px;
+    background: linear-gradient(#f9fcff, #d1dfef);
+    box-shadow: inset 0 1px #fff;
+    text-shadow: 0 1px #fff;
+    border-bottom: 1px solid #9dafc1;
+    flex: none;
+    overflow: auto;
+    max-height: 21%;
+  }
+  .dk-envelope div:first-child {
+    border-top: none;
+  }
+  .dk-confirm footer {
+    justify-content: space-between;
+  }
+  .dk-confirm footer span {
+    flex: 1;
+    margin-left: 4px;
+  }
+  footer span:empty {
+    display: none;
+  }
+  footer span {
+    max-height: 48px;
+    overflow: auto;
+  }
+  .dk-confirm button:last-child {
+    min-width: 68px;
+  }
+  .dk-envelope div {
+    font:
+      12px/1.4 "Lucida Grande",
+      Arial,
+      sans-serif;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 4px 6px;
+    border-top: 1px solid #c2cfdc;
+    gap: 3px 14px;
+  }
+  code {
+    font:
+      11px/1.4 Menlo,
+      monospace;
+    color: #4b5f74;
+  }
+  .dk-envelope article {
+    margin-top: 11px;
+    background: #fff;
+    border: 1px solid #bbc5d1;
+    padding: 16px;
+    box-shadow: 0 2px 4px #1d335921;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+  }
+  .dk-warning {
+    padding: 8px 14px;
+    color: #503a12;
+    background: linear-gradient(#fffde4, #f7e8b4);
+    border-top: 1px solid #b8a579;
+    text-shadow: 0 1px #fff9;
+  }
+  footer span {
+    margin-right: auto;
+    font-size: 11px;
+  }
+  button.dk-primary:enabled {
+    background: linear-gradient(#d7eeff, #93c2fb 49%, #58a1fc 50%, #b7ebff);
+    border-color: #507da5;
+    color: #0e284b;
+    min-width: 90px;
+  }
+  button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid #398ee9;
+    outline-offset: -2px;
+  }
+  .dk-directory {
+    padding: 12px;
+    display: grid;
+    gap: 9px;
+    grid-template: auto minmax(0, 1fr)/minmax(0, 1fr) auto;
+    min-height: 0;
+    background: #e4eaf1;
+    flex: 1;
+  }
+  .dk-directory input {
+    border-radius: 16px;
+    padding-inline: 10px;
+  }
+  .dk-directory-list {
+    grid-column: 1/-1;
+    overflow: auto;
+    background: #fff;
+    border: 1px solid #a9b4c0;
+    padding: 6px;
+  }
+  .dk-directory-list button {
+    display: grid;
+    min-height: 35px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    text-align: left;
+    width: 100%;
+    border: none;
+    box-shadow: none;
+    background: #fff;
+  }
+  .dk-directory-list button:nth-child(odd) {
+    background: #edf4fb;
+  }
+  .dk-directory-list button:enabled:hover {
+    background: #c6dfff;
+  }
+  .dk-directory-list code {
+    grid-column: 1;
+  }
+  .dk-directory-list span {
+    grid-area: 1/2/3/3;
+    color: #174f87;
+  }
+  @media (width < 490px) {
+    header span {
+      display: none;
+    }
+    footer,
+    .dk-folder,
+    .dk-warning {
+      padding: 5px 7px;
+      gap: 5px;
+    }
+    button {
+      padding-inline: 6px;
+    }
+    footer span {
+      width: 100%;
+    }
+    .dk-confirm footer span {
+      flex: 0 0 100%;
+      order: -1;
+    }
+    .dk-warning {
+      font-size: 11px;
+    }
+    textarea {
+      padding: 12px;
+      font-size: 16px;
+    }
+  }
+  @media (height < 410px) {
+    .dk-folder,
+    header,
+    footer,
+    .dk-warning {
+      padding-block: 3px;
+    }
+    .dk-warning {
+      font-size: 11px;
+      flex: none;
+    }
+    .dk-destinations {
+      font-size: 12px;
+      padding: 4px 10px;
+    }
+
+    .dk-fields {
+      max-height: 43%;
+    }
+    textarea {
+      padding: 5px;
+    }
+  }
+
+  /* With a landscape keyboard, scroll the sheet instead of clipping the
+     audience warning or shrinking the writing area below a line of text. */
+  @media (height < 340px) {
+    :scope[open] {
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    .dk-edit,
+    .dk-confirm {
+      flex: none;
+      min-height: 220px;
+    }
+    .dk-fields {
+      max-height: 68px;
+    }
+    .dk-destinations {
+      max-height: 46px;
+    }
+    textarea,
+    .dk-envelope {
+      min-height: 100px;
+    }
+    .dk-directory {
+      height: 220px;
+      flex: none;
+    }
+  }
+}

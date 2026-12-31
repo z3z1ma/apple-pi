@@ -30,7 +30,7 @@ export async function notebook(options, saved) {
 // Only an explicit insert moves a passage (and, separately, a note) into
 // editable text. Quote every line, including anything that looks like a prompt.
 export function clipping(cards, quotes, note) {
-  const indent = (text) => text.replace(/^/gm, "> ");
+  const indent = (text) => text.replace(/\r\n?/g, "\n").replace(/^/gm, "> ");
   const parts = cards.map((card, index) => `${card.ref}\n${indent(quotes[index])}`);
   if (note) parts.push(`Reading note:\n${indent(note)}`);
   return parts.join("\n\n");

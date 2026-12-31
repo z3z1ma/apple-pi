@@ -1,0 +1,334 @@
+.pj-shell {
+  container: projects / size;
+  display: grid;
+  grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color-scheme: light;
+  font:
+    12px/1.38 "Lucida Grande",
+    "Helvetica Neue",
+    system-ui,
+    sans-serif;
+  text-align: left;
+  color: #202632;
+  background: #fff;
+}
+.pj-bar,
+.pj-path,
+.pj-segments,
+.pj-tool,
+.pj-lcd,
+.pj-trail {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  user-select: none;
+}
+.pj-bar {
+  padding: 5px 11px 7px;
+  gap: 16px;
+  justify-content: space-between;
+  background: linear-gradient(#e3e4e5, #c4c5c8);
+  box-shadow:
+    inset 0 1px #f3f3f3,
+    inset 0 -1px #ffffff52;
+  border-bottom: 1px solid #95979d;
+}
+.os-front .pj-bar {
+  background: linear-gradient(#dedfe0, #b6b7b9);
+}
+.pj-segments {
+  flex: none;
+}
+.pj-shell .pj-tool {
+  flex: none;
+  gap: 5px;
+  justify-content: center;
+  color: #282e36;
+  box-shadow:
+    0 1px 1px #ffffffb5,
+    inset 0 1px white;
+  text-shadow: 0 1px #fff;
+  border: 1px solid #84858a;
+  border-radius: 0;
+  background: linear-gradient(#fff, #ececee 45%, #d6d7da 52%, #ececed);
+  font:
+    500 12px/1 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  padding: 0 11px;
+  height: 27px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pj-tool svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  filter: drop-shadow(0 1px #ffffffad);
+}
+.pj-segments .pj-tool:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.pj-segments .pj-tool:last-child {
+  border-radius: 0 5px 5px 0;
+  margin-left: -1px;
+}
+.pj-shell .pj-tool:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.pj-shell .pj-tool:enabled:hover {
+  filter: brightness(1.05);
+}
+.pj-shell .pj-tool:is([aria-pressed="true"], :enabled:active) {
+  position: relative;
+  background: linear-gradient(#626974, #7c838c 60%, #898e98);
+  color: white;
+  text-shadow: 0 -1px 1px #0007;
+  border-color: #535965;
+  box-shadow:
+    inset 0 2px 3px #171e2d70,
+    0 1px #fffb;
+}
+.pj-tool[aria-pressed="true"] svg {
+  filter: drop-shadow(0 -1px #15203590);
+}
+.pj-shell :is(.pj-tool, .pj-crumb, .pj-divider):focus-visible {
+  outline: 2px solid #167fdd;
+  outline-offset: -2px;
+}
+.pj-badge:not(:empty) {
+  background: linear-gradient(#ff8776, #d53b2a 50%, #b11f16);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 -1px #6f120e,
+    0 1px #fff8;
+  padding: 2px 5px;
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  text-shadow: 0 -1px #0005;
+}
+.pj-lcd {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  max-width: 540px;
+  height: 37px;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 25px;
+  border-radius: 5px;
+  border: 1px solid #818689;
+  background: linear-gradient(174deg, #ffffff40 49%, transparent 50%), linear-gradient(#becfd6, #eaf1f5 90%);
+  text-shadow: 0 1px #fff9;
+  box-shadow:
+    inset 0 1px 4px #3947565e,
+    0 1px #fffb;
+}
+.pj-lcd::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 13px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(at 50% 25%, white, #99a4af 39%, #475664);
+  box-shadow:
+    inset 0 1px 2px #0005,
+    0 1px #fffd;
+}
+.pj-lcd[data-status="ready"]::before {
+  background: radial-gradient(at 52% 28%, white, #9fea61 32%, #409b0e 71%, #367400);
+}
+.pj-lcd[data-status="blocked"]::before {
+  background: radial-gradient(at 52% 28%, white, #ffb04a 32%, #eb7400 71%, #932d00);
+}
+.pj-lcd[data-status="closed"]::before {
+  background: radial-gradient(at 52% 28%, white, #68b6fd 32%, #2654a3 71%, #19316c);
+}
+.pj-lcd > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pj-lcd span {
+  font-size: 10.5px;
+  color: #445365;
+}
+.pj-path {
+  background: linear-gradient(#fff, #e5e7ea);
+  border-bottom: 1px solid #a6a7aa;
+  height: 26px;
+  padding: 0 5px;
+}
+.pj-path .pj-tool,
+.pj-path .pj-crumb {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  height: 22px;
+  color: #454b55;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+.pj-path .pj-tool svg {
+  height: 14px;
+  stroke-width: 2.5;
+}
+.pj-path .pj-tool:hover:enabled,
+.pj-path .pj-crumb:hover {
+  background: #69738928;
+}
+.pj-trail {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-left: 1px solid #c1c3c6;
+  padding-left: 3px;
+  margin: 0 5px;
+}
+.pj-path .pj-crumb {
+  flex: none;
+  max-width: min(320px, 60cqw);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font:
+    11.5px "Lucida Grande",
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.pj-path .pj-crumb b {
+  font-size: 10.5px;
+  color: #325680;
+}
+.pj-crumb + .pj-crumb::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid #80868d;
+  border-right: 1.5px solid #80868d;
+  transform: rotate(45deg);
+  margin: 0 11px 1px 0;
+}
+.pj-stamp {
+  font-size: 10.5px;
+  color: #565c64;
+  text-shadow: 0 1px white;
+  margin: 0 4px;
+}
+.pj-warning {
+  padding: 5px 14px;
+  background: #fff7d8;
+  border-bottom: 1px solid #d6c698;
+  color: #6f521c;
+  max-height: 18cqh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.pj-warning:empty {
+  display: none;
+}
+.pj-split {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / var(--pj-nav, 300px) 5px minmax(0, 1fr);
+  overflow: hidden;
+  grid-row: 4;
+}
+.pj-view,
+.pj-view > div {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.pj-nav {
+  background: #d7e1eb;
+}
+.pj-divider {
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  background: linear-gradient(90deg, #969da5, #f5f5f5 25%, #d8d9da 65%, #8c9095);
+}
+.pj-divider::before {
+  content: "";
+  width: 2px;
+  height: 19px;
+  background: repeating-linear-gradient(#787d80 0 2px, #ffffff90 2px 4px);
+}
+@container projects (width < 840px) {
+  .pj-bar {
+    gap: 9px;
+    padding-inline: 7px;
+  }
+  .pj-segments .pj-tool {
+    padding-inline: 8px;
+  }
+}
+@container projects (width < 695px) {
+  .pj-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pj-divider,
+  .pj-shell[data-side="nav"] .pj-doc,
+  .pj-shell[data-side="doc"] .pj-nav,
+  .pj-lcd {
+    display: none;
+  }
+  .pj-bar {
+    justify-content: center;
+    gap: 12px;
+    padding: 6px;
+  }
+  .pj-shell[data-side="nav"] .pj-segments:last-child,
+  .pj-shell[data-side="doc"] .pj-segments:first-child {
+    opacity: 0.91;
+  }
+}
+@container projects (width < 460px) {
+  .pj-segments .pj-tool {
+    padding-inline: 7px;
+    font-size: 11px;
+    gap: 3px;
+  }
+  .pj-segments svg,
+  .pj-stamp {
+    display: none;
+  }
+  .pj-bar {
+    gap: 6px;
+    padding-inline: 2px;
+  }
+}
+@container projects (width < 310px) {
+  .pj-segments .pj-tool {
+    padding-inline: 5px;
+    font-size: 10px;
+  }
+}
+.pj-view > .pj-empty {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: linear-gradient(#f7fafc, #e7e9ec);
+  color: #687889;
+  text-shadow: 0 1px white;
+  text-align: center;
+}

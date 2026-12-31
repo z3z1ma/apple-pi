@@ -103,8 +103,8 @@ function route(spaces, origin) {
   }
   return path.length ? path : null;
 }
-function idle({ agent }) {
-  return agent && !agent.working && !agent.held;
+function idle({ agent, walking }) {
+  return !walking && agent && !agent.working && !agent.held;
 }
 function turn(pose, yaw, dt) {
   const delta = yaw - pose.yaw;
@@ -191,7 +191,10 @@ function stroll(desk, desks, people) {
   }
   function valid(current) {
     return (
-      current.includes(desk) && current.length === spaces.length && current.every((d, i) => spaces[i].matches(d.group))
+      !desk.walking &&
+      current.includes(desk) &&
+      current.length === spaces.length &&
+      current.every((d, i) => spaces[i].matches(d.group))
     );
   }
   return { desk, tick, valid };

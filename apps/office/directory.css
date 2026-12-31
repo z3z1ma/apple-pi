@@ -130,6 +130,15 @@
     border-block: 1px solid var(--gold);
     height: 3px;
   }
+  & .reg-legend {
+    text-align: center;
+    color: var(--dim);
+    margin: -7px 0 11px;
+    font:
+      italic 15px/1.3 Georgia,
+      serif;
+    text-wrap: balance;
+  }
   & .reg-filters {
     display: flex;
     gap: 8px;
@@ -222,8 +231,12 @@
       serif;
     flex: none;
   }
-  & .reg-row button:nth-child(3) {
+  & .reg-walk {
     color: var(--pine);
+    background: #5c885024;
+  }
+  & .reg-row .reg-desk {
+    color: var(--dim);
   }
   & .reg-foot {
     display: flex;
@@ -256,6 +269,7 @@
     font: 12px/1.5 system-ui;
     color: var(--dim);
     word-spacing: 0.06em;
+    text-wrap: balance;
   }
   & .reg-warning {
     color: var(--rust);
@@ -330,8 +344,8 @@
   }
   & .reg-actions button {
     min-height: 40px;
-    min-width: 115px;
-    padding-inline: 16px;
+    min-width: 74px;
+    padding-inline: 11px;
     border: 1px solid var(--pine);
     font:
       18px Georgia,
@@ -495,6 +509,10 @@
       font-size: 25px;
       margin-bottom: 6px;
     }
+    & .reg-legend {
+      margin-block: 0 5px;
+      font-size: 13px;
+    }
     & .reg-portrait canvas {
       max-width: 90px;
       max-height: 90px;
@@ -508,16 +526,17 @@
   }
 }
 
-@media (max-width: 390px) {
+@media (max-width: 460px), (761px <= width <= 900px) {
   #directory.register {
-    /* Give names room. A guest visit still lives on the profile alongside
+    /* Give names room. A visit still lives on the profile alongside
        its Desk 8 explanation. */
-    & .reg-row .reg-guest {
+    & .reg-row .reg-desk {
       display: none;
     }
     & .reg-actions button {
-      min-width: 98px;
-      padding-inline: 10px;
+      min-width: 0;
+      padding-inline: 8px;
+      font-size: 16px;
     }
   }
 }

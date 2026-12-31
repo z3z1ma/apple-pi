@@ -76,6 +76,7 @@ function pick(a, list) {
   return list[Math.floor(a.random() * list.length)];
 }
 function vacant(ctx, p, radius) {
+  if (ctx.partner?.placed && dist(p, ctx.partner.group.position) <= radius) return false;
   return dist(p, ctx.player) > radius && ctx.actors.every((other) => dist(other.group.position, p) > radius);
 }
 export function spawn(ctx, a) {

@@ -7,6 +7,7 @@ import { dock, icon } from "./dock.js";
 import { finder, terminal } from "./finder.js";
 import { switchboard } from "./spaces.js";
 import { courier } from "./handoff.js";
+import { projects } from "./projects.js";
 import { mail } from "./mail.js";
 import { files, revealFile, revealFiles } from "./files.js";
 import { sources, revealSource, revealPair } from "./sources.js";
@@ -81,6 +82,7 @@ function icons(root, s, api) {
     ["paper", "Notebook", () => api.open("notes")],
     ["folder", "My Bag", api.bag],
     ["mail", "Mail", () => api.open("mail")],
+    ["projects", "Projects", () => api.open("projects")],
   ].entries()) {
     const b = button(
       "",
@@ -139,7 +141,7 @@ function computer(root, a, options, chat, s) {
       return () => chat.show(null);
     }
     if (id === "settings") return preferences(node, s, change, api);
-    const app = { mail, files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
+    const app = { projects, mail, files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
     return typeof app === "function" ? app : app?.destroy;
   }
   function refresh(active) {
@@ -169,6 +171,12 @@ function computer(root, a, options, chat, s) {
     reviewFiles(refs) {
       if (!wall.isConnected) throw Error("This desk has closed.");
       return revealFiles(a, api, refs);
+    },
+    async brief(draft) {
+      if (!wall.isConnected) return false;
+      manager.open("chat");
+      const inserted = await chat.show.brief(a.id, draft);
+      return wall.isConnected && inserted;
     },
     review(review) {
       if (!wall.isConnected) throw Error("This desk has closed.");

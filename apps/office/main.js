@@ -1,3 +1,4 @@
+import { companionWalk } from "./promenade-companion.js";
 import { fishing } from "./fishing.js";
 import { press as letterpress } from "./press.js";
 import { telescope } from "./telescope.js";
@@ -77,7 +78,7 @@ const nav = navigation(canvas, {
 });
 nav.camera.far = 450;
 const model = roster(update, notice);
-const search = directory(model, visit, meet);
+const search = directory(model, visit, meet, (id) => walk.start(id));
 const find = () => {
   nav.release();
   nav.resetInput();
@@ -260,6 +261,7 @@ function explore(kind, item, ...args) {
   start(kind, target, () => panels[kind](true, ...args));
 }
 const layout = editor(model, world, nav, search, notice);
+const walk = companionWalk({ ...api, nav, roads, returnToWalk });
 const tags = [];
 function changed(patch) {
   Object.assign(data, patch);
@@ -609,6 +611,11 @@ function standHint() {
 function offscreen(p) {
   return p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;
 }
+function away(desk) {
+  return (
+    !layout.active && (locate(nav.player).id !== "atelier" || (desk.agent && desk.agent.id === frameData.companion?.id))
+  );
+}
 function labels() {
   $("labels").hidden = !layout.active && !names;
   if ($("labels").hidden) return;
@@ -616,7 +623,7 @@ function labels() {
     const tag = tags[desk.point.index];
     if (!tag) continue;
     const p = desk.tag.clone().project(nav.camera);
-    tag.hidden = offscreen(p) || (!layout.active && locate(nav.player).id !== "atelier");
+    tag.hidden = away(desk) || offscreen(p);
     if (!tag.hidden)
       tag.style.transform = `translate(${((p.x + 1) * canvas.clientWidth) / 2}px,${((1 - p.y) * canvas.clientHeight) / 2}px) translate(-50%,-100%)`;
   }
@@ -707,7 +714,9 @@ function bind() {
   $("sense").oninput = () => (nav.sensitivity = volume("sense"));
   nav.sensitivity = volume("sense");
   window.onkeydown = keyboard;
-  window.onkeyup = (e) => nav.keys.delete(e.key.toLowerCase());
+  window.onkeyup = (e) => {
+    nav.keys.delete(e.key.toLowerCase());
+  };
   if (matchMedia("(pointer:coarse)").matches)
     $("learn").textContent = "Left thumb to walk · Drag right to look · Tap to interact";
   setTimeout(() => ($("learn").hidden = true), 8500);
@@ -845,6 +854,7 @@ function render(time, dt) {
     dt,
     night,
     rain,
+    companion: walk.tick({ mode, editing: layout.active, time }),
     encounter: mode === "encounter" ? selected.id : null,
     editing: layout.active,
     reduced: nav.reduced,

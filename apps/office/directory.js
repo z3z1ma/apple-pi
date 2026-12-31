@@ -15,6 +15,7 @@ function leaf(dialog) {
   const index = el("section", "reg-index"),
     plate = el("section", "reg-plate"),
     heading = el("h2", "reg-heading"),
+    legend = line("reg-legend", "Walk with a character. No agent contact."),
     filters = line("reg-filters"),
     search = label(el("input", "reg-query"), "Find by name, ID or state"),
     state = label(el("select", ""), "Filter by state"),
@@ -41,11 +42,28 @@ function leaf(dialog) {
   scope.hidden = true;
   filters.append(search, state);
   foot.append(prev, count, next);
-  index.append(line("reg-cap", "The Campus Register"), heading, filters, scope, warning, rows, foot, keys, status);
+  index.append(
+    line("reg-cap", "The Campus Register"),
+    heading,
+    legend,
+    filters,
+    scope,
+    warning,
+    rows,
+    foot,
+    keys,
+    status,
+  );
   dialog.className = "register";
   dialog.setAttribute("aria-label", "Campus register");
   dialog.replaceChildren(index, plate, close);
-  return { plate, heading, search, state, scope, rows, count, prev, next, warning, keys, status };
+  return { plate, heading, legend, search, state, scope, rows, count, prev, next, warning, keys, status };
+}
+function walkButton(p, view, cls) {
+  return label(
+    button("Walk", () => view.walk(p), cls),
+    `Walk with ${p.name} · Local character only, no agent contact`,
+  );
 }
 function entry(p, active, view) {
   const row = line("reg-row"),
@@ -64,12 +82,13 @@ function entry(p, active, view) {
         button("Meet", () => view.meet(p), "reg-link"),
         `Meet ${p.name}`,
       ),
+      walkButton(p, view, "reg-link reg-walk"),
     );
   const verb = view.seating ? "Seat" : "Visit";
   const guest = !view.seating && !p.desk;
   row.append(
     label(
-      button(guest ? "Visit → 8" : verb, () => view.choose(p), guest ? "reg-link reg-guest" : "reg-link"),
+      button(guest ? "Visit → 8" : verb, () => view.choose(p), view.seating ? "reg-link" : "reg-link reg-desk"),
       `${verb} ${p.name}${guest ? " at Desk 8 for this session" : ""}`,
     ),
   );
@@ -134,9 +153,11 @@ function profile(p, view) {
   else {
     actions.append(
       button("Meet", () => view.meet(p), "reg-main"),
+      walkButton(p, view, "reg-walk"),
       button(p.desk ? "Visit desk" : "Visit at Desk 8", () => view.choose(p), "reg-visit"),
     );
-    if (!p.desk) note.textContent = "Visiting seats this guest at Desk 8 for this session.";
+    note.textContent = "Discover published work on a local walk. No agent is contacted.";
+    if (!p.desk) note.append(el("div", "", "Visiting seats this guest at Desk 8 for this session."));
   }
   portrait.append(miniature(p, 144));
   const name = el("h3", "reg-full", p.name);
@@ -154,20 +175,24 @@ function profile(p, view) {
     ornament(260, 43),
   ];
 }
+function enter(e, view, person) {
+  if (view.seating) return view.choose(person);
+  if (e.metaKey || e.ctrlKey) return view.meet(person);
+  if (e.shiftKey) return view.walk(person);
+  view.choose(person);
+}
 function hotkeys(e, ui, view) {
   if (e.isComposing || e.target !== ui.search) return;
   const p = view.active();
   if (e.key === "Enter") {
     e.preventDefault();
-    if (!p) return;
-    if (!view.seating && (e.metaKey || e.ctrlKey)) view.meet(p);
-    else view.choose(p);
+    if (p) enter(e, view, p);
   } else if (["ArrowUp", "ArrowDown"].includes(e.key)) {
     e.preventDefault();
     view.step(e.key === "ArrowUp" ? -1 : 1);
   }
 }
-export function directory(roster, visit, meet) {
+export function directory(roster, visit, meet, walk) {
   const dialog = document.getElementById("directory"),
     ui = leaf(dialog);
   let book,
@@ -305,17 +330,19 @@ export function directory(roster, visit, meet) {
       seating: action !== visit,
       choose: (p) => finish(p, action),
       meet: (p) => finish(p, meet),
+      walk: (p) => finish(p, walk),
       active: () => rows[cursor],
       read,
       step,
       scope,
       back,
     };
+    ui.legend.hidden = view.seating;
     ui.heading.textContent = view.seating ? "Assign a desk" : "People";
     ui.warning.textContent = "";
     ui.keys.textContent = view.seating
       ? "↑ ↓   Browse    ·    Enter   Seat"
-      : "↑ ↓   Browse    ·    Enter   Visit    ·    ⌘ / Ctrl + Enter   Meet";
+      : "Enter   Visit   ·   ⌘ / Ctrl + Enter   Meet   ·   Shift + Enter   Walk";
     index();
     clear();
     filter();

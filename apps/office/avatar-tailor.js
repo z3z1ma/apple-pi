@@ -264,13 +264,14 @@ export function torso(parent, style) {
   ]);
   [hoodie, pullover, jacket, jacket][outfit](m, style);
   if (style.brooch === 4) return m.mesh(parent, style.cloth.map);
-  // A common motif on the lapel or chest.
-  m.ball(gold, 0.119, 0.389, style.closeup ? -0.097 : -0.089, 0.02, 0.02, 0.008);
+  // Pin the usual enamel badge to the outer layer, including a pack strap.
+  const strap = style.pack ? 0.036 : 0;
+  m.ball(gold, 0.119, 0.389, style.closeup ? -0.097 : -0.089 - strap, 0.02, 0.02, 0.008);
   if (style.cloth) {
     style.cloth.pin(m);
     return m.mesh(parent, style.cloth.map);
   }
-  m.ball("#20283d", 0.119, 0.389, -0.093, 0.017, 0.017, 0.007);
-  m.ball([ivory, accent, "#65b8e7", "#ed8372"][style.brooch], 0.119, 0.389, -0.099, 0.011, 0.011, 0.003);
+  m.ball("#20283d", 0.119, 0.389, -0.093 - strap, 0.017, 0.017, 0.007);
+  m.ball([ivory, accent, "#65b8e7", "#ed8372"][style.brooch], 0.119, 0.389, -0.099 - strap, 0.011, 0.011, 0.003);
   return m.mesh(parent);
 }

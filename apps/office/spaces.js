@@ -139,6 +139,7 @@ function arrangements(panel, api) {
   for (const [first, second, ratio] of [
     ["chat", "notes", 0.64],
     ["mail", "chat", 0.58],
+    ["projects", "chat", 0.61],
     ["sources", "chat", 0.56],
     ["files", "sources", 0.5],
     ["files", "chat", 0.56],

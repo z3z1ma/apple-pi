@@ -1,0 +1,180 @@
+.walk-carnet {
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  cursor: auto;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: #213835;
+  scrollbar-width: thin;
+  scrollbar-color: #a38356 transparent;
+  background:
+    repeating-linear-gradient(#7d4c1704 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 48% 38%, #fffdf2, #fff4dc 68%, #f6e7c5);
+  &:focus-visible {
+    outline: 2px solid #8d3925;
+    outline-offset: -2px;
+  }
+  & .carnet-picture {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: clamp(76px, 20cqi, 112px);
+    background: #163c35;
+    border-block: 1px solid #a87139;
+    overflow: hidden;
+  }
+  & .carnet-picture canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 71% 50%;
+  }
+  & .carnet-place {
+    position: relative;
+    padding: 8px 0;
+    margin: 0 0 0 6cqi;
+    max-width: 55%;
+    color: #fff4d1;
+    font:
+      italic clamp(17px, 7.2cqi, 40px)/1.05 Georgia,
+      serif;
+    letter-spacing: -0.035em;
+    text-shadow: 0 1px 3px #153232;
+  }
+  & .carnet-place::before,
+  & .carnet-place::after {
+    content: "";
+    display: block;
+    width: 75%;
+    height: 1px;
+    background: linear-gradient(90deg, #ebc372, transparent);
+    margin-block: 8px;
+  }
+  & .carnet-page {
+    padding: 16px 6cqi 20px;
+  }
+  & .carnet-imprint,
+  & .carnet-source {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+    font:
+      650 11px/1.4 system-ui,
+      sans-serif;
+    color: #8d3925;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  & time {
+    font:
+      500 12px/1.4 system-ui,
+      sans-serif;
+    color: #67563e;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  & .carnet-imprint + .carnet-body {
+    margin-top: 10px;
+  }
+  & .carnet-title {
+    margin: 6px 0 10px;
+    color: #173f36;
+    font:
+      400 clamp(21px, 5.1cqi, 26px)/1.14 Georgia,
+      serif;
+    letter-spacing: -0.02em;
+    text-wrap: pretty;
+  }
+  & .carnet-body {
+    font:
+      16px/1.5 Georgia,
+      serif;
+    white-space: pre-wrap;
+    unicode-bidi: plaintext;
+    tab-size: 3;
+  }
+  & .carnet-source {
+    justify-content: start;
+    border-top: 3px double #a773395c;
+    margin-top: 18px;
+    padding-top: 10px;
+  }
+  & .carnet-source button {
+    margin-inline-start: auto;
+    min-height: 34px;
+    height: auto;
+    padding: 4px 8px;
+    font:
+      600 13px/1.3 system-ui,
+      sans-serif;
+    color: #8d3925;
+    border: 1px solid #b3844380;
+    border-radius: 5px;
+    background: #f7dcaa47;
+    white-space: normal;
+  }
+  & .carnet-source button:hover {
+    background: #e7c38780;
+  }
+  & .carnet-warning {
+    width: 100%;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  & .carnet-source code {
+    user-select: all;
+    text-transform: none;
+    letter-spacing: normal;
+    color: #564834;
+    font:
+      12px/1.5 ui-monospace,
+      monospace;
+  }
+}
+@media (max-height: 420px) {
+  .walk-carnet {
+    & .carnet-picture {
+      min-height: 58px;
+      background: #11332f;
+    }
+    & .carnet-picture canvas {
+      left: auto;
+      width: min(100%, 330px);
+      object-position: 71% 50%;
+    }
+    & .carnet-place {
+      padding-block: 0;
+      font-size: min(24px, 7cqi);
+    }
+    & .carnet-page {
+      padding-top: 8px;
+    }
+    & .carnet-title {
+      font-size: 21px;
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .walk-carnet .carnet-picture canvas {
+    animation: carnet-print 380ms ease-out;
+  }
+  @keyframes carnet-print {
+    from {
+      opacity: 0;
+      transform: scale(1.04);
+    }
+  }
+}
+@media (forced-colors: active) {
+  .walk-carnet .carnet-place {
+    background: Canvas;
+  }
+}
