@@ -1,6 +1,7 @@
 import * as T from "./graphics.js";
 import { landscape, panel, weave } from "./forum-art.js";
 import { craft, part, planter, cup, ink, dark, wood, oak, brass, jade, linen, red } from "./forum-craft.js";
+import { roundtablePad } from "./roundtable-fixture.js";
 import { register } from "./forum-register.js";
 import { lobby } from "./forum-lobby.js";
 
@@ -95,8 +96,8 @@ function conference(k) {
         8,
       );
     if (s < 0) register(k);
-    else pad(k, part(g, 2.23, 0.76, 0.22, 0.23));
-    cup(k, g, s * 2.47, 0.76, s < 0 ? 0.31 : -0.1, linen);
+    else roundtablePad(k);
+    cup(k, g, s * 2.47, 0.76, s < 0 ? 0.31 : -0.44, linen);
     for (let i = 0; i < 4; i++)
       armchair(k, (i - 1.5) * 1.25, -3.6 + s * 1.22, (s === 1 ? 0 : Math.PI) + (i - 1.5) * 0.045, `council${s}:${i}`);
   }

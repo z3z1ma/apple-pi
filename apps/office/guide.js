@@ -443,7 +443,7 @@ export const features = {
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
   atelier: "Open a computer and press F2 for Spaces, F3 for Mission Control or F4 to switch apps.",
   ops: "Check on a team at Dispatch, trace handoffs at the Switchboard or replay the workspace timeline.",
-  forum: "Trace the debate behind a decision under the lantern roof.",
+  forum: "Trace a decision or gather a group’s correspondence at the Roundtable.",
   cafe: "Drop the needle on a record at Koharu, under the striped awnings.",
   gallery: "Animate a short film, compare images at the Lightbox or present a talk at the projector.",
 };

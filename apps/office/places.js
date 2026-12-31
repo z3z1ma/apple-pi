@@ -75,6 +75,7 @@ export const experiences = {
     place: "gallery",
     approach: { x: 20.08, z: 16.18, yaw: Math.PI, pitch: -0.15 },
   },
+  roundtable: { key: ",", label: "Roundtable", place: "forum" },
   switchboard: {
     key: "3",
     label: "Switchboard",
