@@ -122,6 +122,24 @@ const gestures = {
     note("china", 0.554, 0.042, -5);
     note("china", 0.61, 0.018, 2);
   },
+  steep(note) {
+    note("steam", 0, 0.054, -5);
+    note("bubble", 0.08, 0.029, -10);
+    note("bubble", 0.23, 0.022, -4);
+    note("bubble", 0.51, 0.014, 2);
+  },
+  "set-tea"(note) {
+    note("cloth", 0, 0.079, 2);
+    note("wood", 0.084, 0.065, -7);
+    note("china", 0.086, 0.054, -4);
+    note("china", 0.119, 0.021, 2);
+  },
+  seal(note) {
+    note("page", 0, 0.085, -2);
+    note("sole", 0.2, 0.099, 2);
+    note("wood", 0.203, 0.055, -6);
+    note("crack", 0.41, 0.053, -2);
+  },
   dango(note) {
     note("wood", 0, 0.061, 11);
     note("wood", 0.064, 0.043, 7);
@@ -129,6 +147,27 @@ const gestures = {
     note("page", 0.19, 0.083, -4);
     note("crack", 0.277, 0.08, 5);
     note("wood", 0.319, 0.039, 10);
+  },
+  telescope(note) {
+    // The clamp releases; the counterweight settles against the stop.
+    note("key", 0, 0.047, -9);
+    note("scuff", 0.038, 0.079, -10);
+    note("sole", 0.224, 0.071, -6);
+    note("key", 0.231, 0.034, 1);
+    note("brass", 0.232, 0.014, -16);
+  },
+  focus(note) {
+    note("scuff", 0, 0.036, 9);
+    note("key", 0.015, 0.023, -5);
+    note("key", 0.049, 0.01, -1);
+  },
+  star(note) {
+    note("glass", 0, 0.019, 3);
+    note("brass", 0.004, 0.018, 4);
+  },
+  trace(note) {
+    note("brass", 0, 0.019, -8);
+    note("brass", 0.125, 0.014, -1);
   },
   camera(note) {
     // Release, two travelling curtains, then the damped return.
@@ -253,6 +292,13 @@ const gestures = {
   },
 };
 
+function trail(note, material, force, pitch) {
+  if (material === "moss") note("cloth", 0.008, 0.11 * force, pitch + 3);
+  else if (material === "gravel") {
+    for (let i = 0; i < 4; i++) note("crack", random() * 0.09, 0.062 * force, pitch + 6 * noise() - 7);
+  }
+}
+
 function contact(note, state, material, force, pitch) {
   if (material === "rug") {
     note("cloth", 0, 0.088 * force, pitch + 6);
@@ -263,6 +309,7 @@ function contact(note, state, material, force, pitch) {
     note("cedar", 0.004, (0.066 + 0.037 * arch) * force, pitch * 0.5 - 2.5 * arch);
     note("wood", 0.053, 0.032 * force, pitch - 3);
   } else if (material === "floor") note("wood", 0.009, 0.042 * force, pitch - 7);
+  trail(note, material, force, pitch);
   note("scuff", 0.016, (state.zone === "library" ? 0.054 : 0.093) * force, pitch - 6);
   if (!state.indoors && state.rain && !covered(state)) note("splash", 0.004, 0.091 * force * state.rain, pitch + 2);
 }
@@ -270,7 +317,8 @@ function contact(note, state, material, force, pitch) {
 function footsteps(note, state) {
   const run = min(1, state.speed / 5);
   const material = surface(state);
-  const force = (0.6 + run * 0.42) * (material === "rug" ? 0.51 : state.zone === "library" ? 0.78 : 1);
+  const force =
+    (0.6 + run * 0.42) * (material === "rug" ? 0.51 : material === "moss" ? 0.65 : state.zone === "library" ? 0.78 : 1);
   const pitch = 3 * run + noise() * 1.8;
   note("sole", 0, 0.097 * force, pitch);
   contact(note, state, material, force, pitch);

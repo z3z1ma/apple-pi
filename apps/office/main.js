@@ -1,3 +1,5 @@
+import { telescope } from "./telescope.js";
+import { tea } from "./tea.js";
 import { switchboard } from "./switchboard.js";
 import { wardrobe } from "./wardrobe.js";
 import "./office.css";
@@ -31,7 +33,7 @@ import { darkroom } from "./darkroom.js";
 import { gazette } from "./gazette.js";
 import { encounter } from "./encounter.js";
 import { chalk } from "./chalk.js";
-import { experiences, locate, place, titles } from "./places.js";
+import { experiences, locate, mountainName, place, titles } from "./places.js";
 
 import { waterWalk } from "./water-walk.js";
 import { studyRoom } from "./study-room.js";
@@ -110,6 +112,8 @@ function aboard(time) {
 function locationName() {
   if (passage) return "Canal ferry";
   const p = nav.player;
+  const mountain = mountainName(p);
+  if (mountain) return mountain;
   if (p.x <= -44) return "West Market";
   if (Math.abs(p.x - 55) <= 9 && Math.abs(p.z) <= 15) return "Glasshouse";
   return locate(p).name;
@@ -226,6 +230,8 @@ const book = world.actions.find((a) => a.kind === "study");
 const showStudy = studyRoom($("study"), api, book);
 const showBoard = board($("board"), { ...api, find, paint: world.paint });
 const rooms = {
+  telescope,
+  tea,
   switchboard,
   wardrobe,
   cruise,
@@ -293,6 +299,8 @@ function volume(id) {
 }
 function listener(time) {
   if (passage) return aboard(time);
+  if (mode === "tea") return { x: -24, y: 15, z: -87, yaw: 0 };
+  if (mode === "telescope") return { x: 24, y: 30, z: -109, yaw: 0 };
   return mode === "vinyl" || mode === "coffee"
     ? { x: -30.4, z: 18, yaw: Math.PI }
     : mode === "study"
@@ -378,12 +386,15 @@ function choose(obj) {
   }
   interact(item, obj);
 }
+function interactionSound(kind = "inspect") {
+  if (kind !== "telescope") audio.play(kind === "tea" ? "set-tea" : kind);
+}
 function interact(item, obj) {
   $("mix").hidden = true;
   hover = null;
   nav.resetInput();
   if (item.run) return localAction(item);
-  audio.play(obj.kind ?? "inspect");
+  interactionSound(obj.kind);
   if (obj.kind === "person") return meet(obj.actor.id);
   if (item === world.board) return handlers.board();
   if (item.agent) return visit(item.agent.id);
@@ -579,9 +590,10 @@ function waypoint() {
     goal = null;
     return;
   }
-  const angle = Math.atan2(dx, -dz) + p.yaw;
+  const aim = roads.waypoint(p, to, goal.person);
+  const angle = Math.atan2(aim.dx, -aim.dz) + p.yaw;
   const i = (Math.round((angle * 4) / Math.PI) + 16) % 8;
-  b.textContent = `${"↑↗→↘↓↙←↖"[i]} ${to.name} · ${Math.round(distance)} m`;
+  b.textContent = `${"↑↗→↘↓↙←↖"[i]} ${to.name} · ${Math.round(aim.distance)} m`;
 }
 function offscreen(p) {
   return p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;

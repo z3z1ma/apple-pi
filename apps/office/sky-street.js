@@ -1,3 +1,4 @@
+import { foothills } from "./sky-foothills.js";
 import { river, reflections, halos, streamers } from "./sky-quay.js";
 import * as T from "./graphics.js";
 import { blocks, boulevard } from "./sky-town.js";
@@ -7,19 +8,17 @@ const steel = 0x374053,
   light = 0xffebac;
 function street(box) {
   box(0, -0.61, 0, 520, 0.42, 520, 0x4e6667);
-  for (const sign of [-1, 1]) {
-    box(13.25, -0.33, 46 * sign, 115.5, 0.18, 8, 0x575869);
-    for (let x = -42; x <= 68; x += 6) box(x, -0.21, 46 * sign, 3, 0.038, 0.13, ivory);
-    for (let x = -42; x <= 56; x += 14) {
-      const z = sign * 50.8;
-      box(x, 3.4, z, 0.162, 7.6, 0.162, steel);
-      box(x, 6.77, z, 0.14, 0.14, 1.7, steel);
-      box(x, 6.4, z, 0.14, 0.13, 1.4, steel);
-      box(x, 5.65, z, 0.29, 0.6, 0.32, steel);
-      box(x, 4.2, z - sign * 0.7, 0.13, 0.12, 1.46, steel);
-      box(x, 4.1, z - sign * 1.43, 0.34, 0.14, 0.64, light);
-      if (x < 56) wires(box, x, z);
-    }
+  box(13.25, -0.33, 46, 115.5, 0.18, 8, 0x575869);
+  for (let x = -42; x <= 68; x += 6) box(x, -0.21, 46, 3, 0.038, 0.13, ivory);
+  for (let x = -42; x <= 56; x += 14) {
+    const z = 50.8;
+    box(x, 3.4, z, 0.162, 7.6, 0.162, steel);
+    box(x, 6.77, z, 0.14, 0.14, 1.7, steel);
+    box(x, 6.4, z, 0.14, 0.13, 1.4, steel);
+    box(x, 5.65, z, 0.29, 0.6, 0.32, steel);
+    box(x, 4.2, z - 0.7, 0.13, 0.12, 1.46, steel);
+    box(x, 4.1, z - 1.43, 0.34, 0.14, 0.64, light);
+    if (x < 56) wires(box, x, z);
   }
   avenue(box);
 }
@@ -124,18 +123,23 @@ function woodline(weather, rand) {
  varying vec2 leaf;varying float fade;varying vec3 tint;
  void main(){
  vec4 center=modelViewMatrix*instanceMatrix[3];
- center.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
- leaf=vec2((uv.x+instanceMatrix[2].z-1.)/3.,uv.y);tint=instanceColor;fade=smoothstep(3.,135.,-center.z);
+ // Rotate only around the trunk: pitch must not lift the root off
+ // its planting site when looking steeply down from the tower walk.
+ center.x+=position.x*instanceMatrix[0].x;
+ center.xyz+=modelViewMatrix[1].xyz*(position.y*instanceMatrix[1].y);
+ leaf=vec2((uv.x+instanceMatrix[2].z-1.)/3.,uv.y);tint=instanceColor;fade=smoothstep(4.,177.,length(center.xyz));
+ float h=instanceMatrix[3].y;
+ fade+=(1.-fade)*.36*smoothstep(2.,6.,h)*(1.-smoothstep(6.,30.,h));
  gl_Position=projectionMatrix*center;
  }`,
     fragmentShader: `varying vec2 leaf;varying float fade;varying vec3 tint;
  uniform sampler2D foliage;uniform float rain,night,dusk;
  void main(){
  vec4 c=texture2D(foliage,leaf);if(c.a<.41)discard;
- vec3 day=mix(c.rgb*tint,vec3(.92,.773,.72),fade*.64);
+ vec3 day=mix(c.rgb*tint/sqrt(c.a),vec3(.93,.77,.76),fade*.72);
  day=mix(day,vec3(.61,.69,.79),rain*(.36+fade*.58));
  day=mix(day,day*vec3(1.14,.719,.661)+vec3(.142,.055,.137)*leaf.y,dusk*(1.-rain));
- vec3 nightInk=vec3(.035,.057,.125)+c.rgb*.235+fade*.14;
+ vec3 nightInk=mix(vec3(.027,.037,.092)+c.rgb*tint*.21,vec3(.15,.214,.386),fade*.83);
  gl_FragColor=vec4(mix(day,nightInk,smoothstep(.17,1.,night)),1.);
  }`,
   });
@@ -143,19 +147,23 @@ function woodline(weather, rand) {
 function ridgeTrees(grove, rand, sign) {
   // Deep tree line on the two ends of the ridge. The express
   // and the tower remain in view from the raised garden walk.
-  for (let x = 39; x <= 69; x += 1.3) grove(x, sign * (52 + rand() * 0.93), 2.1 + rand() ** 2 * 4.1);
+  for (let x = sign < 0 ? 52 : 39; x <= 69; x += 1.3) grove(x, sign * (52 + rand() * 0.93), 2.1 + rand() ** 2 * 4.1);
   for (let z = 56; z < 154; z += 2.5) {
     grove(67 + rand() * 2, sign * z, 2.7 + rand() * 4);
     grove(81 + rand() * 1.4, sign * z, 1.7 + rand() * 3.1);
   }
-  for (let x = 44; x <= 66; x += 2.3) grove(x, sign * (80 + rand() * 7), 3.1 + rand() * 5.6);
+  for (let x = sign < 0 ? 52 : 44; x <= 66; x += 2.3) grove(x, sign * (80 + rand() * 7), 3.1 + rand() * 5.6);
   for (let z = 1; z < 59; z += 1.9) grove(105 + rand() * 3, sign * z, 3 + rand() * 4.5);
+  for (let i = 0; i < 175; i++) grove(116 + rand() * 91, sign * (rand() * 60), 4 + rand() * 6.5);
 }
 function bridgeTrees(grove, rand) {
-  for (const sign of [-1, 1]) {
-    for (let z = 61; z < 80; z += 1.34) grove(-42.7 + rand(), sign * z, 2.5 + rand() * 3.6);
-    for (let z = 33; z <= 40; z += 1.77) grove(-43.3, sign * z, 1.1 + rand() ** 2 * 2.1);
-  }
+  for (let z = 61; z < 80; z += 1.34) grove(-42.7 + rand(), z, 2.5 + rand() * 3.6);
+  for (let z = 33; z <= 40; z += 1.77) grove(-43.3, z, 1.1 + rand() ** 2 * 2.1);
+}
+function stationTrees(grove, rand) {
+  for (let i = 0; i < 250; i++) grove(92 + rand() * 81, -113 - rand() * 91, 4 + rand() * 7.4);
+  for (let z = -194; z < -130; z += 2.3) grove(68 + rand() * 2, z, 4 + rand() * 4);
+  for (let z = -188; z < -59; z += 2.3) grove(93 + rand() * 2, z, 2 + rand() * 5);
 }
 function trees(group, weather, rand) {
   // Low riverbank cedars in two planes of colour. Keep a gap in the near
@@ -178,16 +186,18 @@ function trees(group, weather, rand) {
         if (Math.abs(z) > 12) grove(69.6, z, 0.8 + rand() ** 2 * 2.5);
       }
       for (let x = -40; x <= 48; x += 1.3) {
-        for (const sign of [-1, 1]) grove(x, sign * (51.3 + rand() * 0.45), 1.1 + rand() ** 3 * 4.2);
+        grove(x, 51.3 + rand() * 0.45, 1.1 + rand() ** 3 * 4.2);
       }
       for (let z = -50; z <= 50; z += 2) grove(-78 - rand() * 16, z, 2 + rand() * 5);
       for (const sign of [-1, 1]) {
         ridgeTrees(grove, rand, sign);
         for (let z = 0; z < 30; z += 1.2) grove(-71, sign * z, 1.63 + rand() * 0.74);
-        for (let x = -72; x <= -34; x += 1.4) grove(x, sign * (81 + rand() * 2), 2 + rand() * 5);
+        for (let x = -72; x <= (sign < 0 ? -48 : -34); x += 1.4) grove(x, sign * (81 + rand() * 2), 2 + rand() * 5);
         for (const z of [7.7, 6.6, 27, 28, 52, 54, 62, 63, 69, 71, 73]) grove(-69, sign * z, 2.9 + rand() * 3.5);
       }
       bridgeTrees(grove, rand);
+      stationTrees(grove, rand);
+      foothills(group, weather, bush, rand);
     },
     new T.PlaneGeometry(),
   );

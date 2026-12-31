@@ -698,3 +698,94 @@
     padding-block: 2px;
   }
 }
+.field-guide .sheets {
+  display: flex;
+  border-radius: 7px;
+  padding: 3px;
+  background: #634d2012;
+  box-shadow: inset 0 0 0 1px #634d202a;
+}
+.field-guide .sheets button {
+  border-radius: 5px;
+  white-space: nowrap;
+  line-height: 30px;
+  padding-inline: 8px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.field-guide .sheets button:hover {
+  background: #e7d4ab;
+}
+.field-guide .sheets [aria-pressed="true"] {
+  background: #173c3c;
+  color: #fff5da;
+  box-shadow: 0 1px 3px #73563266;
+}
+.field-guide .sheets [aria-pressed="true"]:hover {
+  background: #27524e;
+}
+.field-guide .chart.high .scale {
+  width: calc(100% * 10 / 154);
+}
+.field-guide .key .tea-key {
+  color: #963419;
+}
+.field-guide .key .summit-key {
+  color: #254c6e;
+}
+.field-guide .key .tea-key:before,
+.field-guide .key .summit-key:before {
+  content: "";
+  display: inline-block;
+  margin-right: 6px;
+  width: 19px;
+  border-top: 3px dashed #a13522;
+  vertical-align: middle;
+}
+@container plate (max-width:415px) {
+  .field-guide .key .tea-key {
+    display: none;
+  }
+}
+@container atlas (max-width:730px) or (max-height:560px) {
+  .field-guide .sheets button {
+    padding-inline: 5px;
+    font-size: 11px;
+    line-height: 27px;
+  }
+  .field-guide header {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .field-guide .fold {
+    width: 30px;
+    height: 31px;
+  }
+  .field-guide .person small {
+    font-size: 11px;
+    white-space: normal;
+    text-align: right;
+  }
+}
+@container atlas (min-width:465px) and (max-width:530px) {
+  .field-guide .sheets button {
+    padding-inline: 3px;
+  }
+  .field-guide header {
+    padding-inline: 5px;
+  }
+}
+@container atlas (min-width:465px) and (max-width:550px) and (max-height:340px) {
+  .field-guide h3 {
+    font-size: 18px;
+  }
+  .field-guide .notes {
+    font-size: 11px;
+  }
+  .field-guide .destination {
+    padding-block: 4px;
+  }
+  .field-guide .ways {
+    margin-top: 4px;
+  }
+}

@@ -1,3 +1,4 @@
+import { altitude, mountainBounds } from "./highland.js";
 import { foot, ridge } from "./garden-ridge.js";
 import { deckY, onDeck } from "./promenade-plan.js";
 import * as T from "./graphics.js";
@@ -247,12 +248,17 @@ export function rampHeight(x) {
 }
 // The arch is a cosine in world X, not distance along the centre line:
 // the shoes and every swept timber share the same surface on the bends.
+function bridgeHeight(x, z) {
+  if (x <= -10 || x >= -2 || z <= -9.65 || z >= -2.45 || !nearWalk(x, z)) return 0;
+  return 0.31 * (1 + Math.cos(((x + 6) * Math.PI) / 4));
+}
+
 export function ground(x, z) {
+  if (z < mountainBounds.south) return altitude(x, z);
   if (x > foot) return ridge(x);
   if (x <= rampFoot - rampRun) return onDeck(x, z) ? deckY : 0;
   if (onRamp(x, z)) return rampHeight(x);
-  if (x <= -10 || x >= -2 || z <= -9.65 || z >= -2.45 || !nearWalk(x, z)) return 0;
-  return 0.31 * (1 + Math.cos(((x + 6) * Math.PI) / 4));
+  return bridgeHeight(x, z);
 }
 
 export const basins = [

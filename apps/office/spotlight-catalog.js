@@ -1,10 +1,12 @@
-import { experiences, places, titles } from "./places.js";
+import { experiences, places, titles, mountain } from "./places.js";
 import { market, features, glasshouse, roomPoint, approachOf } from "./guide.js";
 import { search } from "./spot-index.js";
 
 // The menu is a snapshot. While the reader is choosing with the keyboard,
 // a live update must not silently put a different destination under Return.
 const descriptions = {
+  telescope: "Climb the mountain to read the night sky through a brass telescope and trace idea constellations.",
+  tea: "Brew mountain tea for two, sip by the window and read or write a letter.",
   herbarium: "Explore the collection of ideas in the Glasshouse.",
   cruise: "Board the Seto River Line boat at West Market. Watch the campus pass from the bow, cabin or stern.",
   wardrobe: "Step into the tailor shop at West Market. Pick an outfit, haircut and accessories for your avatar.",
@@ -32,14 +34,14 @@ function index(row) {
   };
 }
 function campus() {
-  const rows = [...places, ...market, glasshouse].map((point) =>
+  const rows = [...places, ...market, glasshouse, ...mountain].map((point) =>
     index({
       key: `place:${point.name}`,
       type: "campus",
       title: point.name,
       point,
       approach: approachOf(point),
-      label: point.tag ? "West Market" : "Place",
+      label: point.tag ? "West Market" : point.short ? "Mountain" : "Place",
       subtitle: point.hint,
       body: features[point.id] || point.hint,
     }),

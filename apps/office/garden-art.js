@@ -149,8 +149,9 @@ export function nursery(kit) {
       return pose;
     };
   }
-  function plant() {
+  function plant(target = kit.group) {
     for (const [parts, { geometry, material, cast, receive }] of shapes) {
+      if (parts.length === 0) continue;
       const mesh = new T.InstancedMesh(geometry, material, parts.length);
       parts.forEach(([pose, color], i) => {
         pose.updateMatrix();
@@ -159,7 +160,7 @@ export function nursery(kit) {
       });
       mesh.castShadow = cast;
       mesh.receiveShadow = receive;
-      kit.group.add(mesh);
+      target.add(mesh);
       parts.length = 0;
     }
   }

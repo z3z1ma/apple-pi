@@ -1,0 +1,364 @@
+#tea {
+  --leaf: #284c43;
+  --ink: #293933;
+  --muted: #615f53;
+  --paper: #fff9e8;
+  --rust: #9e3f26;
+  --rule: #b8ae92a0;
+  --book: "Iowan Old Style", Georgia, serif;
+  --mono: "Geist Mono", monospace;
+  color: var(--ink);
+  background: #321e22;
+  color-scheme: light;
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  font:
+    14px/1.45 Geist,
+    system-ui,
+    sans-serif;
+}
+#tea .tea-post {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  container-type: size;
+  background: var(--paper);
+}
+@scope (#tea) to (.tea-post) {
+  * {
+    box-sizing: border-box;
+  }
+  .tea-ritual {
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(336px, 32cqw, 535px);
+  }
+  .tea-window {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .tea-valley {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  .tea-caption {
+    position: absolute;
+    inset: auto 0 0;
+    background: linear-gradient(transparent, #200e14c2);
+    min-height: 68px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    color: var(--paper);
+    font: italic clamp(15px, 1.34cqw, 20px)/1.25 var(--book);
+    padding: 14px 8px 10px;
+    text-align: center;
+    pointer-events: none;
+  }
+  .tea-fold {
+    background:
+      repeating-linear-gradient(107deg, #efe2b52e 1px, transparent 1px 4px),
+      linear-gradient(96deg, #efdfbd, var(--paper) 6%, #fff7df);
+    padding: clamp(20px, 4cqh, 72px) clamp(22px, 3.1cqw, 63px);
+    box-shadow: -8px 0 28px #1b111557;
+    z-index: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    color: var(--rust);
+    font: 600 13px/1 var(--mono);
+    letter-spacing: 0.17em;
+    text-transform: uppercase;
+  }
+  .tea-stamp {
+    width: 35px;
+    height: 38px;
+    border-radius: 45% 49% 46% 47%;
+    background: var(--rust);
+    position: relative;
+    transform: rotate(-11deg);
+    box-shadow:
+      inset 0 0 0 1px var(--paper),
+      0 0 0 2px var(--rust);
+  }
+  .tea-stamp::before {
+    content: "";
+    position: absolute;
+    inset: 6px 4px;
+    background: var(--paper);
+    clip-path: polygon(
+      48% 75%,
+      20% 75%,
+      31% 64%,
+      0 41%,
+      29% 45%,
+      20% 14%,
+      43% 38%,
+      50% 0,
+      56% 38%,
+      80% 14%,
+      70% 45%,
+      100% 41%,
+      69% 64%,
+      80% 75%,
+      53% 75%,
+      52% 100%,
+      48% 100%
+    );
+  }
+  button {
+    color: var(--leaf);
+    font: inherit;
+    border: 0;
+    cursor: pointer;
+    background: none;
+    min-height: 38px;
+    padding: 5px;
+    height: auto;
+    white-space: normal;
+  }
+  button:enabled:hover {
+    color: var(--rust);
+    background: #924c2412;
+  }
+  :focus-visible {
+    outline: 3px solid #cb5825;
+    outline-offset: -2px;
+  }
+  .tea-sip {
+    font:
+      600 14px/1.3 Geist,
+      system-ui,
+      sans-serif;
+    pointer-events: auto;
+    background: var(--paper);
+    padding: 5px 19px;
+    border-radius: 22px;
+  }
+  .tea-sip:hover {
+    background: #f1ddab;
+  }
+  .tea-close {
+    margin-left: auto;
+    font: 25px/1 var(--book);
+    padding: 0;
+    width: 39px;
+    border-radius: 50%;
+    color: var(--muted);
+    border: 1px solid var(--rule);
+  }
+  section {
+    margin-block: auto;
+    flex-shrink: 0;
+    padding-top: clamp(15px, 3cqh, 50px);
+  }
+  h2 {
+    margin: 0 0 10px;
+    font: italic 500 clamp(38px, 4.5cqw, 69px)/1.08 var(--book);
+    letter-spacing: -0.05em;
+    color: var(--leaf);
+  }
+  p {
+    font: clamp(17px, 1.5cqw, 21px)/1.37 var(--book);
+    color: var(--muted);
+    margin: 0 0 clamp(18px, 3.3cqh, 41px);
+    text-wrap: pretty;
+  }
+  .tea-teas {
+    border-top: 1px solid var(--rule);
+    margin-bottom: clamp(16px, 3cqh, 35px);
+  }
+  .tea-teas button {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 13px;
+    width: 100%;
+    padding: clamp(8px, 1.4cqh, 22px) 5px;
+    text-align: left;
+    border-bottom: 1px solid var(--rule);
+    border-radius: 0;
+  }
+  .tea-teas [aria-pressed="true"] {
+    background: #55745118;
+    box-shadow: inset 3px 0 var(--leaf);
+  }
+  .tea-teas button:disabled {
+    cursor: default;
+    opacity: 1;
+  }
+  .tea-teas button:disabled:not([aria-pressed="true"]) {
+    opacity: 0.73;
+  }
+  @media (forced-colors: active) {
+    .tea-teas [aria-pressed="true"] {
+      border-inline-start: 5px solid Highlight;
+    }
+    .tea-skip,
+    .tea-pour,
+    .tea-sip {
+      border: 1px solid ButtonText;
+    }
+  }
+  .tea-teas canvas {
+    width: clamp(48px, 5cqw, 78px);
+    grid-row: span 2;
+  }
+  .tea-teas strong {
+    font: 600 clamp(19px, 1.7cqw, 26px)/1.13 var(--book);
+  }
+  .tea-teas small {
+    color: var(--muted);
+    font:
+      13px/1.38 Geist,
+      system-ui;
+  }
+  .tea-pour,
+  .tea-skip {
+    width: 100%;
+    border-radius: 3px;
+    min-height: 45px;
+    font-weight: 600;
+  }
+  .tea-menu:not(.tea-ready) .tea-pour,
+  .tea-ready .tea-skip {
+    background: var(--leaf);
+    color: var(--paper);
+  }
+  .tea-menu:not(.tea-ready) .tea-pour:hover,
+  .tea-ready .tea-skip:hover {
+    background: #3e6659;
+    color: var(--paper);
+  }
+  .tea-menu:not(.tea-ready) .tea-pour[aria-disabled="true"] {
+    cursor: default;
+    background: #4d645c;
+  }
+  .tea-skip,
+  .tea-again {
+    display: block;
+    margin: 6px auto 0;
+    color: var(--rust);
+  }
+  .tea-directory {
+    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  input {
+    font:
+      16px/1.5 Geist,
+      system-ui;
+    padding: 8px;
+    width: 100%;
+    border: 1px solid var(--rule);
+    background: #fffdf4;
+    color: var(--ink);
+    height: auto;
+  }
+  input::placeholder {
+    color: var(--muted);
+  }
+  .tea-roll {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .tea-refresh {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .tea-names {
+    overflow: auto;
+    border-block: 1px solid var(--rule);
+    flex: 1;
+    min-height: 95px;
+  }
+  .tea-names button {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: 9px;
+    min-height: 46px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+  }
+  .tea-names span {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+  }
+  .tea-names small {
+    font: 12px/1.4 var(--mono);
+    color: var(--muted);
+  }
+  @container (width < 750px) {
+    .tea-ritual {
+      grid-template-columns: 100%;
+      grid-template-rows: clamp(172px, min(79cqw, 100cqh - 445px), 46cqh) minmax(0, 1fr);
+    }
+    .tea-fold {
+      padding: 14px max(18px, calc((100cqw - 456px) / 2));
+    }
+    .tea-stamp {
+      width: 28px;
+      height: 31px;
+    }
+    .tea-caption {
+      min-height: 42px;
+      padding: 3px 6px;
+      font-size: 15px;
+    }
+    section {
+      padding-top: 10px;
+    }
+    h2 {
+      font-size: 34px;
+      margin-bottom: 5px;
+    }
+    p {
+      margin-bottom: 10px;
+      font-size: 16px;
+    }
+    .tea-teas {
+      margin-bottom: 12px;
+    }
+    .tea-teas button {
+      padding-block: 7px;
+    }
+  }
+  @container (height < 525px) and (width < 750px) {
+    .tea-ritual {
+      grid-template-rows: auto auto;
+      overflow: auto;
+    }
+    .tea-window {
+      height: clamp(182px, 52cqw, 58cqh);
+    }
+    .tea-fold {
+      overflow: visible;
+    }
+    .tea-valley {
+      touch-action: pan-y;
+    }
+    .tea-directory {
+      height: 510px;
+      flex: none;
+    }
+  }
+}

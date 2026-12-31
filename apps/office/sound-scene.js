@@ -5,6 +5,7 @@ import { glasshouse } from "./sound-glasshouse.js";
 import { acoustics } from "./sound-place.js";
 import { foley } from "./sound-foley.js";
 import { source, wash } from "./sound-spatial.js";
+import { highlands, hillside } from "./sound-highlands.js";
 import { canal } from "./sound-canal.js";
 const { sin, random } = Math;
 
@@ -57,9 +58,8 @@ function water(output, flow) {
   };
 }
 
-function weather(output, flow) {
+function weather(output, flow, air) {
   const ctx = output.context;
-  const air = sample(ctx, 2.6, noise, 2);
   let wet = 0,
     drip = 0;
   const shower = sample(
@@ -151,6 +151,8 @@ function reflections(output) {
     ["forum", 0.19],
     ["gallery", 0.26],
     ["ops", 0.15],
+    ["tea", 0.084],
+    ["glass", 0.19],
   ]);
   // The glass crown is another 12.7 m above the listener. Keep the
   // earlier steel-frame reflections as the dome comes into earshot.
@@ -160,15 +162,16 @@ function reflections(output) {
     crown?.(glass ? 0.12 * vault : 0);
     porch(canopy ? 0.16 : 0);
     dome(vault * 0.15);
-    const cutoff = zone === "library" ? 1250 + 2350 * vault : 4100;
+    const cutoff = zone === "tea" ? 1550 : zone === "library" ? 1250 + 2350 * vault : 4100;
     tone.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.14);
-    const base = glass ? 0.19 : (levels.get(zone) ?? 0.015);
+    const base = levels.get(zone) ?? 0.015;
     wet.gain.setTargetAtTime(base + 0.2 * vault, ctx.currentTime, 0.14);
   }
   return { dry, set };
 }
 
 function wildlife(at, state) {
+  if (state.z < -38) return hillside(at, state);
   const [x, z] = grove[Math.floor(random() * grove.length)];
   const tree = source(state, x, z, 14);
   const note = at(tree.pan, (0.23 + tree.gain * 0.77) * (1 - state.rain) * (state.indoors ? 0.14 : 1));
@@ -183,13 +186,13 @@ function wildlife(at, state) {
   return 4 + random() * 10;
 }
 
-function patter(at, state, { canopy, outside }) {
+function patter(at, state, { canopy, outside, tea }) {
   const drop = at(noise() * 0.77, state.rain);
   if (canopy && state.ferry) {
     drop("wood", 0, 0.019, noise() * 7 + 5);
     drop("glass", 0.04 + random() * 0.06, 0.012, noise() * 6 - 6);
-  } else if (canopy && state.x < -43) {
-    // Tiled stall roofs: a low rattle, not the glass walk's ping.
+  } else if (canopy && (tea || state.x < -43)) {
+    // Tile and wood: a low rattle, not the glass walk's ping.
     drop("wood", 0, 0.025, noise() * 6 + 7);
     drop("splash", 0.05, 0.037, noise() * 4 - 5);
   } else if (canopy) {
@@ -202,11 +205,13 @@ function patter(at, state, { canopy, outside }) {
 
 export function campus(output) {
   const flow = current(output.context);
-  const ambience = weather(output, flow);
+  const air = sample(output.context, 2.6, noise, 2);
+  const ambience = weather(output, flow, air);
   const train = rail(output);
   const room = reflections(output);
   const fx = foley(room.dry);
   const river = canal(output, fx.at, flow);
+  const mountain = highlands(output, fx.at, air, flow);
   const greenhouse = glasshouse(fx.at);
   let space,
     call = 0,
@@ -214,14 +219,16 @@ export function campus(output) {
     cafe = 0;
   return {
     play: (id, state) => fx.play(id, state),
+    mute: mountain.stop,
     ambience(now, state) {
       const previous = space;
       space = acoustics(state);
       // Even a short dash under the eaves catches a run of drops.
       if (space.canopy && !previous?.canopy) eaves = now;
-      room.set(state.zone, space);
+      room.set(space.tea ? "tea" : space.glass ? "glass" : state.zone, space);
       train(state, space);
       river(now, state, space);
+      mountain.mix(now, state, space);
       ambience(now, state, space);
     },
     tick(now, state) {

@@ -12,9 +12,12 @@ void main(){
  float head=mod(float(gl_VertexID),2.);
  float speed=8.5+3.*fract(position.y*27.);
  float fall=fract(time*(speed/16.)+position.y);
- vec2 xz=mod(position.xz-cameraPosition.xz+27.,54.)-27.+cameraPosition.xz;
- xz.x+=1.6*(fall-.5);
- float height=16.*(1.-fall);
+ // Move the wrap, not the drops. A climb through the column must not
+ // drag the rain upward with the observer.
+ float base=max(0.,cameraPosition.y-5.);
+ float height=base+mod(-16.*fall-base,16.);
+ vec2 wind=vec2(.8-.1*height,0.);
+ vec2 xz=mod(position.xz+wind-cameraPosition.xz+27.,54.)-27.+cameraPosition.xz;
  vec2 p=abs(xz);
  float bay=min(p.x,abs(p.x-24.));
  bool roof=bay<10.64&&abs(p.y-17.)<8.64;
@@ -23,7 +26,9 @@ void main(){
  bool paper=abs(xz.x+45.37)<1.47&&abs(xz.y+5.65)<2.4;
  bool stall=abs(xz.x+45.25)<1.2&&(abs(xz.y-5.25)<2.||abs(xz.y-10.7)<2.);
  bool tailor=abs(xz.x+47.7)<.96&&abs(xz.y-24.55)<1.9;
+ bool tea=abs(xz.x+24.)<6.35&&abs(xz.y+87.)<4.85;
  float stop=stall||paper||tailor?4.7:roof?11.4:(canopy||arcade?4.:0.);
+ if(tea)stop=22.;
  // Rotate the rain column into the launch's frame. The margin includes
  // motion of the roof in pitch and roll, and the slant of the streak.
  vec2 boat=abs(mat2(ferry.z,ferry.w,-ferry.w,ferry.z)*(xz-ferry.xy));
@@ -43,6 +48,7 @@ void main(){
  float dist=distance(cameraPosition,point);
  opacity=(.29-.08*night)*rain*(.54+.46*head)*smoothstep(.55,2.5,dist)*(1.-smoothstep(14.,26.,dist));
  opacity*=smoothstep(stop+.26,stop+.43,height);
+ opacity*=smoothstep(0.,1.3,height-base)*(1.-smoothstep(14.7,16.,height-base));
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`;
 function drops(scene) {
@@ -107,7 +113,7 @@ function sunLamp(scene, renderer) {
       Math.abs(sun.target.position.x - eye.x) > 6 ||
       Math.abs(sun.target.position.z - eye.z) > 6
     ) {
-      sun.target.position.set(Math.round(eye.x), 0, Math.round(eye.z));
+      sun.target.position.set(Math.round(eye.x), eye.z < -38 ? Math.round(eye.y) : 0, Math.round(eye.z));
       sunPath(sun.position, night).lerp(moon, dark).normalize().multiplyScalar(52).add(sun.target.position);
       renderer.shadowMap.needsUpdate = true;
       last = time;
@@ -141,7 +147,8 @@ export function weather(scene, renderer) {
     air.color.copy(pearl).lerp(blush, dusk).lerp(mist, rain).lerp(ink, dark);
     // The seating plan lifts the camera high above the room, especially in portrait.
     air.near = frame.editing ? eye.y + 5 : 18;
-    air.far = air.near + 100 - rain * 48;
+    const ascent = T.MathUtils.smoothstep(-eye.z, 38, 104);
+    air.far = air.near + 100 - rain * 48 + ascent * (120 - 85 * rain);
     hemi.color.copy(warm).lerp(lavender, dusk).lerp(overcast, rain).lerp(blue, dark);
     hemi.groundColor
       .copy(ground)
@@ -149,8 +156,16 @@ export function weather(scene, renderer) {
       .lerp(shade, dark);
     hemi.intensity = 1.84 - 0.76 * night - 0.24 * rain;
     light(frame, dusk);
-    bounce.position.set(eye.x, 3.3, eye.z);
-    bounce.intensity = indoors ? 2 + night * 5 : 0;
+    // Reuse the room light above the tea table. Keep its source fixed
+    // under the rafters, fading it as the visitor leaves the verandah.
+    const outsideTea = Math.max(Math.abs(eye.x + 24) - 5, Math.abs(eye.z + 87) - 3.5);
+    if (outsideTea < 3) {
+      bounce.position.set(-22.8, 17.45, -87.05);
+      bounce.intensity = (1.7 + 4 * night + rain) * (1 - T.MathUtils.smoothstep(outsideTea, 0, 3));
+    } else {
+      bounce.position.set(eye.x, 3.3, eye.z);
+      bounce.intensity = indoors ? 2 + night * 5 : 0;
+    }
     rainField(frame);
   };
 }

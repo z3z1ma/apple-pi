@@ -268,7 +268,7 @@ export function train(base) {
 }
 const plaster = [0xcab4ba, 0x7b90aa, 0x9285a0, 0xe2c6ac, 0x8799a0, 0xb49599, 0xb4b6bf, 0xb6a59d];
 function clearView(x, z) {
-  return (x < 0 && Math.abs(z) < -x * 0.46 + 10) || (z < 0 && Math.abs(x + z * 0.26) < 24);
+  return (x < railX && z < -38) || (x < 0 && z < -x * 0.46 + 10) || (x < 155 && z < -113);
 }
 function skylineBlock(box, rand, x, z) {
   const distance = Math.hypot(x, z);
@@ -334,16 +334,29 @@ export function district(box, rand) {
     }
   }
   outskirts(box, rand);
+  flats(box, rand);
+}
+// Low-rise flats beneath the mast, behind the railway cutting.
+function flats(box, rand) {
+  for (let x = 106; x < 155; x += 19) {
+    for (let z = -127; z >= -188; z -= 20) {
+      if (z < -146 && x === 125) continue;
+      const floors = 3 + Math.floor(rand() * 5),
+        y = floors * 3;
+      box(x, y * 0.5 - 0.4, z, 12, y, 14, plaster[floors], 0, floors);
+      box(x, y - 0.35, z, 12.42, 0.46, 14.42, cream);
+      box(x - 2, y + 0.85, z + 1, 3.12, 2.28, 6.1, plaster[floors]);
+    }
+  }
 }
 function outskirts(box, rand) {
   for (let x = -24; x <= 41; x += 13) {
-    for (const z of [-58, 56]) house(box, rand, x, z);
+    house(box, rand, x, 56);
   }
-  // Low wooden homes beyond the two ends of the garden.
-  for (const sign of [-1, 1]) {
-    for (const x of [53, 65]) house(box, rand, x, sign * 59);
-    for (const x of [51, 63]) house(box, rand, x, sign * 73);
-  }
+  // Low wooden homes beyond the garden and by the northbound tracks.
+  for (const x of [53, 65]) house(box, rand, x, 59);
+  for (const x of [51, 63]) house(box, rand, x, 73);
+  for (let z = -55; z >= -124; z -= 12) house(box, rand, 61, z);
   for (let z = -40; z <= 40; z += 13) {
     if (Math.abs(z) > 12) house(box, rand, -83, z);
     house(box, rand, 98, z);

@@ -162,7 +162,7 @@ export function canal(output, at, flow) {
     shore,
     active = false;
   return (now, state, { outside }) => {
-    const open = state.indoors ? 0 : min(1, max(0, (-state.x - 32) / 12)) * Math.sqrt(outside);
+    const open = state.indoors || state.z < -38 ? 0 : min(1, max(0, (-state.x - 32) / 12)) * Math.sqrt(outside);
     if (!open && !active) return;
     active = !!open;
     boats ??= fleet(output, at, flow);

@@ -1,3 +1,5 @@
+import { trailCompass } from "./highland-waypoint.js";
+import { mountainBounds, mountainClip, onMountain, trailSweep } from "./highland.js";
 import { east, ridgeClip, clearance } from "./garden-ridge.js";
 import { rampFoot, rampRun, onRamp } from "./garden-plan.js";
 import { deckY, onDeck } from "./promenade-plan.js";
@@ -6,9 +8,10 @@ import { deckY, onDeck } from "./promenade-plan.js";
 const radius = 0.27;
 const skin = 0.0001;
 const west = -52,
-  limitZ = 38;
+  south = 38,
+  north = mountainBounds.north;
 const clampX = (x) => Math.max(west, Math.min(east, x));
-const clampZ = (z) => Math.max(-limitZ, Math.min(limitZ, z));
+const clampZ = (z) => Math.max(north, Math.min(south, z));
 
 function overlaps(b, x, z, r) {
   const u = Math.abs(b.c * x - b.s * z) - b.w;
@@ -95,9 +98,9 @@ function quayClip(p, d, t) {
 // Two-metre buckets include walking clearance, so stationary point tests
 // visit just one list. Long traces deduplicate solids spanning many buckets.
 const columns = Math.ceil((east - west + 1) / 2),
-  rows = 39;
+  rows = Math.ceil((south - north + 2) / 2);
 const col = (x) => Math.max(0, Math.min(columns - 1, Math.floor((x - west) / 2)));
-const row = (z) => Math.max(0, Math.min(rows - 1, Math.floor((z + 39) / 2)));
+const row = (z) => Math.max(0, Math.min(rows - 1, Math.floor((z - north + 1) / 2)));
 
 export function traffic() {
   const cells = Array.from({ length: columns * rows }, () => []);
@@ -119,7 +122,7 @@ export function traffic() {
     routes.invalidate();
   }
   function free(x, z) {
-    if (!(x >= west && x <= east && Math.abs(z) <= limitZ)) return false;
+    if (!(z < mountainBounds.south ? onMountain(x, z) : x >= west && x <= east && z <= south)) return false;
     if (x < rampFoot - rampRun && !onDeck(x, z)) return false;
     for (const b of cells[row(z) * columns + col(x)]) {
       if (overlaps(b, x - b.x, z - b.z, radius)) return false;
@@ -138,6 +141,7 @@ export function traffic() {
         }
       }
     }
+    if (r === radius) trailSweep(hit, x, z, dx, dz);
     return hit;
   }
   function clear(a, b) {
@@ -162,22 +166,31 @@ export function traffic() {
     const delta = to.clone().sub(from);
     const hit = trace(from.x, from.z, delta.x, delta.z, 0.16, from.y, delta.y);
     const t = to.y < clearance ? Math.min(hit.t, (clearance - from.y) / delta.y) : hit.t;
-    const max = ridgeClip(from, delta, t);
+    const max = mountainClip(from, delta, ridgeClip(from, delta, t));
     return from.clone().lerp(to, Math.max(0, quayClip(from, delta, max)));
   }
   for (const sign of signs) {
     block((sign < 0 ? west : east) + sign * (radius + 1), 0, 2, 100, 0, 100);
-    block((west + east) / 2, sign * (limitZ + radius + 1), east - west + 4, 2, 0, 100);
   }
-  return { block, clearDesks, move, clip, free, path: routes.path, nearest: routes.nearest };
+  block((west + east) / 2, south + radius + 1, east - west + 4, 2, 0, 100);
+  return {
+    waypoint: trailCompass(routes.path, clear),
+    block,
+    clearDesks,
+    move,
+    clip,
+    free,
+    path: routes.path,
+    nearest: routes.nearest,
+  };
 }
 
 // The lattice is a search aid only. Both ends can be anywhere, and long
 // unobstructed stretches (even between buildings) become single walk targets.
 const scale = 5;
 const width = (east - west) * scale + 1;
-const count = width * (2 * limitZ * scale + 1);
-const point = (id) => ({ x: (id % width) / scale + west, z: Math.floor(id / width) / scale - limitZ });
+const count = width * ((south - north) * scale + 1);
+const point = (id) => ({ x: (id % width) / scale + west, z: Math.floor(id / width) / scale + north });
 const directions = [1, width + 1, width, width - 1, -1, -width - 1, -width, 1 - width];
 
 function queue() {
@@ -227,7 +240,7 @@ function snap(free, x, z, max) {
 
 function anchor(p, free, clear) {
   const x = Math.round((p.x - west) * scale),
-    z = Math.round((p.z + limitZ) * scale);
+    z = Math.round((p.z - north) * scale);
   let best = -1,
     dist = Infinity;
   for (let j = z - 1; j <= z + 1; j++) {

@@ -1,3 +1,4 @@
+import { highlands } from "./mountain.js";
 import { tailor } from "./tailor.js";
 import { boarding } from "./ferry.js";
 import { foot, ridge } from "./garden-ridge.js";
@@ -192,17 +193,32 @@ function signFace(g, x, z, direction) {
   panel.rotation.y = yaw;
   g.group.add(panel);
 }
+function endWall(g, j) {
+  const spans =
+    j < 0
+      ? [
+          [-44, -3],
+          [3, foot],
+        ]
+      : [[-44, foot]];
+  for (const [left, right] of spans) {
+    const x = (left + right) / 2,
+      w = right - left;
+    g.box(x, 0.46, 38.75 * j, w, 0.92, 0.45, stone);
+    g.box(x, 0.94, 38.75 * j, w, 0.075, 0.53, ink);
+    g.block(x, 38.75 * j, w, 0.5);
+  }
+  for (let k = -5; k <= 5; k++) {
+    const offset = k * 7.3 + g.r() * 2,
+      x = j < 0 && k === 0 ? -4.1 : offset,
+      z = (34 + g.r() * 2) * j;
+    tree(g, x, z, 1 + g.r() * 0.7, k % 4 === 1 ? g.pink : g.green, false);
+    bank(g, x, z, 2.6);
+  }
+}
 function edge(g) {
   for (const j of both) {
-    g.box((foot - 44) / 2, 0.46, 38.75 * j, foot + 44, 0.92, 0.45, stone);
-    g.box((foot - 44) / 2, 0.94, 38.75 * j, foot + 44, 0.075, 0.53, ink);
-    g.block((foot - 44) / 2, 38.75 * j, foot + 44, 0.5);
-    for (let k = -5; k <= 5; k++) {
-      const x = k * 7.3 + g.r() * 2,
-        z = (34 + g.r() * 2) * j;
-      tree(g, x, z, 1 + g.r() * 0.7, k % 4 === 1 ? g.pink : g.green, false);
-      bank(g, x, z, 2.6);
-    }
+    endWall(g, j);
     for (const i of both) {
       // Keep the west canopy off the vendor roofs and three crossings.
       const row = i < 0 ? [7.8, 12.2, 17.4, 28.8, 32.7] : [6.3, 12, 20.75, 24.1, 31];
@@ -353,7 +369,7 @@ export function garden(kit) {
   const tailorShop = tailor(g);
   const terrace = ridgeGarden(g, tree, bank);
   const glass = glasshouse(g);
-  g.plant();
+  const mountain = highlands(g);
   return (frame) => {
     g.lamp.opacity = frame.night * 0.72;
     bulb.emissiveIntensity = 0.54 + frame.night * 1.9;
@@ -362,6 +378,7 @@ export function garden(kit) {
     market(frame);
     tailorShop(frame);
     glass(frame);
+    mountain(frame);
     terrace(frame);
     fall(frame.time);
   };

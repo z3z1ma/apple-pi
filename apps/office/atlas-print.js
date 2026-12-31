@@ -682,9 +682,11 @@ export function illustration(canvas) {
   for (const p of places.slice(1)) print(c, p);
   terrace(c, r);
   conservatory(c, r);
+  trailhead(c);
   grain(c, r);
 }
 function lights(c) {
+  for (const side of both) bud(c, side * 19, -368, 26);
   const palm = c.createRadialGradient(550, 0, 8, 550, 0, 85);
   palm.addColorStop(0, "#ffde7e9c");
   palm.addColorStop(1, "#ffbb4000");
@@ -787,3 +789,26 @@ export function atmosphere(c, frame, reduce, preview, sailing) {
   }
   c.restore();
 }
+
+// Paired indigo mountain banners at the shared edge of the two sheets.
+export function trailhead(c) {
+  c.save();
+  c.translate(0, -370);
+  rect(c, "#756851", -23, -50, 46, 110);
+  rect(c, "#ffedbd", -21, -50, 42, 110);
+  for (const side of both) {
+    const x = 34 * side;
+    rect(c, ink, x - 2, -47, 4, 57);
+    rect(c, shadow, x - 14, -42, 28, 43);
+    rect(c, gold, x - 12, -42, 24, 39);
+    rect(c, "#235361", x - 11, -41, 22, 36);
+    oval(c, gold, x, -29, 7);
+    shape(c, brick, x - 11, -24, x - 3, -20, x + 6, -28, x + 11, -23, x + 11, -6, x - 11, -6);
+    shape(c, ink, x - 11, -21, x - 5, -23, x + 7, -14, x + 11, -19, x + 11, -6, x - 11, -6);
+    rect(c, vermilion, x - 17, -43, 34, 4);
+    oval(c, ink, side * 19, 2, 7);
+    oval(c, gold, side * 19, 2, 4);
+  }
+  c.restore();
+}
+export { oval, rect, shape, stroke, grain, tree, bud, trace, ink, paper, vermilion, gold, shadow, brick, honey, both };

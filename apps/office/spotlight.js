@@ -8,7 +8,7 @@ const searching = "Searching history…";
 const help = {
   All: "Search people, places, papers or a reference",
   People: "Find a person or desk number",
-  Campus: "Find a room, a riverside stop or something to do",
+  Campus: "Find a room, river stop or mountain trail",
   Papers: "Search the shelves and shared tables",
   History: "Find a phrase or paste a reference",
   Bag: "Search what you’re carrying",

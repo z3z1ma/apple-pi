@@ -34,7 +34,10 @@ function studio(ctx, onClose) {
   }
 
   function mix(next) {
-    if (state?.ambient && !next.ambient) counter.stop();
+    if (state?.ambient && !next.ambient) {
+      counter.stop();
+      world.mute();
+    }
     state = next;
     updated = ctx.currentTime;
     music.gain.setTargetAtTime(state.music, updated, 0.036);

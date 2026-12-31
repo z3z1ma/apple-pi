@@ -1,4 +1,5 @@
-import { places } from "./places.js";
+import { panorama, uplands } from "./atlas-mountain.js";
+import { places, mountain } from "./places.js";
 import { trails, basins, grove } from "./garden-plan.js";
 import { sections } from "./promenade-plan.js";
 import { printAtlas, market } from "./guide.js";
@@ -77,6 +78,26 @@ function landmarks(c) {
   c.fillStyle = "#b1dbbd";
   for (let z = -13; z < 14; z += 3) c.fillRect(48, z, 14, 2);
 }
+// Centre the crop on the chosen bend without ever panning past the
+// edge of the sheet. The long climb won't fit in one wide preview.
+let pocket;
+function trailPreview(c, pin, point) {
+  let source = printAtlas(false, true);
+  if (!source) {
+    if (!pocket) {
+      pocket = document.createElement("canvas");
+      panorama(pocket, true);
+    }
+    source = pocket;
+  }
+  const { width, height } = c.canvas;
+  const dy = (uplands.width * height) / width;
+  const top = Math.max(0, Math.min(uplands.height - dy, point.z - uplands.top - dy / 2));
+  const scale = source.width / uplands.width;
+  c.drawImage(source, 0, top * scale, source.width, dy * scale, 0, 0, width, height);
+  pin.style.left = `${((point.x - uplands.left) * 100) / uplands.width}%`;
+  pin.style.top = `${((point.z - uplands.top - top) * 100) / dy}%`;
+}
 export function chart(point) {
   const tile = document.createElement("div"),
     canvas = document.createElement("canvas"),
@@ -85,6 +106,11 @@ export function chart(point) {
   canvas.width = 792;
   canvas.height = 352;
   const c = canvas.getContext("2d");
+  tile.append(canvas, pin);
+  if (mountain.includes(point)) {
+    trailPreview(c, pin, point);
+    return tile;
+  }
   const sheet = printAtlas(false);
   if (sheet?.width === 2640) c.drawImage(sheet, 0, 840 - (176 * 20) / 6, 2640, (352 * 20) / 6, 0, 0, 792, 352);
   else {
@@ -94,6 +120,5 @@ export function chart(point) {
   }
   pin.style.left = `${((point.x + 60) * 100) / 132}%`;
   pin.style.top = `${50 + (point.z * 600) / 352}%`;
-  tile.append(canvas, pin);
   return tile;
 }

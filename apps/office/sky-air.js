@@ -144,7 +144,12 @@ vec3 mountains(vec3 sky, vec2 uv, float dark, float glow) {
  blue+=village*vec3(.86,.54,.17);
  pigment=mix(pigment,blue,dark);
  pigment=mix(pigment,sky,rain*.72);
- return mix(sky,pigment,ridge.a);
+ // Below the panorama, dissolve the last painted row into valley
+ // haze instead of stretching villages into columns when viewed from above.
+ vec3 valley=mix(vec3(.886,.736,.692),vec3(.625,.336,.433),dusk);
+ valley=mix(valley,vec3(.188,.267,.43),dark);
+ valley=mix(valley,sky,rain*.72);
+ return mix(valley,mix(sky,pigment,ridge.a),smoothstep(-.02,.04,uv.y));
 }
 void main(){
  vec3 d=normalize(dir);

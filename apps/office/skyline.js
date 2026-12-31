@@ -18,7 +18,8 @@ export function skyline({ group }) {
   const traffic = streetLife(group, material, { ...weather, land }, rand);
   const mast = blocks(group, material, tower);
   mast.scale.setScalar(2.35);
-  mast.position.set(38, 24, -145);
+  mast.position.set(126, 24, -166);
+  mast.rotation.y = -0.87;
   const line = blocks(group, material, railway);
   line.rotation.y = -Math.PI / 2;
   line.position.x = railX - 17;
