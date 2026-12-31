@@ -2,46 +2,23 @@ import * as T from "./graphics.js";
 import { breaks } from "./break.js";
 
 import { furniture } from "./furniture.js";
+import { monitor, loadDesktop } from "./workspace.js";
 import { avatar } from "./avatar.js";
 
 const axis = new T.Vector3(0, 1, 0);
-function display() {
+function display(width = 768) {
   const c = document.createElement("canvas");
-  c.width = 768;
-  c.height = 432;
+  c.width = width;
+  c.height = (width * 9) / 16;
   const texture = new T.CanvasTexture(c);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
 }
-function screen(texture, agent = { name: "Available", state: "Studio" }) {
-  const c = texture.image.getContext("2d");
-  c.fillStyle = "#14282e";
-  c.fillRect(0, 0, 768, 432);
-  c.fillStyle = agent.working ? "#83edb7" : "#c1b1a9";
-  c.beginPath();
-  c.arc(52, 53, 11, 0, 7);
-  c.fill();
-  c.fillStyle = "#fff6dd";
-  c.font = "bold 32px system-ui";
-  c.fillText(agent.name, 85, 65, 620);
-  c.fillStyle = "#233a40";
-  c.fillRect(0, 108, 768, 324);
-  c.font = "24px system-ui";
-  c.fillStyle = "#aac9c4";
-  c.fillText(agent.state.toUpperCase(), 44, 172);
-  c.font = "500 44px system-ui";
-  c.fillStyle = "#ffba88";
-  c.fillText(agent.activity ? `Last tool  /  ${agent.activity}` : "Conversation", 44, 250, 680);
-  c.fillStyle = "#e7ded0";
-  c.font = "22px system-ui";
-  c.fillText("Chat      /      Transcript      /      Shell", 44, 380);
-  texture.needsUpdate = true;
-}
 function dispose(group) {
   group.removeFromParent();
   group.traverse((m) => {
-    if (!m.isMesh) return;
+    if (!m.isMesh || m.userData.shared) return;
     m.geometry.dispose();
     for (const mat of [m.material].flat()) {
       mat.map?.dispose();
@@ -53,8 +30,15 @@ function station(scene, index, agent, style) {
   const group = new T.Group();
 
   scene.add(group);
-  const texture = display();
-  screen(texture, agent);
+  const texture = display(1280);
+  // Stagger cold artwork generation. Keep first-frame input available while
+  // the other stations are coming online.
+  function warm() {
+    if (!group.parent || texture.userData.painted) return;
+    monitor(texture, obj.agent);
+  }
+  if (agent) void loadDesktop(agent.id).then(() => setTimeout(warm, 40 * index));
+  else setTimeout(warm, 40 * index);
   const seed = style ? `${agent.id}:${style}` : agent?.id;
   const desk = furniture(seed ?? `desk${index}`, texture);
   group.add(desk.group);
@@ -68,8 +52,8 @@ function station(scene, index, agent, style) {
     point.yaw = yaw;
     point.center.set(0, 1.19, -0.23).applyAxisAngle(axis, yaw).add(group.position).add(scene.position);
   }
-  const obj = { zone: "atelier", point, group, agent, tag, texture, style, place };
-  obj.tick = (t) => {
+  const obj = { zone: "atelier", point, group, agent, tag, texture, style, place, desk };
+  obj.tick = (t, focus) => {
     const working = !!obj.agent?.working;
     const { x, z, yaw, away, stride } = obj.pose ?? { x: 0, z: 0.7, yaw: 0, away: 0, stride: 0 };
     desk.update(t, working, away);
@@ -79,11 +63,17 @@ function station(scene, index, agent, style) {
       .add(group.position)
       .add(scene.position);
     if (!person) return;
+    person.group.visible = focus !== index;
     person.group.position.set(x, 0, z);
     person.group.rotation.y = yaw;
     person.update(t, working, away, stride);
   };
   return obj;
+}
+function refreshStation(old, agent) {
+  const changed = old.agent?.state !== agent?.state || old.agent?.name !== agent?.name;
+  old.agent = agent;
+  if (changed && !old.texture.userData.painted) monitor(old.texture, agent);
 }
 function wall(scene) {
   const group = new T.Group();
@@ -135,8 +125,7 @@ export function office(kit, traffic) {
       const old = desks[i];
       const style = agent ? styles[agent.id] : 0;
       if (old && old.agent?.id === agent?.id && old.style === style) {
-        if (JSON.stringify(old.agent) !== JSON.stringify(agent)) screen(old.texture, agent);
-        old.agent = agent;
+        refreshStation(old, agent);
       } else {
         if (old) dispose(old.group);
         desks[i] = station(scene, i, agent, style);
@@ -164,9 +153,17 @@ export function office(kit, traffic) {
     board.texture.image = canvas;
     board.texture.needsUpdate = true;
   }
-  function tick({ time, dt, editing, reduced }) {
+  function tick({ time, dt, editing, reduced, station }) {
     wander(desks, time, dt, editing || reduced);
-    for (const d of desks) d.tick(time);
+    for (const d of desks) d.tick(time, station);
   }
-  return { desks, board, tick, paint, populate, walls };
+  function desktop(id, image) {
+    const d = desks.find((d) => d.agent?.id === id);
+    if (!d) return;
+    d.texture.userData.painted = true;
+    if (!image) return monitor(d.texture, d.agent);
+    d.texture.image.getContext("2d").drawImage(image, 0, 0, 1280, 720);
+    d.texture.needsUpdate = true;
+  }
+  return { desktop, desks, board, tick, paint, populate, walls };
 }

@@ -48,7 +48,7 @@
         <button id="arrange" data-icon="names">Arrange desks</button>
         <small
           >Drag to look · WASD to walk · Shift to run · Space to jump or stand · E to interact · V to change camera · H
-          to go home · P for a clean view</small
+          to go home · P for a clean view · C to take a photo</small
         >
       </section>
       <div id="layout" hidden>
@@ -60,7 +60,11 @@
     <div id="shade"></div>
     <div id="papers" hidden></div>
     <div id="atlas" hidden></div>
-    <div id="desk" hidden></div>
+    <div id="desk" tabindex="-1" hidden></div>
+    <div id="perch" hidden>
+      <button id="resume">Use computer</button><span>Drag to look · Scroll to zoom</span
+      ><button id="leave">← Campus</button>
+    </div>
     <div id="board" hidden></div>
     <div id="notice" role="status"></div>
     <dialog id="directory">

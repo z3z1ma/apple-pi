@@ -80,7 +80,7 @@ export function directory(roster, visit) {
 export function pointer(canvas, nav, room, click, hover, editor) {
   let drag = null;
   canvas.onpointerdown = (e) => {
-    if (nav.busy) return;
+    if (nav.busy && !nav.inspecting) return;
     hover(null);
     $("mix").hidden = true;
     canvas.focus();
@@ -88,11 +88,14 @@ export function pointer(canvas, nav, room, click, hover, editor) {
     if (editor.begin(e.clientX, e.clientY)) return;
     drag = { x: e.clientX, y: e.clientY, d: 0, pan: e.shiftKey || e.button === 2 };
   };
+  function aim(x, y) {
+    return nav.inspecting ? room.inspect(nav.station, x, y) : room.pick(x, y);
+  }
   canvas.onpointermove = (e) => {
-    if (nav.busy) return;
+    if (nav.busy && !nav.inspecting) return;
     if (editor.move(e.clientX, e.clientY)) return;
     if (!drag) {
-      const hit = room.pick(e.clientX, e.clientY);
+      const hit = aim(e.clientX, e.clientY);
       canvas.style.cursor = hit ? "pointer" : "grab";
       hover(hit);
       return;
@@ -106,7 +109,7 @@ export function pointer(canvas, nav, room, click, hover, editor) {
   };
   canvas.onpointerup = (e) => {
     editor.end();
-    if (drag && drag.d <= 4 && !drag.pan) click(room.pick(e.clientX, e.clientY));
+    if (drag && drag.d <= 4 && !drag.pan) click(aim(e.clientX, e.clientY));
     drag = null;
   };
   canvas.onpointercancel = () => {
@@ -117,6 +120,6 @@ export function pointer(canvas, nav, room, click, hover, editor) {
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onwheel = (e) => {
     e.preventDefault();
-    if (!nav.busy) nav.zoom(e.deltaY * (e.deltaMode === 1 ? 20 : 1));
+    if (!nav.busy || nav.inspecting) nav.zoom(e.deltaY * (e.deltaMode === 1 ? 20 : 1));
   };
 }

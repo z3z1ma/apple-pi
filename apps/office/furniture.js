@@ -1,3 +1,4 @@
+import { hardware } from "./hardware.js";
 import * as T from "./graphics.js";
 import { batch } from "./batch.js";
 
@@ -118,42 +119,6 @@ function chair(g, { box, drum, oval, cloth, paint }) {
   for (let i = 0; i < 7; i++) box(back, slate, 0, 0.251 + i * 0.035, 0.028, 0.365, 0.005, 0.004);
   box(back, paint, 0.161, 0.43, 0.029, 0.053, 0.019, 0.006);
 }
-function monitor(g, { box, rod, paint }) {
-  box(g, ink, 0, 0.866, -0.242, 0.24, 0.021, 0.174, 0.009);
-  box(g, slate, 0, 1.007, -0.307, 0.075, 0.28, 0.047, 0.02);
-  box(g, slate, 0, 1.184, -0.267, 0.793, 0.464, 0.046, 0.019);
-  box(g, ink, 0, 1.184, -0.244, 0.811, 0.477, 0.025, 0.012);
-  box(g, 0xc6c5ce, 0, 0.956, -0.231, 0.035, 0.003, 0.002);
-  box(g, paint, 0.36, 0.957, -0.231, 0.013, 0.003, 0.002);
-  box(g, oak, 0, 0.842, -0.23, 0.845, 0.022, 0.255, 0.008);
-  for (const x of [-0.38, 0.38]) box(g, ink, x, 0.785, -0.23, 0.025, 0.091, 0.213, 0.006);
-  box(g, 0xc7bdd0, 0.161, 0.77, -0.208, 0.211, 0.056, 0.188, 0.015);
-  box(g, ink, 0.219, 0.77, -0.113, 0.04, 0.006, 0.004);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 8; i++) box(g, ink, side * (0.218 + i * 0.012), 1.024, -0.29, 0.005, 0.034, 0.002);
-  }
-  box(g, ink, 0, 1.162, -0.294, 0.15, 0.113, 0.024, 0.012);
-  box(g, paint, 0, 1.22, -0.309, 0.052, 0.008, 0.004);
-  rod(g, ink, [0.04, 1.117, -0.285], [0.02, 0.859, -0.339], 0.005);
-}
-function keycap(col, row, paint) {
-  if ((col === 0 && row === 0) || (col === 13 && row === 2)) return paint;
-  return col === 0 || col === 13 || row === 4 ? 0xc8b3ad : paper;
-}
-function keyboard(g, { box, oval, paint }) {
-  box(g, ink, 0, 0.752, 0.28, 0.396, 0.016, 0.142, 0.007);
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 14; col++) {
-      if (row === 4 && col > 3 && col < 10) continue;
-      const space = row === 4 && col === 3;
-      const c = keycap(col, row, paint);
-      box(g, c, (col - 6.5 + (space ? 3 : 0)) * 0.027, 0.765, 0.227 + row * 0.0265, space ? 0.185 : 0.023, 0.01, 0.023);
-    }
-  }
-  oval(g, ink, 0.302, 0.751, 0.264, 0.042, 0.017, 0.064);
-  oval(g, paper, 0.302, 0.757, 0.264, 0.04, 0.022, 0.06);
-  oval(g, slate, 0.302, 0.777, 0.246, 0.005, 0.006, 0.012);
-}
 function lamp(g, { rod, drum, paint, random }, side) {
   const x = 0.8 * side,
     top = 0.592 * side,
@@ -181,7 +146,7 @@ function lamp(g, { rod, drum, paint, random }, side) {
   bulb.scale.set(0.106, 0.036, 0.106);
   bulb.position.y = -0.153;
   shade.add(bulb);
-  return bulb;
+  return { bulb, height };
 }
 // A feathered patch of lamplight, no extra shadow pass per seat.
 function pool(g, side) {
@@ -312,20 +277,32 @@ export function furniture(seedString, screenTexture) {
   const tools = workshop(seedString),
     side = tools.random() > 0.5 ? 1 : -1;
   table(desk, tools);
-  monitor(desk, tools);
-  keyboard(desk, tools);
+  group.add(hardware(tools));
   dressing(desk, tools, side);
   chair(seat, tools);
-  const bulb = lamp(desk, tools, side);
+  const { bulb, height } = lamp(desk, tools, side);
   batch(desk);
   batch(seat);
   const light = pool(group, side);
   const screen = new T.Mesh(new T.PlaneGeometry(0.78, 0.43875), new T.MeshBasicMaterial({ map: screenTexture }));
   screen.position.set(0, 1.19, -0.23);
   group.add(screen);
+  let lampOverride;
+  function toggle() {
+    lampOverride = !light.visible;
+    return lampOverride;
+  }
+  // The same model drives the close-up pick regions and the lamp's beam.
+  const props = [
+    { id: "lamp", x: 0.59 * side, y: height - 0.1, z: -0.1, w: 0.24, h: 0.2, d: 0.23 },
+    { id: "notes", x: 0.71 * side, y: 0.768, z: 0.19, w: 0.28, h: 0.08, d: 0.28 },
+    { id: "keyboard", x: 0, y: 0.76, z: 0.276, w: 0.52, h: 0.1, d: 0.17 },
+    { id: "keyboard", x: 0.301, y: 0.765, z: 0.265, w: 0.09, h: 0.06, d: 0.15 },
+  ];
   function update(seconds, working, away = 0) {
-    bulb.material.color.set(working ? 0xfff7ba : 0xb2a39e);
-    light.visible = !!working;
+    const lit = lampOverride ?? working;
+    bulb.material.color.set(lit ? 0xfff7ba : 0xb2a39e);
+    light.visible = !!lit;
     light.material.opacity = 0.45 + 0.025 * Math.sin(seconds * 2);
     // Roll straight back to clear the armrests before swiveling to the side.
     const swivel = T.MathUtils.smoothstep(away, 0.37, 0.98);
@@ -335,5 +312,5 @@ export function furniture(seedString, screenTexture) {
     seat.rotation.y = swivel * 0.51;
   }
   update(0, false);
-  return { group, update };
+  return { group, update, props, toggle, screen };
 }

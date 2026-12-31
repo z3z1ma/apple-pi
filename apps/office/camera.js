@@ -70,10 +70,12 @@ export function navigation(canvas, hooks) {
     pitch = clamp(pitch - y * rate, -1.46, 1.42);
   }
   function drag(x, y) {
+    if (desk.inspecting) return desk.drag(x, y);
     look(x * 0.0082, y * 0.0069);
   }
   function zoom(amount) {
     const delta = Math.exp(amount * 0.00165);
+    if (desk.inspecting) return desk.zoom(delta);
     if (planning) planScale = clamp(planScale * delta, 0.55, 1.2);
     else if (third) radius = clamp(radius * delta, 1.25, 4.45);
     else lens = clamp(lens * delta, 0.47, 1.19);
@@ -176,6 +178,13 @@ export function navigation(canvas, hooks) {
     tick,
     go,
     back: desk.back,
+    inspect: (on) => desk.inspect(on, nav.reduced),
+    get inspecting() {
+      return desk.inspecting;
+    },
+    get station() {
+      return desk.station;
+    },
     home,
     plan,
     walking,

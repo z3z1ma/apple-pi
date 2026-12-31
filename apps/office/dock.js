@@ -1,0 +1,272 @@
+import { names } from "./workspace.js";
+import "./dock.css";
+
+// Each drawing owns its paint servers, including when the same item appears
+// on the desktop, in a window title and on the shelf at once.
+let serial = 0;
+const repeat = (n, draw) => Array.from({ length: n }, (_, i) => draw(i)).join("");
+export function icon(id) {
+  const prefix = `os-art-${++serial}-`;
+  let defs = "",
+    paint = 0;
+  function shade(colors, axis = "down") {
+    const name = prefix + paint++;
+    const radial = axis === "glow";
+    const type = radial ? "radialGradient" : "linearGradient";
+    const coords = radial
+      ? 'cy="78%" r="80%"'
+      : axis === "down"
+        ? 'x2="0" y2="1"'
+        : axis === "across"
+          ? ""
+          : 'x2="1" y2="1"';
+    const stops = colors.split(" ");
+    defs += `<${type} id="${name}" ${coords}>${stops.map((c, i) => `<stop offset="${i / (stops.length - 1)}" stop-color="#${c}"/>`).join("")}</${type}>`;
+    return `url(#${name})`;
+  }
+  const edge = (stroke, w) => (stroke ? ` stroke="${stroke}" stroke-width="${w}"` : "");
+  const path = (d, fill, stroke, w = 1) => `<path d="${d}" fill="${fill}"${edge(stroke, w)}/>`;
+  const box = (x, y, width, height, r, fill, stroke, w = 1) =>
+    `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${r}" fill="${fill}"${edge(stroke, w)}/>`;
+  const oval = (x, y, rx, ry, fill, stroke, w = 1) =>
+    `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}"${edge(stroke, w)}/>`;
+  const group = (transform, content) => `<g transform="${transform}">${content}</g>`;
+  const gloss = () => shade("ffffffee ffffff44");
+  const steel = () => shade("ffffff c2c8d1 717880 e5e7e9 919499", "slant");
+  const chrome = () => shade("535961 e5ebf0 ffffff c4cdd3 7c8792 59636d e6eef7 444850", "across");
+  function folder() {
+    return (
+      path("M10 82 3 21Q3 16 8 16H34L41 22H86Q91 22 91 27L88 82Z", shade("86d4ff 4289c6 184679"), "#23547c", 1.6) +
+      path("M5 21Q5 18 9 18H33L40 24H87", "none", "#cef4ff", 2) +
+      group("rotate(-4 50 50)", box(10, 28, 76, 47, 2, "#dde6ea", "#547797")) +
+      box(12, 29, 76, 47, 2, "white", "#8cabc1") +
+      path(
+        "M6 38Q6 34 10 34H94Q98 34 97 39L90 84Q89 88 85 88H13Q9 88 9 84Z",
+        shade("bceaff 75c6fd 499de3 347ec6"),
+        "#195184",
+        1.8,
+      ) +
+      path("M11 83L8 39Q8 36 11 36H93Q96 36 95 39L89 81", "none", "#edffffa6", 2) +
+      path("M10 84Q11 86 15 86H83Q87 86 89 83", "none", "#86c6fa", 1.4) +
+      (id === "files"
+        ? group(
+            "translate(51 60) skewX(-4)",
+            oval(0, 1, 17, 17, "none", "#b5e8ff", 2) +
+              oval(0, -1, 17, 17, "none", "#2672b4", 2) +
+              path("M11 -12L5 4 -11 12 -5 -4Z", "#2674b9") +
+              path("M11 -12L5 4 -5 -4Z", "#d9faff"),
+          )
+        : "")
+    );
+  }
+  function chat() {
+    return (
+      path(
+        "M77 45C102 52 102 75 87 82L94 95Q79 94 73 88C57 91 42 83 41 70Z",
+        shade("d6ff75 7acb23 248306", "glow"),
+        "#276d13",
+        1.7,
+      ) +
+      path("M89 57Q101 73 85 81L90 92", "none", "#eaff8b", 2) +
+      path(
+        "M22 68C-14 49 6 8 45 8C100 8 105 75 45 75Q34 86 12 89Q25 75 22 68Z",
+        shade("96ffff 0ac8ff 007ce9 0042b1", "glow"),
+        "#042f7e",
+        1.7,
+      ) +
+      path("M6 43C3 4 76 -5 85 38M82 53Q73 73 44 73Q35 83 18 86", "none", "#86eaff", 2) +
+      oval(45, 27, 34, 16, gloss()) +
+      repeat(
+        3,
+        (i) => oval(24 + 21 * i, 45, 6.8, 7, "#004398a3") + oval(24 + 21 * i, 43, 6.6, 6.5, shade("ffffff e3f7ff")),
+      )
+    );
+  }
+  function terminal() {
+    return (
+      box(3, 10, 94, 80, 7, shade("ffffff a5a7ab 888d92 5d6064"), "#343539", 1.5) +
+      box(5, 12, 90, 75, 5, "#121519", "#e3e3e3", 1.5) +
+      box(8, 15, 84, 69, 3, shade("07080b 1c2024"), "#000", 2) +
+      path("M8 64V18Q8 15 11 15H89Q92 15 92 18V34Q57 36 8 64", shade("ffffff50 ffffff07")) +
+      path("M21 29L35 41 21 53M44 56H64", "none", "#fff", 5)
+    );
+  }
+  function notes() {
+    return (
+      group(
+        "rotate(-5 46 50)",
+        box(13, 9, 70, 83, 3, "#c39239", "#654218", 2) +
+          box(13, 8, 70, 81, 2, "#fff8b2", "#bb8637") +
+          path("M13 15H83V69Q82 78 61 86H13Z", shade("ffcf47 fff996 fffebe"), "#b9872b") +
+          repeat(7, (i) => path(`M14 ${31 + i * 8}H${i === 6 ? 63 : 82}`, "none", "#81aedb", 0.95)) +
+          path("M26 18V86", "none", "#f19c7d") +
+          path("M61 86Q66 83 65 70Q78 73 83 68Q75 82 61 86", shade("c1942d ffffe0 b87c20", "slant")) +
+          box(12, 7, 72, 16, 3, shade("ad6940 783718 522307"), "#431f11", 1.6) +
+          `<path d="M16 12H81M16 19H81" stroke="#ffc579" stroke-dasharray="3 2"/>`,
+      ) +
+      group(
+        "rotate(37 69 55)",
+        box(62, 10, 15, 69, 3, "#29191150") +
+          box(59, 9, 14, 68, 3, shade("a52d22 ffaca2 c04746", "across"), "#803520") +
+          path("M59 75H73L66 93Z", "#ffdfa5", "#78421e") +
+          path("M63 86H69L66 94Z", "#2e2633") +
+          box(59, 23, 14, 53, 0, shade("db7114 ffe757 ffaf06 da5005 96380d", "across"), "#a65010") +
+          box(59, 17, 14, 10, 1, chrome(), "#555") +
+          path("M59 20H73M59 24H73", "none", "#0006"),
+      )
+    );
+  }
+  function photos() {
+    const frame = box(14, 10, 73, 81, 1, shade("ffffff e1e1de"), "#656769", 1.2);
+    const petal = shade("fff340 ffb900 eb5510");
+    return (
+      group("rotate(-13 50 50)", frame + box(19, 15, 63, 65, 0, shade("283791 fa86aa ffd864"))) +
+      group(
+        "rotate(9 50 50)",
+        frame +
+          box(19, 15, 63, 65, 0, shade("0044be 51afff b4efff"), "#848388") +
+          path("M20 79Q22 67 43 74Q29 66 30 54Q45 55 51 73Q68 57 82 58V80H19Z", shade("bad821 196511")) +
+          group(
+            "translate(51 47)",
+            repeat(16, (i) => group(`rotate(${22.5 * i})`, oval(0, -17, 5.2, 13, petal, "#e88700", 0.55))) +
+              oval(0, 0, 13, 13, shade("2e0c00 652109 c45d04", "glow"), "#ef8900", 2) +
+              repeat(16, (i) => group(`rotate(${22.5 * i})`, oval(0, -10, 0.9, 1, "#ffc751"))),
+          ),
+      )
+    );
+  }
+  function settings() {
+    // Cut both bevels of the cog from one silhouette.
+    const gear =
+      repeat(12, (i) =>
+        [
+          [-15, 28],
+          [-8, 28],
+          [-6, 36],
+          [6, 36],
+          [8, 28],
+        ]
+          .map(([a, r], j) => {
+            const angle = ((a + i * 30) * Math.PI) / 180;
+            return `${i + j ? "L" : "M"}${(50 + Math.sin(angle) * r).toFixed(1)} ${(50 - Math.cos(angle) * r).toFixed(1)}`;
+          })
+          .join(""),
+      ) + "Z";
+    const grille = prefix + "mesh";
+    defs += `<pattern id="${grille}" width="5" height="5" patternUnits="userSpaceOnUse">${oval(2, 2.6, 1.65, 1.65, "#646975") + oval(2, 2, 1.65, 1.65, "#030306")}</pattern>`;
+    return (
+      box(6, 6, 88, 88, 10, shade("fefeff 9fa5b0 7b828e 606671"), "#252730", 1.5) +
+      box(8, 8, 84, 82, 9, "none", "#f3f5f9") +
+      box(11, 11, 78, 78, 6, "#27292f", "#464853", 2) +
+      box(11, 11, 78, 78, 6, `url(#${grille})`) +
+      group("translate(0 3)", path(gear, "#15151b", "#08090c", 3)) +
+      path(gear, steel(), shade("ffffff 666973"), 1.7) +
+      oval(50, 50, 23, 23, shade("040610 545960"), "#e3e6eb", 1.8) +
+      repeat(5, (i) =>
+        group(`rotate(${i * 72} 50 50)`, path("M45 24H55L53 47H47Z", shade("484c57 ffffff bbc0c5 686c70", "across"))),
+      ) +
+      oval(50, 50, 12, 12, steel(), "#404146", 1.2) +
+      oval(50, 50, 6, 6, "#252730", "#fffe", 1.4) +
+      repeat(4, (i) =>
+        group(`rotate(${i * 90} 50 50)`, oval(16, 16, 3, 3, steel(), "#444") + path("M14 17L18 15", "none", "#444")),
+      )
+    );
+  }
+  function trash() {
+    const metal = chrome(),
+      mesh = prefix + "basket";
+    defs += `<pattern id="${mesh}" width="7" height="8" patternUnits="userSpaceOnUse"><path d="M0 4L3.5 0 7 4 3.5 8Z" fill="none" stroke="#f3f8ff" stroke-width="1.5"/></pattern>`;
+    const bowl = "M15 17Q50 36 85 17L77 84C75 96 25 96 23 84Z";
+    return (
+      oval(50, 84, 27, 10, metal, "#353941", 1.5) +
+      path("M15 17Q50 -1 85 17L77 84C75 70 25 70 23 84Z", shade("484e59 c5ccd6 6b747e 2f353b", "across")) +
+      path(bowl, shade("666b77 f7fafe 88939d 313d49 929ca5", "across"), "#565962", 2) +
+      path(bowl, `url(#${mesh})`) +
+      path("M21 79Q50 95 79 79L78 86C73 96 27 96 22 86Z", metal, "#515863") +
+      oval(50, 19, 37, 12, metal, "#575963", 1.5) +
+      oval(50, 16, 37, 11, "#c7cfd7", "white", 2) +
+      oval(50, 16, 33, 8.5, shade("272830 959fac"), "#6b737c", 1.5) +
+      path("M19 17Q50 7 81 17Q50 31 19 17", "#636a75")
+    );
+  }
+  function paper() {
+    return (
+      path("M16 4H64L85 25V96H16Z", shade("ffffff ffffff cfd5d9"), "#606770", 1.6) +
+      path("M64 4L63 27 85 25Z", steel(), "#899097") +
+      repeat(8, (i) => path(`M26 ${33 + i * 6}H${i % 3 === 2 ? 62 : 74}`, "none", "#96a1ae", 1.6))
+    );
+  }
+  function disk() {
+    return (
+      path("M6 72H94V88H6Z", chrome(), "#393f46", 1.5) +
+      path("M16 11H84L94 73H6Z", steel(), "#3f444d", 2) +
+      path("M18 14H82L91 71H9Z", "none", "#fffd", 2) +
+      oval(47, 40, 27, 22, steel(), "#747779") +
+      oval(47, 40, 24, 19, shade("7c8a9d d1ecff ffffff 8193ad 617283", "slant"), "#585f68") +
+      oval(47, 40, 18, 14, "none", "#f5ffff88") +
+      oval(47, 40, 8, 6, chrome(), "#fff") +
+      oval(47, 40, 3, 2, "#4b535c") +
+      path("M73 63L55 51L58 47L82 54Z", steel(), "#454c53", 1.5) +
+      oval(77, 58, 8, 7, chrome(), "#fff") +
+      oval(77, 58, 4, 3, "#414955") +
+      [
+        [23, 18],
+        [77, 18],
+        [16, 66],
+        [84, 66],
+      ]
+        .map(([x, y]) => oval(x, y, 2, 2, "#464b55", "#fff"))
+        .join("") +
+      box(14, 78, 37, 4, 2, "#26313e") +
+      oval(84, 80, 3, 3, "#baff4c", "#285100")
+    );
+  }
+  function app() {
+    return (
+      box(7, 6, 86, 88, 20, shade("0045ba 0bbaff 65f9ff"), "#023081", 2) +
+      box(10, 9, 80, 40, 18, gloss()) +
+      group(
+        "rotate(-39 50 50)",
+        box(41, 15, 18, 72, 2, shade("e9f1f5 ffffff a2bbd8", "across"), "#315c8b", 1.7) +
+          repeat(10, (i) => path(`M42 ${20 + i * 7}h${i % 2 ? 4 : 8}`, "none", "#434e66", 1.6)),
+      ) +
+      group(
+        "rotate(39 50 50)",
+        box(45, 35, 12, 57, 6, "#16345355") +
+          path(
+            "M50 10C53 20 64 23 56 34L44 34Q40 25 46 20Z",
+            shade("6c3619 f2ba72 4d2016 401010", "across"),
+            "#461d17",
+            1.5,
+          ) +
+          path("M44 40H56L53 85Q50 97 47 85Z", shade("af2e1a ff9e54 e72908 880f04", "across"), "#6d1204", 1.4) +
+          box(43, 32, 14, 13, 1, chrome(), "#444"),
+      )
+    );
+  }
+  const draw = { chat, files: folder, terminal, notes, photos, settings, trash, folder, paper, disk, app };
+  const body = Object.hasOwn(draw, id) ? draw[id]() : app();
+  return `<svg class="os-icon" aria-hidden="true" viewBox="0 0 100 100" width="100%" height="100%" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${body}</svg>`;
+}
+
+export function dock(root, open) {
+  root.classList.add("os-dock");
+  const shelf = document.createElement("div");
+  shelf.className = "os-glass-tray";
+  root.replaceChildren(shelf);
+  const buttons = Object.entries(names).map(([id, title]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", title);
+    b.innerHTML = icon(id) + `<span aria-hidden="true">${title}</span>`;
+    b.onclick = () => open(id);
+    shelf.append(b);
+    return [id, b];
+  });
+  return (openIds, activeId) => {
+    for (const [id, b] of buttons) {
+      b.classList.toggle("os-running", openIds.includes(id));
+      b.setAttribute("aria-current", String(id === activeId));
+    }
+  };
+}

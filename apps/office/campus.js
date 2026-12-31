@@ -278,5 +278,16 @@ function picker(canvas, camera, actions, desks, crowd, api) {
     const paper = target?.paperAt?.(r);
     return paper ? { ...target, paper, label: paper.title } : target;
   }
-  return { hit, tabletop };
+  function inspect(index, x, y) {
+    const d = desks[index];
+    if (!d) return;
+    const r = ray(x, y);
+    const glass = caster.intersectObject(d.desk.screen, false)[0];
+    if (glass) return { id: "glass", uv: glass.uv };
+    for (const prop of d.desk.props) {
+      const center = d.group.localToWorld(new T.Vector3(prop.x, prop.y, prop.z));
+      if (Number.isFinite(distance(r, { ...prop, center, yaw: d.point.yaw }))) return { id: prop.id, desk: d.desk };
+    }
+  }
+  return { hit, tabletop, inspect };
 }

@@ -1,0 +1,138 @@
+.os-dock {
+  position: absolute;
+  inset: auto 0 0;
+  height: min(90px, 13vh);
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  container-type: size;
+  pointer-events: none;
+  user-select: none;
+}
+.os-glass-tray {
+  position: relative;
+  isolation: isolate;
+  font-size: min(11.25cqw, 75cqh);
+  height: 1.32em;
+  padding: 0 0.32em;
+  display: flex;
+  align-items: start;
+  filter: drop-shadow(0 0.045em 0.05em #09152b99);
+}
+.os-glass-tray::before,
+.os-glass-tray::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0.07em;
+  height: 0.58em;
+  clip-path: polygon(5% 0, 95% 0, 100% 100%, 0 100%);
+  background:
+    linear-gradient(127deg, transparent 4%, #fff5 4.2%, transparent 17% 68%, #fff2 68.2%, transparent 86%),
+    linear-gradient(#ffffffdb 0, #cce4f287 5%, #f5fbff9e 35%, #adc2d387 96%, #fff 100%);
+  z-index: -1;
+}
+.os-glass-tray::after {
+  bottom: 0;
+  height: 0.07em;
+  clip-path: none;
+  border-radius: 0 0 0.055em 0.055em;
+  background: linear-gradient(#fbffff, #8596a6 28%, #374654 78%, #728398);
+}
+.os-dock .os-glass-tray button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 1.12em;
+  height: 1.2em;
+  padding: 0 0 0.2em;
+  margin: 0;
+  border: none;
+  box-sizing: border-box;
+  font: inherit;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.os-dock .os-glass-tray button:last-child {
+  margin-left: 0.27em;
+}
+.os-glass-tray button:last-child::before {
+  content: "";
+  position: absolute;
+  left: -0.15em;
+  top: 0.71em;
+  height: 0.47em;
+  width: 0.035em;
+  transform: skewX(23deg);
+  background: #2439468c;
+  box-shadow: 1px 0 1px #fff9;
+}
+.os-glass-tray .os-icon {
+  display: block;
+  width: 1em;
+  height: 1em;
+  filter: drop-shadow(0 0.025em 0.023em #09111edb);
+  -webkit-box-reflect: below -0.13em linear-gradient(transparent 65%, #0007);
+  transition: transform 150ms ease-out;
+  pointer-events: none;
+}
+.os-glass-tray button::after {
+  content: "";
+  position: absolute;
+  bottom: 0.02em;
+  width: 0.21em;
+  height: 0.095em;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #fff 10%, #bffaff 44%, #53baff 78%);
+  box-shadow: 0 0 0.09em 0.03em #57c5ff;
+  opacity: 0;
+}
+.os-glass-tray .os-running::after {
+  opacity: 1;
+}
+.os-glass-tray [aria-current="true"]::after {
+  box-shadow: 0 0 0.12em 0.05em #c5f6ff;
+}
+.os-glass-tray button > span {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  background: #10131bce;
+  border: 1px solid #ffffff8c;
+  box-shadow: 0 2px 4px #0004;
+  border-radius: 6px;
+  font:
+    500 13px/1.4 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  color: white;
+  text-shadow: 0 1px 1px #000;
+  padding: 3px 10px;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+}
+.os-glass-tray button:is(:hover, :focus-visible) > span {
+  visibility: visible;
+}
+.os-glass-tray button:active .os-icon {
+  filter: brightness(0.72);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .os-glass-tray button:is(:hover, :focus-visible) .os-icon {
+    transform: translateY(-0.08em) scale(1.13);
+  }
+}
+
+@container (width < 485px) {
+  .os-glass-tray button:nth-last-child(2) > span {
+    right: 0;
+  }
+  .os-glass-tray button:last-child > span {
+    right: 0;
+  }
+  .os-glass-tray button:first-child > span {
+    left: 0;
+  }
+}

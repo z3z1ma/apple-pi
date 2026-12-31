@@ -7,7 +7,8 @@ import { roster } from "./roster.js";
 import { sound } from "./sound.js";
 import { editor } from "./editor.js";
 import { board } from "./board.js";
-import { desktop } from "./desktop.js";
+import { system } from "./system.js";
+import { album } from "./workspace.js";
 import { records } from "./records.js";
 import { collections } from "./collections.js";
 import { paper } from "./paper.js";
@@ -54,7 +55,37 @@ const getData = () => data;
 const bag = () => browse("bag", null, selected);
 const items = collections({ getData, zone, notice, changed });
 const api = { close, visit, find, bag, getPeople, getData, zone, ...items };
-const showDesk = desktop($("desk"), api);
+const machine = system($("desk"), {
+  ...api,
+  find,
+  inspect: () => inspect(true),
+  paint: (id, image) => world.desktop(id, image),
+});
+const showDesk = machine.show;
+function inspect(on) {
+  if (!nav.inspect(on)) return;
+  if (on) machine.snapshot();
+  hover = null;
+  $("desk").inert = true;
+  $("perch").hidden = !on;
+  canvas.focus();
+}
+function snapshot() {
+  if (mode === "desk" && !$("desk").inert) machine.snapshot();
+}
+let shutter = false;
+function photo() {
+  if (!shutter) return;
+  shutter = false;
+  if (album.length >= 24) return notice("Camera full · Empty Trash in Photos");
+  const shot = document.createElement("canvas");
+  shot.width = Math.max(1, Math.min(960, Math.round((1200 * canvas.width) / canvas.height)));
+  shot.height = Math.max(1, Math.round((shot.width * canvas.height) / canvas.width));
+  shot.getContext("2d").drawImage(canvas, 0, 0, shot.width, shot.height);
+  album.unshift({ canvas: shot, title: locate(nav.player).name, date: new Date(), deleted: false });
+  document.dispatchEvent(new CustomEvent("shoeboxchange"));
+  notice("Photo taken · Open Photos on a computer");
+}
 const showPaper = paper($("papers"), api);
 const showMap = guide($("atlas"), { jump, route, close, visit, getPeople });
 function take(card) {
@@ -171,8 +202,17 @@ const handlers = {
   music: useMusic,
   sit,
 };
+function useProp(obj) {
+  if (obj.id === "lamp") return notice(obj.desk.toggle() ? "Lamp on" : "Lamp off");
+  machine.use(obj);
+  hover = null;
+  inspect(false);
+}
+
 function choose(obj) {
-  if (!obj || nav.busy || mode) return;
+  if (!obj) return;
+  if (nav.inspecting) return useProp(obj);
+  if (nav.busy || mode) return;
   const item = obj.target ?? obj;
   if (layout.active) {
     if (item.point?.index >= 0) layout.select(item.point.index);
@@ -198,7 +238,10 @@ function openMap() {
   start("atlas", null, () => showMap(frameData));
 }
 function start(next, obj, open) {
+  snapshot();
   const replace = !!mode;
+  hover = null;
+  notice("");
   if (mode) hide();
   nav.resetInput();
   $("mix").hidden = true;
@@ -215,17 +258,19 @@ function start(next, obj, open) {
 }
 function lean(point, t) {
   if (!mode) return;
-  $(mode).style.opacity = String(Math.max(0, (t - 0.79) / 0.21));
+  $(mode).style.opacity = String(Math.max(0, (t - 0.86) / 0.14));
   if (!nav.busy) hide();
 }
 function arrived() {
   const root = $(mode);
   root.inert = false;
+  if (mode === "desk") return root.focus({ preventScroll: true });
   if (!root.contains(document.activeElement)) root.querySelector("button")?.focus({ preventScroll: true });
 }
 function hide() {
   if (!mode) return;
   const views = { desk: showDesk, board: showBoard, papers: showPaper, atlas: showMap };
+  $("perch").hidden = true;
   views[mode](null);
   $(mode).hidden = true;
   mode = "";
@@ -236,6 +281,8 @@ function hide() {
 }
 function close() {
   if (!mode) return;
+  snapshot();
+  $("perch").hidden = true;
   if (nav.busy) {
     $(mode).inert = true;
     nav.back(nav.reduced);
@@ -326,6 +373,8 @@ function bind() {
     },
     layout,
   );
+  $("resume").onclick = () => inspect(false);
+  $("leave").onclick = close;
   $("find").onclick = find;
   $("tasks").onclick = handlers.board;
   $("bag").onclick = bag;
@@ -365,6 +414,9 @@ function bind() {
   setTimeout(() => ($("learn").hidden = true), 8500);
 }
 const shortcuts = {
+  c: () => {
+    shutter = true;
+  },
   h: () => {
     nav.home();
     press("walk", false);
@@ -397,6 +449,7 @@ function keyboard(e) {
     find();
     return;
   }
+  if (nav.inspecting && e.key === "Enter") return inspect(false);
   if (mode) return;
   motionKey(e);
 }
@@ -424,6 +477,13 @@ function frame(now) {
   if (!document.hidden && canvas.clientHeight) render(time, dt);
   requestAnimationFrame(frame);
 }
+function perchHint() {
+  if (nav.inspecting)
+    $("perch").querySelector("span").textContent =
+      { glass: "Click a window or Dock icon", lamp: "Switch lamp", notes: "Open notebook", keyboard: "Use keyboard" }[
+        hover?.id
+      ] ?? "Drag to look · Scroll to zoom";
+}
 function render(time, dt) {
   if (time - lastSound > 0.2) {
     mix(time);
@@ -448,9 +508,12 @@ function render(time, dt) {
     reduced: nav.reduced,
     music: volume("radio"),
     data,
+    station: nav.station,
     player: nav.player,
   };
   world.draw(frameData);
+  perchHint();
+  photo();
   frameData.actors = world.actors;
   if (!mode) {
     labels();

@@ -1,19 +1,5 @@
 import "./desktop.css";
 // Read the window under the lens, not a long-running agent’s entire record.
-const sky = `<svg viewBox="0 0 300 110" xmlns="http://www.w3.org/2000/svg">
- <defs>
-  <linearGradient id="dk-dusk" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#85929e"/><stop offset=".52" stop-color="#ecab83"/><stop offset=".79" stop-color="#ffcf8c"/></linearGradient>
-  <pattern id="dk-windows" width="12" height="8" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#648183"/><rect x="6" width="3" height="2" fill="#ffcd85"/></pattern>
- </defs>
- <path fill="url(#dk-dusk)" d="M0 0h300v110H0z"/><circle cx="208" cy="53" r="19" fill="#fff6c2"/>
- <path fill="#ffe3b3" opacity=".52" d="M0 31h15l15-4 15 1 10-4 18 2 9 3 38 2-29 2H0zM163 46h72l14-4 12 2 22-7h17v9zM68 40l60-2 22 2z"/>
- <path fill="#a9807b" d="M0 65l34-4 12-7 37-8 9 3 6-2 54 14 18 1 25 7 44-9 16 2 45-7v55H0Z"/>
- <path fill="#646273" d="M0 65h61v9h30V55h22v4h9v16h6V48h14v27h21V61h15v11h12v-5h12v9h23V60h18V41h23v27h34v42H0Z"/>
- <path fill="#314852" d="M0 51h17v30h13V39h13v-5h17v5h6v48h6V65h22v20h22V74h12v12h35v-7h30v11h51V74h28V48h11v-7h17v69H0Z"/>
- <path fill="url(#dk-windows)" d="M30 42h31v53H30zM72 69h22v21H72zM166 82h24v19h-24zM277 52h23v41h-23z"/>
- <path stroke="#152d34" stroke-width="1.4" fill="none" d="M0 14q52 20 140-15M0 24q41 11 129-25M229 21l-11 65m11-65 10 65m-17-33h13m-13 2 14 11h-16l14-11m-10-14h10m-5 0V8M0 86q160 17 300-14"/>
- <path fill="#152d34" d="M0 81h49v11h50v-4h11v7h22v6h49v-6h12v-8h48v6h14v-4h45v21H0Z"/>
- </svg>`;
 const page = 36;
 const pi = window.applePi;
 const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -222,11 +208,17 @@ function papers(node, options, saved) {
     choose.setAttribute("aria-expanded", "true");
   };
   node.onkeydown = (e) => {
-    if (!picker.hidden && e.key === "Escape") {
-      e.stopPropagation();
+    if (e.key !== "Escape" || e.isComposing) return;
+    if (!picker.hidden) {
       closePicker();
       choose.focus();
-    }
+    } else if (node.classList.contains("dk-expanded")) {
+      const tab = node.querySelector(".dk-info");
+      tab.click();
+      tab.focus();
+    } else if (e.target.matches("textarea")) node.querySelector(".dk-scroll").focus({ preventScroll: true });
+    else return;
+    e.stopPropagation();
   };
   node.addEventListener("focusin", (e) => {
     if (e.target !== choose && !picker.contains(e.target)) closePicker();
@@ -268,12 +260,23 @@ function entryInfo(msg, body, name, { entry, seq }, a) {
     agents: [a.id],
   };
 }
+function chatTrim(article, body, margin, name, human) {
+  article.classList.add("dk-talk");
+  article.classList.toggle("dk-human", human);
+  const buddy = el("span", null, "dk-buddy");
+  buddy.setAttribute("aria-hidden", "true");
+  const tail = el("span", null, "dk-tail");
+  tail.innerHTML = `<svg viewBox="0 0 15 16" aria-hidden="true"><path d="M15 1 Q9 4 1 2 Q5 11 15 15"/></svg>`;
+  body.append(tail);
+  margin.prepend(el("b", name));
+  article.append(buddy);
+}
 function entryNode(row, a, papers) {
   const { entry, seq } = row,
     msg = delivery(entry);
   if (!msg) return;
   const article = el("article"),
-    body = el("div");
+    body = el("div", null, "dk-body");
   const name = actor(a, row);
   const stamp = reveal(`#${seq}   ${time.format(new Date(entry.timestamp))}`, `entry:${a.id}/${entry.id}`, "dk-stamp");
   stamp.title = `${new Date(entry.timestamp).toLocaleString()} · Open entry in Apple Pi`;
@@ -288,7 +291,7 @@ function entryNode(row, a, papers) {
     if (!body.children.length) return;
     if (body.querySelector(".dk-words")) {
       body.prepend(el("strong", name, row.source === "self" ? "dk-voice" : "dk-other"));
-      article.classList.toggle("dk-talk", isChat(row, msg));
+      if (isChat(row, msg)) chatTrim(article, body, margin, name, msg.role !== "assistant");
     }
   }
   const info = entryInfo(msg, body, name, row, a);
@@ -612,23 +615,31 @@ function history(node, a, papers, saved) {
   };
 }
 function station(a, options, saved) {
-  const { close, visit, find } = options;
+  const { visit, find } = options;
   const desk = el("section", null, "dk");
   desk.dataset.mode = saved.mode;
-  desk.innerHTML = `<header><button class="dk-back">← Campus</button><b></b><span class="dk-status"></span><button class="dk-bag"></button><button class="dk-find">Switch</button></header>
-      <main><nav><button data-filter="chat" aria-pressed="true">Chat</button><button data-filter="all" aria-pressed="false">Transcript</button><button data-filter="commands" aria-pressed="false">Shell</button><button class="dk-info" aria-expanded="false">Desk</button></nav>
-      <button class="dk-fault" hidden></button>
+  desk.innerHTML = `<nav>
+      <button class="dk-find" title="Switch agent…"><span class="dk-light"></span><b></b><span class="dk-status"></span></button>
+      <div class="dk-segments"><button data-filter="chat">Chat</button><button data-filter="all">Transcript</button><button data-filter="commands">Shell</button></div>
+      <button class="dk-bag" title="Open bag"></button><button class="dk-info" aria-expanded="false" title="Show desk information"></button></nav>
+      <main><button class="dk-fault" hidden></button>
       <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p></div></div>
-      <footer><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input"><button class="dk-choose" aria-expanded="false" title="Attach from bag" aria-label="Attach from bag">＋</button><div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-draft" title="Review in Apple Pi · ⌘ / Ctrl + Enter">Draft ↗</button></div></footer></main>
-      <aside><div class="dk-sky" aria-hidden="true">${sky}</div><div class="dk-resources"></div></aside>`;
-
+      <footer><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input">
+      <button class="dk-choose" aria-expanded="false" title="Attach from bag" aria-label="Attach from bag"><svg width="18" height="19" viewBox="0 0 18 19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 11 13 4a1.6 1.6 0 0 1 2.3 2.3l-8.2 8.2a3 3 0 1 1-4.3-4.3L11 2a4.5 4.5 0 0 1 6.4 6.4L9 17" transform="translate(-1 0)"/></svg></button>
+      <div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-draft" title="Review in Apple Pi · ⌘ / Ctrl + Enter">Draft…</button></div></footer></main>
+      <aside><div class="dk-resources"></div></aside>`;
   const get = (q) => desk.querySelector(q);
-  get(".dk-back").onclick = () => close();
   get(".dk-find").onclick = () => find();
-  get("header b").textContent = a.name;
-  get("nav").append(reveal("Apple Pi ↗", `agent:${a.id}`, "dk-open"));
+  get(".dk-find b").textContent = a.name;
+  get("aside").prepend(reveal("Open in Apple Pi ↗", `agent:${a.id}`, "dk-open"));
   get(".dk-info").onclick = (e) =>
     e.currentTarget.setAttribute("aria-expanded", String(desk.classList.toggle("dk-expanded")));
+  // Keep a live conversation pinned as the window shrinks, but never pull a
+  // reader away from older entries.
+  const scroll = get(".dk-scroll");
+  const resize = new ResizeObserver(() => {
+    if (get(".dk-last").hidden) scroll.scrollTop = scroll.scrollHeight;
+  });
   const rack = papers(desk, options, saved);
   for (const tab of desk.querySelectorAll("[data-filter]"))
     tab.setAttribute("aria-pressed", String(tab.dataset.filter === saved.mode));
@@ -639,9 +650,10 @@ function station(a, options, saved) {
     desk,
     status: get(".dk-status"),
     save() {
+      resize.disconnect();
       saved.visit++;
       saved.resume = true;
-      saved.top = get(".dk-scroll").scrollTop;
+      if (scroll.clientHeight) saved.top = scroll.scrollTop;
       saved.side = get("aside").scrollTop;
       saved.expanded = desk.classList.contains("dk-expanded");
     },
@@ -649,9 +661,9 @@ function station(a, options, saved) {
       rack.sync();
       desk.classList.toggle("dk-expanded", saved.expanded);
       get(".dk-info").setAttribute("aria-expanded", String(saved.expanded));
-      get(".dk-scroll").scrollTop = saved.top;
+      scroll.scrollTop = saved.top;
       get("aside").scrollTop = saved.side;
-      get(".dk-back").focus({ preventScroll: true });
+      resize.observe(scroll);
     },
     update(s) {
       const live = s.trajectories.find((t) => t.id === a.id);
@@ -660,7 +672,9 @@ function station(a, options, saved) {
         get(".dk-empty").textContent = "Desk unavailable. Open Apple Pi for the saved record.";
         return;
       }
-      get("header b").title = get("header b").textContent = live.name;
+      get(".dk-find b").textContent = live.name;
+      get(".dk-find").title = `${live.name} · ${status(live)} — Switch agent…`;
+      get(".dk-light").dataset.status = status(live);
       read ??= history(desk, live, rack, saved);
       read(live.last_seq);
       const data = resources(s, live),
@@ -695,7 +709,9 @@ export function desktop(root, options) {
       const state = await pi.state();
       if (active === current) current.update(state);
     } catch (e) {
-      current.status.textContent = `Read failed · ${e.message}`;
+      current.status.textContent = "Offline";
+      current.desk.querySelector(".dk-find").title = `Read failed · ${e.message}`;
+      current.desk.querySelector(".dk-empty").textContent = `Read failed · ${e.message}`;
     } finally {
       reading = false;
       if (again) {
