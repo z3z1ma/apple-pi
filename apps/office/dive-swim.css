@@ -1,0 +1,80 @@
+.dive-fins {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  .dive-fins {
+    display: block;
+    pointer-events: none;
+  }
+  .dive-clear .dive-fins:not(:focus-within) {
+    opacity: 0;
+  }
+  .dive-stick,
+  .dive-fins button {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #d7f9e854;
+    border-radius: 50%;
+    background: #032e3abb;
+    box-shadow: 0 4px 18px #00394136;
+    color: #fffae8;
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    box-sizing: border-box;
+  }
+  .dive-fins svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+  .dive-stick {
+    left: 26px;
+    bottom: 26px;
+    width: 112px;
+    height: 112px;
+    background: #032e3a63;
+  }
+  .dive-stick svg {
+    width: 100%;
+    opacity: 0.85;
+  }
+  .dive-stick i {
+    position: absolute;
+    width: 36%;
+    height: 36%;
+    border-radius: 50%;
+    background: #fff9db7d;
+    box-shadow:
+      inset 0 0 0 1px #fff9dbab,
+      0 3px 7px #00394140;
+  }
+  .dive-fins button {
+    right: 20px;
+    bottom: 74px;
+    width: 48px;
+    height: 48px;
+  }
+  .dive-fins button svg {
+    width: 24px;
+  }
+  .dive-fins button:last-child {
+    bottom: 18px;
+  }
+  .dive-fins button:last-child svg {
+    transform: scaleY(-1);
+  }
+  .dive-fins button.diving {
+    color: #ffd17b;
+    border-color: currentColor;
+  }
+  .dive-stick.diving i {
+    background: #ffd17b;
+  }
+}

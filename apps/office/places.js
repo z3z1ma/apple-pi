@@ -76,6 +76,7 @@ export const experiences = {
     approach: { x: 20.08, z: 16.18, yaw: Math.PI, pitch: -0.15 },
   },
   roundtable: { key: ",", label: "Roundtable", place: "forum" },
+  dive: { key: "-", label: "Sea Glass dive", place: "garden" },
   switchboard: {
     key: "3",
     label: "Switchboard",

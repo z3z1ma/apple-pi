@@ -9,7 +9,7 @@ const sightings = {
   bell: "Go ashore to play the bells",
   cedar: "Five-tier pagoda",
   ember: "Vermilion gate & lanterns",
-  glass: "Turquoise sails of the windmill",
+  glass: "Dive to explore the reef",
   twin: "Twin peaks & cedar groves",
   mist: "Waterfall over the cliffs",
   star: "Copper observatory",

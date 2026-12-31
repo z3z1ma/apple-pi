@@ -1,0 +1,25 @@
+#dive,
+.dive-stage,
+.dive-surface {
+  position: absolute;
+  inset: 0;
+}
+
+.dive-stage {
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.dive-surface {
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+  outline: none;
+  -webkit-touch-callout: none;
+}
+
+.dive-surface:active {
+  cursor: grabbing;
+}

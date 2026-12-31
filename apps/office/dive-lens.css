@@ -1,0 +1,351 @@
+.dl-hud {
+  position: absolute;
+  inset: 0;
+  --dl-rim: clamp(10px, 2.8vmin, 30px);
+  --dl-gold: #ffd17b;
+  color: #fffae8;
+  pointer-events: none;
+  font:
+    600 14px/1.2 system-ui,
+    sans-serif;
+}
+@scope (.dl-hud) {
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border-radius: 40px;
+    border: 0;
+    height: 42px;
+    min-width: 42px;
+    padding: 0 11px;
+    gap: 7px;
+    pointer-events: auto;
+    touch-action: manipulation;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    background: transparent;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .dl-glass {
+    display: flex;
+    align-items: center;
+    padding: 4px;
+    border-radius: 40px;
+    border: 1px solid #d7f9e854;
+    background: linear-gradient(140deg, #094355d9, #021e30cb);
+    box-shadow:
+      0 4px 14px #001d3140,
+      inset 0 1px #fffae815;
+    white-space: nowrap;
+  }
+  .dl-tools,
+  .dl-restore,
+  .dl-place {
+    position: absolute;
+    top: var(--dl-rim);
+    right: var(--dl-rim);
+  }
+  .dl-place {
+    left: var(--dl-rim);
+    right: auto;
+    height: 52px;
+    padding: 0 15px 0 10px;
+    text-align: left;
+    text-shadow:
+      0 1px 6px #021e30,
+      0 0 18px #052439;
+    background: radial-gradient(ellipse at center, #032c4161, transparent 70%);
+  }
+  .dl-shell {
+    stroke: var(--dl-gold);
+    stroke-width: 1.55;
+    width: 42px;
+    height: 42px;
+    filter: drop-shadow(0 2px 3px #072e41);
+  }
+  .dl-place em {
+    font:
+      italic bold 24px/1 Georgia,
+      serif;
+    letter-spacing: -0.045em;
+  }
+  .dl-gauge {
+    display: block;
+    font:
+      bold 12px/1 ui-monospace,
+      monospace;
+    padding: 4px 0 0 1px;
+    letter-spacing: 0.08em;
+    white-space: pre;
+  }
+  .dl-tools b {
+    color: var(--dl-gold);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dl-tools button:first-child {
+    padding-left: 14px;
+  }
+  .dl-tools button:last-child {
+    background: #e0ffed1a;
+    padding-right: 15px;
+    margin-left: 4px;
+  }
+  .dl-restore {
+    opacity: 0.7;
+  }
+  .dl-reticle,
+  .dl-deck,
+  .dl-feedback,
+  .dl-hint {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .dl-reticle {
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 38px;
+    height: 38px;
+    opacity: 0.73;
+  }
+  .dl-reticle svg {
+    width: 100%;
+    height: 100%;
+    stroke-width: 1;
+    filter: drop-shadow(0 1px 2px #021b2b);
+  }
+  .dl-reticle span:not(:empty) {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 10px);
+    transform: translateX(-50%);
+    background: #032737c9;
+    color: #fff8e0;
+    white-space: nowrap;
+    font:
+      italic bold 16px/1.25 Georgia,
+      serif;
+    padding: 5px 13px;
+    border-radius: 20px;
+  }
+  .dl-deck {
+    bottom: var(--dl-rim);
+  }
+  .dl-camera {
+    height: 56px;
+    box-sizing: border-box;
+  }
+  .dl-camera button:not(.dl-shutter) {
+    width: 124px;
+  }
+  .dl-camera button:first-child strong {
+    display: none;
+  }
+  .dl-camera strong {
+    color: var(--dl-gold);
+    font-size: 16px;
+  }
+  .dl-camera kbd {
+    border-radius: 5px;
+    border: 1px solid #fff8d859;
+    padding: 2px 5px;
+    font: 600 12px/1.1 system-ui;
+  }
+  .dl-shutter {
+    margin: 0 9px;
+    height: 55px;
+    width: 55px;
+    padding: 0;
+    flex-direction: column;
+    gap: 1px;
+    color: #053749;
+    background: linear-gradient(#fffef4, #ffecd0);
+    box-shadow:
+      0 0 0 3px #032b38,
+      0 0 0 5px #fffae8,
+      0 3px 14px 6px #001e343d;
+  }
+  .dl-shutter svg {
+    width: 25px;
+    height: 25px;
+  }
+  .dl-shutter kbd {
+    padding: 0;
+    border: 0;
+    font-size: 11px;
+  }
+  .dl-hint,
+  .dl-feedback {
+    bottom: calc(74px + var(--dl-rim));
+    padding: 8px 15px;
+    font-size: 13px;
+    font-weight: 530;
+  }
+  .dl-hint {
+    bottom: 74px;
+    animation: dl-fade 0.4s 9s both;
+  }
+  .dl-hint span + span {
+    display: none;
+  }
+  button[aria-pressed="true"] {
+    color: var(--dl-gold);
+  }
+  button:focus-visible {
+    outline: 3px solid #fffcd6;
+    outline-offset: 3px;
+  }
+  @media (hover: hover) {
+    button:not(.dl-shutter):hover,
+    .dl-tools button:last-child:hover {
+      background: #fffcde2b;
+    }
+    .dl-shutter:hover {
+      background: #fff;
+    }
+  }
+  button:active {
+    transform: scale(0.95);
+  }
+  @media (any-pointer: coarse), (max-width: 600px) {
+    .dl-camera kbd,
+    .dl-camera button span {
+      display: none;
+    }
+    .dl-camera button:not(.dl-shutter) {
+      width: 68px;
+      padding: 0 6px;
+    }
+    .dl-camera button:first-child strong {
+      display: inline;
+    }
+    .dl-camera strong {
+      font-size: 15px;
+    }
+  }
+  @media (any-pointer: coarse) {
+    .dl-hint span:first-child {
+      display: none;
+    }
+    .dl-hint span + span {
+      display: inline;
+    }
+  }
+  @media (max-width: 600px) {
+    .dl-place {
+      padding: 0;
+      gap: 4px;
+    }
+    .dl-shell {
+      width: 31px;
+      height: 31px;
+    }
+    .dl-place em {
+      font-size: 18px;
+    }
+    .dl-gauge {
+      font-size: 11px;
+    }
+    .dl-tools span,
+    .dl-tools b {
+      display: none;
+    }
+    .dl-tools button,
+    .dl-tools button:first-child,
+    .dl-tools button:last-child {
+      padding: 0;
+      margin: 0;
+    }
+    .dl-hint,
+    .dl-feedback {
+      width: max-content;
+      white-space: normal;
+      text-align: center;
+      max-width: calc(100vw - 70px);
+    }
+  }
+  @media (max-width: 362px) {
+    .dl-shell {
+      display: none;
+    }
+    .dl-place em {
+      font-size: 16px;
+    }
+  }
+  @media (any-pointer: coarse) and (max-width: 540px) {
+    .dl-deck {
+      bottom: 47px;
+      left: calc(50% + 32px);
+    }
+    .dl-camera button:not(.dl-shutter) {
+      width: 44px;
+      gap: 0;
+    }
+    .dl-camera button:first-child svg {
+      display: none;
+    }
+    .dl-hint {
+      left: calc(50% - 32px);
+      bottom: 106px;
+    }
+    .dl-feedback {
+      bottom: 153px;
+    }
+  }
+  @media (any-pointer: coarse) and (max-width: 402px) {
+    .dl-deck {
+      bottom: 151px;
+      left: 50%;
+    }
+    .dl-hint {
+      left: 50%;
+      bottom: 72px;
+    }
+    .dl-feedback {
+      bottom: 223px;
+    }
+  }
+  @media (max-height: 415px), (max-width: 402px) and (max-height: 630px) {
+    .dl-hint {
+      display: none;
+    }
+    .dl-feedback {
+      bottom: auto;
+      top: 67px;
+    }
+  }
+}
+.dl-focused .dl-reticle {
+  opacity: 1;
+  color: var(--dl-gold);
+}
+.dl-focused .dl-camera button:first-child {
+  color: #052939;
+  background: var(--dl-gold);
+}
+.dl-focused .dl-camera button:first-child strong {
+  color: inherit;
+}
+.dive-clear .dl-hud > :not(.dl-restore, .dl-feedback) {
+  display: none;
+}
+@keyframes dl-fade {
+  to {
+    opacity: 0;
+  }
+}

@@ -167,6 +167,7 @@ export function campus(canvas, camera, api) {
     );
   }
   function draw(frame) {
+    if (frame.dive) return frame.dive(renderer, camera, frame);
     const { editing } = frame;
     edit = editing;
     const indoor = locate(camera.position).id !== "garden";

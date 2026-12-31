@@ -6,6 +6,7 @@ import { tea } from "./tea.js";
 import { dispatch } from "./dispatch.js";
 import { motion } from "./motion.js";
 import { roundtable } from "./roundtable.js";
+import { dive } from "./dive.js";
 import { switchboard } from "./switchboard.js";
 import { wardrobe } from "./wardrobe.js";
 import "./office.css";
@@ -118,10 +119,14 @@ function aboard(time) {
   pose.pitch = Math.min(1.35, Math.max(-1.35, pose.pitch + tilt));
   return pose;
 }
+function onIsland() {
+  return mode === "bell" || mode === "dive";
+}
 function roaming() {
-  return mode === "voyage" || mode === "bell";
+  return mode === "voyage" || onIsland();
 }
 function locationName() {
+  if (mode === "dive") return "Sea Glass Atoll";
   if (mode === "bell") return "Bellflower Cay";
   if (mode === "voyage") return "Aboard Petrel";
   if (passage) return "Canal ferry";
@@ -143,9 +148,9 @@ function project(id) {
   start("board", world.board, () => showBoard(true, id));
 }
 let returnTrip;
-function ashore(trip) {
+function ashore(trip, island) {
   if (mode !== "voyage") return;
-  explore("bell");
+  explore(island === "glass" ? "dive" : "bell");
   returnTrip = trip;
 }
 const api = {
@@ -258,6 +263,7 @@ const rooms = {
   dispatch,
   motion,
   roundtable,
+  dive,
   switchboard,
   wardrobe,
   cruise,
@@ -342,7 +348,7 @@ function listener(time) {
       : nav.player;
 }
 function radioLevel() {
-  return mode === "bell" ? 0 : volume("radio");
+  return onIsland() ? 0 : volume("radio");
 }
 function mix(time = performance.now() / 1000) {
   const p = listener(time),
@@ -512,7 +518,7 @@ function hide() {
   const views = { desk: showDesk, board: showBoard, papers: showPaper, atlas: showMap, study: showStudy.dismiss };
   $("perch").hidden = true;
   if (roaming()) shutter = false;
-  if (mode === "bell") returnTrip = null;
+  if (onIsland()) returnTrip = null;
   if (panels[mode]) panels[mode](false);
   else views[mode](null);
   exposure = null;
@@ -530,7 +536,7 @@ function hide() {
 }
 function close() {
   if (!mode) return;
-  if (mode === "bell" && returnTrip) return explore("voyage", null, returnTrip);
+  if (onIsland() && returnTrip) return explore("voyage", null, returnTrip);
   snapshot();
   $("perch").hidden = true;
   if (nav.busy) {
@@ -873,6 +879,7 @@ function sceneFrame(time, dt) {
     ferry: passage?.seat,
     voyage: panels.voyage.boat,
     bell: mode === "bell",
+    dive: mode === "dive" ? panels.dive.draw : null,
     score: panels.bell.music(),
     time,
     dt,

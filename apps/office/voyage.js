@@ -10,7 +10,7 @@ const markup = `<div class="vg-horizon" tabindex="0" role="group" aria-label="Sa
 <div class="vg-map" hidden></div>
 <button class="vg-restore" hidden title="Show controls · H" aria-label="Show controls">
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8m0 4v8M2 12h8m4 0h8M5 5l5.6 5.6m2.8 2.8L19 19M5 19l5.6-5.6m2.8-2.8L19 5"/></svg></button>
-<button class="vg-land" hidden>Go ashore · Bellflower Cay</button>`;
+<button class="vg-land" hidden></button>`;
 
 const focus = (el) => el.focus({ preventScroll: true });
 const distance = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -108,10 +108,18 @@ function embark(root, api, saved) {
   const [surface, panel, map, restore, land] = root.children;
   const ship = saved?.ship ?? helm(),
     camera = saved?.camera ?? voyageCamera(ship.boat);
-  const [cay] = islands;
-  const near = () => Math.hypot(ship.boat.x - cay.x, ship.boat.z - cay.z) < cay.r + 30;
+  const stops = islands.filter(({ id }) => id === "bell" || id === "glass");
+  const near = () => stops.find((cay) => Math.hypot(ship.boat.x - cay.x, ship.boat.z - cay.z) < cay.r + 30);
+  function landing() {
+    const stop = near();
+    land.hidden = panel.hidden || !stop;
+    if (!stop || land.dataset.island === stop.id) return;
+    land.dataset.island = stop.id;
+    land.textContent = `${stop.id === "glass" ? "Dive" : "Go ashore"} · ${stop.name}`;
+  }
   land.onclick = () => {
-    if (near()) api.ashore({ ship, camera });
+    const stop = near();
+    if (stop) api.ashore({ ship, camera }, stop.id);
   };
   const frame = {
     voyage: ship.boat,
@@ -131,7 +139,7 @@ function embark(root, api, saved) {
     release();
     panel.hidden = !panel.hidden;
     restore.hidden = !panel.hidden;
-    land.hidden = panel.hidden || !near();
+    landing();
     focus(surface);
   }
   function openChart() {
@@ -187,7 +195,7 @@ function embark(root, api, saved) {
     frame.controls = command;
     const pose = camera.pose(dt, innerWidth / Math.max(1, innerHeight), api.getReduced());
     if (!panel.hidden && map.hidden) {
-      land.hidden = !near();
+      landing();
       hud.tick(frame);
     }
     return pose;

@@ -17,6 +17,7 @@ const descriptions = {
   dispatch: "See who is running, waiting or idle, inspect recent work and draft a follow-up.",
   motion: "Animate a paper cutout film, score it with Bellflower music, and watch shared reels.",
   roundtable: "Read a group’s actual exchanges, take minutes and draft a follow-up together.",
+  dive: "Swim through the reef at Sea Glass Atoll and photograph marine life for your field guide.",
   switchboard: "Trace work between people and follow up on a handoff at the patch panel in the Observatory.",
   bindery: "Make an illustrated book from notes and clippings, or read a volume from the shared shelf.",
   study: "Compare two sources or editions. Gather exact passages and draft a question.",

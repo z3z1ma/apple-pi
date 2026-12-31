@@ -1,3 +1,4 @@
+import { ocean } from "./dive-sound.js";
 import { coffee } from "./coffee-sound.js";
 import { locate } from "./places.js";
 import { campus } from "./sound-scene.js";
@@ -13,7 +14,10 @@ function channel(ctx) {
 function studio(ctx, onClose) {
   const room = channel(ctx);
   const music = channel(ctx);
-  const counter = coffee(room);
+  const land = ctx.createGain();
+  land.connect(room);
+  const counter = coffee(land);
+  let dive, sea;
   let state, world, song, interval, pause, updated;
   window.addEventListener(
     "pagehide",
@@ -30,24 +34,43 @@ function studio(ctx, onClose) {
     const now = ctx.currentTime;
     song?.schedule();
     // The walking controller can stop ticking when the view is hidden.
-    if (state.ambient && now - updated < 0.5) world.tick(now, state);
+    if (!sea && state.ambient && now - updated < 0.5) world.tick(now, state);
   }
 
-  function mix(next) {
-    if (state?.ambient && !next.ambient) {
+  function leave(next, diving) {
+    if (state?.ambient && !sea && (!next.ambient || diving)) {
       counter.stop();
       world.mute();
     }
+    if (sea && (!next.ambient || !diving)) {
+      sea.stop();
+      sea = undefined;
+    }
+  }
+
+  function surroundings(now, next) {
+    const diving = next.activity === "dive";
+    leave(next, diving);
+    if (!next.ambient) return;
+    land.gain.setTargetAtTime(diving ? 0 : 1, now, 0.036);
+    if (diving) {
+      dive ??= ocean(room);
+      sea ??= dive();
+      sea.mix(now, next);
+    } else {
+      world ??= campus(land);
+      world.ambience(now, next);
+    }
+  }
+
+  function mix(next) {
+    surroundings(ctx.currentTime, next);
     state = next;
     updated = ctx.currentTime;
     music.gain.setTargetAtTime(state.music, updated, 0.036);
     room.gain.setTargetAtTime(state.ambient, updated, 0.036);
     if (state.music) song ??= player(music);
     song?.mix(state);
-    if (state.ambient) {
-      world ??= campus(room);
-      world.ambience(updated, state);
-    }
     run(state.music || state.ambient);
   }
 
@@ -76,7 +99,7 @@ function studio(ctx, onClose) {
     transport: () => song?.transport() ?? silent(state.track),
     seek: (progress) => song?.seek(progress) ?? false,
     play(id, pose) {
-      if (!state.ambient) return;
+      if (!state.ambient || sea) return;
       if (counter.play(id)) return;
       if (!pose) return world.play(id, state);
       // Foot contacts run between ambient updates. Use the position at
