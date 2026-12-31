@@ -56,7 +56,31 @@ export function navigation(canvas, hooks) {
     lens = 1,
     radius = 2.86,
     planScale = 1;
-  let transition;
+  let transition, tour;
+  function release() {
+    if (!tour) return;
+    tour = null;
+    resetInput();
+    hooks.onWalk(null);
+  }
+  function stroll(path) {
+    const { x, z, yaw } = path.start;
+    third = false;
+    teleport(x, z, yaw);
+    pitch = path.start.pitch;
+    tour = path;
+    hooks.onWalk(0);
+  }
+  function guide(dt) {
+    if (!dt) return;
+    const p = tour.advance(dt);
+    motion.follow(dt, p);
+    const d = p.yaw - player.yaw;
+    player.yaw += damp(0, Math.atan2(sin(d), cos(d)), 7, dt);
+    pitch = damp(pitch, p.pitch, 7, dt);
+    hooks.onWalk(p.progress);
+    if (p.done || Math.hypot(p.x - player.x, p.z - player.z) > 0.24) release();
+  }
   const touch = touchInput(canvas, () => !planning && !desk.busy, hooks.tap);
   const motion = locomotion(hooks.move, touch, hooks.onFoot);
   const { player, keys, resetInput } = motion;
@@ -81,6 +105,7 @@ export function navigation(canvas, hooks) {
     else lens = clamp(lens * delta, 0.47, 1.19);
   }
   function teleport(x, z, yaw = 0) {
+    release();
     motion.place(x, z, yaw);
     boom.reset();
     planning = false;
@@ -130,12 +155,16 @@ export function navigation(canvas, hooks) {
     desk.go(point, instant);
     player.third = false;
   }
-  function frame(dt) {
+  function advance(dt) {
     motion.turn(dt, look);
     const seated = player.seated;
-    motion.step(dt);
+    if (tour) guide(dt);
+    else motion.step(dt);
     if (seated && !player.seated) easePose(0.34);
     if (!third && !player.seated) player.bodyYaw = player.yaw;
+  }
+  function frame(dt) {
+    advance(dt);
     const height = player.seated ? 1.2 : 1.63;
     const bob = nav.reduced || third ? 0 : motion.bob;
     camera.position.set(player.x, height + player.y + bob, player.z);
@@ -195,6 +224,11 @@ export function navigation(canvas, hooks) {
     stand,
     jump,
     resetInput,
+    release,
+    stroll,
+    get strolling() {
+      return !!tour;
+    },
     sensitivity: 1,
     reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
     get busy() {

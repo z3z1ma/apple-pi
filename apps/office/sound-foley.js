@@ -1,4 +1,5 @@
 import { noise, play, sample, tau } from "./sound-sample.js";
+import { covered, lift, surface } from "./sound-place.js";
 const { sin, exp, random, min } = Math;
 
 // A few contact sounds, played at different speeds. The noisy component
@@ -21,6 +22,16 @@ function contacts(ctx) {
   return {
     key: hit(760, 133, 3.95, 1),
     wood: hit(286, 50, 2.86, 1.4),
+    // Hollow beam, board and short fibrous edge, each dying away at
+    // its own rate. Don't tune the crossing like a row of piano keys.
+    cedar: sample(ctx, 0.34, (t) => {
+      const x = tau * t;
+      const body = sin(128 * x) * exp(-21 * t) + 0.74 * sin(316 * x) * exp(-36 * t);
+      const edge = (0.54 * sin(863 * x) + noise()) * exp(-106 * t);
+      return body + edge;
+    }),
+    glass: hit(1284, 61, 2.37, 0.88),
+    splash: rub(0.074, 0.86, 0.013),
     sole: hit(94, 40, 1.57, 0.44),
     china: hit(1594, 16, 2.21, 0.5),
     brass: hit(1198, 3.9, 2.48, 0.21),
@@ -53,7 +64,10 @@ function voices(ctx) {
   };
 }
 
-function pour(note, start = 0) {
+function pour(note) {
+  fill(note, 0);
+}
+function fill(note, start) {
   note("cloth", start, 0.08, -8);
   for (let i = 0; i < 18; i++)
     note("bubble", start + 0.035 * i + random() * 0.016, 0.017 + 0.023 * random(), -8 + i * 0.55 + noise() * 5);
@@ -83,6 +97,7 @@ const gestures = {
   sit,
   seat: sit,
   paper: page,
+  study: page,
   carry: page,
   map: page,
   pour,
@@ -90,11 +105,26 @@ const gestures = {
   "record-on": needle,
   "record-off": needle,
   music: needle,
+  drawer(note) {
+    note("key", 0, 0.033, -7);
+    note("cloth", 0.012, 0.14, -3);
+    note("scuff", 0.07, 0.05, -11);
+    note("wood", 0.31, 0.064, -6);
+    note("key", 0.324, 0.023, -2);
+    note("page", 0.321, 0.062, 4);
+  },
   stand(note) {
     note("wood", 0, 0.042, -10);
     note("cloth", 0.02, 0.14, -2);
   },
-  light(note) {
+  light(note, state) {
+    if (state.zone === "library") {
+      // Brass pull chain: the switch catches, then the beads settle.
+      note("key", 0.028, 0.063, 3);
+      note("wood", 0.053, 0.039, 5);
+      for (const t of [0.068, 0.096, 0.15, 0.263]) note("glass", t, 0.034 * exp(-6 * t), noise() * 5 + 4);
+      return;
+    }
     note("key", 0, 0.08, 4);
     note("key", 0.034, 0.065, -5);
   },
@@ -134,17 +164,17 @@ const gestures = {
     note("china", 0, 0.036, 3);
     note("motor", 0.1, 0.038, -5);
     note("steam", 0.42, 0.074, -2);
-    pour(note, 0.88);
+    fill(note, 0.88);
   },
   bird(note) {
     note("bird", 0, 0.029, 3);
     note("bird", 0.179, 0.024, 1);
     note("bird", 0.395, 0.019, 5);
   },
-  land(note) {
+  land(note, state) {
+    contact(note, state, surface(state), 1.3, -1);
     note("sole", 0, 0.15, -4);
     note("sole", 0.063, 0.089, -2);
-    note("scuff", 0.004, 0.123, -3);
     note("cloth", 0.017, 0.1, 2);
   },
   koi(note) {
@@ -152,7 +182,7 @@ const gestures = {
     for (let i = 0; i < 9; i++) {
       const t = 0.12 + random() * 0.87;
       note("bubble", t, 0.025 + random() * 0.022, noise() * 8);
-      note("scuff", t + 0.01, 0.028, noise() * 4 + 6);
+      note("splash", t + 0.01, 0.043, noise() * 7 - 2);
     }
   },
   sip(note) {
@@ -172,14 +202,27 @@ const gestures = {
   },
 };
 
+function contact(note, state, material, force, pitch) {
+  if (material === "rug") {
+    note("cloth", 0, 0.088 * force, pitch + 6);
+    return;
+  }
+  if (material === "cedar") {
+    const arch = lift(state);
+    note("cedar", 0.004, (0.066 + 0.037 * arch) * force, pitch * 0.5 - 2.5 * arch);
+    note("wood", 0.053, 0.032 * force, pitch - 3);
+  } else if (material === "floor") note("wood", 0.009, 0.042 * force, pitch - 7);
+  note("scuff", 0.016, (state.zone === "library" ? 0.054 : 0.093) * force, pitch - 6);
+  if (!state.indoors && state.rain && !covered(state)) note("splash", 0.004, 0.091 * force * state.rain, pitch + 2);
+}
+
 function footsteps(note, state) {
   const run = min(1, state.speed / 5);
-  const force = 0.6 + run * 0.42;
+  const material = surface(state);
+  const force = (0.6 + run * 0.42) * (material === "rug" ? 0.51 : state.zone === "library" ? 0.78 : 1);
   const pitch = 3 * run + noise() * 1.8;
   note("sole", 0, 0.097 * force, pitch);
-  note("scuff", 0.016, 0.093 * force, pitch - 6);
-  if (state.indoors) note("wood", 0.009, 0.042 * force, pitch - 7);
-  else if (state.rain) note("page", 0.011, 0.068 * force * state.rain, pitch + 6);
+  contact(note, state, material, force, pitch);
   note("sole", 0.104 - run * 0.038, 0.043 * force, pitch + 4);
 }
 
@@ -202,7 +245,8 @@ export function foley(output) {
   return {
     play(id, state) {
       if (id === "left" || id === "right") return footsteps(at(id === "left" ? -0.13 : 0.13), state);
-      (Object.hasOwn(gestures, id) ? gestures[id] : click)(at(noise() * 0.09));
+      const note = at(noise() * 0.09);
+      (Object.hasOwn(gestures, id) ? gestures[id] : click)(note, state);
     },
     at,
     tick(now, state) {

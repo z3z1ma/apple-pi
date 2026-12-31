@@ -1,5 +1,6 @@
 export const $ = (id) => document.getElementById(id);
 const icons = {
+  sound: "M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14",
   guide: "M2 5l7-3 7 3 6-3v17l-6 3-7-3-7 3zM9 2v17M16 5v17",
   bag: "M4 8h16l1 13H3zM8 10V6a4 4 0 1 1 8 0v4",
   moon: "M19 17A9 9 0 0 1 8 4a9 9 0 1 0 11 13z",

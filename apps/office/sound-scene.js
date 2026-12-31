@@ -1,5 +1,7 @@
 import { trainPosition } from "./skyline.js";
 import { noise, sample, tau } from "./sound-sample.js";
+import { basins, grove, waterfall } from "./garden-plan.js";
+import { acoustics } from "./sound-place.js";
 import { foley } from "./sound-foley.js";
 const { sin, cos, random } = Math;
 
@@ -33,14 +35,9 @@ function wash(output, buffer, rate, hz) {
   };
 }
 
-// Blend the four pools across the paths. Picking the nearest pool would
-// flip the sound from one ear to the other at the middle of the bridge.
-const pools = [
-  [-5.5, -4.35],
-  [-5.5, 4.35],
-  [5.5, -4.35],
-  [5.5, 4.35],
-];
+// Blend the whole water garden; choosing the nearest pool flips ears
+// halfway across a path.
+const pools = basins.map(({ x, z }) => [x, z]);
 const racks = [
   [18.1, -12.85],
   [29.9, -12.85],
@@ -55,6 +52,37 @@ function field(state, points, radius) {
     bias += point.pan * energy;
   }
   return { gain: Math.sqrt(gain), pan: bias / gain };
+}
+
+// Air trapped under the cascade: a crowd of tiny, rising resonances.
+// Wrap the grains across the seam. Two unrelated playback rates put
+// the low wash in the basins and the bright spray at the spillway.
+function current(ctx) {
+  const bed = sample(ctx, 4.7, () => noise() * 0.28);
+  const data = bed.getChannelData(0);
+  for (let i = 0; i < 760; i++) {
+    const start = Math.floor(random() * data.length);
+    const hz = 310 + 2230 * random() ** 2;
+    let level = 0.17 + 0.35 * random();
+    for (let j = 0; j < 360; j++) {
+      const t = j / bed.sampleRate;
+      data[(start + j) % data.length] += level * sin(tau * hz * t * (1 + 13 * t));
+      level *= 0.987;
+    }
+  }
+  return bed;
+}
+function water(output) {
+  const flow = current(output.context);
+  const poolsBed = wash(output, flow, 0.74, 2300);
+  const falls = wash(output, flow, 1.37, 5400);
+  return (now, state, outside) => {
+    const pond = field(state, pools, 3.2);
+    const lip = source(state, waterfall.x, waterfall.z, 4.7);
+    const swell = 1 + 0.09 * sin(now * 2.1) + 0.056 * sin(now * 3.71);
+    poolsBed(0.092 * outside * pond.gain, 700 + 1600 * outside, pond.pan);
+    falls(0.175 * outside * lip.gain * swell, 900 + 5100 * outside * lip.gain, lip.pan);
+  };
 }
 
 function weather(output) {
@@ -75,16 +103,18 @@ function weather(output) {
   const leaves = wash(output, air, 0.63, 450);
   const rain = wash(output, shower, 1, 8100);
   const roof = wash(output, shower, 0.69, 1120);
-  const stream = wash(output, shower, 1.32, 4400);
+  const garden = water(output);
   const fan = wash(output, air, 0.91, 860);
-  return (now, state) => {
-    const inside = state.indoors;
+  return (now, state, { outside, canopy }) => {
     const breeze = (1 + 0.21 * sin(now * 0.53) + 0.14 * sin(now * 1.21)) * (1 - 0.28 * state.night);
-    leaves(inside ? 0.019 : 0.059 * breeze, inside ? 250 : 490 * breeze);
-    rain(state.rain * (inside ? 0.059 : 0.119), inside ? 1450 : 8100);
-    roof(inside ? state.rain * 0.094 : 0);
-    const pond = field(state, pools, 2.9);
-    stream(inside ? 0 : pond.gain * 0.093, 4400, pond.pan);
+    leaves(0.019 + 0.04 * breeze * outside, 250 + 240 * breeze * outside);
+    // The glass canopy takes the sting out of the rain but leaves the
+    // garden clear. Inside, hear the weather through the roof instead.
+    const open = state.indoors ? 0.26 * outside ** 2 : canopy ? 0.43 : 1;
+    rain(state.rain * (0.026 + 0.076 * open), 920 + 6300 * open);
+    const ceiling = state.zone === "library" ? 0.034 : 0.064;
+    roof(state.rain * (canopy ? 0.051 : ceiling * (1 - outside)), canopy ? 2300 : 890);
+    garden(now, state, outside);
     const rack = field(state, racks, 4);
     fan(state.zone === "ops" ? rack.gain * 0.118 : 0, 890, rack.pan);
   };
@@ -106,30 +136,62 @@ function rail(output) {
   };
 }
 
-// Short stereo reflections. Shelves absorb much more of a footfall
-// than the exhibition hall's hard walls and polished floor.
+// A distinct first return off the glass canopy, then off the much
+// higher vault. Crossfade the paths instead of bending pitch by moving
+// a delay tap while walking under the roof.
+function returnPath(input, output, seconds) {
+  const ctx = input.context;
+  const delay = ctx.createDelay(0.1);
+  delay.delayTime.value = seconds;
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  input.connect(delay).connect(gain).connect(output);
+  return (level) => gain.gain.setTargetAtTime(level, ctx.currentTime, 0.09);
+}
+
 function reflections(output) {
   const ctx = output.context;
   const dry = ctx.createGain();
   const wet = ctx.createGain();
   const room = ctx.createConvolver();
-  room.buffer = sample(ctx, 0.47, (t) => (t < 0.016 ? 0 : noise() * Math.exp(-14 * t)), 2, ctx.sampleRate);
+  const tone = ctx.createBiquadFilter();
+  // Unit-energy diffuse tail, independent of device sample rate:
+  // mean square of the noise is 1/3, envelope squared decays at 20/s.
+  const scale = Math.sqrt(60 / ctx.sampleRate);
+  room.normalize = false;
+  room.buffer = sample(
+    ctx,
+    0.64,
+    (t) => (t < 0.019 ? 0 : scale * noise() * Math.exp(-10 * (t - 0.019))),
+    2,
+    ctx.sampleRate,
+  );
   wet.gain.value = 0;
   dry.connect(output);
-  dry.connect(room).connect(wet).connect(output);
+  dry.connect(room).connect(wet).connect(tone).connect(output);
+  const porch = returnPath(dry, tone, 0.012);
+  const dome = returnPath(dry, tone, 0.047);
   const levels = new Map([
-    ["library", 0.075],
-    ["atelier", 0.14],
-    ["cafe", 0.19],
-    ["forum", 0.29],
-    ["gallery", 0.38],
-    ["ops", 0.24],
+    ["library", 0.065],
+    ["atelier", 0.11],
+    ["cafe", 0.13],
+    ["forum", 0.19],
+    ["gallery", 0.26],
+    ["ops", 0.15],
   ]);
-  return { dry, set: (zone) => wet.gain.setTargetAtTime(levels.get(zone) ?? 0.035, ctx.currentTime, 0.14) };
+  function set(zone, { vault, canopy }) {
+    porch(canopy ? 0.16 : 0);
+    dome(vault * 0.15);
+    const cutoff = zone === "library" ? 1250 + 2350 * vault : 4100;
+    tone.frequency.setTargetAtTime(cutoff, ctx.currentTime, 0.14);
+    wet.gain.setTargetAtTime((levels.get(zone) ?? 0.015) + 0.2 * vault, ctx.currentTime, 0.14);
+  }
+  return { dry, set };
 }
 
 function wildlife(at, state) {
-  const tree = source(state, state.x < 0 ? -12 : 12, random() < 0.5 ? -6 : 6, 14);
+  const [x, z] = grove[Math.floor(random() * grove.length)];
+  const tree = source(state, x, z, 14);
   const note = at(tree.pan, (0.23 + tree.gain * 0.77) * (1 - state.rain) * (state.indoors ? 0.14 : 1));
   const pitch = noise() * 3;
   if (random() < state.night) {
@@ -142,29 +204,41 @@ function wildlife(at, state) {
   return 4 + random() * 10;
 }
 
+function patter(at, state, { canopy, outside }) {
+  const drop = at(noise() * 0.77, state.rain);
+  if (canopy) {
+    drop("glass", 0, 0.036, noise() * 6);
+    drop("glass", 0.03 + random() * 0.13, 0.017, noise() * 8 - 3);
+  } else if (state.indoors) drop("glass", 0, 0.007 + 0.014 * outside, noise() * 6 - 11);
+  else drop("splash", 0, 0.044, noise() * 7 + 5);
+  return (0.16 + random() ** 2) * (canopy ? 0.52 : 2 - outside);
+}
+
 export function campus(output) {
   const ambience = weather(output);
   const train = rail(output);
   const room = reflections(output);
   const fx = foley(room.dry);
-  let call = 0,
+  let space,
+    call = 0,
     eaves = 0,
     cafe = 0;
   return {
     play: (id, state) => fx.play(id, state),
     ambience(now, state) {
-      room.set(state.zone);
+      const previous = space;
+      space = acoustics(state);
+      // Even a short dash under the eaves catches a run of drops.
+      if (space.canopy && !previous?.canopy) eaves = now;
+      room.set(state.zone, space);
       train(state);
-      ambience(now, state);
+      ambience(now, state, space);
     },
     tick(now, state) {
       fx.tick(now, state);
       if (now >= call && state.rain < 0.96) call = now + wildlife(fx.at, state);
       if (now >= eaves && state.rain > 0.1) {
-        const drop = fx.at(noise() * 0.77, state.rain);
-        if (state.indoors) drop("wood", 0, 0.018, noise() * 5 + 5);
-        else drop("bubble", 0, 0.022, noise() * 7 + 5);
-        eaves = now + 0.14 + random() * 1.18;
+        eaves = now + patter(fx.at, state, space);
       }
       if (now >= cafe && state.zone === "cafe") {
         const machine = source(state, -24.45, 19.7, 5);

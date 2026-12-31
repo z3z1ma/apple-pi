@@ -1,5 +1,5 @@
 .field-guide {
-  container-type: size;
+  container: atlas / size;
   position: absolute;
   inset: 0;
   z-index: 20;
@@ -20,11 +20,12 @@
   display: grid;
   width: min(96cqw, calc(106cqh + 320px), 1360px);
   height: min(94cqh, 910px);
-  grid-template-columns: 1fr clamp(282px, 27cqw, 355px);
-  grid-template-rows: auto auto auto minmax(80px, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 29cqw, 385px);
+  border: 1px solid #ffe9b8;
+  grid-template-rows: auto auto auto minmax(56px, 1fr);
   background: #fff6de;
   overflow: auto;
-  border-radius: 14px;
+  border-radius: 9px;
   box-shadow: 0 18px 84px #111c2399;
 }
 .field-guide .plate {
@@ -33,14 +34,18 @@
   grid-row: 1/-1;
   min-width: 0;
   min-height: 0;
-  background: #f4e8c3;
-  container-type: size;
+  grid-column: 1;
+  grid-template-rows: minmax(0, 1fr) 48px;
+  background: radial-gradient(ellipse, #fff9dc, #f2e2ba);
+  border-right: 1px solid #69533337;
+  box-shadow: inset -10px 0 27px -22px #59341199;
+  container: plate / size;
 }
 .field-guide .chart {
   position: relative;
-  width: min(100cqw, 114.2857cqh);
+  width: min(100cqw, calc((100cqh - 48px) * 8 / 7));
   aspect-ratio: 8/7;
-  container-type: inline-size;
+  container: sheet / inline-size;
   isolation: isolate;
   user-select: none;
 }
@@ -75,16 +80,20 @@
 }
 .field-guide .landmark {
   font-size: clamp(11px, 2.24cqw, 19px);
-  font-weight: 650;
-  line-height: 1.5;
-  padding: 0.18em 0.55em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.48;
+  padding: 0.16em 0.58em;
   white-space: nowrap;
   color: #fff7de;
   background: #153b40;
   border: 1px solid #fff3cf;
   border-radius: 0.27em;
 }
-.field-guide .landmark:is(:hover, [aria-pressed="true"]) {
+.field-guide .landmark:hover {
+  background: #245752;
+}
+.field-guide .landmark[aria-pressed="true"] {
   background: #b1391c;
   box-shadow: 0 0 0 2px #b1391c;
 }
@@ -166,18 +175,19 @@
 }
 .field-guide .destination {
   min-width: 0;
-  background: #193a3e;
+  background: linear-gradient(115deg, #163638, #1d4543);
   color: #fff6df;
   padding-block: 21px;
 }
-.field-guide .here {
-  font: 600 12px system-ui;
-  color: #ffaf78;
-  letter-spacing: 0.035em;
-}
 .field-guide h3 {
-  font-size: 28px;
-  margin: 10px 0 4px;
+  margin: 0 0 4px;
+  font-size: 30px;
+  min-width: 0;
+  line-height: 1.14;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 .field-guide .notes {
@@ -218,6 +228,7 @@
 }
 .field-guide .names {
   overflow: auto;
+  min-width: 0;
   padding-bottom: 12px;
   overscroll-behavior: contain;
 }
@@ -228,6 +239,7 @@
   font-weight: 550;
 }
 .field-guide .person span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .field-guide .person small,
@@ -244,54 +256,6 @@
 }
 .field-guide .names > small {
   margin: 20px;
-}
-@container (max-width:730px) and (orientation:portrait) {
-  .field-guide .map-binding {
-    width: 100cqw;
-    height: 100cqh;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(150px, min(87.5cqw, 50cqh)) auto auto minmax(72px, 1fr);
-    border-radius: 0;
-  }
-  .field-guide .plate {
-    grid-row: 2;
-  }
-  .field-guide header {
-    grid-row: 1;
-  }
-  .field-guide input {
-    font-size: 16px;
-  }
-}
-@container (max-width:730px) or (max-height:560px) {
-  .field-guide header,
-  .field-guide .finder {
-    padding: 6px 14px;
-  }
-  .field-guide .destination {
-    padding: 10px 14px;
-  }
-  .field-guide h2,
-  .field-guide h3 {
-    font-size: 22px;
-  }
-  .field-guide h3 {
-    margin: 3px 0;
-  }
-  .field-guide .ways {
-    margin-top: 10px;
-  }
-  .field-guide .person {
-    padding: 9px 14px;
-  }
-}
-@container (max-width:730px) and (orientation:landscape) {
-  .field-guide .map-binding {
-    width: 100cqw;
-    height: 100cqh;
-    grid-template-columns: 1fr 244px;
-    border-radius: 0;
-  }
 }
 .field-guide .here:before {
   content: "";
@@ -322,12 +286,6 @@
   white-space: nowrap;
   pointer-events: none;
 }
-@container (max-width:365px) {
-  .field-guide .landmark {
-    padding-inline: 0.28em;
-    font-size: 10px;
-  }
-}
 .field-guide .ways button:disabled {
   opacity: 0.48;
   cursor: default;
@@ -335,4 +293,220 @@
 .field-guide[hidden],
 .field-guide [hidden] {
   display: none !important;
+}
+/* A printed sheet and a bound index. Keep live symbols, the scale and
+   the key in CSS pixels so they stay legible when the sheet shrinks. */
+.field-guide header {
+  grid-column: 2;
+  grid-row: 1;
+  padding-block: 20px;
+}
+.field-guide h2 {
+  font-size: 32px;
+}
+.field-guide .key,
+.field-guide .headings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.field-guide .key {
+  width: 95%;
+  max-width: 830px;
+  border-top: 1px solid #5342256b;
+  gap: 5px;
+  height: 100%;
+  font-size: clamp(11px, 2.69cqw, 14px);
+}
+.field-guide .key button {
+  height: 100%;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.field-guide .key button:hover {
+  text-decoration: underline;
+}
+
+.field-guide .key .people-key:before {
+  content: "";
+  display: inline-block;
+  background: #177c80;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid white;
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+.field-guide .key .water-key {
+  color: #963419;
+}
+.field-guide .water-key:before {
+  content: "";
+  display: inline-block;
+  width: clamp(12px, 4cqw, 37px);
+  border-top: 3px dashed currentColor;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.field-guide .water-key[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.field-guide .scale,
+.field-guide .north {
+  position: absolute;
+  pointer-events: none;
+  text-align: center;
+  background: #fff4d4;
+  color: #1a3432;
+  box-shadow: 0 1px 3px #2226;
+}
+.field-guide .north {
+  top: 2%;
+  right: 2.4%;
+  display: grid;
+  justify-items: center;
+  width: clamp(32px, 7.4cqw, 68px);
+  aspect-ratio: 1;
+  border: 1.5px solid;
+  border-radius: 50%;
+  font:
+    bold clamp(11px, 2.1cqw, 19px) Georgia,
+    serif;
+  padding-top: 0.08em;
+}
+.field-guide .north:after {
+  content: "";
+  width: 40%;
+  height: 54%;
+  position: absolute;
+  bottom: 7%;
+  background: linear-gradient(#c33f21 50%, #273c39 50%);
+  clip-path: polygon(50% 0, 100% 54%, 60% 50%, 50% 100%, 40% 50%, 0 54%);
+}
+.field-guide .scale {
+  bottom: 3.5%;
+  left: 3.5%;
+  width: 10.416667%;
+  font: 650 clamp(10px, 1.85cqw, 16px) system-ui;
+  padding-bottom: 2px;
+  outline: 3px solid #fff4d4;
+}
+.field-guide .scale:after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(90deg, #1b373c 50%, #c76f34 50%);
+}
+.field-guide .headings {
+  gap: 7px;
+}
+.field-guide .distance {
+  white-space: nowrap;
+  color: #ffcc92;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+.field-guide .feature {
+  font:
+    italic 16px/1.37 Georgia,
+    serif;
+  color: #fff5d7;
+  margin: 15px 0 0;
+}
+.field-guide .feature:empty {
+  display: none;
+}
+.field-guide .reading {
+  margin-top: 9px;
+}
+.field-guide .reading .stroll {
+  flex: 1.6;
+  background: #ffe6b5;
+  color: #203938;
+}
+.field-guide .reading .stroll:hover {
+  background: white;
+}
+.field-guide .place-result small {
+  color: #815023;
+}
+.field-guide .place-result {
+  background: #b57b2014;
+}
+@container atlas (max-width:730px) or (max-height:560px) {
+  .field-guide .feature {
+    display: none;
+  }
+  .field-guide header,
+  .field-guide .finder {
+    padding: 6px 14px;
+  }
+  .field-guide .plate {
+    grid-template-rows: minmax(0, 1fr) 35px;
+  }
+  .field-guide .chart {
+    width: min(100cqw, calc((100cqh - 35px) * 8 / 7));
+  }
+  .field-guide .destination {
+    padding: 10px 14px;
+  }
+  .field-guide .person {
+    padding: 9px 14px;
+  }
+  .field-guide h2,
+  .field-guide h3 {
+    font-size: 22px;
+  }
+  .field-guide .ways button {
+    min-height: 35px;
+    font-size: 12px;
+  }
+  .field-guide .ways {
+    gap: 7px;
+    margin-top: 7px;
+  }
+}
+@container atlas (max-width:730px) {
+  .field-guide .map-binding {
+    width: 100cqw;
+    height: 100cqh;
+    border: none;
+    border-radius: 0;
+    grid-template-columns: minmax(0, 1fr) 254px;
+  }
+}
+@container atlas ((max-width:730px) and (orientation:portrait)) or (max-width:510px) {
+  .field-guide .map-binding {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(260px, min(calc(87.5cqw + 35px), 100cqh - 306px)) auto auto minmax(50px, 1fr);
+  }
+  .field-guide header {
+    grid-column: 1;
+  }
+  .field-guide .plate {
+    grid-row: 2;
+    border: none;
+  }
+  .field-guide input {
+    font-size: 16px;
+  }
+}
+@container plate (max-width:305px) {
+  .field-guide .key button:before {
+    display: none;
+  }
+}
+@container sheet (max-width:365px) {
+  .field-guide .landmark {
+    padding-inline: 0.28em;
+    font-size: 10px;
+  }
+  .field-guide .north {
+    right: 0.5%;
+    top: 0.5%;
+    width: 26px;
+  }
 }

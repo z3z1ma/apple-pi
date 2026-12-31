@@ -393,3 +393,71 @@ body {
     display: none;
   }
 }
+#floor:has(#journey:not([hidden])) > :not(#journey) {
+  display: none;
+}
+#journey {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 2px 5px;
+  color: #fff5e3;
+  background: #152522d9;
+  border: 1px solid #fdefca45;
+  border-radius: 28px;
+  font-size: 13px;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 3px 14px #22151238;
+}
+#journey button {
+  border-radius: 24px;
+}
+#journey span {
+  position: relative;
+  height: 1px;
+  width: clamp(16px, 14vw, 160px);
+  margin: 0 10px;
+  background: #fffc;
+}
+#journey i {
+  position: absolute;
+  left: calc(100% * var(--distance));
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffce8a;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 3px #493c2e;
+}
+#study {
+  position: absolute;
+  inset: 0;
+}
+
+#journey #soundwalk {
+  font-size: 0;
+  gap: 0;
+  padding: 0;
+}
+#soundwalk[aria-pressed="false"]:after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 1.6px;
+  background: #fff5e3;
+  transform: rotate(45deg);
+  box-shadow: 0 -2px #28312d;
+}
+@media (width < 385px) {
+  #journey span {
+    width: 20px;
+  }
+  #journey button {
+    font-size: 12px;
+    padding: 0 6px;
+  }
+}

@@ -1,58 +1,11 @@
-import * as T from "./graphics.js";
-import { workshop, canvas, oak, honey, walnut, jade, vermilion, brass, ink, paper } from "./library-craft.js";
+import { workshop, oak, honey, walnut, jade, vermilion, brass, ink, paper } from "./library-craft.js";
 import { stacks } from "./library-stacks.js";
 import { moon } from "./library-print.js";
 import { windowSeat } from "./library-cat.js";
+import { stamp } from "./library-book.js";
+import { banker, readingDesk, top } from "./library-desk.js";
 
-function banker(kit, f, id) {
-  const { box, drum } = f;
-  drum(ink, 0, 0.022, 0, 0.24, 0.044, 0.24);
-  drum(brass, 0, 0.049, 0, 0.208, 0.024, 0.208);
-  drum(brass, 0, 0.209, 0, 0.026, 0.302, 0.026);
-  drum(ink, 0, 0.283, 0, 0.046, 0.036, 0.046);
-  box(brass, 0, 0.358, 0, 0.438, 0.018, 0.02);
-  for (const x of [-0.209, 0.209]) box(brass, x, 0.441, 0, 0.017, 0.18, 0.02);
-  const shade = new T.Mesh(
-    new T.CylinderGeometry(0.098, 0.098, 0.394, 20, 1, false, 0, Math.PI),
-    new T.MeshLambertMaterial({ color: 0x216652 }),
-  );
-  f.place(shade, 0, 0.508, 0, 0, 0, Math.PI / 2);
-  const lamp = new T.Mesh(new T.BoxGeometry(0.38, 0.017, 0.189), new T.MeshBasicMaterial());
-  f.place(lamp, 0, 0.495, 0);
-  const { ctx, material } = canvas(64, 64);
-  const light = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
-  light.addColorStop(0, "#ffdd77be");
-  light.addColorStop(1, "#ffbf3900");
-  ctx.fillStyle = light;
-  ctx.fillRect(0, 0, 64, 64);
-  material.transparent = true;
-  material.depthWrite = false;
-  const spill = f.place(new T.Mesh(new T.PlaneGeometry(1, 1.3), material), 0, 0.002, 0, -Math.PI / 2);
-  function set(lit) {
-    spill.visible = lit;
-    shade.material.emissive.set(lit ? 0x1f7e57 : 0);
-    lamp.material.color.set(lit ? 0xffef9e : 0x41564a);
-  }
-  set(true);
-  f.action(
-    id,
-    () => (spill.visible ? "Switch off reading light" : "Switch on reading light"),
-    "light",
-    0,
-    0.325,
-    0,
-    0.46,
-    0.63,
-    0.27,
-    {
-      run() {
-        kit.sound("light");
-        set(!spill.visible);
-      },
-    },
-  );
-}
-function chair(f, id) {
+function chair(f, id, reserved) {
   for (const x of [-0.244, 0.244]) {
     f.box(walnut, x, 0.225, -0.218, 0.044, 0.461, 0.052, -0.18);
     f.box(oak, x, 0.425, 0.225, 0.043, 0.843, 0.056, 0.08);
@@ -62,24 +15,26 @@ function chair(f, id) {
   f.soft(oak, 0, 0.768, 0.246, 0.548, 0.167, 0.048, 0.08);
   f.soft(honey, 0, 0.862, 0.255, 0.583, 0.031, 0.061, 0.08);
   f.block(0, 0, 0.565, 0.56, 0.865);
-  f.seat(id, 0, 0.485, 0);
+  f.seat(id, 0, 0.485, 0, 0, reserved);
 }
-function folios(f, count) {
+function folios(f, count, label, cloth) {
   f.shade(0, 0.003, 0, 0.58, 0.56);
   for (let i = 0; i < count; i++) {
-    const { box } = f.child((f.random() - 0.5) * 0.044, 0.042 * i, 0, f.random() * 0.42 - 0.21);
-    const color = [jade, vermilion, ink, honey][i % 4];
+    const book = f.child((f.random() - 0.5) * 0.044, 0.042 * i, 0, f.random() * 0.42 - 0.21);
+    const { box } = book;
+    const color = i === count - 1 ? cloth : [jade, vermilion, ink][i % 3];
     box(paper, 0, 0.021, 0, 0.239, 0.036, 0.302);
     box(color, -0.121, 0.021, 0, 0.013, 0.042, 0.317);
     for (const y of [0.002, 0.04]) box(color, 0, y, 0, 0.247, 0.004, 0.317);
     box(brass, -0.123, 0.043, 0.1, 0.01, 0.002, 0.019);
-    box(brass, 0, 0.043, 0.01, 0.13, 0.002, 0.004);
+    if (i === count - 1) stamp(book, label, cloth);
     box(color, 0.034, 0.02, 0.16, 0.018, 0.002, 0.062);
   }
 }
-function study(kit, f) {
-  const { box, soft, random } = f;
-  soft(honey, 0, 0.719, 0, 4.92, 0.122, 1.63);
+function study(kit, f, print) {
+  const { box, random } = f;
+  top(f);
+  const lights = [];
   box(walnut, 0, 0.607, 0, 4.338, 0.14, 1.14);
   for (const a of [-1, 1]) {
     for (const b of [-1, 1]) {
@@ -87,8 +42,8 @@ function study(kit, f) {
       box(oak, 1.99 * a, 0.323, 0.465 * b, 0.14, 0.655, 0.14);
       box(brass, 1.99 * a, 0.04, 0.465 * b, 0.15, 0.077, 0.15);
     }
-    banker(kit, f.child(1.677 * a, 0.78, 0), `lamp-${a}`);
-    folios(f.child(2.112 * a, 0.78, -0.26 * a), 4);
+    lights.push(banker(kit, f.child(1.677 * a, 0.78, 0), `lamp-${a}`));
+    folios(f.child(2.112 * a, 0.78, -0.26 * a), 4, a < 0 ? "Field notes" : "Direction", a < 0 ? "#823f2e" : "#204e50");
     f.action(
       `pile-${a}`,
       a < 0 ? "Read field notes" : "Review Direction",
@@ -101,19 +56,18 @@ function study(kit, f) {
       0.362,
     );
     for (let i = 0; i < 3; i++)
-      chair(f.child((i - 1) * 1.2, 0, a * 1.16, (a < 0 ? Math.PI : 0) + random() * 0.14 - 0.07), `desk-${a}-${i}`);
+      chair(
+        f.child((i - 1) * 1.2, 0, a * 1.16, (a < 0 ? Math.PI : 0) + random() * 0.14 - 0.07),
+        `desk-${a}-${i}`,
+        a === 1 && i === 1,
+      );
   }
-  for (let i = 0; i < 128; i++)
-    box(
-      i % 3 ? 0xe2a763 : 0xffcb87,
-      random() * 4.15 - 2.075,
-      0.78,
-      (random() - 0.5) * 1.371,
-      0.12 + random() * 0.461,
-      0.0008,
-      0.003,
-    );
   f.block(0, 0, 4.87, 1.61, 0.78);
+  const desk = readingDesk(kit, f.child(0, 0.78, 0.445), print);
+  return (state) => {
+    for (const light of lights) light.tick(state);
+    desk(state);
+  };
 }
 function armchair(f, id, fabric) {
   for (const x of [-0.351, 0.351]) {
@@ -154,7 +108,7 @@ function lounge(kit, f) {
   drum(brass, 0, 0.411, 0, 1.356, 0.009, 1.356);
   f.shade(0, 0.032, 0, 1.78, 1.78);
   f.block(0, 0, 1.15, 1.15, 0.47);
-  folios(child(0.22, 0.474, 0.086, 0.2), 3);
+  folios(child(0.22, 0.474, 0.086, 0.2), 3, "Ideas", "#ab472b");
   f.action("sketches", "Leaf through ideas", "ideas", 0.22, 0.56, 0.086, 0.374, 0.195, 0.344);
   const cup = child(-0.217, 0.474, 0.11);
   cup.drum(paper, 0, 0.01, 0, 0.217, 0.021, 0.217);
@@ -213,18 +167,19 @@ export function library(kit) {
   const { frame, finish } = workshop(kit);
   const refresh = stacks(kit, frame);
   const center = frame(0, 0, -6.2);
-  moon(kit, center);
+  const print = moon(kit, center);
   const purr = windowSeat(kit, center);
   for (const side of [-1, 1]) {
     tree(frame(side * 7.98, 0, 5.81));
     tree(frame(side * 7.991, 0, -2.331));
   }
-  study(kit, frame(-4.75, 0, 3.92));
+  const desk = study(kit, frame(-4.75, 0, 3.92), print);
   lounge(kit, frame(4.73, 0, 3.92));
   pendants(frame);
   finish();
   return (state) => {
     purr(state);
+    desk(state);
     refresh(state.data);
   };
 }

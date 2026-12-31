@@ -2,6 +2,9 @@ import * as T from "./graphics.js";
 import { nursery, paint, pondPrint } from "./garden-art.js";
 import { ponds } from "./garden-water.js";
 
+import { grove } from "./garden-plan.js";
+import { earth, causeway } from "./garden-paths.js";
+import { details, verges } from "./garden-craft.js";
 const tau = Math.PI * 2,
   ink = 0x304044,
   wood = 0xb96939,
@@ -27,12 +30,12 @@ function crown(g, p, s, card, full) {
   }
 }
 function tree(g, x, z, s, card = g.green, full = true) {
-  const bark = card === g.pink ? 0x67433e : 0x564538;
+  const bark = card === g.pink ? 0x926165 : 0x7a6457;
   const root = new T.Vector3(x, 0, z),
     bend = root.clone().add(new T.Vector3(0.37 - g.r() * 0.74, 1.3, 0.19).multiplyScalar(s));
   const fork = bend.clone().add(new T.Vector3(0.52 - g.r(), 0.88, -0.39).multiplyScalar(s));
-  g.stem(root, bend, 0.58 * s, bark);
-  g.stem(bend, fork, 0.43 * s, bark);
+  g.branch(root, bend, 0.58 * s, bark);
+  g.branch(bend, fork, 0.43 * s, bark);
   g.block(x, z, 0.62 * s, 0.62 * s, 0, 2.6 * s);
   g.ao(x, z, 3 * s, 2.7 * s);
   const spin = g.r() * tau;
@@ -42,10 +45,10 @@ function tree(g, x, z, s, card = g.green, full = true) {
     const start = i === 0 && s > 1 ? bend : fork;
     const mid = start.clone().addScaledVector(v, s * (0.6 + g.r()));
     mid.y += s * (0.78 + i * 0.23);
-    g.stem(start, mid, s * 0.21, bark);
+    g.branch(start, mid, s * 0.21, bark);
     const p = mid.clone().addScaledVector(v, s * (1.05 - 0.11 * i));
     p.y += s * (0.5 + g.r() * 0.66);
-    g.stem(mid, p, s * 0.124, bark);
+    g.branch(mid, p, s * 0.124, bark);
     crown(g, p, s * (0.78 + g.r() * 0.52), card, full);
   }
 }
@@ -99,21 +102,6 @@ function sideGarden(g, i, j) {
     light(g, i * 13.4, (dz + 1.39) * j);
   }
 }
-function walkway(g) {
-  const tile = (x, z, w = 4, d = 4) => g.floor(x, -0.004, z, w, d, 1, 0xffffff, 0, -Math.PI / 2);
-  for (let x = -42; x <= 42; x += 4) tile(x, 0);
-  for (const j of both) {
-    for (const x of [-36, -24, -12, 0, 12, 24, 36]) {
-      for (const k of x % 24 === 0 ? [4, 8] : [4, 8, 12, 16, 20, 24, 28, 32]) tile(x, j * k);
-    }
-    for (const x of [-32, -28, -24, -20, -16, -8, -4, 0, 4, 8, 16, 20, 24, 28, 32]) tile(x, j * 28);
-    for (const i of both) {
-      tile(i * 33.5, j * 17, 1);
-      tile(i * 9.5, j * 17, 1);
-      tile(i * 14.5, j * 17, 1);
-    }
-  }
-}
 function deck(g) {
   const boards = paint(1024, 1024, (c) => {
     for (let k = 0; k < 28; k++) {
@@ -136,20 +124,24 @@ function deck(g) {
       c.fillRect(g.r() * 1024, g.r() * 1024, 10 + g.r() * 105, 0.8);
     }
   });
+  causeway(g, boards);
   const walkway = g.form(new T.PlaneGeometry(), new T.MeshLambertMaterial({ map: boards }), false);
   for (const j of both) {
     walkway(0, 0.008, 4.8 * j, 3.95, 5.6, 1, 0xffffff, 0, -Math.PI / 2);
     for (const i of both) {
       const x = i * 1.91,
         z = j * 4.33;
-      for (const d of [-2.09, 0, 2.09]) {
-        g.box(x, 0.36, z + d, 0.128, 0.72, 0.128, ink);
-        g.shine(x, z + d, 2.86);
-        g.glow(x, 0.762, z + d, 0.141, 0.083, 0.141);
-        g.box(x, 0.824, z + d, 0.168, 0.046, 0.168, ink);
+      const junction = i < 0 && j < 0;
+      const span = junction ? 3.55 : 4.45;
+      const center = junction ? z + 0.45 : z;
+      for (const d of [0.14 - span / 2, 0, span / 2 - 0.14]) {
+        g.box(x, 0.36, center + d, 0.128, 0.72, 0.128, ink);
+        g.shine(x, center + d, 2.86);
+        g.glow(x, 0.762, center + d, 0.141, 0.083, 0.141);
+        g.box(x, 0.824, center + d, 0.168, 0.046, 0.168, ink);
       }
-      g.box(x, 0.673, z, 0.169, 0.08, 4.45, wood);
-      g.box(x, 0.39, z, 0.044, 0.035, 4.24, ink);
+      g.box(x, 0.673, center, 0.169, 0.08, span, wood);
+      g.box(x, 0.39, center, 0.044, 0.035, span - 0.14, ink);
     }
   }
 }
@@ -215,21 +207,43 @@ function edge(g) {
     }
   }
 }
-function court(g, i, j) {
-  sideGarden(g, i, j);
-  tree(g, i * (4.58 + g.r()), j * 6.98, 1.03, g.pink);
-  bank(g, i * 4.2, j * 7.24, 1.26);
-  bank(g, i * 8, j * 6.8, 1.63);
-  light(g, i * 8.68, j * 2.3);
-  light(g, i * 2.23, j * 7.54);
-  for (const n of [18, 30]) {
-    const x = i * n,
-      z = 5.4 * j;
-    tree(g, x, z, 0.87 + g.r() * 0.3, n === 30 && i * j < 0 ? g.pink : g.green);
-    for (let k = -1; k <= 1; k++) bank(g, x + k * 1.5, z + 0.16 * j, 1.76);
-    bench(g, x, 2.58 * j);
-    light(g, x + i * 1.7, 2.58 * j);
+function court(g) {
+  for (const [x, z, s, kind] of grove) {
+    tree(g, x, z, s, g[kind]);
+    g.rock(x, 0.03, z, 1.75 * s, 0.49, 1.46 * s, 0x626555, 0.53);
+    bank(g, x, z, 1.22 * s);
+    const a = g.r() * Math.PI;
+    bank(g, x + Math.cos(a) * 0.88, z + Math.sin(a) * 0.46, s * 0.91);
   }
+  for (const pair of [
+    [-17, -2.02],
+    [-29, -3.12],
+    [16, -2.26],
+    [30, -2.15],
+    [16, 3.02],
+    [29, 3.32],
+    [-20.6, 3.05],
+    [-31, 3.11],
+  ]) {
+    const [x, z] = pair;
+    bench(g, x, z);
+    light(g, x + 1.61, z);
+  }
+  for (const pair of [
+    [-26.38, -7.63],
+    [2.31, -6.31],
+    [2.04, 7.32],
+    [-2.14, 7.35],
+    [-11.08, -2.15],
+    [10.47, -2.09],
+    [-10.46, 2.43],
+    [9.66, 6.96],
+    [22.18, -7.52],
+    [-25.88, 7.84],
+    [25.87, 7.44],
+  ])
+    light(g, ...pair);
+  details(g);
 }
 function petals(g) {
   const n = 220,
@@ -312,16 +326,18 @@ export function garden(kit) {
   const g = nursery(kit);
   const bulb = new T.MeshLambertMaterial({ color: 0xffdb93, emissive: 0xffb45d });
   g.glow = g.form(new T.BoxGeometry(), bulb, false);
-  walkway(g);
+  earth(g, g.lawn, g.grit);
+  court(g);
   deck(g);
   for (const j of both) {
-    sign(g, 2.77 * j, -j * 2.55);
-    for (const i of both) court(g, i, j);
+    sign(g, 2.61 * j, -j * 2.1);
+    for (const i of both) sideGarden(g, i, j);
   }
   edge(g);
   const wind = chimes(g),
     water = ponds(g),
     fall = petals(g);
+  verges(g);
   g.plant();
   return (frame) => {
     g.lamp.opacity = frame.night * 0.72;

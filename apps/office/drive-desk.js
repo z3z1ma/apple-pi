@@ -11,7 +11,15 @@ function focalDistance(point, aspect) {
   const height = Math.min(point.height, point.width / aspect);
   return Math.min(1.45, (height * 0.495) / Math.tan(degToRad(20)));
 }
+function studyView(point, aspect, t) {
+  const approach = smoothstep(t, 0.31, 1);
+  const pitch = lerp(-0.79, -1.32, approach);
+  const range = focalDistance(point, aspect) + 0.56 * (1 - approach);
+  const eye = new T.Vector3().setFromSphericalCoords(range, Math.PI / 2 + pitch, point.yaw).add(point.center);
+  return { eye, yaw: point.yaw, pitch, fov: lerp(54, 40, approach) };
+}
 function focus(point, aspect) {
+  if (point.index === -2) return studyView(point, aspect, 0).eye;
   return front(point, focalDistance(point, aspect));
 }
 export function capture(camera) {
@@ -56,6 +64,7 @@ function orbit(point, view, aspect, progress) {
   return { eye, pitch, yaw, ratio: width / height, fov };
 }
 function boardView(point, aspect, clip, t, cut) {
+  if (point.index === -2) return studyView(point, aspect, t);
   const eye = focus(point, aspect);
   const target = { eye, yaw: point.yaw, pitch: 0, fov: 40 };
   if (!cut) return target;

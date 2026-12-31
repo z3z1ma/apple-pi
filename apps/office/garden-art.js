@@ -68,29 +68,53 @@ function sedge(c, r) {
     c.fill();
   }
 }
+function bark(c, r) {
+  c.fillStyle = "#e1d2c4";
+  c.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 430; i++) {
+    c.fillStyle = ["#ffeed485", "#66464355", "#37233466", "#fffffff0"][i % 4];
+    const x = r() * 256,
+      y = r() * 256;
+    oval(c, x, y, 0.33 + r() * 2, r() * 33, r() * 0.18 - 0.09);
+  }
+  for (let i = 0; i < 54; i++) {
+    const x = r() * 256,
+      y = r() * 256;
+    c.fillStyle = "#6c435786";
+    oval(c, x, y, 3 + r() * 9, 1.8, 0.12);
+    c.fillStyle = "#fffaefaa";
+    oval(c, x, y + 1.6, 7, 0.74, 0.12);
+  }
+}
+function daisies(c, r) {
+  for (let i = 0; i < 26; i++) {
+    const x = r() * 220 + 18,
+      y = r() * 113 + 36;
+    c.strokeStyle = "#87aa52";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x * 0.68 + 41, 256);
+    c.stroke();
+    c.fillStyle = i % 3 ? "#fffbe6" : "#fff4a0";
+    for (let j = 0; j < 6; j++) oval(c, x + Math.sin(j * 1.05) * 5, y + Math.cos(j * 1.05) * 5, 2.6, 5, -j * 1.05);
+    c.fillStyle = "#ffa124";
+    oval(c, x, y, 4, 4, 0);
+  }
+}
 function pavers(c, r) {
-  c.fillStyle = "#938b82";
-  c.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 8; i++)
-    for (let j = -1; j < 4; j++) {
-      const x = 256 * j + (i % 2) * 128,
-        y = i * 128;
-      c.fillStyle = ["#dfd6bf", "#dad2be", "#d1c8b5", "#e4dccb", "#d9ceba"][Math.floor(r() * 5)];
-      c.fillRect(x + 1, y + 1, 254, 126);
-      c.fillStyle = "#fff8e688";
-      c.fillRect(x + 1, y + 1, 254, 2);
-      c.fillRect(x + 1, y + 1, 2, 126);
-    }
-  for (let i = 0; i < 44000; i++) {
-    c.fillStyle = i % 2 ? "#5f473422" : "#ffffff44";
-    c.fillRect(r() * 1024, r() * 1024, r() * 3, 1 + r());
+  c.fillStyle = "#c8b596";
+  c.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 24000; i++) {
+    c.fillStyle = ["#775c4938", "#fcf6d851", "#82584331", "#ffffff7a"][i % 4];
+    oval(c, r() * 512, r() * 512, 0.3 + r() * 2.6, 0.45 + r(), r() * 3);
   }
 }
 function turf(c, r) {
-  c.fillStyle = "#829653";
+  c.fillStyle = "#829855";
   c.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 14000; i++) {
-    c.fillStyle = i % 2 ? "#4463393d" : "#cbdb7950";
+    c.fillStyle = i % 2 ? "#28533257" : "#cbdb7950";
     oval(c, r() * 512, r() * 512, r() * 9, r() * 3, r() * 4);
   }
 }
@@ -141,14 +165,18 @@ export function nursery(kit) {
   const matte = new T.MeshLambertMaterial();
   const box = form(new T.BoxGeometry(), matte),
     rock = form(new T.IcosahedronGeometry(0.5), matte);
-  const pole = form(new T.CylinderGeometry(0.34, 0.5, 1, 6), matte);
-  function stem(a, b, d, color) {
-    const v = b.clone().sub(a),
-      p = a.clone().lerp(b, 0.5);
-    pole(p.x, p.y, p.z, d, v.length() + d * 0.31, d, color).quaternion.setFromUnitVectors(
-      new T.Vector3(0, 1, 0),
-      v.normalize(),
-    );
+  const taper = new T.CylinderGeometry(0.34, 0.5, 1, 6);
+  const branch = limb(form(taper, new T.MeshLambertMaterial({ map: paint(256, 256, (c) => bark(c, random)) })));
+  const stem = limb(form(taper, matte, false));
+  function limb(pole) {
+    return (a, b, d, color) => {
+      const v = b.clone().sub(a),
+        p = a.clone().lerp(b, 0.5);
+      pole(p.x, p.y, p.z, d, v.length() + d * 0.31, d, color).quaternion.setFromUnitVectors(
+        new T.Vector3(0, 1, 0),
+        v.normalize(),
+      );
+    };
   }
   const plane = new T.PlaneGeometry();
   function card(draw, cast) {
@@ -166,7 +194,8 @@ export function nursery(kit) {
   const red = card(maple, true);
   const green = card((c) => spray(c, random, false), true),
     pink = card((c) => spray(c, random, true), true),
-    grass = card((c) => sedge(c, random), false);
+    grass = card((c) => sedge(c, random), false),
+    flowers = card((c) => daisies(c, random), false);
   const lamp = new T.MeshBasicMaterial({
     map: paint(128, 128, (c) => {
       const grad = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -181,7 +210,7 @@ export function nursery(kit) {
     blending: T.AdditiveBlending,
   });
   const pool = form(plane, lamp, false, false);
-  const shine = (x, z, w) => pool(x, 0.018, z, w, w, 1, 0xffffff, 0, -Math.PI / 2);
+  const shine = (x, z, w, y = 0.018) => pool(x, y, z, w, w, 1, 0xffffff, 0, -Math.PI / 2);
   const shadow = form(
     plane,
     new T.MeshBasicMaterial({ map: paint(128, 128, shade), transparent: true, depthWrite: false }),
@@ -189,10 +218,28 @@ export function nursery(kit) {
     false,
   );
   const ao = (x, z, w, d, y = 0.012) => shadow(x, y, z, w, d, 1, 0xffffff, 0, -Math.PI / 2);
-  const floor = form(plane, new T.MeshLambertMaterial({ map: paint(1024, 1024, (c) => pavers(c, random)) }), false);
-  const lawn = form(plane, new T.MeshLambertMaterial({ map: paint(512, 512, (c) => turf(c, random), 20) }), false);
-  lawn(0, -0.01, 0, 88, 78, 1, 0xffffff, 0, -Math.PI / 2);
-  return { ...kit, plant, form, box, rock, stem, green, pink, red, grass, ao, shine, lamp, floor, r: random };
+  const grit = paint(512, 512, (c) => pavers(c, random), 26);
+  const lawn = paint(512, 512, (c) => turf(c, random), 20);
+  return {
+    ...kit,
+    plant,
+    form,
+    box,
+    rock,
+    branch,
+    stem,
+    green,
+    pink,
+    red,
+    grass,
+    flowers,
+    ao,
+    shine,
+    lamp,
+    lawn,
+    grit,
+    r: random,
+  };
 }
 
 // A woodcut on the back of each directory, facing the arrivals.

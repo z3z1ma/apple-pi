@@ -111,11 +111,11 @@ export function workshop(kit) {
       const p = pos(a, 0, c);
       kit.block(p.x, p.z, w, d, yaw, height);
     }
-    function seat(id, a, b, c, angle = 0) {
-      kit.seat(id, ...point(a, b, c), yaw + angle);
+    function seat(id, a, b, c, angle = 0, reserved = false) {
+      kit.seat(id, ...point(a, b, c), yaw + angle, reserved);
     }
     function action(id, label, kind, a, b, c, w, h, d, options = {}) {
-      kit.action({ id, label, kind, ...pos(a, b, c), w, h, d, ...options });
+      return kit.action({ id, label, kind, ...pos(a, b, c), w, h, d, ...options });
     }
     return { pos, child, place, shape, box, drum, oval, soft, shade, block, seat, action, random };
   }

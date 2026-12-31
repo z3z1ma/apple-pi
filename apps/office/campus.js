@@ -40,9 +40,9 @@ function kitFor(scene, p, api) {
     actions.push(obj);
     return obj;
   };
-  kit.seat = (id, x, y, z, yaw = 0) => {
+  kit.seat = (id, x, y, z, yaw = 0, reserved = false) => {
     const seat = { ...absolute(p, x, z), id: `${p.id}:${id}`, y, yaw: yaw + p.yaw };
-    seats.push(seat);
+    if (!reserved) seats.push(seat);
     kit.action({ id, kind: "sit", label: "Take a seat", seat, x, y: y + 0.16, z, yaw, w: 0.57, h: 0.56, d: 0.58 });
   };
   kit.display = (spec) => {

@@ -1,3 +1,4 @@
+import { ground } from "./garden-plan.js";
 import * as T from "./graphics.js";
 import { avatar, wardrobe } from "./avatar.js";
 import { props, distant, notebook } from "./life-art.js";
@@ -242,6 +243,8 @@ export function life(scene, { path, seats, move, free }) {
     const elapsed = min(dt, 0.07);
     for (const a of actors) {
       walkCycle(ctx, a, elapsed);
+      const p = a.group.position;
+      p.y = ground(p.x, p.z);
       render(ctx, a, time, elapsed);
     }
   }

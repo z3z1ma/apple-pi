@@ -1,0 +1,83 @@
+.slip-wallet {
+  width: min(420px, 78vw);
+  max-height: 78vh;
+  border: 0;
+  border-top: 4px solid #984830;
+  background: #fff9e8;
+  color: #283c37;
+  padding: 26px;
+  box-shadow: 0 20px 60px #1c100e70;
+  font: 14px/1.45 system-ui;
+  color-scheme: light;
+}
+.slip-wallet::backdrop {
+  background: #15120f88;
+  backdrop-filter: blur(4px);
+}
+.slip-wallet h2 {
+  margin: 6px 0;
+  font:
+    32px/1.1 Georgia,
+    serif;
+}
+.slip-wallet small {
+  font: 600 11px/1.4 system-ui;
+  text-transform: uppercase;
+  color: #984830;
+  letter-spacing: 0.15em;
+}
+.slip-wallet p {
+  margin: 16px 0;
+  color: #5d6257;
+}
+.slip-wallet strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.slip-wallet textarea {
+  display: block;
+  width: 100%;
+  height: min(160px, 24vh);
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #c7bfa6;
+  resize: vertical;
+  box-sizing: border-box;
+  background: #f0ecd9;
+  color: inherit;
+  font:
+    12px/1.45 Menlo,
+    monospace;
+}
+.slip-wallet footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.slip-wallet button {
+  font: 500 13px system-ui;
+  background: none;
+  color: inherit;
+  height: auto;
+  padding: 8px 10px;
+  border: 1px solid #c7bfa6;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.slip-wallet .slip-ok {
+  background: #194e44;
+  color: #fffbef;
+  border-color: #194e44;
+}
+.slip-wallet .slip-close {
+  position: absolute;
+  right: 14px;
+  top: 10px;
+  font-size: 22px;
+  border: 0;
+}
+.slip-wallet [role="status"]:not(:empty) {
+  margin-top: 14px;
+  color: #834327;
+}

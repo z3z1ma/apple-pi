@@ -195,4 +195,5 @@ export function moon(kit, f) {
       return `Lake in ${seasons[index][0]} · ${index + 1} of 4`;
     },
   });
+  return art.texture;
 }

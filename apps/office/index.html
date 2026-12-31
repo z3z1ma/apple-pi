@@ -24,6 +24,12 @@
           <span id="here">Courtyards</span><kbd>M</kbd></button
         ><button id="goal" hidden></button>
       </div>
+      <div id="journey" hidden>
+        <button id="soundwalk" aria-pressed="false" title="Toggle world sound" data-icon="sound">Sound</button>
+        <button id="breakaway" title="Take over the walk · Esc">Stop here</button>
+        <span aria-hidden="true"><i></i></span>
+        <button id="skipwalk" title="Go directly to the reading desk · R">Reading desk ↗</button>
+      </div>
       <div id="reticle"></div>
       <button id="act" hidden></button>
       <div id="learn">Drag to look　·　WASD to walk　·　Shift to run</div>
@@ -48,7 +54,7 @@
         <button id="arrange" data-icon="names">Arrange desks</button>
         <small
           >Drag to look · WASD to walk · Shift to run · Space to jump or stand · E to interact · V to change camera · H
-          to go home · P for a clean view · C to take a photo</small
+          to go home · L for the water walk · R for the reading desk · P for a clean view · C to take a photo</small
         >
       </section>
       <div id="layout" hidden>
@@ -58,6 +64,7 @@
       </div>
     </div>
     <div id="shade"></div>
+    <div id="study" hidden></div>
     <div id="papers" hidden></div>
     <div id="atlas" hidden></div>
     <div id="desk" tabindex="-1" hidden></div>

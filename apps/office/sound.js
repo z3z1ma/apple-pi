@@ -1,3 +1,4 @@
+import { locate } from "./places.js";
 import { campus } from "./sound-scene.js";
 import { record } from "./sound-score.js";
 
@@ -59,8 +60,13 @@ function studio(ctx, onClose) {
   }
   return {
     mix,
-    play(id) {
-      if (state.ambient) world.play(id, state);
+    play(id, pose) {
+      if (!state.ambient) return;
+      if (!pose) return world.play(id, state);
+      // Foot contacts run between ambient updates. Use the position at
+      // impact, especially for a sprint across a material boundary.
+      const zone = locate(pose).id;
+      world.play(id, { ...state, ...pose, zone, indoors: zone !== "garden" });
     },
   };
 }
@@ -77,8 +83,8 @@ export function sound() {
       }
       audio.mix(state);
     },
-    play(id) {
-      audio?.play(id);
+    play(id, pose) {
+      audio?.play(id, pose);
     },
   };
 }

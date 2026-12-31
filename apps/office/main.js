@@ -15,6 +15,8 @@ import { paper } from "./paper.js";
 import { guide } from "./guide.js";
 import { locate, place, titles } from "./places.js";
 
+import { waterWalk } from "./water-walk.js";
+import { studyRoom } from "./study-room.js";
 buttons();
 const canvas = $("scene"),
   roads = traffic(),
@@ -41,11 +43,20 @@ function fade(n) {
   $("shade").style.opacity = String(n);
 }
 const tap = (x, y) => choose(world.pick(x, y));
-const nav = navigation(canvas, { ...roads, onFoot: (id) => audio.play(id), tap, arrived, lean, fade });
+const nav = navigation(canvas, {
+  ...roads,
+  onFoot: (id) => audio.play(id, nav.player),
+  onWalk,
+  tap,
+  arrived,
+  lean,
+  fade,
+});
 nav.camera.far = 450;
 const model = roster(update, notice);
 const search = directory(model, visit);
 const find = () => {
+  nav.release();
   nav.resetInput();
   search();
 };
@@ -87,7 +98,7 @@ function photo() {
   notice("Photo taken · Open Photos on a computer");
 }
 const showPaper = paper($("papers"), api);
-const showMap = guide($("atlas"), { jump, route, close, visit, getPeople });
+const showMap = guide($("atlas"), { jump, route, close, visit, getPeople, stroll, study });
 function take(card) {
   if (!items.getBag().some((c) => card.ref === c.ref)) items.carry(card);
   else notice(`Already carrying ${card.title}`);
@@ -98,6 +109,8 @@ try {
   $("notice").textContent = `Could not load campus · ${err.message}`;
   throw err;
 }
+const book = world.actions.find((a) => a.kind === "study");
+const showStudy = studyRoom($("study"), api, book);
 const showBoard = board($("board"), { ...api, paint: world.paint });
 const layout = editor(model, world, nav, search, notice);
 const tags = [];
@@ -109,6 +122,7 @@ function changed(patch) {
   const n = items.getBag().length;
   $("bag").lastChild.textContent = n ? `Bag · ${n}` : "Bag";
   world.refresh(data);
+  showStudy.refresh();
 }
 function personCard(a) {
   return {
@@ -141,7 +155,7 @@ function volume(id) {
   return +$(id).value / 100;
 }
 function mix(time = performance.now() / 1000) {
-  const p = nav.player,
+  const p = mode === "study" ? book : nav.player,
     zone = locate(p).id;
   audio.mix({
     ...p,
@@ -200,6 +214,7 @@ const handlers = {
   board: (o) => start("board", o?.kind === "board" ? o : world.board, () => showBoard(true)),
   people: find,
   music: useMusic,
+  study,
   sit,
 };
 function useProp(obj) {
@@ -237,7 +252,31 @@ function browse(kind, card, item) {
 function openMap() {
   start("atlas", null, () => showMap(frameData));
 }
+function study() {
+  if (!book) return notice("The reading desk is unavailable.");
+  start("study", book, () => showStudy.open());
+}
+function onWalk(progress) {
+  $("journey").hidden = progress === null;
+  $("journey").style.setProperty("--distance", String(progress ?? 0));
+  hover = null;
+}
+function stroll() {
+  if (!book) return;
+  const path = waterWalk(roads, book);
+  if (!path) return notice("The path is blocked. Press R to open the reading desk.");
+  if (mode) hide();
+  $("floor").classList.remove("clear");
+  $("mix").hidden = $("learn").hidden = true;
+  goal = null;
+  notice("");
+  canvas.focus();
+  press("soundwalk", !!volume("ambient"));
+  nav.stroll(path);
+  press("walk", false);
+}
 function start(next, obj, open) {
+  nav.release();
   snapshot();
   const replace = !!mode;
   hover = null;
@@ -264,12 +303,14 @@ function lean(point, t) {
 function arrived() {
   const root = $(mode);
   root.inert = false;
+  if (mode === "study")
+    return (root.querySelector(".rd-scroll") ?? root.querySelector("button"))?.focus({ preventScroll: true });
   if (mode === "desk") return root.focus({ preventScroll: true });
   if (!root.contains(document.activeElement)) root.querySelector("button")?.focus({ preventScroll: true });
 }
 function hide() {
   if (!mode) return;
-  const views = { desk: showDesk, board: showBoard, papers: showPaper, atlas: showMap };
+  const views = { desk: showDesk, board: showBoard, papers: showPaper, atlas: showMap, study: showStudy.dismiss };
   $("perch").hidden = true;
   views[mode](null);
   $(mode).hidden = true;
@@ -346,6 +387,7 @@ function aimed() {
   return hover ?? world.pick(canvas.clientWidth / 2, canvas.clientHeight / 2);
 }
 function prompt() {
+  if (nav.strolling) return;
   const hit = aimed(),
     b = $("act");
   b.hidden = !hit;
@@ -373,6 +415,18 @@ function bind() {
     },
     layout,
   );
+  canvas.addEventListener("pointerdown", nav.release, true);
+  $("soundwalk").onclick = () => {
+    const on = !volume("ambient");
+    $("ambient").value = on ? 42 : 0;
+    press("soundwalk", on);
+    mix();
+  };
+  $("breakaway").onclick = () => {
+    nav.release();
+    canvas.focus();
+  };
+  $("skipwalk").onclick = study;
   $("resume").onclick = () => inspect(false);
   $("leave").onclick = close;
   $("find").onclick = find;
@@ -414,6 +468,8 @@ function bind() {
   setTimeout(() => ($("learn").hidden = true), 8500);
 }
 const shortcuts = {
+  l: stroll,
+  r: study,
   c: () => {
     shutter = true;
   },
@@ -442,6 +498,13 @@ function escape() {
 }
 function keyboard(e) {
   if (reserved(e)) return;
+  if (nav.strolling && !["c", "shift"].includes(e.key.toLowerCase())) {
+    nav.release();
+    if (e.key === "Escape") return;
+  }
+  handleKey(e);
+}
+function handleKey(e) {
   if (e.key === "Escape") return escape();
   if (layout.active || e.target.matches("input,textarea,[contenteditable]")) return;
   if (e.key === "/") {

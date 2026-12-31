@@ -42,15 +42,19 @@ export function session(id) {
   if (!sessions.has(id)) sessions.set(id, fresh(id));
   return sessions.get(id);
 }
-// Only window geometry and stock wallpaper choice can be remembered. No
-// conversations, files, photos, notes, drafts, recipients or shell commands.
+// Private to this revision and shell session. Keep desk geometry separate
+// from the Library bookmark. Neither is part of a shared layout publication.
 const layout = ({ id, variant, order, windows, icons }) => ({ id, variant, order, windows, icons });
-let saveTimer;
+let saveTimer, bookmark, starting;
 const host = window.applePi?.app;
-export async function resume() {
+export function resume() {
+  return (starting ??= restore());
+}
+async function restore() {
   try {
     const memory = await host?.resume?.();
     if (memory?.version !== 1) return;
+    bookmark ??= memory.reading;
     for (const s of memory.sessions) if (!sessions.has(s.id)) sessions.set(s.id, layout(s));
   } catch {
     /* A desk can be used without a session cache. */
@@ -59,9 +63,23 @@ export async function resume() {
 export function remember(s) {
   sessions.delete(s.id);
   sessions.set(s.id, s);
+  schedule();
+}
+export async function recallReading() {
+  await resume();
+  return bookmark;
+}
+export function rememberReading(value) {
+  bookmark = value;
+  schedule();
+}
+function schedule() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    void host?.remember?.({ version: 1, sessions: [...sessions.values()].slice(-60).map(layout) }).catch(() => {});
+  saveTimer = setTimeout(async () => {
+    await resume();
+    void host
+      ?.remember?.({ version: 1, reading: bookmark, sessions: [...sessions.values()].slice(-60).map(layout) })
+      .catch(() => {});
   }, 180);
 }
 export function landscape(id, variant, size) {
