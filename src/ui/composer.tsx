@@ -745,15 +745,28 @@ function draftNewAgent(cwd: string, text: string) {
 function openLaunch(cwd: string | undefined, fallback: string, brief?: string) {
   const root = cwd ?? fallback;
   if (brief) return draftNewAgent(root, brief);
-  const draft = draftFor(LAUNCH, root);
+  draftStore(LAUNCH).save(launchIn(draftFor(LAUNCH, root), root, !cwd));
+  setParam("compose", "new");
+}
+function launchIn(draft: Message, root: string, suggested: boolean) {
   const fresh = draft.fresh;
   if (fresh && untouchedLaunch(draft, fresh)) {
-    draft.fresh = { ...fresh, cwd: root, suggested: !cwd, reviewRoot: undefined };
+    return { ...draft, fresh: { ...fresh, cwd: root, suggested, reviewRoot: undefined } };
   } else if (fresh && root) {
-    draft.fresh = { ...fresh, reviewRoot: root === fresh.cwd ? undefined : root };
+    return { ...draft, fresh: { ...fresh, reviewRoot: root === fresh.cwd ? undefined : root } };
   }
-  draftStore(LAUNCH).save(draft);
-  setParam("compose", "new");
+  return draft;
+}
+// Prepare the peer's own draft before mounting its editor. A launch must
+// never land in the previously visible conversation or an anchored draft.
+export function prepareRemoteLaunch(root: string, cwd?: string) {
+  const store = draftStore("network:new");
+  const { message, sending, uploading } = store.snapshot();
+  if (sending || uploading) throw new Error("Your new-agent draft is busy. Try again in a moment.");
+  const draft = draftFor(LAUNCH, cwd ?? root, message);
+  if (cwd && !draft.fresh) throw new Error("Finish or stash your saved prompt before starting another agent.");
+  releaseComposer();
+  store.save(cwd ? launchIn(draft, cwd, true) : draft);
 }
 function closeLaunch() {
   const url = new URL(location.href);
@@ -937,8 +950,9 @@ export function Composer({
   });
 
   useLayoutEffect(() => {
-    if (launching && !matchMedia("(pointer: coarse)").matches) focusDraft(input.current, { preventScroll: true });
-  }, [launching]);
+    if ((launching || context === "network:new") && !matchMedia("(pointer: coarse)").matches)
+      focusDraft(input.current, { preventScroll: true });
+  }, [launching, context]);
   const attachments = useComposerAttachments(draft, snapshot, setMessage);
   const update = (change: Partial<Message>) => setMessage((m) => ({ ...m, ...change }));
   const { base, task, taskInfo, broadcast, agents, reached, addressed } = addressingOf(message, to, state);

@@ -37,6 +37,14 @@
   color: var(--fg-2);
   line-height: 1.6;
 }
+.network-launch-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--s3);
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 86dvh;
+}
 .network-welcome h1 {
   color: var(--fg);
   margin-bottom: var(--s2);

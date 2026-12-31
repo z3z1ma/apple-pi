@@ -135,3 +135,11 @@ export function DirectoryLabel({ cwd, label, count }: { cwd: string; label: stri
     </>
   );
 }
+
+export function DirectoryNew({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button className="directory-new" title={label} aria-label={label} disabled={disabled} onClick={onClick}>
+      +
+    </button>
+  );
+}

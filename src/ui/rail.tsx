@@ -43,6 +43,7 @@ import { manualArchiveBlockReasons } from "./archive-policy.ts";
 import {
   AgentIdentity,
   DirectoryLabel,
+  DirectoryNew,
   Unread,
   agentStatus,
   rowStatus,
@@ -1064,14 +1065,7 @@ function DirectoryHeading({
       {item.kind === "directory" && (
         <>
           <FolderStar cwd={item.cwd} favorite={!!favorite} />
-          <button
-            className="directory-new"
-            title={`New agent in ${item.cwd}`}
-            aria-label={`New agent in ${item.cwd}`}
-            onClick={() => startAgentIn({ cwd: item.cwd })}
-          >
-            +
-          </button>
+          <DirectoryNew label={`New agent in ${item.cwd}`} onClick={() => startAgentIn({ cwd: item.cwd })} />
         </>
       )}
     </div>

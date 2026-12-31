@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { HostState } from "./api.ts";
+import { showRefusal, type HostState } from "./api.ts";
+import { personalKey } from "./identity.ts";
 import { networkPeer } from "./network-scope.ts";
 import { machineHealth } from "./machine-health.ts";
 import { useOwnerIssues } from "./owner-snapshots.tsx";
@@ -12,8 +13,32 @@ export function chooseMachine(local: () => void) {
   if (networkPeer) return local();
   dispatchEvent(new CustomEvent(OPEN, { detail: local }));
 }
-export function startRemote(host: string) {
-  go(`${paths.remote(host)}?new=${crypto.randomUUID()}`);
+// Keep folder paths out of browser history and copied links. Resolve the
+// opaque request in the initiating document (its viewer may differ from the
+// peer's), retaining recent Back entries and independent split-pane visits.
+const folderKey = (host: string) => personalKey("apple-pi:new-agent-folders", host);
+function requests(host: string): { id: string; cwd: string }[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(folderKey(host)) ?? "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+export function requestedFolder(host: string, id: string) {
+  const cwd = requests(host).find((request) => request?.id === id)?.cwd;
+  return typeof cwd === "string" && cwd.startsWith("/") ? cwd : undefined;
+}
+export function startRemote(host: string, cwd?: string) {
+  const id = (cwd === undefined ? "" : "folder-") + crypto.randomUUID();
+  if (cwd !== undefined) {
+    try {
+      sessionStorage.setItem(folderKey(host), JSON.stringify([{ id, cwd }, ...requests(host)].slice(0, 20)));
+    } catch {
+      return showRefusal("This tab couldn’t save the selected folder. Free up tab storage and try again.");
+    }
+  }
+  go(`${paths.remote(host)}?new=${id}`);
 }
 
 function PickerStatus({ empty }: { empty: boolean }) {

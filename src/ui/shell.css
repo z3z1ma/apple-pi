@@ -1374,3 +1374,14 @@ dialog.key-sheet[open] {
   opacity: 1;
   cursor: default;
 }
+
+.host-switch .machine-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.host-switch .machine-choice .machine-split {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+  font-size: var(--sans-s);
+}

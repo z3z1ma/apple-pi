@@ -58,8 +58,7 @@
   background: var(--bg-3);
   color: var(--fg);
 }
-.rail-machine[data-here="true"],
-.rail-machine button[aria-current="true"] {
+.rail-machine[data-here="true"] {
   background: var(--select);
   border-radius: 0;
   box-shadow: var(--chosen);
@@ -109,42 +108,21 @@
   margin-inline-start: var(--s5);
   color: var(--fg-2);
 }
-.machine-actions {
-  grid-area: 2 / 2;
-  justify-self: end;
-  display: flex;
-  margin-right: var(--s1);
-}
-.machine-actions button {
+.rail-machine .machine-new {
+  grid-area: 5 / 1 / auto / -1;
   display: flex;
   justify-content: center;
-  align-items: center;
   gap: var(--s1);
-  padding-inline: var(--s1);
-  min-width: var(--s5);
-  min-height: var(--s5);
-  font: 500 var(--sans-s)/1 var(--f-sans);
-}
-.machine-actions .machine-new {
+  margin-block: var(--s1);
+  min-height: 36px;
   border-radius: var(--control-radius);
   color: var(--ink);
   background: var(--action-tint);
-  white-space: nowrap;
-  padding-inline: 6px;
-  font-weight: 600;
+  font: 600 var(--sans)/1 var(--f-sans);
 }
-.machine-actions .machine-new:enabled:hover {
+.rail-machine .machine-new:enabled:hover {
   background: var(--select);
   color: var(--fg);
-}
-.machine-actions svg {
-  width: var(--s3);
-  height: var(--s3);
-}
-@container rail-list (width < 254px) {
-  .machine-actions button:not(.machine-new) span {
-    display: none;
-  }
 }
 .machine-status {
   min-height: var(--s5);
@@ -203,11 +181,7 @@
 .rail:not(.rail-strip) .remote-agent[data-on-leave="true"] {
   padding-inline-start: var(--s3);
 }
-.remote-host .directory-heading {
-  grid-template-columns: minmax(0, 1fr);
-}
-.rail-strip .rail-machine,
-.rail-strip .machine-actions {
+.rail-strip .rail-machine {
   display: flex;
   margin-inline: 0;
   flex-direction: column;
@@ -241,6 +215,7 @@
   width: var(--s3);
 }
 @media (pointer: coarse) {
+  .rail-machine .machine-new,
   .rail-machine button,
   .rail .machine-filter {
     min-height: 44px;

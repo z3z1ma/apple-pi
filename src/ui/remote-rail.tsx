@@ -19,6 +19,7 @@ import {
   AgentIdentity,
   BranchFacts,
   DirectoryLabel,
+  DirectoryNew,
   Unread,
   agentStatus,
   rowStatus,
@@ -369,17 +370,14 @@ function MachineHeading({
   count,
   fold,
   here,
-  workspace,
 }: {
   host?: Machine;
   hostname?: string;
   count: number;
   fold: Fold;
   here: boolean;
-  workspace?: boolean;
 }) {
   const { name, label, status, activity, connected } = useMachineLabel(host, count, fold.open, hostname);
-  const ref = useReveal(!!workspace);
   return (
     <div className="rail-machine" data-local={!host || undefined} data-here={here && !fold.open}>
       <button
@@ -404,33 +402,18 @@ function MachineHeading({
       {host?.owned && (
         <>
           <MachineSession id={host.id} />
-          <div className="machine-actions">
-            <button
-              ref={ref}
-              title={`Open ${host.id} workspace · Shift-click for split`}
-              aria-label={`Open ${host.id}`}
-              aria-current={workspace}
-              disabled={!host.connected}
-              onClick={visit(host.id)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M7 3H2v11h11V9M6 10l8-8M8 2h6v6" />
-              </svg>
-              <span>Workspace</span>
-            </button>
-            <button
-              className="machine-new"
-              title={`New agent on ${host.id}`}
-              aria-label={`New agent on ${host.id}`}
-              disabled={!host.connected}
-              onClick={() => startRemote(host.id)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M8 2v12M2 8h12" />
-              </svg>
-              <span>New Agent</span>
-            </button>
-          </div>
+          <button
+            className="machine-new"
+            title={`New agent on ${host.id}`}
+            aria-label={`New agent on ${host.id}`}
+            disabled={!host.connected}
+            onClick={() => startRemote(host.id)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 2v12M2 8h12" />
+            </svg>
+            <span className="rail-label">New Agent</span>
+          </button>
         </>
       )}
     </div>
@@ -464,7 +447,15 @@ function DirectoryFacts({ n, leave }: { n: Counts; leave: number }) {
   );
 }
 
-function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "directory" }>; toggle: Toggle }) {
+function RemoteDirectory({
+  host,
+  row,
+  toggle,
+}: {
+  host: Machine;
+  row: Extract<RosterRow, { kind: "directory" }>;
+  toggle: Toggle;
+}) {
   const { cwd, label, fold } = row;
   const { open, totals: n } = fold;
 
@@ -480,6 +471,13 @@ function RemoteDirectory({ row, toggle }: { row: Extract<RosterRow, { kind: "dir
         <DirectoryLabel cwd={cwd} label={label} count={n.count} />
         {!open && <DirectoryFacts n={n} leave={row.leave} />}
       </button>
+      {host.owned && (
+        <DirectoryNew
+          label={`New agent in ${cwd} on ${host.id}`}
+          disabled={!host.connected}
+          onClick={() => startRemote(host.id, cwd)}
+        />
+      )}
     </div>
   );
 }
@@ -518,7 +516,7 @@ function RemoteRows({ host, rows, current, filtering, toggle }: ListProps) {
         .slice(0, end)
         .map((row) =>
           row.kind === "directory" ? (
-            <RemoteDirectory key={row.key} row={row} toggle={toggle} />
+            <RemoteDirectory host={host} key={row.key} row={row} toggle={toggle} />
           ) : row.kind === "leave" ? (
             <Leave key={row.key} row={row} peer={host.id} toggle={toggle} />
           ) : (
@@ -591,7 +589,7 @@ const RemoteHost = memo(function RemoteHost({ model, toggle }: { model: Projecti
         if (!host.live && (event.key === "p" || event.key === "d")) event.stopPropagation();
       }}
     >
-      <MachineHeading host={host} count={agents.length} fold={fold} here={here} workspace={current === host.id} />
+      <MachineHeading host={host} count={agents.length} fold={fold} here={here} />
       {!host.live && <DirectoryRetry peer={host.id} />}
       {fold.open && (
         <MachineContents name={host.name}>

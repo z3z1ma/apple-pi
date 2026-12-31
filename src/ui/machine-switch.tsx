@@ -2,7 +2,7 @@ import { networkPeer } from "./network-scope.ts";
 import { machineHealth } from "./machine-health.ts";
 import { networkTarget } from "./network-routes.ts";
 import { machineName, useMachineDirectory } from "./remote-directory.tsx";
-import { place } from "./route.ts";
+import { openSplit, paths, place } from "./route.ts";
 import { useOwnerIssues } from "./owner-snapshots.tsx";
 
 const routeKey = (peer: string | null) => `apple-pi:machine-route:${peer ?? ""}`;
@@ -68,12 +68,29 @@ export function MachineSwitch({ live, hostname }: { live: boolean; hostname: str
         )}
         {others?.map((peer) => {
           const health = machineHealth(peer, !!data?.online, !!error, undefined, issues.get(peer.id));
+          const disabled = !!error || !health.connected;
           return (
-            <button key={peer.id} disabled={!!error || !health.connected} onClick={() => switchMachine(peer.id)}>
-              <strong>{peer.id}</strong>
-              <span>{machineName(peer)}</span>
-              <span>{health.status}</span>
-            </button>
+            <div className="machine-choice" key={peer.id}>
+              <button disabled={disabled} onClick={() => switchMachine(peer.id)}>
+                <strong>{peer.id}</strong>
+                <span>{machineName(peer)}</span>
+                <span>{health.status}</span>
+              </button>
+              {!networkPeer && (
+                <button
+                  className="machine-split"
+                  title={`Open ${peer.id} in split`}
+                  aria-label={`Open ${peer.id} in split`}
+                  disabled={disabled}
+                  onClick={(event) => {
+                    event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+                    openSplit(paths.remote(peer.id));
+                  }}
+                >
+                  Split
+                </button>
+              )}
+            </div>
           );
         })}
       </div>

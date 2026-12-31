@@ -6,7 +6,10 @@ import type { Peer } from "../core/network.ts";
 import { leaveNetworkArea } from "./area-focus.ts";
 import { connectionOwner } from "./identity.ts";
 import { openSettings } from "./settings.tsx";
-import { startAgentIn } from "./composer.tsx";
+import { prepareRemoteLaunch } from "./composer.tsx";
+import { directories, type HostState } from "./api.ts";
+import { DirectoryPicker } from "./directory-picker.tsx";
+import { requestedFolder } from "./remote-start.tsx";
 import { useOwnerIssues } from "./owner-snapshots.tsx";
 import { networkPeer } from "./network-scope.ts";
 import { networkAddress, networkTarget, stillSelected } from "./network-routes.ts";
@@ -22,6 +25,8 @@ type Frame = PaneFrame & {
   splitVisit?: PaneVisit;
   target?: string | null;
   changed?: () => void;
+  selected?: (path: string) => boolean;
+  folder?: (request: string) => string | undefined;
   visit?: (from: string, path: string, replace: boolean) => boolean;
   ready?: (target: string, settings?: () => void) => void;
   reconnect?: () => void;
@@ -41,6 +46,8 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
     const visit = { slot, generation };
     if (split) element.splitVisit = visit;
     element.target = target;
+    element.selected = (path) => target === path && (!split || inSideVisit(visit)) && stillSelected(id, path, split);
+    element.folder = (request) => requestedFolder(id, request);
     if (split) element.remoteBuffers = (root, right) => buffers(root, right, id);
     element.ready = (path, open) => {
       show(path);
@@ -66,6 +73,8 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
     element.changed?.();
     return () => {
       delete element.remoteBuffers;
+      delete element.selected;
+      delete element.folder;
       delete element.visit;
       delete element.ready;
       delete element.leaveArea;
@@ -89,8 +98,12 @@ function PeerWindow({ peer, target, split }: { peer: Peer; target: string | null
           </button>
         )}
         {target !== paths.home && (
-          <button className="link" onClick={() => navigate(paths.remote(id), false)}>
-            Workspace
+          <button
+            className="link"
+            title={`Home on ${machineName(peer)}`}
+            onClick={() => navigate(paths.remote(id), false)}
+          >
+            Home
           </button>
         )}
         {target !== shown && (
@@ -226,15 +239,69 @@ function useSelection(host: HostSnapshot, target: string) {
     else pending.current = null;
     return cleanup;
   }, [target, state]);
-  const cwd = state?.cwd;
+}
+
+// Don't expose a sendable previous/default draft while the peer checks the
+// requested path. The keyed visit cancels outstanding reads on navigation.
+function RemoteLaunch({ state, target, children }: { state: HostState; target: string; children: ReactNode }) {
+  const [attempt, retry] = useState(0);
+  const [ready, show] = useState(false);
+  const [error, fail] = useState("");
+  const root = state.cwd;
+  function open(cwd?: string) {
+    if (!frame().selected?.(target)) return;
+    try {
+      prepareRemoteLaunch(root, cwd);
+      show(true);
+    } catch (cause) {
+      fail(String(cause));
+    }
+  }
   useEffect(() => {
-    if (!cwd || !target.startsWith("/?networkNew=")) return;
-    const generation = paneGeneration();
-    const timer = requestAnimationFrame(() => {
-      if (generation === paneGeneration()) startAgentIn({ suggested: cwd });
-    });
-    return () => cancelAnimationFrame(timer);
-  }, [target, cwd]);
+    if (ready) return;
+    const controller = new AbortController();
+    const id = target.slice("/?networkNew=".length);
+    async function check() {
+      if (!id.startsWith("folder-")) return open();
+      const cwd = frame().folder?.(id);
+      if (!cwd) return fail("This folder link has expired. Choose a folder on this machine.");
+      try {
+        const listing = await directories(cwd, controller.signal);
+        if (listing.path !== cwd) throw new Error("The machine returned a different folder.");
+        if (!controller.signal.aborted) open(cwd);
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        fail(`Couldn’t open ${reason.includes(cwd) ? "the folder" : cwd} on ${networkPeer}. ${reason}`);
+      }
+    }
+    void check();
+    return () => controller.abort();
+  }, [attempt, root, target, ready]);
+  if (ready) return children;
+  if (!error)
+    return (
+      <p className="empty" role="status">
+        Checking folder on {networkPeer}…
+      </p>
+    );
+  return (
+    <section className="network-welcome network-launch-error">
+      <p role="alert">{error}</p>
+      <button
+        className="link"
+        onClick={() => {
+          fail("");
+          retry((n) => n + 1);
+        }}
+      >
+        Retry
+      </button>
+      <DirectoryPicker state={state} cwd={root} root={root} disabled={false} choose={open}>
+        Choose another folder…
+      </DirectoryPicker>
+    </section>
+  );
 }
 export function RemoteApp({ host, children }: { host: HostSnapshot; children: ReactNode }) {
   const target = useContext(Selection);
@@ -251,5 +318,12 @@ export function RemoteApp({ host, children }: { host: HostSnapshot; children: Re
         </button>
       </p>
     );
-  return host.state ? children : null;
+  if (!host.state) return null;
+  return target.startsWith("/?networkNew=") ? (
+    <RemoteLaunch key={target} state={host.state} target={target}>
+      {children}
+    </RemoteLaunch>
+  ) : (
+    children
+  );
 }

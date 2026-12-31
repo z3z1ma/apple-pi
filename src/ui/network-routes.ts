@@ -15,8 +15,11 @@ export function networkTarget(address: string, params: URLSearchParams): string 
   const parts = address.split("/");
   const id = parts[1];
   if (parts.length > 2 || id === "") return null;
-  const fresh = params.get("new");
-  if (fresh && !id) return `/?networkNew=${encodeURIComponent(fresh)}`;
+  if (params.has("new")) {
+    const [fresh, extra] = params.getAll("new");
+    if (id || !fresh || extra !== undefined || !isAgentId(fresh.replace(/^folder-/, ""))) return null;
+    return `/?networkNew=${fresh}`;
+  }
   const path = params.get("remote") ?? (id ? paths.trajectory(id) : paths.home);
   return checkedPath(path, id);
 }
