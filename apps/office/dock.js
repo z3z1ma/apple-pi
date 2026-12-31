@@ -1,3 +1,4 @@
+import { threadsIcon } from "./threads-art.js";
 import { names } from "./workspace.js";
 import "./dock.css";
 
@@ -6,6 +7,7 @@ import "./dock.css";
 let serial = 0;
 const repeat = (n, draw) => Array.from({ length: n }, (_, i) => draw(i)).join("");
 export function icon(id) {
+  if (id === "threads") return threadsIcon();
   const prefix = `os-art-${++serial}-`;
   let defs = "",
     paint = 0;

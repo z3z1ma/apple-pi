@@ -4,6 +4,7 @@ export const names = {
   chat: "Chat",
   mail: "Mail",
   projects: "Projects",
+  threads: "Threads",
   files: "Files",
   sources: "Sources",
   terminal: "Terminal",
@@ -16,6 +17,7 @@ const sessions = new Map(),
   pictures = new Map();
 export const album = [];
 const defaults = {
+  threads: [0.032, 0.048, 0.936, 0.824],
   projects: [0.048, 0.06, 0.88, 0.815],
   mail: [0.055, 0.066, 0.88, 0.795],
   chat: [0.234, 0.16, 0.564, 0.708],
@@ -206,7 +208,7 @@ function restorePair(result, { first, second, ratio }) {
 }
 function iconPositions(data) {
   const icons = {};
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     const xy = data.icons?.[i];
     if (Array.isArray(xy) && xy.length === 2 && xy.every(fraction)) icons[i] = [...xy];
   }

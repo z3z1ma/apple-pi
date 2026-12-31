@@ -242,7 +242,7 @@
 }
 .sp-apps {
   display: grid;
-  grid-template-columns: repeat(11, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   padding: 14px;
   gap: 4px;
 }

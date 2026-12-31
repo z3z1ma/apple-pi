@@ -1,3 +1,4 @@
+import { supportsThread } from "./threads-data.js";
 import { localId } from "./workspace.js";
 // Only cards created by this desk are eligible. No source text in the
 // platform drag buffer, no interpreting dropped URLs or paths as requests.
@@ -7,7 +8,7 @@ export function courier(root) {
   function clear() {
     destination?.classList.remove("os-drop");
     destination = pending = null;
-    root.classList.remove("os-carry", "os-file-card");
+    root.classList.remove("os-carry", "os-file-card", "os-thread-card");
   }
   function dragCard(event, card) {
     clear();
@@ -16,12 +17,14 @@ export function courier(root) {
     event.dataTransfer.effectAllowed = "copy";
     event.dataTransfer.setData(type, pending.token);
     root.classList.add("os-carry");
+    root.classList.toggle("os-thread-card", supportsThread(card.ref));
     root.classList.toggle("os-file-card", card.ref.startsWith("file:"));
   }
   function target(event) {
     const button = event.target.closest(".os-dock [data-launch]");
     const id = button?.dataset.launch;
     if (["chat", "notes", "sources"].includes(id)) return button;
+    if (id === "threads" && supportsThread(pending.card.ref)) return button;
     if (id === "files" && pending.card.ref.startsWith("file:")) return button;
   }
   root.addEventListener("dragstart", clear, true);

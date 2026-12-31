@@ -1,0 +1,338 @@
+.th-case {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  container: th-case / size;
+  text-align: left;
+  font:
+    12px/1.42 "Lucida Grande",
+    "Helvetica Neue",
+    system-ui,
+    sans-serif;
+  color: #17384d;
+  color-scheme: light;
+  background:
+    linear-gradient(95deg, #a4834b3d, transparent 10px),
+    repeating-linear-gradient(5deg, #fcf7ed10 0 1px, transparent 1px 3px), #e7cea0;
+  overflow: hidden;
+}
+.th-case * {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.th-case button,
+.th-case select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  min-height: 24px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  font:
+    500 11px/1.35 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  text-shadow: 0 1px #fff9;
+  color: #17384d;
+  border: 1px solid #99937f;
+  border-radius: 5px;
+  background: linear-gradient(#fffefb, #f0ede6 48%, #e1dbcd 52%, #fcf8ed);
+  box-shadow:
+    0 1px 1px #6a53191a,
+    inset 0 1px #fffc;
+  cursor: pointer;
+}
+.th-case button:enabled:hover,
+.th-case select:hover {
+  border-color: #007166;
+  filter: brightness(1.035);
+}
+.th-case button:enabled:active {
+  box-shadow: inset 0 2px 5px #53371130;
+}
+.th-case :disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.th-case :focus-visible {
+  outline: 2px solid #137ea7;
+  outline-offset: 1px;
+}
+.tc-tabs,
+.tc-row,
+.tc-foot,
+.tc-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tc-tabs {
+  padding: 7px 10px 0;
+  gap: 3px;
+  min-height: 37px;
+  justify-content: center;
+}
+.tc-tabs button {
+  padding: 4px 7px 6px;
+  min-height: 30px;
+  border-radius: 6px 6px 0 0;
+  border-color: #987d50;
+  border-bottom: 0;
+  background: linear-gradient(#f5e3ba, #e7c893);
+  box-shadow: inset 0 1px #fff8;
+}
+.tc-tabs button + button {
+  color: #8e351c;
+}
+.tc-tabs button[aria-pressed="true"] {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(#fffefa, #fffcf2);
+  font-weight: bold;
+  box-shadow: 0 2px #fffcf2;
+}
+.tc-tabs strong {
+  font:
+    bold italic 16px Georgia,
+    serif;
+}
+.tc-paper {
+  width: min(calc(100% - 16px), 640px);
+  margin: 0 auto 9px;
+  padding: 13px 14px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: 1px solid #a3895b;
+  border-radius: 3px;
+  box-shadow:
+    0 2px #fffdf5,
+    0 3px #ac9567,
+    0 4px #f6efd9,
+    0 6px 5px #543a1536;
+  background: linear-gradient(#fffcf2, #fff9eb);
+}
+.th-case textarea {
+  width: 100%;
+  height: 69px;
+  min-height: 48px;
+  max-height: 240px;
+  resize: vertical;
+  display: block;
+  margin: 0 0 9px;
+  padding: 2px 4px;
+  background: repeating-linear-gradient(transparent 0 21px, #a5c6ca91 21px 22px);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  font:
+    14px/22px "Helvetica Neue",
+    sans-serif;
+  color: #17384d;
+  user-select: text;
+}
+.th-case textarea::placeholder {
+  color: #536973;
+  opacity: 1;
+}
+.tc-caption {
+  color: #52616a;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.075em;
+  font-size: 10px;
+  margin: 8px 0 6px;
+}
+.tc-row {
+  justify-content: space-between;
+  gap: 4px;
+}
+.tc-empty {
+  margin: 11px auto;
+  max-width: 290px;
+  padding: 20px 12px;
+  border: 1px dashed #b9aa8f;
+  border-radius: 6px;
+  text-align: center;
+  color: #335164;
+}
+.tc-empty strong {
+  font:
+    italic bold 19px Georgia,
+    serif;
+  display: block;
+}
+.tc-empty svg {
+  color: #007166;
+  margin-bottom: 5px;
+}
+.tc-slip {
+  padding: 9px 0;
+  border-top: 1px solid #cbbd9f;
+}
+.tc-list {
+  margin-top: 6px;
+}
+.tc-no {
+  font:
+    italic bold 16px Georgia,
+    serif;
+  color: #007166;
+  flex: none;
+  width: 23px;
+  text-align: center;
+}
+.tc-list button:not(.tc-ref, .tc-empty button) {
+  width: 23px;
+  padding: 0;
+  font-size: 14px;
+}
+.th-case .tc-ref {
+  display: block;
+  flex: 1;
+  padding: 1px 2px;
+  white-space: normal;
+  border: none;
+  text-align: left;
+  background: none;
+  box-shadow: none;
+  text-shadow: none;
+  color: #154861;
+  font:
+    12px/1.4 "Lucida Grande",
+    system-ui,
+    sans-serif;
+}
+.tc-ref:hover strong {
+  text-decoration: underline;
+}
+.th-case code {
+  display: block;
+  font:
+    10.5px/1.55 Menlo,
+    monospace;
+  color: #435c68;
+  user-select: text;
+}
+.tc-ref > * {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.tc-text,
+.tc-link,
+.th-case blockquote {
+  user-select: text;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.tc-text {
+  font:
+    13px/1.5 "Helvetica Neue",
+    sans-serif;
+}
+.th-case blockquote {
+  margin: 6px 0 0 14px;
+  padding: 3px 7px;
+  border-left: 2px solid #629790;
+  color: #334d59;
+  background: #598d860d;
+  font:
+    13px/1.45 Georgia,
+    serif;
+  max-height: 100px;
+  overflow: auto;
+}
+.tc-link {
+  color: #00675d;
+  margin-bottom: 6px;
+}
+.tc-pencil {
+  border-top: 1px dashed #a74126;
+}
+.tc-pencil .th-mark,
+.tc-arrow {
+  flex: none;
+  width: 18px;
+  text-align: center;
+  font-size: 17px;
+  color: #a74126;
+}
+.tc-pencil .tc-text {
+  margin: 8px 0 12px;
+  color: #833017;
+}
+.tc-end {
+  margin: 10px 0;
+}
+.tc-end select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+.tc-local {
+  padding: 6px 8px;
+  margin: 5px 0 10px;
+  background: #fbedd2;
+  border-left: 2px dashed #a74126;
+  color: #6f391e;
+  font-size: 11.5px;
+}
+.tc-option {
+  cursor: pointer;
+  margin: 12px 0;
+}
+.tc-option input {
+  width: 15px;
+  height: 15px;
+  accent-color: #007166;
+  cursor: pointer;
+  margin: 0;
+}
+.tc-foot {
+  justify-content: space-between;
+  padding: 5px 10px;
+  background: linear-gradient(#f3dfb5, #dfc28f);
+  box-shadow: inset 0 1px #fff6;
+  border-top: 1px solid #af9465;
+}
+.tc-foot .tc-next:enabled {
+  background: linear-gradient(#17857d, #00665d);
+  color: white;
+  text-shadow: 0 -1px #17494b;
+  border-color: #00564e;
+  box-shadow: inset 0 1px #fff6;
+}
+.tc-info {
+  color: #453d2e;
+  font-size: 11px;
+  line-height: 1.25;
+  overflow: auto;
+  max-height: 42px;
+}
+@container th-case (width < 360px) {
+  .tc-paper {
+    width: calc(100% - 10px);
+    padding: 10px 8px 16px;
+  }
+  .tc-foot {
+    padding: 5px;
+    gap: 4px;
+  }
+  .tc-foot button {
+    padding-inline: 6px;
+  }
+  .tc-tabs button {
+    padding-inline: 5px;
+  }
+  .tc-row {
+    gap: 3px;
+  }
+}

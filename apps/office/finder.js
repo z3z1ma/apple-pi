@@ -1,4 +1,5 @@
 import { el, button, projectBar, markMatch, matchLabel, fileTarget, pickedRows } from "./finder-project.js";
+import { supportsThread } from "./threads-data.js";
 import { project, allowed, readFile } from "./files-project.js";
 import { date, clip, profile, places, empty, limited, contents, readCard } from "./finder-catalog.js";
 import "./finder.css";
@@ -146,6 +147,7 @@ function actions(api, a, w, card) {
     open.className = "fd-files";
     tools.append(open);
   }
+  if (!card.local && supportsThread(card.ref)) tools.append(send("Threads", "threads", "Trace in Threads"));
   tools.append(send("Sources", "sources", "Read in Sources"));
   if (!card.local) tools.append(send("Cite", "chat", "Cite in Chat draft"));
   tools.append(send("Notes", "notes", "Append to current note"), carryButton(api, card));

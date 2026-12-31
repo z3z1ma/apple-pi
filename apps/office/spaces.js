@@ -268,7 +268,7 @@ function manager(root, panel, a, s, api) {
     el(
       "small",
       "sp-help",
-      "Space contents stay in this open Office. Drop cards on Chat, Notes or Sources in the Dock.",
+      "Space contents stay in this open Office. Drop cards on lit Dock icons to cite, read or trace in Threads.",
     ),
   );
   panel.append(main);

@@ -7,6 +7,7 @@ import { dock, icon } from "./dock.js";
 import { finder, terminal } from "./finder.js";
 import { switchboard } from "./spaces.js";
 import { courier } from "./handoff.js";
+import { threads, revealThread } from "./threads.js";
 import { projects } from "./projects.js";
 import { mail } from "./mail.js";
 import { files, revealFile, revealFiles } from "./files.js";
@@ -83,6 +84,7 @@ function icons(root, s, api) {
     ["folder", "My Bag", api.bag],
     ["mail", "Mail", () => api.open("mail")],
     ["projects", "Projects", () => api.open("projects")],
+    ["threads", "Threads", () => api.open("threads")],
   ].entries()) {
     const b = button(
       "",
@@ -141,7 +143,7 @@ function computer(root, a, options, chat, s) {
       return () => chat.show(null);
     }
     if (id === "settings") return preferences(node, s, change, api);
-    const app = { projects, mail, files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
+    const app = { projects, threads, mail, files, finder, sources, terminal, notes, photos, trash }[id](node, a, api);
     return typeof app === "function" ? app : app?.destroy;
   }
   function refresh(active) {
@@ -193,16 +195,28 @@ function computer(root, a, options, chat, s) {
       change();
     },
   };
+  const targets = new Map([
+    ["chat", (card) => api.quote(card)],
+    ["threads", (card) => revealThread(api, card.ref)],
+    ["sources", (card) => revealSource(a, api, card)],
+    [
+      "notes",
+      (card) => {
+        manager.open("notes");
+        api.note(card);
+      },
+    ],
+    [
+      "files",
+      (card) => {
+        if (card.ref?.startsWith("file:")) revealFile(a, api, card.ref, card.line);
+      },
+    ],
+  ]);
   async function showCard(card, target) {
     if (!wall.isConnected) return;
     try {
-      if (target === "chat") await api.quote(card);
-      if (target === "sources") revealSource(a, api, card);
-      if (target === "notes") {
-        manager.open("notes");
-        api.note(card);
-      }
-      if (target === "files" && card.ref?.startsWith("file:")) revealFile(a, api, card.ref, card.line);
+      await targets.get(target)?.(card);
     } catch (error) {
       if (wall.isConnected) api.notice(error.message);
     }
