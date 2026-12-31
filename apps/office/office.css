@@ -264,3 +264,132 @@ body {
   z-index: 3;
   pointer-events: none;
 }
+#compass {
+  position: absolute;
+  top: 17px;
+  left: 17px;
+  display: flex;
+  gap: 6px;
+}
+#compass button,
+#floor #act,
+#learn {
+  background: #152627e6;
+  box-shadow: 0 3px 14px #20112220;
+  border: 1px solid #ffecd22b;
+  padding: 0 13px;
+  border-radius: 12px;
+  letter-spacing: 0.01em;
+  font-weight: 540;
+  color: #fff4df;
+}
+#compass button:hover,
+#floor #act:hover {
+  background: #193336;
+}
+#compass kbd {
+  font: 11px system-ui;
+  border: 1px solid #ffffff45;
+  color: #ffebcfb5;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+#compass #goal {
+  color: #ffce96;
+}
+#floor #act,
+#learn {
+  position: absolute;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 85vw;
+  white-space: normal;
+  line-height: 1.4;
+  padding: 7px 14px;
+  text-align: center;
+}
+#floor #act:before {
+  content: "E";
+  border: 1px solid #ffffff4a;
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 1px 4px;
+  margin-right: 3px;
+  color: #ffca8e;
+}
+#learn {
+  font-size: 12px;
+  background: #172628bc;
+  pointer-events: none;
+}
+#reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 2px #121819;
+}
+#shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #152126;
+  opacity: 0;
+  z-index: 10;
+}
+#papers {
+  position: absolute;
+  inset: 0;
+}
+#floor:has(#layout:not([hidden])) :is(#compass, #learn, #act, #reticle),
+#floor:has(#mix:not([hidden])) :is(#act, #learn),
+#floor:has(#act:not([hidden])) #learn {
+  display: none;
+}
+#floor.clear > *:not(#act) {
+  display: none;
+}
+#floor.clear #act {
+  visibility: hidden;
+}
+#notice {
+  max-width: min(560px, 70vw);
+  max-height: 20vh;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  top: 65px;
+}
+#mix {
+  max-height: calc(100% - 130px);
+  overflow: auto;
+}
+@media (pointer: coarse) {
+  #floor #act:before {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  #bar button {
+    font-size: 12px;
+    padding: 0 6px;
+    gap: 3px;
+  }
+  #bar svg {
+    width: 16px;
+  }
+  #compass {
+    left: 9px;
+    top: 9px;
+  }
+  #learn {
+    width: 75vw;
+  }
+  #bar kbd {
+    display: none;
+  }
+}

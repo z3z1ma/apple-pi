@@ -1,0 +1,44 @@
+// Every physical object belongs to a stable local coordinate frame. South
+// pavilions turn around their centres; positive local Z always faces the court.
+export const places = [
+  ["garden", "Courtyards", 0, 0, "Water garden · Crossing"],
+  ["atelier", "Atelier", 0, -17, "Your team · Project board"],
+  ["library", "Library", -24, -17, "Research · Direction · Archive"],
+  ["ops", "Observatory", 24, -17, "Engineering · Live operations"],
+  ["forum", "Forum", 0, 17, "Correspondence · Decisions"],
+  ["cafe", "Café", -24, 17, "Coffee · Listening room"],
+  ["gallery", "Gallery", 24, 17, "Apps · Design review"],
+].map(([id, name, x, z, hint]) => ({ id, name, x, z, hint, yaw: z > 0 ? Math.PI : 0 }));
+export const place = (id) => places.find((p) => p.id === id);
+export function locate({ x, z }) {
+  return places.find((p) => p.id !== "garden" && Math.abs(p.x - x) < 9 && Math.abs(p.z - z) < 7) ?? places[0];
+}
+export function relative(p, x, z) {
+  const sign = p.yaw ? -1 : 1;
+  return { x: (x - p.x) * sign, z: (z - p.z) * sign };
+}
+export function absolute(p, x, z) {
+  const sign = p.yaw ? -1 : 1;
+  return { x: p.x + x * sign, z: p.z + z * sign };
+}
+export const titles = {
+  people: "Directory",
+  agents: "Working now",
+  work: "Work returned",
+  archive: "Alumni",
+  commands: "Command centre",
+  usage: "Resources",
+  hosts: "Hosts & peers",
+  services: "Services",
+  inbox: "Correspondence",
+  decisions: "Decisions",
+  ideas: "Ideas",
+  direction: "Direction",
+  observations: "Observations",
+  apps: "Applications",
+  artifacts: "Artifacts",
+  gallery: "Exhibitions",
+  meeting: "Meeting table",
+  board: "Projects",
+  table: "Shared collection",
+};

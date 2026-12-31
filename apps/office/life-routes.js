@@ -1,0 +1,220 @@
+// Journeys are local choreography, never evidence that an agent visited a
+// place or spoke with someone. Only the roster and work data are assertions.
+const rooms = [
+  [-24, -17],
+  [0, -17],
+  [24, -17],
+  [-24, 17],
+  [0, 17],
+  [24, 17],
+];
+const overlooks = [
+  [-1.26, 4.2, 1.57],
+  [1.26, -4.7, -1.57],
+  [-1.26, -4.6, 1.57],
+  [1.26, 4.3, -1.57],
+  [-41, 0.7, 1.57],
+  [41, -0.7, -1.57],
+];
+const starts = [
+  [-3, 0.6],
+  [1.1, -4.6],
+  [6, -0.9],
+  [-0.8, 5.3],
+  [-8, -0.7],
+  [-12, -10],
+  [12, 11],
+  [0, -13],
+  [24, 13],
+  [-24, 13],
+  [12, -16],
+  [-12, 17],
+  [24, -13],
+  [-24, -13],
+  [0.8, 13],
+  [-20, 0.5],
+  [19, -0.8],
+  [12, 1],
+];
+const { abs, sin, cos, atan2, hypot, PI } = Math;
+export const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+export const face = (a, b) => atan2(a.x - b.x, a.z - b.z);
+export const delta = (a, b) => atan2(sin(b - a), cos(b - a));
+export function exposed(p) {
+  const x = abs(p.x),
+    z = abs(p.z);
+  return !(z >= 8.5 && z <= 25.5 && (x <= 10.5 || abs(x - 24) <= 10.5)) && !(abs(z - 17) <= 2 && abs(x - 12) <= 3);
+}
+function pick(a, list) {
+  return list[Math.floor(a.random() * list.length)];
+}
+function vacant(ctx, p, radius) {
+  return dist(p, ctx.player) > radius && ctx.actors.every((other) => dist(other.group.position, p) > radius);
+}
+export function spawn(ctx, a) {
+  for (let i = 0; i < 60; i++) {
+    const [x, z] = starts[(ctx.actors.length + Math.floor(i / 3)) % starts.length];
+    const p = { x: x + a.random() - 0.5, z: z + a.random() - 0.5 };
+    if (ctx.free(p.x, p.z) && vacant(ctx, p, 1.2)) return p;
+  }
+  return null;
+}
+function vocation(person) {
+  const tool = person.activity ?? "";
+  if (/send|spawn|task|elicit|fork/.test(tool)) return 4;
+  if (/bash|pipe|terminal|control/.test(tool)) return 2;
+  if (/idea|artifact/.test(tool)) return 5;
+  if (/record|introspect|direction|state/.test(tool)) return 0;
+  return 1;
+}
+function room(a, wet) {
+  const p = a.group.position;
+  // Favour short trips indoors and the two covered passages in the rain.
+  if (wet && a.random() < 0.81) {
+    const col = Math.round(Math.min(1, Math.max(-1, p.x / 24))) + 1;
+    const row = p.z > 0 ? 3 : 0;
+    if (abs(p.z) < 10 || a.random() < 0.53) return row + col;
+    return row + (col === 1 ? pick(a, [0, 2]) : 1);
+  }
+  if (a.person.working && a.random() < 0.61) return vocation(a.person);
+  return a.random() < 0.36 ? a.favorite : pick(a, [0, 1, 2, 3, 3, 4, 5]);
+}
+function seatDestination(ctx, a, x, z) {
+  const available = ctx.seats.filter(
+    (s) => abs(s.x - x) < 9 && abs(s.z - z) < 7 && vacant(ctx, s, 0.68) && !ctx.actors.some((b) => b.seat === s),
+  );
+  const seat = pick(a, available);
+  if (!seat) return null;
+  // Walk to the closest open point before easing into the seat.
+  for (const angle of [0, PI / 2, -PI / 2, PI]) {
+    const yaw = seat.yaw + angle;
+    const p = { x: seat.x - 0.5 * sin(yaw), z: seat.z - 0.5 * cos(yaw), seat };
+    if (ctx.free(p.x, p.z)) return p;
+  }
+  return { x: seat.x, z: seat.z, seat };
+}
+function indoors(ctx, a, index) {
+  const [x, z] = rooms[index];
+  if (a.random() < 0.69) {
+    const chair = seatDestination(ctx, a, x, z);
+    if (chair) return chair;
+  }
+  for (let i = 0; i < 12; i++) {
+    const p = { x: x + (a.random() - 0.5) * 14, z: z + (a.random() - 0.5) * 10 };
+    if (ctx.free(p.x, p.z) && vacant(ctx, p, 0.91)) return { ...p, yaw: face(p, { x, z }) };
+  }
+  return null;
+}
+function outdoors(ctx, a) {
+  if (a.random() < 0.4) {
+    const bench = seatDestination(ctx, a, pick(a, [-24, 24]), 0);
+    if (bench) return bench;
+  }
+  const [x, z, yaw] = pick(a, overlooks);
+  return { x, z, yaw };
+}
+function gathering(ctx, a) {
+  const card = ctx.data?.board?.find((row) => row.agents.length > 1 && row.agents.includes(a.id));
+  if (!card) return null;
+  const friend = ctx.actors.find((b) => b.id !== a.id && card.agents.includes(b.id) && b.goal && !b.friend);
+  if (!friend) return null;
+  const target = friend.goal;
+  for (let i = 0; i < 8; i++) {
+    const phi = (target.seat?.yaw ?? target.yaw) + pick(a, [-0.8, 0, 0.8]);
+    const p = { x: target.x - 1.26 * sin(phi), z: target.z - 1.26 * cos(phi) };
+    if (ctx.free(p.x, p.z) && vacant(ctx, p, 0.84)) return { ...p, yaw: face(p, target), friend: friend.id };
+  }
+  return null;
+}
+function destination(ctx, a) {
+  const wet = ctx.rain > 0.23;
+  if (a.random() < 0.53 && !wet) {
+    const group = gathering(ctx, a);
+    if (group) return group;
+  }
+  if (!wet && a.random() < (a.person.working ? 0.2 : 0.42)) return outdoors(ctx, a);
+  return indoors(ctx, a, room(a, wet));
+}
+export function depart(ctx, a) {
+  const goal = destination(ctx, a),
+    p = a.group.position;
+  if (!goal || dist(p, goal) < 1.3) return;
+  const path = ctx.path(p, goal);
+  if (!path.length) return;
+  const end = path.at(-1);
+  if (goal.seat && dist(end, goal.seat) > 0.99) return;
+  if (!vacant(ctx, end, 0.58)) return;
+  a.route = path;
+  a.goal = goal;
+  a.friend = goal.friend;
+  a.seat = goal.seat;
+  a.index = 0;
+  a.stuck = 0;
+}
+
+// Yield before reaching the other person's centre, keeping to our right
+// in head-on encounters. Slide along railings rather than through them.
+function steer(p, other, v, clearance) {
+  const dx = other.x - p.x,
+    dz = other.z - p.z;
+  const along = dx * v.x + dz * v.z,
+    across = dz * v.x - dx * v.z;
+  if (along <= 0 || along > 1.52 || abs(across) >= clearance) return;
+  const pressure = (1 - abs(across) / clearance) * (1 - along / 1.52);
+  const side = across > 0.05 ? -1 : 1;
+  v.turn += side * pressure * 2.35;
+  v.speed *= 1 - 0.68 * pressure;
+}
+function crowds(p, next, other) {
+  const gap = dist(next, other);
+  return gap < 0.48 && gap < dist(p, other);
+}
+function step(ctx, a, target, dt) {
+  const p = a.group.position;
+  const d = dist(p, target);
+  const v = { x: (target.x - p.x) / d, z: (target.z - p.z) / d, speed: 1, turn: 0 };
+  for (const b of ctx.actors) if (a !== b) steer(p, b.group.position, v, a.open + b.open > 0.9 ? 1.14 : 0.68);
+  steer(p, ctx.player, v, 0.87);
+  const length = Math.min(d, (a.speed * dt * v.speed) / hypot(1, v.turn));
+  const dx = length * (v.x - v.z * v.turn),
+    dz = length * (v.z + v.x * v.turn);
+  const next = ctx.move(p.x, p.z, dx, dz);
+  if (crowds(p, next, ctx.player) || ctx.actors.some((b) => a !== b && crowds(p, next, b.group.position))) {
+    a.stuck += dt;
+    return 0;
+  }
+  const moved = dist(p, next);
+  a.stuck = dist(next, target) > d - 0.07 * dt ? a.stuck + dt : 0;
+  if (moved > 0.0001) a.aim = face(p, next);
+  p.set(next.x, 0, next.z);
+  return moved;
+}
+function stop(a, failed) {
+  a.route = null;
+  a.speed = 0;
+  if (failed) {
+    a.seat = null;
+    a.goal = null;
+    a.friend = null;
+  }
+  if (a.goal) a.aim = a.seat?.yaw ?? a.goal.yaw;
+  a.wait = failed ? 0.6 + a.random() * 1.9 : (a.person.working ? 4 : 8) + a.random() * (a.seat ? 37 : 13);
+}
+export function walk(ctx, a, dt) {
+  const p = a.group.position;
+  const target = a.route[a.index];
+  const d = dist(p, target);
+  const last = a.index === a.route.length - 1;
+  if (a.stuck > 1.45) {
+    stop(a, true);
+    return 0;
+  }
+  if (d < (last ? 0.056 : 0.105)) {
+    if (last) stop(a, false);
+    else a.index++;
+    return 0;
+  }
+  const pace = a.pace + (a.person.working ? 0.19 : 0) + 0.23 * a.open;
+  a.speed = Math.min(pace, a.speed + dt * 2.3, last ? Math.sqrt(d * 3.7) : pace);
+  return step(ctx, a, target, dt);
+}

@@ -1,5 +1,8 @@
 export const $ = (id) => document.getElementById(id);
 const icons = {
+  guide: "M2 5l7-3 7 3 6-3v17l-6 3-7-3-7 3zM9 2v17M16 5v17",
+  bag: "M4 8h16l1 13H3zM8 10V6a4 4 0 1 1 8 0v4",
+  moon: "M19 17A9 9 0 0 1 8 4a9 9 0 1 0 11 13z",
   find: "M17 10a7 7 0 1 0-14 0 7 7 0 1 0 14 0M15 15l6 6",
   tasks: "M3 4h18v16H3zM9 4v16M15 4v16M5 8h2M11 11h2M17 8h2",
   home: "M2 11L12 3l10 8M5 9v12h14V9M10 21v-7h4v7",
@@ -78,6 +81,7 @@ export function pointer(canvas, nav, room, click, hover, editor) {
   let drag = null;
   canvas.onpointerdown = (e) => {
     if (nav.busy) return;
+    hover(null);
     $("mix").hidden = true;
     canvas.focus();
     canvas.setPointerCapture(e.pointerId);

@@ -1,147 +1,201 @@
-import { PerspectiveCamera, Vector3, MathUtils } from "./graphics.js";
-const { clamp, lerp, degToRad } = MathUtils;
-const ease = (t) => t * t * (3 - 2 * t);
-const up = new Vector3(0, 1, 0);
-function pose(eye, target, fov = 49) {
-  return { eye, target, fov };
-}
-function blend(a, b, t) {
-  return pose(a.eye.clone().lerp(b.eye, t), a.target.clone().lerp(b.target, t), lerp(a.fov, b.fov, t));
-}
-function local(point, x, y, z) {
-  return new Vector3(x, y, z).applyAxisAngle(up, point.yaw).add(point.center);
-}
-function shoulder(point) {
-  const d = point.width / 0.78;
-  return pose(local(point, 0.43 * d, 0.34 * d, 1.37 * d), point.center, 40);
-}
-function approach(point) {
-  return pose(local(point, 0.7, 1.43, 2.27), point.center, 52);
-}
-function closeup(point, aspect) {
-  const h = Math.min(point.height, point.width / aspect);
-  return pose(local(point, 0, 0, (h * 0.499) / Math.tan(degToRad(20))), point.center, 40);
-}
-function path(nodes, t) {
-  const i = Math.min(nodes.length - 2, Math.floor(t * (nodes.length - 1)));
-  const s = ease(t * (nodes.length - 1) - i);
-  const p = blend(nodes[i], nodes[i + 1], s);
-  if (i === 2) {
-    const side = nodes[2].eye.clone().sub(nodes[2].target);
-    side.y = 0;
-    const right = up.clone().cross(side).normalize();
-    p.eye.addScaledVector(right, 0.14 * Math.sin(s * Math.PI));
+import * as T from "./graphics.js";
+import { capture, blend, blocked, workstation } from "./drive-desk.js";
+import { locomotion } from "./drive-motion.js";
+import { touchInput } from "./drive-touch.js";
+
+const { clamp, damp, lerp, smoothstep } = T.MathUtils;
+const { sin, cos } = Math;
+
+// Trace from the eyes, never from the previous frame. A wall must retract
+// the boom immediately, but we ease it back out when the obstruction clears.
+function shoulder(camera, clip) {
+  const anchor = new T.Vector3(),
+    end = new T.Vector3();
+  let reach = 0;
+  function follow(player, radius, pitch, dt) {
+    const { yaw } = player;
+    anchor.copy(camera.position);
+    const slope = Math.max(-1.51, pitch - 0.19);
+    const back = cos(slope) * radius;
+    const right = Math.min(0.57, camera.aspect * radius * 0.33);
+    const drop = player.seated ? 0.24 : 0.38;
+    end.set(sin(yaw) * back + cos(yaw) * right, -sin(slope) * radius - drop, cos(yaw) * back - sin(yaw) * right);
+    // Stay under the transoms and slatted shade even when jumping.
+    if (end.y > 0) end.multiplyScalar(clamp((2.68 - anchor.y) / end.y, 0, 1));
+    end.add(anchor);
+    const clear = clip(anchor, end).distanceTo(anchor);
+    reach = Math.min(clear, damp(reach, clear, 10, dt));
+    const scale = reach / Math.max(0.001, anchor.distanceTo(end));
+    camera.position.lerp(end, scale);
+    camera.rotation.x = lerp(pitch, slope, scale);
+    // Hide the avatar before its head obscures the centre reticle. Separate
+    // entry / exit thresholds suppress flicker when grazing a door frame.
+    return reach > (player.third ? 0.82 : 1.01);
   }
-  return p;
+  return {
+    follow,
+    reset() {
+      reach = 0;
+    },
+  };
 }
-export function navigation(canvas, { arrived, lean }) {
-  const camera = new PerspectiveCamera(49, 1, 0.018, 250);
+function overhead(camera, zoom) {
+  camera.fov = 48;
+  const height = Math.max(13, 18 / camera.aspect) * zoom;
+  camera.position.set(0, 0.74 + height / (2 * Math.tan(T.MathUtils.degToRad(24))), -17);
+  camera.rotation.set(-Math.PI / 2, 0, 0);
+}
+export function navigation(canvas, hooks) {
+  const camera = new T.PerspectiveCamera(66, 1, 0.018, 300);
   camera.rotation.order = "YXZ";
-  const keys = new Set();
-  let yaw, pitch, radius, focus, walk, flight, origin, point;
-  function home() {
-    walk = false;
-    yaw = 0.46;
-    pitch = 0.37;
-    radius = 8.75;
-    focus = new Vector3(0, 0.92, -0.18);
-    keys.clear();
+  const desk = workstation(camera, hooks);
+  const boom = shoulder(camera, hooks.clip);
+  let planning = false,
+    third = false,
+    pitch = 0,
+    lens = 1,
+    radius = 2.86,
+    planScale = 1;
+  let transition;
+  const touch = touchInput(canvas, () => !planning && !desk.busy, hooks.tap);
+  const motion = locomotion(hooks.move, touch, hooks.onFoot);
+  const { player, keys, resetInput } = motion;
+  window.addEventListener("blur", resetInput);
+
+  function look(x, y) {
+    if (desk.busy || planning) return;
+    const rate = nav.sensitivity * (third ? 1 : lens);
+    const angle = player.yaw - x * rate;
+    if (x) player.yaw = Math.atan2(sin(angle), cos(angle));
+    pitch = clamp(pitch - y * rate, -1.46, 1.42);
   }
-  home();
-  function current() {
-    const v = new Vector3().setFromSphericalCoords(walk ? 1 : radius, Math.PI / 2 - pitch, yaw);
-    if (walk) return pose(focus.clone(), focus.clone().sub(v), 68);
-    return pose(v.add(focus), focus.clone(), camera.aspect < 1 ? 68 : 49);
-  }
-  function confine() {
-    focus.x = clamp(focus.x, -5.55, 5.55);
-    focus.z = clamp(focus.z, -3.65, 4);
-  }
-  function move(x, z) {
-    focus.add(new Vector3(x, 0, z).applyAxisAngle(up, yaw));
-    confine();
-  }
-  function drag(x, y, pan) {
-    if (pan) {
-      move((-x * radius) / canvas.clientHeight, (-y * radius) / canvas.clientHeight);
-      return;
-    }
-    yaw -= x * 0.006;
-    pitch = clamp(pitch + (walk ? -1 : 1) * y * 0.005, walk ? -1.25 : 0.035, 1.48);
+  function drag(x, y) {
+    look(x * 0.0082, y * 0.0069);
   }
   function zoom(amount) {
-    if (walk) move(0, amount * 0.003);
-    else radius = clamp(radius * Math.exp(amount * 0.0014), 0.66, 16);
+    const delta = Math.exp(amount * 0.00165);
+    if (planning) planScale = clamp(planScale * delta, 0.55, 1.2);
+    else if (third) radius = clamp(radius * delta, 1.25, 4.45);
+    else lens = clamp(lens * delta, 0.47, 1.19);
+  }
+  function teleport(x, z, yaw = 0) {
+    motion.place(x, z, yaw);
+    boom.reset();
+    planning = false;
+    transition = null;
+    pitch = 0;
+    lens = 1;
+    player.third = false;
+  }
+  function home() {
+    third = false;
+    radius = 2.86;
+    teleport(0, 8);
+  }
+  function plan() {
+    home();
+    planning = true;
+    planScale = 1;
+  }
+  function easePose(seconds) {
+    transition = nav.reduced ? null : { start: capture(camera), seconds, time: 0 };
   }
   function walking() {
-    if (walk) return home();
-    focus.copy(camera.position);
-    confine();
-    focus.y = 1.59;
-    pitch = 0.06;
-    walk = true;
+    if (planning || desk.busy) return;
+    third = !third;
+    if (third) {
+      transition = null;
+      boom.reset();
+    } else easePose(0.23);
   }
-  function step(dt) {
-    const stride = dt * (walk ? 2 : 3);
-    const axis = (pos, neg) => stride * (Number(keys.has(pos)) - Number(keys.has(neg)));
-    move(axis("d", "a"), axis("s", "w"));
-    yaw += axis("arrowleft", "arrowright") * 0.65;
-    pitch = clamp(pitch + axis("arrowdown", "arrowup") * 0.4, walk ? -1.25 : 0.035, 1.48);
+  function sit(seat) {
+    easePose(0.42);
+    motion.place(seat.x, seat.z, seat.yaw, seat);
+    pitch = -0.075;
   }
-  function go(destination, instant) {
-    if (!flight) origin = current();
-    point = destination;
-    keys.clear();
-    flight = { t: instant ? 1 : 0, back: false };
+  function stand() {
+    if (!player.seated) return;
+    easePose(0.34);
+    motion.stand();
   }
-  function back(instant) {
-    if (!flight) return;
-    flight.back = true;
-    if (instant) flight.t = 0;
+  function jump() {
+    if (player.seated) stand();
+    else motion.jump();
   }
-  function fly(dt) {
-    const { back: reverse } = flight;
-    flight.t = clamp(flight.t + (reverse ? -dt / 0.97 : dt / 1.48), 0, 1);
-    const t = flight.t;
-    const last = closeup(point, camera.aspect);
-    const p =
-      point.width > 1 ? blend(origin, last, ease(t)) : path([origin, approach(point), shoulder(point), last], t);
-    lean(point, t);
-    if (reverse && !t) flight = null;
-    else if (!reverse && t === 1) arrived();
-    return p;
+  function go(point, instant) {
+    resetInput();
+    transition = null;
+    desk.go(point, instant);
+    player.third = false;
+  }
+  function frame(dt) {
+    motion.turn(dt, look);
+    const seated = player.seated;
+    motion.step(dt);
+    if (seated && !player.seated) easePose(0.34);
+    if (!third && !player.seated) player.bodyYaw = player.yaw;
+    const height = player.seated ? 1.2 : 1.63;
+    const bob = nav.reduced || third ? 0 : motion.bob;
+    camera.position.set(player.x, height + player.y + bob, player.z);
+    camera.rotation.set(pitch, player.yaw, 0);
+    player.third = third && boom.follow(player, radius, pitch, nav.reduced ? 1 : dt);
+    lensEffect(dt);
+  }
+  function lensEffect(dt) {
+    const extra = clamp((1 - camera.aspect) * 28, 0, 17);
+    const fov = (third ? 61 : 66 * lens) + extra + (nav.reduced ? 0 : 5 * motion.rush);
+    camera.fov = nav.reduced ? fov : damp(camera.fov, fov, 14, dt);
+  }
+  function interpolate(dt) {
+    if (!transition) return;
+    const { start, seconds } = transition;
+    transition.time += dt;
+    const end = capture(camera);
+    if (transition.time >= seconds || blocked(hooks.clip, start.eye, end.eye)) {
+      transition = null;
+      return;
+    }
+    blend(camera, start, end, smoothstep(transition.time, 0, seconds));
   }
   function tick(dt) {
-    camera.aspect = canvas.clientWidth / canvas.clientHeight;
-    if (!flight) step(dt);
-    const p = flight ? fly(dt) : current();
-    camera.position.copy(p.eye);
-    camera.lookAt(p.target);
-    camera.fov = p.fov;
+    dt = clamp(dt, 0, 0.1);
+    camera.aspect = Math.max(1, canvas.clientWidth) / Math.max(1, canvas.clientHeight);
+    if (desk.busy) desk.tick(dt);
+    else if (planning) overhead(camera, planScale);
+    else {
+      frame(dt);
+      interpolate(dt);
+    }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
-  return {
+  const nav = {
     camera,
     keys,
+    player,
     tick,
     go,
-    back,
+    back: desk.back,
     home,
-    plan() {
-      home();
-      pitch = 1.39;
-      yaw = 0;
-      radius = Math.max(10.6, 12 / camera.aspect);
-    },
+    plan,
     walking,
     zoom,
     drag,
+    teleport,
+    sit,
+    stand,
+    jump,
+    resetInput,
+    sensitivity: 1,
+    reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
     get busy() {
-      return !!flight;
+      return desk.busy;
     },
     get onFoot() {
-      return walk;
+      return !third && !planning;
     },
   };
+  home();
+  tick(0);
+  return nav;
 }

@@ -1,0 +1,338 @@
+.field-guide {
+  container-type: size;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: #102429ab;
+  backdrop-filter: blur(9px);
+  color: #213e40;
+  font:
+    14px system-ui,
+    sans-serif;
+  isolation: isolate;
+}
+.field-guide * {
+  box-sizing: border-box;
+}
+.field-guide .map-binding {
+  display: grid;
+  width: min(96cqw, calc(106cqh + 320px), 1360px);
+  height: min(94cqh, 910px);
+  grid-template-columns: 1fr clamp(282px, 27cqw, 355px);
+  grid-template-rows: auto auto auto minmax(80px, 1fr);
+  background: #fff6de;
+  overflow: auto;
+  border-radius: 14px;
+  box-shadow: 0 18px 84px #111c2399;
+}
+.field-guide .plate {
+  display: grid;
+  place-items: center;
+  grid-row: 1/-1;
+  min-width: 0;
+  min-height: 0;
+  background: #f4e8c3;
+  container-type: size;
+}
+.field-guide .chart {
+  position: relative;
+  width: min(100cqw, 114.2857cqh);
+  aspect-ratio: 8/7;
+  container-type: inline-size;
+  isolation: isolate;
+  user-select: none;
+}
+.field-guide canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.field-guide .air {
+  pointer-events: none;
+}
+.field-guide button {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+.field-guide :focus-visible {
+  outline: 3px solid #1396bc;
+  outline-offset: -3px;
+}
+.field-guide .landmark,
+.field-guide .visitor,
+.field-guide .bearing {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 2px 5px #302c207a;
+}
+.field-guide .landmark {
+  font-size: clamp(11px, 2.24cqw, 19px);
+  font-weight: 650;
+  line-height: 1.5;
+  padding: 0.18em 0.55em;
+  white-space: nowrap;
+  color: #fff7de;
+  background: #153b40;
+  border: 1px solid #fff3cf;
+  border-radius: 0.27em;
+}
+.field-guide .landmark:is(:hover, [aria-pressed="true"]) {
+  background: #b1391c;
+  box-shadow: 0 0 0 2px #b1391c;
+}
+.field-guide .bearing {
+  display: block;
+  pointer-events: none;
+  z-index: 4;
+  background: #e24822;
+  width: clamp(16px, 3.5cqw, 32px);
+  aspect-ratio: 1;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 4px #bd361f55,
+    0 2px 6px #2a181566;
+}
+.field-guide .bearing:before,
+.field-guide .bearing:after {
+  content: "";
+  position: absolute;
+  clip-path: polygon(50% 0, 97% 94%, 50% 74%, 3% 94%);
+  inset: 13%;
+  background: white;
+}
+.field-guide .bearing:before {
+  inset: -115% -40% 55%;
+  background: #eb391e59;
+  transform: rotate(180deg);
+}
+.field-guide .visitor {
+  width: clamp(10px, 1.95cqw, 19px);
+  aspect-ratio: 1;
+  z-index: 1;
+  border: 2px solid #fffdea;
+  background: #177c80;
+  border-radius: 50%;
+}
+.field-guide .visitor:before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
+.field-guide .visitor:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: #11454e;
+  box-shadow:
+    0 0 0 4px #ffa333,
+    0 0 0 6px #fff6d4;
+  z-index: 3;
+}
+.field-guide header,
+.field-guide .ways,
+.field-guide .person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.field-guide header,
+.field-guide .destination {
+  padding: 16px 21px;
+}
+.field-guide h2,
+.field-guide h3 {
+  margin: 0;
+  font:
+    normal 30px Georgia,
+    serif;
+  letter-spacing: -0.04em;
+}
+.field-guide .fold {
+  font-size: 24px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #243f4010;
+}
+.field-guide .fold:hover {
+  background: #243f4026;
+}
+.field-guide .destination {
+  min-width: 0;
+  background: #193a3e;
+  color: #fff6df;
+  padding-block: 21px;
+}
+.field-guide .here {
+  font: 600 12px system-ui;
+  color: #ffaf78;
+  letter-spacing: 0.035em;
+}
+.field-guide h3 {
+  font-size: 28px;
+  margin: 10px 0 4px;
+  overflow-wrap: anywhere;
+}
+.field-guide .notes {
+  font-size: 13px;
+  color: #f3e8c9;
+}
+.field-guide .ways {
+  margin-top: 18px;
+}
+.field-guide .ways button {
+  flex: 1;
+  min-height: 39px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #fff4d87a;
+}
+.field-guide .ways .jump {
+  background: #ffb27d;
+  color: #23383a;
+  border-color: transparent;
+}
+.field-guide .ways button:hover {
+  background: #fff6de;
+  color: #193a3e;
+}
+.field-guide .finder {
+  padding: 16px 20px 8px;
+}
+.field-guide input {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  border: 1px solid #22434856;
+  border-radius: 6px;
+  background: #fffcf0;
+  padding: 9px 12px;
+}
+.field-guide .names {
+  overflow: auto;
+  padding-bottom: 12px;
+  overscroll-behavior: contain;
+}
+.field-guide .person {
+  width: 100%;
+  padding: 10px 20px;
+  text-align: left;
+  font-weight: 550;
+}
+.field-guide .person span {
+  overflow-wrap: anywhere;
+}
+.field-guide .person small,
+.field-guide .names > small {
+  font: normal 12px system-ui;
+  color: #4d625e;
+  white-space: nowrap;
+}
+.field-guide .person:is(:hover, [aria-pressed="true"]) {
+  background: #18464112;
+}
+.field-guide .person[aria-pressed="true"] {
+  box-shadow: inset 4px 0 #c04526;
+}
+.field-guide .names > small {
+  margin: 20px;
+}
+@container (max-width:730px) and (orientation:portrait) {
+  .field-guide .map-binding {
+    width: 100cqw;
+    height: 100cqh;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(150px, min(87.5cqw, 50cqh)) auto auto minmax(72px, 1fr);
+    border-radius: 0;
+  }
+  .field-guide .plate {
+    grid-row: 2;
+  }
+  .field-guide header {
+    grid-row: 1;
+  }
+  .field-guide input {
+    font-size: 16px;
+  }
+}
+@container (max-width:730px) or (max-height:560px) {
+  .field-guide header,
+  .field-guide .finder {
+    padding: 6px 14px;
+  }
+  .field-guide .destination {
+    padding: 10px 14px;
+  }
+  .field-guide h2,
+  .field-guide h3 {
+    font-size: 22px;
+  }
+  .field-guide h3 {
+    margin: 3px 0;
+  }
+  .field-guide .ways {
+    margin-top: 10px;
+  }
+  .field-guide .person {
+    padding: 9px 14px;
+  }
+}
+@container (max-width:730px) and (orientation:landscape) {
+  .field-guide .map-binding {
+    width: 100cqw;
+    height: 100cqh;
+    grid-template-columns: 1fr 244px;
+    border-radius: 0;
+  }
+}
+.field-guide .here:before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e24822;
+  border: 1.5px solid white;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.field-guide .visitor:is(:hover, :focus-visible):after {
+  content: attr(aria-label);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 4px;
+  background: #173338;
+  color: white;
+  padding: 4px 8px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@container (max-width:365px) {
+  .field-guide .landmark {
+    padding-inline: 0.28em;
+    font-size: 10px;
+  }
+}
+.field-guide .ways button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.field-guide[hidden],
+.field-guide [hidden] {
+  display: none !important;
+}

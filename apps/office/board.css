@@ -312,3 +312,42 @@
     border: 1px solid ButtonText;
   }
 }
+.pb-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pb-tools .pb-stamp {
+  margin: 0 auto 0 4px;
+}
+.pinboard .pb-take {
+  background: #216961;
+  color: white;
+  border-color: #16534e;
+  font-weight: 600;
+}
+.pinboard .pb-take[aria-pressed="true"] {
+  background: #d2eddb;
+  color: #19554e;
+}
+.pinboard .pb-tools .pb-take:hover {
+  background: #174541;
+}
+@container (max-width:500px) {
+  .pb-tools .pb-stamp {
+    flex: 1 0 100%;
+    margin-top: 9px;
+    order: 1;
+  }
+  .pb-tools button {
+    padding-inline: 7px;
+  }
+}
+.pb-body .pb-tools {
+  padding-top: 16px;
+  border-top: 1px solid #725f483d;
+  margin-bottom: 14px;
+  color: #645440;
+  font-size: 14px;
+}

@@ -46,23 +46,80 @@ function card(t, open) {
   );
   return b;
 }
-async function brief(n, t) {
+async function brief(n, t, options) {
   if (!t.description_revision) {
     n.textContent = "No brief on file.";
     return;
   }
   try {
-    n.textContent = (await window.applePi.file(`${t.dir}/task.md`, "text")) || "Empty brief.";
+    const path = `${t.dir}/task.md`;
+    const file = await window.applePi.api.file({ path });
+    if (!file.ok) throw new Error("Unavailable");
+    const text = await file.text(),
+      revision = file.headers.get("X-Revision");
+    n.textContent = text || "Empty brief.";
+    if (!revision || !text) return;
+    const card = {
+      ...taskPaper(t),
+      kind: "brief",
+      ref: `file:${path}@${revision}`,
+      title: `Brief · ${t.title}`,
+      subtitle: `Task #${t.id} · ${revision.slice(0, 15)}`,
+      body: text.length > 8000 ? text.slice(0, 8000) + "\n… Open source for full brief." : text,
+    };
+    const tools = el("div", "pb-tools");
+    tools.append(carryPaper(card, options, "Carry brief"), el("code", "", revision.slice(0, 15)));
+    n.prepend(tools);
   } catch {
     n.textContent = "Could not read task.md.";
-    n.append(action("Retry", () => brief(n, t)));
+    n.append(action("Retry", () => brief(n, t, options)));
   }
 }
-function letter(dialog, t, visit, prior) {
+function taskPaper(t) {
+  return {
+    ref: `task:${t.id}`,
+    kind: "task",
+    title: t.title,
+    subtitle: `#${t.id} · ${t.status}`,
+    agents: t.participants.map((p) => p.id),
+    body: [t.blocked_reason, t.participants.map((p) => p.name).join(" · "), t.creator && `Created by ${t.creator}`]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+function carryPaper(card, options, label) {
+  const take = action(
+    "",
+    () => {
+      options.carry(card);
+      paint();
+    },
+    "pb-take",
+  );
+  function paint() {
+    const held = options.getBag().some((c) => c.ref === card.ref);
+    take.textContent = held ? "In bag" : label;
+    take.setAttribute("aria-pressed", String(held));
+    take.title = held ? "Remove from bag" : "Take a copy across campus";
+  }
+  paint();
+  return take;
+}
+function letter(dialog, t, options, prior) {
   const sheet = el("article", "pb-page");
   sheet.style.setProperty("--ink", inks[t.status]);
   const back = action("← Board", () => dialog.close());
-  sheet.append(back, mark(t), el("h2", "", t.title));
+  const head = el("div", "pb-tools");
+  head.append(
+    back,
+    mark(t),
+    carryPaper(taskPaper(t), options, "Carry task"),
+    action("Bag", () => {
+      dialog.close();
+      options.bag();
+    }),
+  );
+  sheet.append(head, el("h2", "", t.title));
   if (t.blocked_reason) sheet.append(el("p", "pb-block", t.blocked_reason));
   const meta = [t.creator, new Date(t.created_at).toLocaleDateString(), t.parent_id && `Parent #${t.parent_id}`];
   sheet.append(el("div", "pb-meta", meta.filter(Boolean).join("   /   ")));
@@ -71,7 +128,7 @@ function letter(dialog, t, visit, prior) {
   for (const p of t.participants) {
     const b = action(`${p.name} ↗`, () => {
       dialog.close();
-      visit(p.id);
+      options.visit(p.id);
     });
     b.dataset.person = p.id;
     visitors.append(b);
@@ -84,10 +141,10 @@ function letter(dialog, t, visit, prior) {
     action("Open task in Apple Pi ↗", () => window.applePi.open(`task:${t.id}`)),
   );
   dialog.replaceChildren(sheet);
-  if (!unchanged) void brief(body, t);
+  if (!unchanged) void brief(body, t, options);
 }
 
-function details(root, visit) {
+function details(root, options) {
   const dialog = el("dialog", "pb-letter");
   dialog.setAttribute("aria-label", "Task details");
   root.append(dialog);
@@ -107,7 +164,7 @@ function details(root, visit) {
   function open(t) {
     const before = dialog.open ? dialog.scrollTop : 0;
     const who = document.activeElement?.dataset.person;
-    letter(dialog, t, visit, dialog.open ? selected : null);
+    letter(dialog, t, options, dialog.open ? selected : null);
     selected = t;
     if (!dialog.open) dialog.showModal();
     const target = Array.from(dialog.querySelectorAll("button")).find((b) => b.dataset.person === who);
@@ -138,7 +195,7 @@ function controls(root, close, find, change) {
     search,
     filter,
     action("People", () => find()),
-    action("← Room", () => close()),
+    action("← Campus", () => close()),
   );
   const grid = el("div", "pb-grid");
   const msg = el("div", "pb-msg", "Reading tasks…");
@@ -167,7 +224,8 @@ function showNotes(grid, hits, open) {
   if (focused) grid.querySelector(`[data-id="${focused}"]`)?.focus({ preventScroll: true });
 }
 
-export function board(root, { close, visit, find, paint }) {
+export function board(root, options) {
+  const { close, find, paint } = options;
   root.classList.add("pinboard");
   const tile = cork();
   root.style.setProperty("--cork", `url(${tile.toDataURL()})`);
@@ -184,7 +242,7 @@ export function board(root, { close, visit, find, paint }) {
     if (filter.value === "closed" && !archive) void read();
     draw();
   });
-  const detail = details(root, visit);
+  const detail = details(root, options);
   function draw() {
     const waiting = !rows || (filter.value === "closed" && !archive);
     const term = search.value.trim().toLowerCase();

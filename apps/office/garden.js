@@ -1,0 +1,333 @@
+import * as T from "./graphics.js";
+import { nursery, paint, pondPrint } from "./garden-art.js";
+import { ponds } from "./garden-water.js";
+
+const tau = Math.PI * 2,
+  ink = 0x304044,
+  wood = 0xb96939,
+  stone = 0xbcb7a4;
+const both = [-1, 1];
+function crown(g, p, s, card, full) {
+  for (let i = 0; i < (full ? 15 : 7); i++) {
+    const a = i * 2.4,
+      r = g.r() * 0.95 * s;
+    const tint = new T.Color().setScalar(0.65 + g.r() * 0.65);
+    card(
+      p.x + r * Math.cos(a),
+      p.y + s * (g.r() - 0.4),
+      p.z + r * Math.sin(a),
+      s * (1.28 + g.r()),
+      s * 1.32,
+      1,
+      tint,
+      a,
+      0.09 + g.r() * 0.93,
+      g.r() - 0.5,
+    );
+  }
+}
+function tree(g, x, z, s, card = g.green, full = true) {
+  const bark = card === g.pink ? 0x67433e : 0x564538;
+  const root = new T.Vector3(x, 0, z),
+    bend = root.clone().add(new T.Vector3(0.37 - g.r() * 0.74, 1.3, 0.19).multiplyScalar(s));
+  const fork = bend.clone().add(new T.Vector3(0.52 - g.r(), 0.88, -0.39).multiplyScalar(s));
+  g.stem(root, bend, 0.58 * s, bark);
+  g.stem(bend, fork, 0.43 * s, bark);
+  g.block(x, z, 0.62 * s, 0.62 * s, 0, 2.6 * s);
+  g.ao(x, z, 3 * s, 2.7 * s);
+  const spin = g.r() * tau;
+  for (let i = 0; i < (full ? 8 : 5); i++) {
+    const a = spin + i * 2.4,
+      v = new T.Vector3(Math.cos(a), 0, Math.sin(a));
+    const start = i === 0 && s > 1 ? bend : fork;
+    const mid = start.clone().addScaledVector(v, s * (0.6 + g.r()));
+    mid.y += s * (0.78 + i * 0.23);
+    g.stem(start, mid, s * 0.21, bark);
+    const p = mid.clone().addScaledVector(v, s * (1.05 - 0.11 * i));
+    p.y += s * (0.5 + g.r() * 0.66);
+    g.stem(mid, p, s * 0.124, bark);
+    crown(g, p, s * (0.78 + g.r() * 0.52), card, full);
+  }
+}
+function bank(g, x, z, size) {
+  g.ao(x, z, size * 2.1, size * 1.7);
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4,
+      h = size * (0.5 + g.r() * 0.53),
+      dx = x + size * g.r() * Math.cos(a) * 0.58,
+      dz = z + size * g.r() * Math.sin(a) * 0.45;
+    g.green(dx, h * 0.42, dz, h * 1.44, h, 1, i % 3 === 0 ? 0xc1d5a6 : 0xffffff, a, 0.1 + g.r() * 0.85);
+    g.grass(dx + 0.41 * Math.sin(a), h * 0.24, dz + 0.4 * Math.cos(a), h * 0.71, h * 0.62, 1, 0xffffff, a);
+  }
+}
+function light(g, x, z) {
+  g.ao(x, z, 1.4, 1.4);
+  g.shine(x, z, 3.4);
+  g.box(x, 0.23, z, 0.23, 0.46, 0.23, ink);
+  g.glow(x, 0.61, z, 0.234, 0.3, 0.234);
+  g.box(x, 0.79, z, 0.31, 0.065, 0.31, ink);
+  for (const i of both) for (const j of both) g.box(x + i * 0.119, 0.61, z + j * 0.119, 0.022, 0.3, 0.022, ink);
+  g.block(x, z, 0.29, 0.29, 0, 0.83);
+}
+function bench(g, x, z) {
+  g.block(x, z, 2.48, 0.68, 0, 0.52);
+  g.ao(x, z, 3.4, 1.5);
+  for (const i of both) {
+    g.box(x + i * 0.91, 0.19, z, 0.22, 0.38, 0.63, ink);
+    g.seat(`rest${x + i}_${z}`, x + i * 0.58, 0.46, z, z < 0 ? Math.PI : 0);
+  }
+  for (let i = -2; i <= 2; i++) g.box(x, 0.421, z + i * 0.132, 2.48, 0.08, 0.12, i % 2 ? 0xc7854e : wood);
+}
+function sideGarden(g, i, j) {
+  const z = 17 * j,
+    x = i * 12;
+  // Slatted cedar passage screens the little grove beyond the doors.
+  for (const end of both) {
+    const dz = z + end * 1.88;
+    for (const p of both) {
+      g.box(x + p * 1.38, 1.6, dz, 0.15, 3.2, 0.15, ink);
+      g.block(x + p * 1.38, dz, 0.15, 0.15, 0, 3.2);
+    }
+    g.box(x, 3.16, dz, 6, 0.26, 0.14, wood);
+  }
+  for (let k = -13; k <= 13; k++) g.box(x + k * 0.222, 3.37, z, 0.074, 0.18, 4.4, wood);
+  g.box(x, 3.49, z, 6, 0.07, 4.51, ink);
+  const side = i * 13.52;
+  for (const dz of [12.3, 21.55]) {
+    tree(g, side, dz * j, 0.57, dz === 12.3 ? g.red : g.green);
+    bank(g, side, dz * j, 1.85);
+    light(g, i * 13.4, (dz + 1.39) * j);
+  }
+}
+function walkway(g) {
+  const tile = (x, z, w = 4, d = 4) => g.floor(x, -0.004, z, w, d, 1, 0xffffff, 0, -Math.PI / 2);
+  for (let x = -42; x <= 42; x += 4) tile(x, 0);
+  for (const j of both) {
+    for (const x of [-36, -24, -12, 0, 12, 24, 36]) {
+      for (const k of x % 24 === 0 ? [4, 8] : [4, 8, 12, 16, 20, 24, 28, 32]) tile(x, j * k);
+    }
+    for (const x of [-32, -28, -24, -20, -16, -8, -4, 0, 4, 8, 16, 20, 24, 28, 32]) tile(x, j * 28);
+    for (const i of both) {
+      tile(i * 33.5, j * 17, 1);
+      tile(i * 9.5, j * 17, 1);
+      tile(i * 14.5, j * 17, 1);
+    }
+  }
+}
+function deck(g) {
+  const boards = paint(1024, 1024, (c) => {
+    for (let k = 0; k < 28; k++) {
+      const y = (k * 1024) / 28;
+      c.fillStyle = ["#ba7751", "#c78457", "#bc744c", "#c37d52"][k % 4];
+      c.fillRect(0, y, 1024, 38);
+      c.fillStyle = "#653526";
+      c.fillRect(0, y, 1024, 1.9);
+      c.fillStyle = "#ffcd9a";
+      c.fillRect(0, y + 2, 1024, 1);
+      for (const x of [48, 976]) {
+        c.fillStyle = "#643424";
+        c.beginPath();
+        c.arc(x, y + 18, 2.3, 0, tau);
+        c.fill();
+      }
+    }
+    for (let i = 0; i < 13500; i++) {
+      c.fillStyle = i % 2 ? "#5225142e" : "#fff2c629";
+      c.fillRect(g.r() * 1024, g.r() * 1024, 10 + g.r() * 105, 0.8);
+    }
+  });
+  const walkway = g.form(new T.PlaneGeometry(), new T.MeshLambertMaterial({ map: boards }), false);
+  for (const j of both) {
+    walkway(0, 0.008, 4.8 * j, 3.95, 5.6, 1, 0xffffff, 0, -Math.PI / 2);
+    for (const i of both) {
+      const x = i * 1.91,
+        z = j * 4.33;
+      for (const d of [-2.09, 0, 2.09]) {
+        g.box(x, 0.36, z + d, 0.128, 0.72, 0.128, ink);
+        g.shine(x, z + d, 2.86);
+        g.glow(x, 0.762, z + d, 0.141, 0.083, 0.141);
+        g.box(x, 0.824, z + d, 0.168, 0.046, 0.168, ink);
+      }
+      g.box(x, 0.673, z, 0.169, 0.08, 4.45, wood);
+      g.box(x, 0.39, z, 0.044, 0.035, 4.24, ink);
+    }
+  }
+}
+function sign(g, x, z) {
+  for (const direction of both) signFace(g, x, z, direction);
+  g.box(x, 1.21, z, 1.05, 1.3, 0.15, wood);
+  g.box(x, 0.29, z, 0.18, 0.58, 0.14, ink);
+  g.block(x, z, 1.05, 0.15, 0, 1.86);
+  g.action({ id: `directions${z}`, kind: "map", label: "Campus map", x, y: 1.21, z, w: 1.05, h: 1.3, d: 0.17 });
+}
+function signFace(g, x, z, direction) {
+  const yaw = direction === 1 ? 0 : Math.PI;
+  const tex = paint(512, 640, (c) => {
+    if (direction * z > 0) return pondPrint(c);
+    c.fillStyle = "#143d3c";
+    c.fillRect(0, 0, 512, 640);
+    c.font = "bold 24px system-ui";
+    c.fillStyle = "#ffbe86";
+    c.fillText("庭   /   WATER GARDEN", 40, 66);
+    const list =
+      direction === 1
+        ? ["↑   Atelier", "↖   Library", "↗   Observatory", "←   Café", "→   Gallery", "↓   Forum"]
+        : ["↑   Forum", "↖   Gallery", "↗   Café", "←   Observatory", "→   Library", "↓   Atelier"];
+    list.forEach((label, i) => {
+      c.fillStyle = "#ffffff40";
+      c.fillRect(40, 103 + i * 85, 432, 2);
+      c.fillStyle = "#fff8e6";
+      c.font = "500 44px system-ui";
+      c.fillText(label, 40, 161 + i * 85);
+    });
+  });
+  const panel = new T.Mesh(
+    new T.PlaneGeometry(0.98, 1.225),
+    new T.MeshLambertMaterial({ map: tex, emissiveMap: tex, emissive: 0x777777 }),
+  );
+  panel.position.set(x, 1.21, z + direction * 0.079);
+  panel.rotation.y = yaw;
+  g.group.add(panel);
+}
+function edge(g) {
+  for (const j of both) {
+    g.box(0, 0.46, 38.75 * j, 88, 0.92, 0.45, stone);
+    g.box(0, 0.94, 38.75 * j, 88, 0.075, 0.53, ink);
+    g.block(0, 38.75 * j, 88, 0.5);
+    g.box(j * 43.75, 0.46, 0, 0.45, 0.92, 77, stone);
+    g.box(j * 43.75, 0.94, 0, 0.53, 0.075, 77, ink);
+    g.block(j * 43.75, 0, 0.5, 77);
+    for (let k = -5; k <= 5; k++) {
+      const x = k * 7.3 + g.r() * 2,
+        z = (34 + g.r() * 2) * j;
+      tree(g, x, z, 1 + g.r() * 0.7, k % 4 === 1 ? g.pink : g.green, false);
+      bank(g, x, z, 2.6);
+    }
+    for (const i of both) {
+      for (let k = 0; k < 5; k++) {
+        const x = (39.7 + g.r() * 2) * i,
+          z = (6 + k * 6) * j;
+        tree(g, x, z, 1 + g.r(), k === 2 ? g.red : g.green, false);
+        bank(g, x, z, 2.9);
+      }
+      bench(g, 17 * i, 30.6 * j);
+      light(g, 15.36 * i, 30.6 * j);
+    }
+  }
+}
+function court(g, i, j) {
+  sideGarden(g, i, j);
+  tree(g, i * (4.58 + g.r()), j * 6.98, 1.03, g.pink);
+  bank(g, i * 4.2, j * 7.24, 1.26);
+  bank(g, i * 8, j * 6.8, 1.63);
+  light(g, i * 8.68, j * 2.3);
+  light(g, i * 2.23, j * 7.54);
+  for (const n of [18, 30]) {
+    const x = i * n,
+      z = 5.4 * j;
+    tree(g, x, z, 0.87 + g.r() * 0.3, n === 30 && i * j < 0 ? g.pink : g.green);
+    for (let k = -1; k <= 1; k++) bank(g, x + k * 1.5, z + 0.16 * j, 1.76);
+    bench(g, x, 2.58 * j);
+    light(g, x + i * 1.7, 2.58 * j);
+  }
+}
+function petals(g) {
+  const n = 220,
+    mesh = new T.InstancedMesh(
+      new T.OctahedronGeometry(),
+      new T.MeshLambertMaterial({ color: 0xffc3c4, emissive: 0x552228 }),
+      n,
+    );
+  const pose = new T.Object3D();
+  g.group.add(mesh);
+  mesh.frustumCulled = false;
+  const seeds = Array.from({ length: n }, () => [g.r() * 10 - 5, g.r() * 7, g.r() * 16 - 8]);
+  return (t) => {
+    seeds.forEach(([x, y, z], i) => {
+      const a = t + i,
+        h = (y + t * 0.42) % 7;
+      pose.position.set(x + h * 0.43 + Math.sin(a) * 0.44, Math.max(0.028, 5.5 - h), z + 0.4 * Math.cos(a));
+      pose.rotation.set(h > 5.46 ? 0 : Math.cos(a), a, 0);
+      pose.scale.set(0.037, 0.006, 0.019);
+      pose.updateMatrix();
+      mesh.setMatrixAt(i, pose.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+}
+// Three little bronze bells with paper sails, hanging under each arcade.
+function chimes(g) {
+  const bells = [],
+    sails = new T.InstancedMesh(
+      new T.BoxGeometry(0.111, 0.38, 0.012).translate(0, -0.24, 0),
+      new T.MeshLambertMaterial(),
+      12,
+    );
+  const pose = new T.Object3D();
+  g.group.add(sails);
+  for (const i of both)
+    for (const j of both) {
+      const x = 12 * i,
+        z = 15.12 * j,
+        cord = { swing: 0 };
+      g.action({
+        id: `chime${x}_${z}`,
+        label: "Ring the wind chimes",
+        kind: "inspect",
+        x,
+        y: 2.36,
+        z,
+        w: 1.55,
+        h: 0.93,
+        d: 0.32,
+        run() {
+          cord.swing = 1;
+          g.sound("chime");
+        },
+      });
+      for (let k = -1; k <= 1; k++) {
+        const dx = x + k * 0.62,
+          y = 2.45 + Math.abs(k) * 0.22;
+        g.box(dx, (y + 3.06) / 2, z, 0.013, 3.06 - y, 0.013, ink);
+        g.rock(dx, y, z, 0.22, 0.19, 0.22, 0x428483);
+        g.rock(dx, y - 0.061, z, 0.26, 0.047, 0.26, 0xe9b164);
+        sails.setColorAt(bells.length, new T.Color([0xf2694e, 0xfde6b3, 0x6bcbc0][k + 1]));
+        bells.push({ x: dx, y: y - 0.07, z, cord });
+      }
+    }
+  sails.frustumCulled = false;
+  return ({ time, rain, dt }) => {
+    bells.forEach(({ x, y, z, cord }, idx) => {
+      pose.position.set(x, y, z);
+      const gust = Math.sin(time * 2.4 + idx) * (0.16 + 0.24 * rain) + Math.sin(time * 13) * cord.swing;
+      pose.rotation.set(gust, Math.cos(time + idx), 0.18 + gust * 0.6);
+      pose.updateMatrix();
+      sails.setMatrixAt(idx, pose.matrix);
+      if (idx % 3 === 2) cord.swing *= Math.exp(-dt * 1.3);
+    });
+    sails.instanceMatrix.needsUpdate = true;
+  };
+}
+export function garden(kit) {
+  const g = nursery(kit);
+  const bulb = new T.MeshLambertMaterial({ color: 0xffdb93, emissive: 0xffb45d });
+  g.glow = g.form(new T.BoxGeometry(), bulb, false);
+  walkway(g);
+  deck(g);
+  for (const j of both) {
+    sign(g, 2.77 * j, -j * 2.55);
+    for (const i of both) court(g, i, j);
+  }
+  edge(g);
+  const wind = chimes(g),
+    water = ponds(g),
+    fall = petals(g);
+  g.plant();
+  return (frame) => {
+    g.lamp.opacity = frame.night * 0.72;
+    bulb.emissiveIntensity = 0.54 + frame.night * 1.9;
+    water(frame);
+    wind(frame);
+    fall(frame.time);
+  };
+}

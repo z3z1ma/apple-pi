@@ -160,13 +160,14 @@ export const catalog = {
   office: {
     name: "Office",
     kind: "Game · Workspace simulation",
-    keywords: "office 3D Japanese lo-fi agents desks tasks scrum board chat transcript sound rain simulation",
-    purpose: "Explore an animated studio, visit a live agent’s workstation or browse the project board.",
+    keywords:
+      "office campus 3D Japanese lo-fi agents desks tasks board library chat transcript papers pins sound rain simulation",
+    purpose: "Cross the courtyards, visit agents at their desks and carry work between six buildings.",
     details:
-      "Requires WebGL 2. Press / to find anyone. Messages open as drafts for review. Seating is shared; music and room sound start muted.",
+      "Requires WebGL 2. Drag to look, WASD to walk, M for the map or / to visit anyone. The bag stays in this window. Pins and saved seating are shared. Messages open as drafts.",
     file: "Office.html",
     support: [],
-    example: "An afternoon in the studio with sample agents and projects",
+    example: "Crossing the water garden with a sample roster",
   },
   doom: {
     name: "Doom",

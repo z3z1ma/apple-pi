@@ -1,0 +1,282 @@
+import * as T from "./graphics.js";
+
+// One repeating district of unlit/occupied windows. The three channels are
+// independent stencils (glass, lamplight, concrete), not surface colour.
+function balcony(c, x, y, rand) {
+  const fill = (tone, u, v, w, h) => {
+    c.fillStyle = tone;
+    c.fillRect(x + u, y + v, w, h);
+  };
+  const lit = rand() < 0.34;
+  const tone = lit ? "#ffed00" : "#ee0000";
+  fill(tone, 3, 5, 27, 19);
+  fill("#950000", 3, 5, 27, 3);
+  fill("#000", 15, 5, 1, 19);
+  fill("#330000", 3, 21, 27, 4);
+  if (rand() < 0.37) fill(lit ? "#88a45a" : "#660020", 6, 8, 8, 15);
+  fill("#0400f0", 0, 26, 32, 3);
+  fill("#9c0000", 0, 29, 32, 3);
+}
+function facade(rand) {
+  const paper = document.createElement("canvas");
+  paper.width = 512;
+  paper.height = 1024;
+  const c = paper.getContext("2d");
+  c.fillStyle = "#000";
+  c.fillRect(0, 0, 512, 1024);
+  for (let x = 0; x < 512; x += 32) {
+    for (let y = 0; y < 1024; y += 32) balcony(c, x, y, rand);
+  }
+  const tex = new T.CanvasTexture(paper);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  return tex;
+}
+const vertexShader = `attribute vec2 repeats;
+uniform float night,rain;
+varying vec3 day;
+varying vec3 afterDark;
+varying vec2 panel;
+varying float mist;
+varying float walls;
+void main(){
+ mat4 basis=modelMatrix*instanceMatrix;
+ vec4 world=basis*vec4(position,1.);
+ vec3 n=normalize(mat3(basis)*normal);
+ float sun=max(0.,dot(n,normalize(vec3(-.62,1.,-.79))));
+ float light=dot(instanceColor,vec3(.29,.55,.16));
+ bool lamp=instanceColor.r>.99 && instanceColor.g>.68;
+ bool signal=instanceColor.r>.82 && instanceColor.g<.34;
+ float dist=length(basis[3].xz-cameraPosition.xz);
+ float shade=clamp(world.y*.043,0.,1.);
+ day=instanceColor*mix(.79,1.,shade)+vec3(.22,.163,.08)*sun-vec3(.084,.069,.035)*n.z;
+ float gradient=clamp(world.y*.018,0.,1.);
+ afterDark=vec3(.035,.05,.115)+light*vec3(.14,.20,.31)+gradient*.049;
+ if(lamp)afterDark=instanceColor;
+ if(signal)afterDark=vec3(1.,.37,.18);
+ mist=clamp((dist-20.)*.0039+.136-.104*shade+rain*.21,0.,.83);
+ if(lamp||signal)mist*=.5;
+ walls=repeats.y>0. && normal.y==0.?1.:0.;
+ panel=(uv*repeats+floor(abs(basis[3].xz)))/vec2(16.,32.);
+ gl_Position=projectionMatrix*viewMatrix*world;
+}`;
+const fragmentShader = `varying vec3 day;
+varying vec3 afterDark;
+varying vec2 panel;
+varying float mist;
+varying float walls;
+uniform sampler2D windows;
+uniform float night,rain;
+void main(){
+ vec3 mask=texture2D(windows,panel).rgb*walls;
+ vec3 paint=day+mask.b*.112;
+ vec3 glass=vec3(.18,.274,.42)+day*.25;
+ vec3 c=mix(paint,glass,mask.r);
+ c=mix(c,vec3(dot(c,vec3(.33)))*vec3(.69,.83,1.02),rain*.83);
+ vec3 dark=afterDark+mask.b*.026-mask.r*.046;
+ c=mix(c,dark,night);
+ c=mix(c,vec3(1.,.825,.54),mask.g*(.085+.85*night+.17*rain));
+ float wet=rain*.89;
+ vec3 haze=mix(mix(vec3(1.,.817,.773),vec3(.71,.776,.854),wet),vec3(.185,.248,.422),night);
+ gl_FragColor=vec4(mix(c,haze,mist),1.);
+}`;
+export function pigment(weather, rand) {
+  return new T.ShaderMaterial({
+    uniforms: { ...weather, windows: { value: facade(rand) } },
+    vertexShader,
+    fragmentShader,
+  });
+}
+export function blocks(scene, material, build, geo = new T.BoxGeometry()) {
+  const obj = new T.Object3D(),
+    matrices = [],
+    colors = [],
+    repeats = [];
+  function box(x, y, z, w, h, d, hex, lean = 0, floors = 0) {
+    obj.position.set(x, y, z);
+    obj.scale.set(w, h, d);
+    obj.rotation.z = lean;
+    obj.updateMatrix();
+    matrices.push(...obj.matrix.elements);
+    colors.push(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
+    repeats.push(Math.round(w / 2.7), floors);
+  }
+  build(box);
+
+  geo.setAttribute("repeats", new T.InstancedBufferAttribute(new Float32Array(repeats), 2));
+  const mesh = new T.InstancedMesh(geo, material, colors.length / 3);
+  mesh.instanceMatrix.array.set(matrices);
+  mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(colors), 3);
+  mesh.raycast = () => {};
+  scene.add(mesh);
+  return mesh;
+}
+const shadow = 0x485375,
+  cream = 0xe9c7ac,
+  amber = 0xffda84;
+export function tower(box) {
+  const x = 0,
+    z = 0;
+  const red = 0xd93820;
+  let r = 5.7;
+  for (let i = 0; i < 10; i++) {
+    const y = -9 + i * 2.7,
+      next = r * 0.74;
+    const tone = i === 5 || i === 8 ? cream : red;
+    for (const side of [-1, 1]) {
+      box(x + side * (r + next) * 0.5, y, z, 0.37, 3.3, 0.65, tone, side * Math.atan((r - next) / 2.7));
+      box(x, y, z, 0.17, Math.hypot(r + next, 2.7), 0.25, tone, side * Math.atan((r + next) / 2.7));
+    }
+    box(x, y + 1.3, z, 2 * next + 0.22, 0.23, 0.6, tone);
+    r = next;
+  }
+  for (const [y, w] of [
+    [6, 5],
+    [16, 2.9],
+  ]) {
+    box(x, y, z, w, 1.5, w * 0.55, cream);
+    box(x, y, z, w + 0.12, 0.7, w * 0.55 + 0.15, shadow);
+    box(x, y + 0.85, z, w + 0.4, 0.28, w * 0.7, red);
+  }
+  for (let i = 0; i < 8; i++) box(x, 18 + i * 1.3, z, 0.64 - i * 0.054, 1.31, 0.55, i % 2 ? cream : red);
+  box(x, 28, z, 0.29, 0.34, 0.3, amber);
+}
+function rooftops(box, x, y, z, w, d) {
+  const left = x - w * 0.26;
+  box(x + w * 0.21, y + 2.38, z, 2.64, 0.17, d * 0.44, cream);
+  box(x + w * 0.21, y + 1, z + d * 0.21, 0.85, 1.6, 0.09, shadow);
+  box(x + w * 0.21, y + 1.9, z + d * 0.22, 1.12, 0.09, 0.32, cream);
+  box(x + w * 0.23 + 0.4, y + 0.245, z + 0.32, 2.3, 0.04, d * 0.56, 0x665f7c);
+  const n = Math.floor(Math.abs(x + z)) % 3;
+  for (let i = 0; i < n; i++) {
+    const front = z + d * 0.24 - i * 1.37;
+    box(left, y + 0.52, front, 1.33, 0.61, 1.08, 0xc5b4b2);
+    box(left, y + 0.85, front, 0.93, 0.07, 0.62, shadow);
+    box(left, y + 0.55, front + 0.55, 1.14, 0.32, 0.045, 0x75687f);
+  }
+  if (!n) {
+    box(left, y + 1.25, z, 1, 0.2, d * 0.57, 0x716b85);
+    for (const a of [-1, 1]) box(left, y + 0.73, z + a * d * 0.19, 0.19, 1, 0.19, shadow);
+    box(left, y + 1.96, z, 1.23, 1.29, d * 0.54, 0xb9c5ba);
+    for (const a of [-1, 1]) box(left, y + 1.95 + a * 0.47, z, 1.31, 0.09, d * 0.55, shadow);
+  }
+}
+export const deckRise = 15;
+export function railway(base) {
+  const box = (x, y, ...args) => base(x, y + deckRise, ...args);
+  box(0, -7, -17, 580, 1.3, 4, 0x787087);
+  for (const r of [-1, 1]) box(0, -6.24, -17 + r * 0.83, 580, 0.24, 0.14, shadow);
+  for (let i = -142; i < 142; i++) box(i, -6.31, -17, 0.29, 0.11, 2.5, 0x60556e);
+  box(0, -6.55, -14.95, 490, 0.25, 0.15, cream);
+  for (let x = -240; x <= 240; x += 10) {
+    box(x, -13 - deckRise * 0.5, -17, 1.7, 13.7 + deckRise, 2.7, 0x777392);
+    box(x, -8, -17, 3, 0.8, 3.76, 0x79778c);
+    box(x, -8.44, -17, 2.5, 0.22, 3.1, 0x564c70);
+    box(x, -7.5, -15, 9.94, 0.26, 0.09, shadow);
+    box(x, -6.89, -15, 9.94, 0.32, 0.16, 0xcdb59f);
+    box(x, -4, -18.8, 0.16, 5, 0.2, shadow);
+    box(x, -1.5, -17, 0.15, 0.15, 3.7, shadow);
+  }
+  box(0, -1.6, -17, 500, 0.05, 0.05, shadow);
+}
+export function train(box) {
+  for (let i = 0; i < 5; i++) {
+    const x = i * 12;
+    box(x, -5, -17, 11.8, 2.34, 2.3, 0xf4d5ac);
+    box(x, -5.48, -17, 11.82, 0.46, 2.36, 0xdb4233);
+    box(x, -3.88, -17, 11.8, 0.19, 2.39, cream);
+    box(x, -4.63, -15.82, 11.71, 1.15, 0.11, shadow);
+    box(x, -4.02, -15.8, 11.64, 0.13, 0.14, 0xdc4331);
+    for (const offset of [-3, 3]) {
+      box(x + offset, -3.61, -17, 3.5, 0.36, 1.63, 0xaca2a6);
+      for (let k = -1; k <= 1; k++) box(x + offset + k, -3.42, -17, 0.76, 0.06, 1.29, shadow);
+    }
+    box(x, -6.22, -17, 10, 0.34, 2.1, shadow);
+    for (const offset of [-3.9, 3.9]) {
+      box(x + offset, -4.97, -15.76, 1.36, 2.12, 0.07, 0xada5a7);
+      box(x + offset, -4.97, -15.69, 0.055, 2.13, 0.05, shadow);
+      box(x + offset, -6, -15.74, 1.46, 0.08, 0.24, shadow);
+    }
+    for (let j = 0; j < 9; j++) {
+      const wx = x - 5.2 + j * 1.3;
+      box(wx, -4.61, -15.72, 1.04, 0.82, 0.08, (i + j) % 6 ? amber : 0x879299);
+      if ((i + j) % 3 === 1) {
+        box(wx + 0.16, -4.75, -15.65, 0.24, 0.29, 0.12, shadow);
+        box(wx + 0.15, -4.94, -15.64, 0.46, 0.2, 0.1, shadow);
+      }
+    }
+  }
+  box(53.96, -4.58, -17, 0.16, 1.1, 2.2, shadow);
+  for (const z of [-17.8, -16.2]) box(54, -5.48, z, 0.2, 0.32, 0.34, amber);
+}
+const plaster = [0xcab4ba, 0x7b90aa, 0x9285a0, 0xe2c6ac, 0x8799a0, 0xb49599, 0xb4b6bf, 0xb6a59d];
+function clearView(x, z) {
+  return (x < 0 && Math.abs(z) < -x * 0.46 + 10) || (z < 0 && Math.abs(x + z * 0.26) < 24);
+}
+function skylineBlock(box, rand, x, z) {
+  const distance = Math.hypot(x, z);
+  // Keep a view down the river to the stratovolcano, and the tower approach.
+  if (distance > 230 || clearView(x, z)) return;
+  const w = 10 + rand() * 6,
+    d = 9 + rand() * 5;
+  const stories = 2 + Math.round(rand() ** 2 * Math.min(24, (distance - 47) * 0.143));
+  const y = stories * 3.15;
+  const color = plaster[Math.floor(rand() * plaster.length)];
+  box(x, y / 2 - 0.42, z, w, y, d, color, 0, stories);
+  box(x, y - 0.34, z, w + 0.44, 0.39, d + 0.44, cream);
+  box(x + w * 0.21, y + 1, z, 2.4, 2.7, d * 0.42, color);
+  if (rand() < 0.4) {
+    box(x + w * 0.21, y + 3.4, z, 0.11, 3.2, 0.12, shadow);
+    box(x + w * 0.21, y + 4.4, z, 1.54, 0.09, 0.11, shadow);
+    box(x + w * 0.21, y + 5, z, 0.16, 0.16, 0.16, amber);
+  }
+  if (distance < 110) rooftops(box, x, y, z, w, d);
+  if (distance < 100 || stories < 12) return;
+  for (const side of [-1, 1]) {
+    box(x + w * 0.41 * side, y / 2, z, 0.7, y + 1, d + 0.3, cream);
+    box(x, y / 2, z + d * 0.41 * side, w + 0.3, y + 1, 0.7, cream);
+  }
+}
+function house(box, rand, x, z) {
+  const w = 7 + rand() * 3,
+    y = rand() < 0.68 ? 6 : 3.3,
+    d = 7;
+  const color = plaster[Math.floor(rand() * plaster.length)];
+  box(x, y / 2 - 0.38, z, w, y, d, color, 0, Math.round(y / 3));
+  box(x, y - 0.38, z, w + 0.57, 0.3, d + 0.84, shadow);
+  const tile = rand() < 0.25 ? 0xa05454 : 0x505975;
+  for (const sign of [-1, 1]) {
+    box(x + sign * w * 0.25, y + 0.26, z, w * 0.62, 0.28, d + 0.98, tile, -sign * 0.37);
+    box(x + sign * w * 0.25, y - 0.39, z, w * 0.5, 1.18, d - 0.1, color, -sign * 0.37);
+  }
+  box(x, y + 1.12, z, 0.38, 0.33, d + 1.08, shadow);
+  if (rand() < 0.61) box(x + 2, y + 1, z, 0.076, 4, 0.076, shadow);
+  const street = z - Math.sign(z) * d * 0.5;
+  box(x - 1.72, 0.78, street, 1.3, 2.31, 0.18, 0x52455a);
+  box(x - 1.72, 1.08, street, 0.78, 1.14, 0.22, 0x815847);
+  box(x - 1.72, 2.03, street, 2.16, 0.16, 1.27, tile);
+  box(x, 2.65, z, w + 0.4, 0.32, d + 0.38, cream);
+  if (y > 5 && rand() < 0.64) {
+    box(x + 1.12, 3.16, street, 3.37, 1.04, 0.93, shadow);
+    box(x + 1.12, 3.62, street, 3.5, 0.11, 1, cream);
+  }
+}
+export function district(box, rand) {
+  for (let x = -209; x <= 209; x += 19) {
+    for (let z = -209; z <= 209; z += 19) {
+      if (Math.abs(z) < 72 && Math.abs(x) < 89) continue;
+      if (Math.abs(x - 66) < 12) continue;
+      skylineBlock(box, rand, x + rand() * 2, z + rand() * 2);
+    }
+  }
+  outskirts(box, rand);
+}
+function outskirts(box, rand) {
+  for (let x = -63; x <= 80; x += 13) {
+    if (x > 46 && x < 79) continue;
+    for (const z of [-58, 56]) house(box, rand, x, z);
+  }
+  for (let z = -40; z <= 40; z += 13) {
+    if (Math.abs(z) > 12) house(box, rand, -65, z);
+    house(box, rand, 81, z);
+  }
+}

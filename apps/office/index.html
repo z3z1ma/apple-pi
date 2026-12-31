@@ -12,25 +12,44 @@
     </style>
   </head>
   <body>
-    <canvas id="scene" tabindex="0" aria-label="Office floor. Drag to orbit, scroll to zoom, WASD to move."></canvas>
+    <canvas
+      id="scene"
+      tabindex="0"
+      aria-label="Campus. Drag to look, WASD to move, Shift to run, E to interact."
+    ></canvas>
     <div id="floor">
       <div id="labels"></div>
+      <div id="compass">
+        <button id="guide" title="Campus map (M)" data-icon="guide">
+          <span id="here">Courtyards</span><kbd>M</kbd></button
+        ><button id="goal" hidden></button>
+      </div>
+      <div id="reticle"></div>
+      <button id="act" hidden></button>
+      <div id="learn">Drag to look　·　WASD to walk　·　Shift to run</div>
       <div id="bar">
         <button id="find" title="Find a person (/)" data-icon="find">People <kbd>/</kbd></button>
         <button id="tasks" data-icon="tasks">Board</button>
         <span></span>
-        <button id="home" title="Overview (H)" data-icon="home"></button>
-        <button id="walk" title="Walk (WASD)" data-icon="walk"></button>
+        <button id="bag" title="Carried papers (B)" data-icon="bag">Bag</button>
+        <button id="walk" title="Change camera (V)" data-icon="walk"></button>
         <button id="names" title="Desk names (N)" data-icon="names"></button>
         <button id="settings" title="Atmosphere and seating" data-icon="settings"></button>
       </div>
       <section id="mix" hidden>
-        <div class="row"><strong>Studio</strong><button id="weather" data-icon="rain">Rain</button></div>
+        <div class="row">
+          <strong>Campus</strong><button id="dusk" data-icon="moon">Night</button
+          ><button id="weather" data-icon="rain">Rain</button>
+        </div>
         <label>Lo-fi radio <input type="range" id="radio" min="0" max="100" value="0" /></label>
-        <label>Room sound <input type="range" id="ambient" min="0" max="100" value="0" /></label>
+        <label>World sound <input type="range" id="ambient" min="0" max="100" value="0" /></label>
+        <label>Look speed <input type="range" id="sense" min="30" max="235" value="115" /></label>
         <label>Instant transitions <input id="instant" type="checkbox" /></label>
         <button id="arrange" data-icon="names">Arrange desks</button>
-        <small>Drag to look · Scroll to zoom · WASD to move · H to return</small>
+        <small
+          >Drag to look · WASD to walk · Shift to run · Space to jump or stand · E to interact · V to change camera · H
+          to go home · P for a clean view</small
+        >
       </section>
       <div id="layout" hidden>
         <strong id="who"></strong><button id="assign">Seat…</button><button id="style">New look</button
@@ -38,6 +57,9 @@
         ><button id="apply">Save floor</button>
       </div>
     </div>
+    <div id="shade"></div>
+    <div id="papers" hidden></div>
+    <div id="atlas" hidden></div>
     <div id="desk" hidden></div>
     <div id="board" hidden></div>
     <div id="notice" role="status"></div>

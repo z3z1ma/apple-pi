@@ -1,0 +1,536 @@
+.folio {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  container-type: size;
+  color-scheme: dark;
+  font:
+    14px/1.45 Geist,
+    system-ui,
+    sans-serif;
+  color: #fff6e1;
+  --copper: #f6bb82;
+  --seam: #ebe5d327;
+  --cream: #fff7e5;
+  --ink: #1f3939;
+  background: linear-gradient(165deg, #11272d17, #121f27a8);
+  overflow: hidden;
+}
+.folio * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.folio [hidden] {
+  display: none;
+}
+.folio :is(button, input, textarea) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--seam);
+  background: #07191b50;
+  padding: 8px 12px;
+  min-height: 38px;
+  border-radius: 5px;
+}
+.folio button,
+.folio label,
+.folio summary {
+  cursor: pointer;
+}
+.folio button {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.folio :is(button, label):hover {
+  background: #fff8dc18;
+}
+.folio :focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: -3px;
+}
+.folio button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.folio .pf-primary {
+  color: #243837;
+  background: var(--copper);
+  border-color: #f9d0a3;
+}
+.folio .pf-primary:hover {
+  background: #ffdaac;
+}
+.pf-frame,
+.pf-drawer {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(1080px, 94%);
+  height: min(830px, 90%);
+  padding: 0 15px;
+  background: linear-gradient(130deg, #ffffff09, transparent 52%), #163337;
+  border: 1px solid #f8d9ad4d;
+  border-radius: 12px;
+  box-shadow:
+    0 15px 42px #121d2180,
+    inset 0 1px #fff1d813,
+    0 3px #0b2428;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pf-bar,
+.pf-actions,
+.folio footer,
+.folio header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+}
+.pf-place,
+.pf-caption {
+  font:
+    600 11px/1.4 "Geist Mono",
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: var(--copper);
+}
+.pf-place {
+  padding: 0 14px 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.pf-place:before {
+  content: "";
+  display: block;
+  width: 19px;
+  height: 19px;
+  border: 1px solid;
+  border-radius: 50%;
+  background: repeating-linear-gradient(-38deg, currentColor 0 1px, transparent 1px 4px);
+}
+.folio .pf-bar button {
+  background: none;
+  border-color: transparent;
+}
+.folio .pf-bar button:hover {
+  background: #ffffff0e;
+}
+.folio .pf-bar button[aria-pressed="true"] {
+  border-color: #fff0d355;
+  color: var(--copper);
+}
+.folio .pf-close {
+  margin-left: auto;
+  font-size: 23px;
+  width: 38px;
+  line-height: 1;
+  padding: 0;
+}
+.pf-browse-button {
+  display: none;
+}
+.pf-spread {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(205px, 27%) 1fr;
+  grid-template-rows: 1fr;
+  gap: 14px;
+  padding-bottom: 4px;
+}
+.pf-compare .pf-spread {
+  grid-template-columns: 1fr 1fr;
+}
+.pf-index,
+.pf-page {
+  min-height: 0;
+}
+.pf-index {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pf-results,
+.pf-page,
+.pf-drawer,
+.pf-names {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.pf-results {
+  padding-bottom: 6px;
+}
+.pf-results p,
+.pf-hint,
+.pf-drawer small {
+  color: #bfd0c9;
+}
+.folio .pf-entry {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  min-height: 0;
+  width: 100%;
+  padding: 13px 11px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--seam);
+  border-radius: 0;
+  font-weight: 400;
+}
+.folio .pf-entry:is(:hover, [aria-current="true"]) {
+  background: #f3f4dd0d;
+}
+.folio .pf-entry[aria-current="true"] {
+  box-shadow: inset 3px 0 var(--copper);
+  background: #ffddaa14;
+}
+.pf-entry strong,
+.pf-entry span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pf-entry span {
+  font-size: 13px;
+  color: #c3d4cd;
+}
+.pf-page {
+  position: relative;
+  padding: clamp(16px, 3cqw, 36px) clamp(18px, 4.4cqw, 52px);
+  border-radius: 2px 6px 3px 2px;
+  color: var(--ink);
+  color-scheme: light;
+  user-select: text;
+  cursor: auto;
+  background:
+    linear-gradient(100deg, #b67b3733, transparent 3%, #fffdf669 21%, transparent 85%, #deb48121), var(--cream);
+  box-shadow:
+    0 1px #988568,
+    0 3px 0 -1px #f8e4c4,
+    0 4px #8e7a5f,
+    0 5px 7px #10191b70;
+}
+.pf-page:focus-visible {
+  outline: 2px solid #2c766a;
+  outline-offset: 0;
+}
+.pf-page header {
+  justify-content: space-between;
+  border-bottom: 1px solid #c3b49a;
+  padding: 0 0 10px;
+  min-height: 43px;
+}
+.pf-page .pf-caption {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: #9d4725;
+}
+.pf-page .pf-caption:before {
+  content: "";
+  height: 19px;
+  width: 15px;
+  border: 1px solid;
+  border-radius: 1px;
+  box-shadow:
+    -3px 3px 0 -1px var(--cream),
+    -3px 3px;
+  background: repeating-linear-gradient(currentColor 0 1px, transparent 1px 4px) content-box;
+  padding: 4px 3px;
+}
+.pf-page h2 {
+  font:
+    500 clamp(23px, 3cqw, 38px)/1.13 "Iowan Old Style",
+    Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  margin: 24px 0 10px;
+  text-wrap: pretty;
+}
+.pf-compare h2 {
+  font-size: clamp(20px, 2.5cqw, 28px);
+}
+.pf-page code,
+.pf-sub {
+  display: block;
+  color: #57645c;
+  white-space: pre-wrap;
+  margin-top: 6px;
+}
+.pf-page code {
+  font:
+    12px/1.45 "Geist Mono",
+    monospace;
+}
+.pf-body {
+  font-size: 16px;
+  line-height: 1.65;
+  max-width: 68ch;
+  white-space: pre-wrap;
+  margin: 24px 0;
+  tab-size: 4;
+}
+.pf-page .pf-body::selection,
+.pf-page mark::selection {
+  background: #1d5b59;
+  color: white;
+}
+.pf-page mark {
+  color: inherit;
+  background: #fcd6b1;
+}
+.pf-page + .pf-page mark {
+  background: #b9e2d3;
+}
+.pf-page aside {
+  background: #f8e6b0;
+  box-shadow: 0 2px 4px #4c463419;
+  border-left: 3px solid #db9444;
+  padding: 12px 15px;
+  margin: 20px 0;
+  white-space: pre-wrap;
+}
+.pf-page footer {
+  border-top: 1px dashed #c3b49a;
+}
+.folio .pf-link {
+  color: #14625a;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  padding: 5px 3px;
+}
+.folio .pf-link:hover {
+  background: #22625912;
+}
+.folio .pf-link:focus-visible {
+  outline-color: currentColor;
+}
+.pf-hint {
+  font-size: 13px;
+  margin-left: auto;
+}
+.pf-actions:empty {
+  display: none;
+}
+.pf-status:not(:empty) {
+  padding: 0 0 10px;
+  color: var(--copper);
+  overflow-wrap: anywhere;
+  max-height: 20cqh;
+  overflow: auto;
+}
+.pf-drawer {
+  width: min(420px, 96%);
+  height: fit-content;
+  max-height: 88%;
+  background: #183a3e;
+  padding: 16px 20px 20px;
+  gap: 13px;
+  box-shadow:
+    0 0 0 200vmax #0b202795,
+    0 15px 55px #09171870;
+}
+.pf-drawer > *:not(.pf-index) {
+  flex: none;
+}
+.pf-drawer header {
+  padding: 0 0 10px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--seam);
+  font-size: 16px;
+}
+.pf-drawer textarea {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  color-scheme: light;
+  background: var(--cream);
+  color: var(--ink);
+  line-height: 1.55;
+}
+.pf-drawer .pf-body {
+  font-size: 14px;
+}
+.pf-drawer .pf-index {
+  height: 63cqh;
+  flex: none;
+}
+.pf-addresses {
+  display: grid;
+  gap: 8px;
+}
+.pf-names {
+  max-height: 24cqh;
+}
+.pf-names label {
+  display: flex;
+  gap: 8px;
+  min-height: 36px;
+  align-items: center;
+}
+.pf-names small {
+  margin-left: auto;
+}
+.pf-names input {
+  min-height: auto;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--copper);
+}
+@container (width < 760px) {
+  .pf-frame {
+    width: 98%;
+    height: 98%;
+    padding: 0 8px;
+  }
+  .pf-place,
+  .pf-hint,
+  .pf-spread > .pf-index,
+  .pf-browse .pf-page,
+  .pf-browse .pf-actions,
+  .pf-compare .pf-browse-button,
+  .pf-browse .pf-browse-button {
+    display: none;
+  }
+  .pf-browse .pf-index {
+    display: flex;
+  }
+  .pf-browse-button {
+    display: block;
+  }
+  .pf-spread {
+    grid-template-columns: 1fr;
+  }
+  .pf-compare .pf-spread {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+  .pf-actions,
+  .pf-bar {
+    gap: 3px;
+    padding: 6px 0;
+  }
+  .folio :is(.pf-actions, .pf-bar) button {
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  .pf-actions button {
+    flex: auto;
+  }
+  .pf-page h2 {
+    margin-top: 14px;
+  }
+  .pf-page .pf-body {
+    margin: 14px 0;
+  }
+}
+@container (height < 480px) {
+  .pf-frame,
+  .pf-drawer {
+    height: 99%;
+    max-height: 99%;
+    overflow: auto;
+  }
+  .pf-spread {
+    min-height: 135px;
+  }
+  .pf-actions,
+  .pf-bar {
+    padding: 4px 0;
+  }
+  .pf-compare .pf-spread {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr;
+  }
+}
+
+.pf-warning {
+  display: block;
+  color: #973d1b;
+  margin-bottom: 10px;
+}
+.pf-page .pf-proof {
+  display: block;
+  width: min(100%, 38cqh, 480px);
+  margin: 20px auto;
+  height: auto;
+  box-shadow: 1px 2px 5px #65513150;
+}
+.pf-page aside :is(small, button) {
+  display: block;
+  margin-top: 6px;
+}
+.pf-page aside small {
+  font-weight: 550;
+}
+.folio :is(textarea, input)::placeholder {
+  opacity: 0.7;
+  color: inherit;
+}
+@container (width < 760px) {
+  .pf-compare .pf-page {
+    padding: 10px 14px;
+  }
+  .pf-compare .pf-page header {
+    padding-bottom: 3px;
+    min-height: 28px;
+  }
+  .pf-compare .pf-page h2 {
+    margin: 8px 0;
+    font-size: 19px;
+  }
+  .pf-compare .pf-page aside {
+    margin: 8px 0;
+    padding: 6px 8px;
+  }
+  .pf-compare .pf-page .pf-body {
+    font-size: 15px;
+    line-height: 1.48;
+    margin: 10px 0;
+  }
+  .pf-compare .pf-page .pf-sub {
+    font-size: 13px;
+  }
+}
+.pf-page mark:empty {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: #9d4725;
+  vertical-align: text-top;
+}
+.pf-page mark.pf-here {
+  outline: 2px solid #a45528;
+  outline-offset: 1px;
+}
+.pf-page + .pf-page mark.pf-here {
+  outline-color: #166258;
+}
+
+.pf-compare .pf-proof {
+  width: min(100%, 32cqh, 480px);
+}
+.folio .pf-primary:focus-visible {
+  outline-color: #123836;
+}
+@media (forced-colors: active) {
+  .pf-entry[aria-current="true"] {
+    outline: 2px solid SelectedItem;
+  }
+  .pf-page mark {
+    color: HighlightText;
+    background: Highlight;
+  }
+}

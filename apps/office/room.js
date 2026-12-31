@@ -1,27 +1,10 @@
 import * as T from "./graphics.js";
-import { skyline } from "./skyline.js";
-import { studio } from "./studio.js";
+import { breaks } from "./break.js";
+
 import { furniture } from "./furniture.js";
 import { avatar } from "./avatar.js";
 
 const axis = new T.Vector3(0, 1, 0);
-function lighting(scene) {
-  const hemi = new T.HemisphereLight(0xfff2e1, 0xc9b6df, 1.85);
-  const sun = new T.DirectionalLight(0xffd497, 2.1);
-  sun.position.set(-6, 8, -10);
-  sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 7, bottom: -7, near: 0.5, far: 30 });
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.normalBias = 0.012;
-  sun.shadow.bias = -0.0002;
-  sun.shadow.radius = 3;
-  scene.add(hemi, sun);
-  return (rain) => {
-    hemi.color.set(rain ? 0xb1c3ff : 0xfff2e1);
-    hemi.intensity = rain ? 1.3 : 1.85;
-    sun.intensity = rain ? 0.45 : 2.1;
-  };
-}
 function display() {
   const c = document.createElement("canvas");
   c.width = 768;
@@ -83,9 +66,9 @@ function station(scene, index, agent, style) {
     group.position.set(x, 0, z);
     group.rotation.y = yaw;
     point.yaw = yaw;
-    point.center.set(0, 1.19, -0.23).applyAxisAngle(axis, yaw).add(group.position);
+    point.center.set(0, 1.19, -0.23).applyAxisAngle(axis, yaw).add(group.position).add(scene.position);
   }
-  const obj = { point, group, agent, tag, texture, style, place };
+  const obj = { zone: "atelier", point, group, agent, tag, texture, style, place };
   obj.tick = (t) => {
     const working = !!obj.agent?.working;
     const { x, z, yaw, away, stride } = obj.pose ?? { x: 0, z: 0.7, yaw: 0, away: 0, stride: 0 };
@@ -93,7 +76,8 @@ function station(scene, index, agent, style) {
     tag
       .set(x, 1.55 + away * 0.34, z)
       .applyAxisAngle(axis, point.yaw)
-      .add(group.position);
+      .add(group.position)
+      .add(scene.position);
     if (!person) return;
     person.group.position.set(x, 0, z);
     person.group.rotation.y = yaw;
@@ -104,7 +88,7 @@ function station(scene, index, agent, style) {
 function wall(scene) {
   const group = new T.Group();
   scene.add(group);
-  group.position.set(-5.2, 1.55, 0);
+  group.position.set(-6.8, 1.55, -3.25);
   group.rotation.y = Math.PI / 2;
   const frame = new T.Mesh(new T.BoxGeometry(3.1, 1.9, 0.09), new T.MeshLambertMaterial({ color: 0x935537 }));
   frame.position.z = -0.05;
@@ -122,20 +106,30 @@ function wall(scene) {
     point: { center: group.position, yaw: Math.PI / 2, width: 3, height: 1.8, index: -1 },
     group,
     texture,
-    tag: new T.Vector3(-5.2, 2.68, 0),
+    tag: new T.Vector3(-6.8, 2.68, -3.25),
   };
 }
-export function room(canvas, camera) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFShadowMap;
-  const scene = new T.Scene(),
-    lit = lighting(scene),
-    city = skyline(scene),
-    interior = studio(scene);
+export function office(kit, traffic) {
+  const scene = kit.group,
+    wander = breaks();
   const board = wall(scene),
     desks = [];
-  const pickRay = new T.Raycaster();
+  board.zone = kit.zone;
+  board.point.center = board.point.center.clone().add(scene.position);
+  board.tag.add(scene.position);
+  kit.block(-6.8, -3.25, 0.15, 3.1, 0, 2.55);
+  kit.action({
+    id: "projects",
+    kind: "board",
+    x: -6.8,
+    y: 1.55,
+    z: -3.25,
+    w: 0.15,
+    h: 1.9,
+    d: 3.1,
+    label: "Project board",
+    target: board,
+  });
   function populate(agents, poses, styles) {
     agents.forEach((agent, i) => {
       const old = desks[i];
@@ -150,38 +144,29 @@ export function room(canvas, camera) {
       desks[i].place(poses[i]);
     });
   }
-  const ground = new T.Plane(axis, -0.74);
-  function tabletop(x, y) {
-    pickRay.setFromCamera(new T.Vector2((2 * x) / canvas.clientWidth - 1, 1 - (2 * y) / canvas.clientHeight), camera);
-    return pickRay.ray.intersectPlane(ground, new T.Vector3());
+  function walls() {
+    traffic.clearDesks();
+    for (const { group, point } of desks) {
+      const { x, z } = group.position;
+      traffic.block(x, z + scene.position.z, 1.9, 0.87, point.yaw, 1.43, true);
+      traffic.block(
+        x + 0.7 * Math.sin(point.yaw),
+        z + scene.position.z + 0.7 * Math.cos(point.yaw),
+        0.52,
+        0.52,
+        point.yaw,
+        1.28,
+        true,
+      );
+    }
   }
   function paint(canvas) {
     board.texture.image = canvas;
     board.texture.needsUpdate = true;
   }
-  function pick(x, y) {
-    pickRay.setFromCamera(new T.Vector2((2 * x) / canvas.clientWidth - 1, 1 - (2 * y) / canvas.clientHeight), camera);
-    const objects = [board, ...desks];
-    const hit = pickRay.intersectObjects(objects.map((o) => o.group))[0];
-    for (let m = hit?.object; m; m = m.parent) {
-      const obj = objects.find((o) => o.group === m);
-      if (obj) return obj;
-    }
+  function tick({ time, dt, editing, reduced }) {
+    wander(desks, time, dt, editing || reduced);
+    for (const d of desks) d.tick(time);
   }
-  function resize() {
-    const { clientWidth: w, clientHeight: h } = canvas;
-    const d = Math.min(devicePixelRatio, 2, Math.sqrt(3200000 / (w * h)));
-    renderer.setPixelRatio(d);
-    renderer.setSize(w, h, false);
-  }
-  new ResizeObserver(resize).observe(canvas);
-  resize();
-  function draw(t, dt, rain) {
-    lit(rain);
-    city(t, rain);
-    interior(t);
-    for (const desk of desks) desk.tick(t, dt);
-    renderer.render(scene, camera);
-  }
-  return { populate, paint, draw, pick, tabletop, board, desks };
+  return { desks, board, tick, paint, populate, walls };
 }

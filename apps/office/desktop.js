@@ -79,7 +79,196 @@ function delivery(entry) {
 function isChat(row, msg) {
   return row.source === "human" || msg.role === "assistant" || row.entry.details?.sender?.endsWith("/human");
 }
-function entryNode(row, a) {
+// Keep only a reading copy in the bag. The reference, not the transcription,
+// is what goes into a draft; the original stays available in the record.
+function entryCard(entry, body) {
+  const text = Array.from(body.querySelectorAll(".dk-words,pre,.dk-error:not(details),i"), (n) => n.textContent).join(
+    "\n\n",
+  );
+
+  return {
+    ...entry,
+    body: text.length > 8000 ? `${text.slice(0, 8000)}\n… Open entry for full text.` : text,
+  };
+}
+// Read a carried copy beside the conversation. Keeping it on this desk never
+// publishes it, and taking it out of the bag doesn't alter a prepared draft.
+function readingPane(node, saved) {
+  const aside = node.querySelector("aside"),
+    tray = node.querySelector(".dk-chips");
+  const page = el("div", null, "dk-sheet");
+  aside.prepend(page);
+  function open(card) {
+    saved.reading = card?.ref;
+    node.classList.toggle("dk-reading", !!card);
+    if (!card) {
+      page.replaceChildren();
+      node.querySelector(".dk-info").textContent = "Desk";
+      return;
+    }
+    const back = button("← Desk", () => {
+      open();
+      render();
+      const tab = node.querySelector(".dk-info");
+      if (tab.offsetWidth) tab.focus({ preventScroll: true });
+      else node.querySelector("textarea").focus({ preventScroll: true });
+    });
+    page.replaceChildren(
+      back,
+      el("h2", card.title),
+      el("small", card.subtitle),
+      el("p", card.body),
+      el("code", card.ref),
+      reveal("Open source ↗", card.ref),
+    );
+    node.querySelector(".dk-info").textContent = "Paper";
+    aside.scrollTop = 0;
+  }
+  function render() {
+    tray.replaceChildren();
+    for (const [ref, card] of saved.refs) {
+      const chip = el("div", null, "dk-chip");
+      const read = button(
+        card.title,
+        () => {
+          open(card);
+          render();
+          const tab = node.querySelector(".dk-info");
+          if (tab.offsetWidth && !node.classList.contains("dk-expanded")) tab.click();
+          page.querySelector("button").focus({ preventScroll: true });
+        },
+        `Read beside conversation · ${ref}`,
+      );
+      read.setAttribute("aria-pressed", String(saved.reading === ref));
+      const remove = button(
+        "×",
+        () => {
+          saved.refs.delete(ref);
+          if (saved.reading === ref) open();
+          render();
+          node.querySelector("textarea").focus({ preventScroll: true });
+        },
+        `Remove ${ref}`,
+      );
+      remove.setAttribute("aria-label", `Remove ${card.title}`);
+      chip.append(read, remove);
+      tray.append(chip);
+    }
+  }
+  open(saved.refs.get(saved.reading));
+  render();
+  return render;
+}
+function choice(card, options, cite, saved) {
+  const line = el("div", null, "dk-choice");
+  const attach = button(card.title, () => cite(card), card.ref);
+  const detail = el("small", card.ref);
+  attach.append(detail);
+  attach.disabled = saved.refs.has(card.ref);
+  const shared = () => options.getPins().some((c) => c.ref === card.ref);
+  const pin = button(
+    "Shared pin",
+    async () => {
+      pin.disabled = true;
+      try {
+        if (!shared()) await options.put(card, "");
+        pin.textContent = "Pinned";
+      } catch (e) {
+        line.append(el("span", e.message, "dk-error"));
+        pin.disabled = false;
+      }
+    },
+    "Share title and reference with everyone at this location",
+  );
+  if (shared()) {
+    pin.disabled = true;
+    pin.textContent = "Pinned";
+  }
+  line.append(attach, pin);
+  return line;
+}
+function papers(node, options, saved) {
+  const { carry, getBag, bag } = options;
+  const label = node.querySelector(".dk-bag"),
+    attachments = readingPane(node, saved),
+    picker = node.querySelector(".dk-picker"),
+    choose = node.querySelector(".dk-choose");
+  label.onclick = () => bag();
+  function paint(b, held) {
+    const selected = held.has(b.dataset.reference);
+    b.setAttribute("aria-pressed", String(selected));
+    b.textContent = selected ? "In bag" : "Carry";
+    b.title = `${selected ? "Remove from bag" : "Carry across campus"} · ${b.dataset.reference}`;
+  }
+  function closePicker() {
+    picker.hidden = true;
+    choose.setAttribute("aria-expanded", "false");
+  }
+  function cite(card) {
+    saved.refs.set(card.ref, card);
+    attachments();
+    closePicker();
+    node.classList.remove("dk-expanded");
+    node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
+    node.querySelector("textarea").focus({ preventScroll: true });
+  }
+  choose.onclick = () => {
+    if (!picker.hidden) return closePicker();
+    const refs = getBag().filter((c) => !c.local && c.ref);
+    picker.replaceChildren(el("strong", "Attach from bag"), ...refs.map((c) => choice(c, options, cite, saved)));
+    if (refs.length) picker.append(el("small", "Pins share the title and reference with everyone here."));
+    if (!refs.length) picker.append(el("p", "Carry an entry, task or app to attach its reference."));
+    picker.hidden = false;
+    choose.setAttribute("aria-expanded", "true");
+  };
+  node.onkeydown = (e) => {
+    if (!picker.hidden && e.key === "Escape") {
+      e.stopPropagation();
+      closePicker();
+      choose.focus();
+    }
+  };
+  node.addEventListener("focusin", (e) => {
+    if (e.target !== choose && !picker.contains(e.target)) closePicker();
+  });
+  let held;
+  function sync() {
+    held = new Set(getBag().map((c) => c.ref));
+    label.textContent = `Bag · ${held.size}`;
+    for (const b of node.querySelectorAll(".dk-take")) paint(b, held);
+    closePicker();
+  }
+  function controls(ref, card) {
+    const row = el("div", null, "dk-tools");
+    const take = button(
+      "",
+      () => {
+        carry(card());
+        sync();
+      },
+      null,
+      "dk-take",
+    );
+    take.dataset.reference = ref;
+    paint(take, held);
+    const attach = button("Cite", () => cite(card()), `Attach ${ref} to your draft`);
+    row.append(take, attach);
+    return row;
+  }
+  sync();
+  return { controls, sync };
+}
+function entryInfo(msg, body, name, { entry, seq }, a) {
+  const source = msg.toolName || body.querySelector("summary")?.textContent.split(" ")[0] || name;
+  return {
+    ref: `entry:${a.id}/${entry.id}`,
+    kind: "entry",
+    title: `${source} · #${seq}`,
+    subtitle: `${a.name} / ${new Date(entry.timestamp).toLocaleString()}`,
+    agents: [a.id],
+  };
+}
+function entryNode(row, a, papers) {
   const { entry, seq } = row,
     msg = delivery(entry);
   if (!msg) return;
@@ -88,7 +277,8 @@ function entryNode(row, a) {
   const name = actor(a, row);
   const stamp = reveal(`#${seq}   ${time.format(new Date(entry.timestamp))}`, `entry:${a.id}/${entry.id}`, "dk-stamp");
   stamp.title = `${new Date(entry.timestamp).toLocaleString()} · Open entry in Apple Pi`;
-  article.append(stamp, body);
+  const margin = el("div", null, "dk-margin");
+  article.append(margin, body);
   const content = messageContent(msg);
   if (msg.role === "toolResult") {
     resultBody(article, body, msg, content);
@@ -101,6 +291,11 @@ function entryNode(row, a) {
       article.classList.toggle("dk-talk", isChat(row, msg));
     }
   }
+  const info = entryInfo(msg, body, name, row, a);
+  margin.append(
+    stamp,
+    papers.controls(info.ref, () => entryCard(info, body)),
+  );
   return article;
 }
 function resources(s, a) {
@@ -109,11 +304,24 @@ function resources(s, a) {
   return {
     questions: (s.elicitations ?? [])
       .filter((q) => q.requesterId === a.id && q.status === "pending" && !q.dismissed)
-      .map((q) => [q.spec.title, `decision:${q.id}`]),
-    apps: s.views
-      .filter((v) => v.trajectory === a.id)
-      .map((v) => [v.title || v.path.split("/").pop(), `view:${v.path}`]),
-    projects: tasks.map((t) => [`${t.title} · ${t.status}`, `task:${t.id}`]),
+      .map((q) => ({
+        title: q.spec.title,
+        subtitle: a.name,
+        body: q.spec.description || "",
+        kind: "decision",
+        ref: `decision:${q.id}${q.revision ? `@${q.revision}` : ""}`,
+        agents: [a.id],
+      })),
+    apps: s.views.filter((v) => v.trajectory === a.id).map(appCard),
+    library: s.views.filter((v) => v.trajectory !== a.id).map(appCard),
+    projects: tasks.map((t) => ({
+      title: t.title,
+      subtitle: `#${t.id} · ${t.status}`,
+      body: [t.blocked_reason, t.participants.map((p) => p.name).join(" · ")].filter(Boolean).join("\n"),
+      ref: `task:${t.id}`,
+      kind: "task",
+      agents: t.participants.map((p) => p.id),
+    })),
     team: s.trajectories
       .filter((p) => p.id !== a.id && (ids.has(p.id) || p.name === a.started_by || p.started_by === a.name))
       .map((p) => [p.name, p.id]),
@@ -123,16 +331,43 @@ function resources(s, a) {
     cwd: a.cwd,
   };
 }
-function shelf(r, visit) {
+function appCard(v) {
+  return {
+    title: v.title || v.path.split("/").pop(),
+    subtitle: v.agent,
+    body: v.path,
+    ref: `file:${v.path}@${v.revision}`,
+    kind: "app",
+    agents: v.trajectory === "workspace" ? [] : [v.trajectory],
+  };
+}
+function shelf(r, visit, papers) {
   const items = [];
   function group(title, rows, render) {
     if (rows.length) items.push(el("h3", title), ...rows.map(render));
   }
   if (r.purpose) items.push(el("p", r.purpose));
-  const link = ([text, ref]) => reveal(`${text} ↗`, ref);
+  const link = (card) => {
+    const row = el("div", null, "dk-link");
+    const open = card.kind === "app" ? `view:${card.body}` : card.ref;
+    const title = card.kind === "task" ? `${card.title} · ${card.subtitle}` : card.title;
+    row.append(
+      reveal(`${title} ↗`, open),
+      papers.controls(card.ref, () => card),
+    );
+    return row;
+  };
   group("Questions", r.questions, link);
   group("Commands now", r.commands, (c) => fold(c.slice(0, 80), c));
   group("Apps", r.apps, link);
+  if (r.library.length) {
+    const all = el("details", null, "dk-launcher");
+    all.append(el("summary", `More apps · ${r.library.length}`));
+    all.ontoggle = () => {
+      if (all.open && !all.querySelector(".dk-link")) all.append(...r.library.map(link));
+    };
+    items.push(all);
+  }
   group("Tasks", r.projects, link);
   group("Related desks", r.team, ([name, id]) => button(name, () => visit(id), `Visit ${name}`));
   items.push(el("h3", "Environment"), el("code", r.model), el("code", r.cwd));
@@ -145,19 +380,20 @@ function status(a) {
   if (a.interrupted) return "Interrupted";
   return a.state === "running" ? "Running" : "Idle";
 }
-function compose(node, a, saved, isCurrent) {
+function compose(node, a, saved) {
   const text = node.querySelector("textarea"),
     draft = node.querySelector(".dk-draft"),
     note = node.querySelector(".dk-note");
+  let busy = false;
   const sync = () => {
-    draft.disabled = !text.value.trim();
+    draft.disabled = busy || !text.value.trim();
     note.textContent = "";
   };
   text.placeholder = `Write to ${a.name}…`;
   text.setAttribute("aria-label", text.placeholder);
-  text.value = saved.get(a.id) ?? "";
+  text.value = saved.text;
   text.oninput = () => {
-    saved.set(a.id, text.value);
+    saved.text = text.value;
     sync();
   };
   text.onkeydown = (e) => {
@@ -168,18 +404,26 @@ function compose(node, a, saved, isCurrent) {
   };
   sync();
   draft.onclick = async () => {
-    const message = text.value;
-    draft.disabled = true;
+    const visit = saved.visit,
+      message = text.value,
+      refs = Array.from(saved.refs.keys());
+    busy = draft.disabled = true;
     try {
       const s = await pi.state();
-      if (!isCurrent() || text.value !== message) return;
+      if (
+        visit !== saved.visit ||
+        text.value !== message ||
+        JSON.stringify(refs) !== JSON.stringify(Array.from(saved.refs.keys()))
+      )
+        return;
       const recipient = s.trajectories.find((t) => t.id === a.id);
       if (recipient?.name !== a.name) throw new Error("Recipient changed. Reopen this desk.");
-      pi.draft(message, { to: [recipient.name] });
+      pi.draft(message, { to: [recipient.name], refs });
       note.textContent = `To switch to ${recipient.name}, choose Use. Append keeps the existing recipients. Check the recipient before sending.`;
     } catch (e) {
       note.textContent = e.message;
     } finally {
+      busy = false;
       draft.disabled = !text.value.trim();
     }
   };
@@ -199,7 +443,7 @@ async function earlierChat(name, before) {
   );
   return result.flat();
 }
-function history(node, a) {
+function history(node, a, papers, saved) {
   const scroller = node.querySelector(".dk-scroll"),
     list = node.querySelector(".dk-list"),
     empty = node.querySelector(".dk-empty");
@@ -212,9 +456,38 @@ function history(node, a) {
     hasPrevious = false,
     busy = false,
     wanted = 0;
+  const modes = node.querySelectorAll("[data-filter]");
+  function newEntries(added) {
+    if (last === undefined) return;
+    for (const tab of modes) {
+      const selector = { chat: ".dk-talk", commands: ".dk-command" }[tab.dataset.filter] || "article";
+      if (added.some((n) => n.matches(selector))) {
+        tab.dataset.new = "true";
+        tab.setAttribute("aria-label", `${tab.textContent}, new entries`);
+      }
+    }
+  }
+  // A desk can accrue thousands of tool calls while nobody is sitting here.
+  // Don't replay the gap. Keep the old page until the reader asks to jump.
+  const far = () => wanted - last > page * 2;
+  function attention() {
+    const tab = node.querySelector('nav [aria-pressed="true"]');
+    if (!scroller.clientHeight) return;
+    if (far()) {
+      latest.hidden = false;
+      latest.textContent = "↓ Jump to new entries";
+      return;
+    }
+    latest.hidden = bottom();
+    if (latest.hidden) {
+      delete tab.dataset.new;
+      tab.removeAttribute("aria-label");
+    }
+    latest.textContent = tab.dataset.new ? "↓ New entries" : "↓ Latest";
+  }
   const bottom = () => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 24;
   function check() {
-    latest.hidden = bottom();
+    attention();
     earlier.hidden = node.dataset.mode === "chat" ? chatEnd || !hasPrevious : !hasPrevious;
     const selector = { chat: ".dk-talk", commands: ".dk-command" }[node.dataset.mode] ?? "article";
     empty.hidden = Boolean(list.querySelector(selector));
@@ -228,18 +501,21 @@ function history(node, a) {
     scroller.scrollTop = scroller.scrollHeight;
     check();
   }
-  latest.onclick = jump;
-  scroller.onscroll = () => {
-    latest.hidden = bottom();
+  latest.onclick = () => {
+    if (far()) void read(false, true);
+    else jump();
   };
-  const modes = node.querySelectorAll("[data-filter]");
+  scroller.onscroll = attention;
   for (const tab of modes)
     tab.onclick = () => {
       node.classList.remove("dk-expanded");
       node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
-      node.dataset.mode = tab.dataset.filter;
+      saved.offsets[node.dataset.mode] = bottom() ? null : scroller.scrollTop;
+      saved.mode = node.dataset.mode = tab.dataset.filter;
       for (const b of modes) b.setAttribute("aria-pressed", String(b === tab));
-      jump();
+      check();
+      scroller.scrollTop = saved.offsets[saved.mode] ?? scroller.scrollHeight;
+      attention();
     };
   function tail(rows) {
     return rows.at(-1)?.seq ?? last ?? 0;
@@ -253,9 +529,11 @@ function history(node, a) {
     else list.append(...added);
   }
   function insert(rows, back) {
-    const follow = bottom() || last === undefined;
+    const follow = (bottom() && !saved.resume) || last === undefined;
+    if (!back) saved.resume = false;
     const height = scroller.scrollHeight;
-    const added = rows.map((row) => entryNode(row, a)).filter(Boolean);
+    const added = rows.map((row) => entryNode(row, a, papers)).filter(Boolean);
+    if (!back) newEntries(added);
     if (back || first === undefined) {
       prependWindow(rows, added);
     } else list.append(...added);
@@ -266,13 +544,14 @@ function history(node, a) {
   }
   async function extendChat(auto) {
     const rows = await earlierChat(a.id, Math.min(first, chatStart ?? first));
+    if (!node.isConnected) return;
     const height = scroller.scrollHeight;
     const follow = auto && bottom() && node.dataset.mode === "chat";
     chatEnd = rows.length < 6;
     chatStart = rows[0]?.seq;
     const additions = rows
       .map((r) => {
-        const n = entryNode(r, a);
+        const n = entryNode(r, a, papers);
         if (n) n.dataset.early = r.seq;
         return n;
       })
@@ -282,32 +561,43 @@ function history(node, a) {
     if (follow) jump();
     else scroller.scrollTop += scroller.scrollHeight - height;
   }
-  async function load(back) {
+  function reset() {
+    list.replaceChildren();
+    first = last = chatStart = undefined;
+    chatEnd = false;
+    saved.offsets = {};
+  }
+  function windowAt(back, fresh) {
+    return fresh ? {} : back ? { before: first } : { after: last };
+  }
+  async function load(back, fresh) {
     if (back && node.dataset.mode === "chat") {
       await extendChat(false);
       return true;
     }
-    const initial = last === undefined;
-    const at = back ? { before: first } : { after: last };
+    const at = windowAt(back, fresh);
     const rows = await pi.api.entries({ name: a.id, count: page, ...at });
+    if (!node.isConnected) return false;
+    if (fresh) reset();
+    const initial = last === undefined;
     insert(rows, back);
-    if (initial && hasPrevious && list.querySelectorAll(".dk-talk").length < 3 && node.isConnected)
-      await extendChat(true);
+    if (initial && hasPrevious && list.querySelectorAll(".dk-talk").length < 3) await extendChat(true);
     return back || rows.length > 0;
   }
-  async function read(back = false) {
+  async function read(back = false, fresh = false) {
     if (busy || !node.isConnected) return;
     busy = earlier.disabled = true;
     let more = false;
     try {
-      const advanced = await load(back);
-      more = advanced && last < wanted;
+      const advanced = await load(back, fresh);
+      more = advanced && last < wanted && !far();
       node.querySelector(".dk-fault").hidden = true;
     } catch (e) {
       const fault = node.querySelector(".dk-fault");
       fault.hidden = false;
       fault.textContent = `Retry read · ${e.message}`;
-      fault.onclick = () => read(back || (last >= wanted && node.dataset.mode === "chat" && hasPrevious));
+      fault.onclick = () =>
+        read(back || (last >= wanted && node.dataset.mode === "chat" && hasPrevious), fresh && far());
     } finally {
       busy = earlier.disabled = false;
     }
@@ -316,67 +606,128 @@ function history(node, a) {
   earlier.onclick = () => read(true);
   return (seq) => {
     wanted = seq ?? 0;
-    if (last === undefined || last < wanted) void read();
+    if (far()) attention();
+    else if (last === undefined || last < wanted) void read();
+    else saved.resume = false;
   };
 }
-export function desktop(root, { close, visit, find }) {
-  const saved = new Map();
-  let active;
+function station(a, options, saved) {
+  const { close, visit, find } = options;
+  const desk = el("section", null, "dk");
+  desk.dataset.mode = saved.mode;
+  desk.innerHTML = `<header><button class="dk-back">← Campus</button><b></b><span class="dk-status"></span><button class="dk-bag"></button><button class="dk-find">Switch</button></header>
+      <main><nav><button data-filter="chat" aria-pressed="true">Chat</button><button data-filter="all" aria-pressed="false">Transcript</button><button data-filter="commands" aria-pressed="false">Shell</button><button class="dk-info" aria-expanded="false">Desk</button></nav>
+      <button class="dk-fault" hidden></button>
+      <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p></div></div>
+      <footer><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-chips"></div><div class="dk-input"><button class="dk-choose" aria-expanded="false" title="Attach from bag" aria-label="Attach from bag">＋</button><div class="dk-picker" hidden></div><textarea rows="2"></textarea><button class="dk-draft" title="Review in Apple Pi · ⌘ / Ctrl + Enter">Draft ↗</button></div></footer></main>
+      <aside><div class="dk-sky" aria-hidden="true">${sky}</div><div class="dk-resources"></div></aside>`;
+
+  const get = (q) => desk.querySelector(q);
+  get(".dk-back").onclick = () => close();
+  get(".dk-find").onclick = () => find();
+  get("header b").textContent = a.name;
+  get("nav").append(reveal("Apple Pi ↗", `agent:${a.id}`, "dk-open"));
+  get(".dk-info").onclick = (e) =>
+    e.currentTarget.setAttribute("aria-expanded", String(desk.classList.toggle("dk-expanded")));
+  const rack = papers(desk, options, saved);
+  for (const tab of desk.querySelectorAll("[data-filter]"))
+    tab.setAttribute("aria-pressed", String(tab.dataset.filter === saved.mode));
+  let read;
+  let signature;
+  const current = {
+    name: a.name,
+    desk,
+    status: get(".dk-status"),
+    save() {
+      saved.visit++;
+      saved.resume = true;
+      saved.top = get(".dk-scroll").scrollTop;
+      saved.side = get("aside").scrollTop;
+      saved.expanded = desk.classList.contains("dk-expanded");
+    },
+    restore() {
+      rack.sync();
+      desk.classList.toggle("dk-expanded", saved.expanded);
+      get(".dk-info").setAttribute("aria-expanded", String(saved.expanded));
+      get(".dk-scroll").scrollTop = saved.top;
+      get("aside").scrollTop = saved.side;
+      get(".dk-back").focus({ preventScroll: true });
+    },
+    update(s) {
+      const live = s.trajectories.find((t) => t.id === a.id);
+      current.status.textContent = status(live);
+      if (!live) {
+        get(".dk-empty").textContent = "Desk unavailable. Open Apple Pi for the saved record.";
+        return;
+      }
+      get("header b").title = get("header b").textContent = live.name;
+      read ??= history(desk, live, rack, saved);
+      read(live.last_seq);
+      const data = resources(s, live),
+        key = JSON.stringify(data);
+      if (key === signature) return;
+      signature = key;
+      const launcher = get(".dk-launcher")?.open;
+      get(".dk-resources").replaceChildren(...shelf(data, visit, rack));
+      if (launcher && get(".dk-launcher")) get(".dk-launcher").open = true;
+    },
+  };
+  compose(desk, a, saved);
+  return current;
+}
+// A few warm desks retain their exact reading surface, including expanded
+// command output. Drafts and citations outlive eviction; none is shared.
+export function desktop(root, options) {
+  const memory = new Map(),
+    warm = new Map();
+  let active,
+    reading = false,
+    again = false;
   async function refresh() {
+    if (!active) return;
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
     const current = active;
-    if (!current) return;
     try {
       const state = await pi.state();
       if (active === current) current.update(state);
     } catch (e) {
       current.status.textContent = `Read failed · ${e.message}`;
+    } finally {
+      reading = false;
+      if (again) {
+        again = false;
+        void refresh();
+      }
     }
   }
   pi?.onChange(refresh);
   return (a) => {
+    active?.save();
     active = null;
     root.replaceChildren();
     if (!a) return;
-    const desk = el("section", null, "dk");
-    desk.dataset.mode = "chat";
-    desk.innerHTML = `<header><button class="dk-back">← Office</button><b></b><span class="dk-status"></span><button class="dk-find">Switch</button></header>
-      <main><nav><button data-filter="chat" aria-pressed="true">Chat</button><button data-filter="all" aria-pressed="false">Transcript</button><button data-filter="commands" aria-pressed="false">Shell</button><button class="dk-info" aria-expanded="false">Desk</button></nav>
-      <button class="dk-fault" hidden></button>
-      <div class="dk-scroll" tabindex="0" aria-label="Agent record"><div class="dk-page"><button class="dk-earlier" hidden>↑ Earlier entries</button><div class="dk-list"></div><p class="dk-empty">Reading…</p></div></div>
-      <footer><button class="dk-last" hidden>↓ Latest</button><div class="dk-note" role="status"></div><div class="dk-input"><textarea rows="2"></textarea><button class="dk-draft" title="Review in Apple Pi · ⌘ / Ctrl + Enter">Draft ↗</button></div></footer></main>
-      <aside><div class="dk-sky" aria-hidden="true">${sky}</div><div class="dk-resources"></div></aside>`;
-    root.append(desk);
-    const get = (q) => desk.querySelector(q);
-    get(".dk-back").onclick = () => close();
-    get(".dk-find").onclick = () => find();
-    get("header b").textContent = a.name;
-    get("nav").append(reveal("Apple Pi ↗", `agent:${a.id}`, "dk-open"));
-    get(".dk-info").onclick = (e) =>
-      e.currentTarget.setAttribute("aria-expanded", String(desk.classList.toggle("dk-expanded")));
-    let read;
-    let signature;
-    const current = {
-      status: get(".dk-status"),
-      update(s) {
-        const live = s.trajectories.find((t) => t.id === a.id);
-        current.status.textContent = status(live);
-        if (!live) {
-          get(".dk-empty").textContent = "Desk unavailable. Open Apple Pi for the saved record.";
-          return;
-        }
-        get("header b").textContent = live.name;
-        read ??= history(desk, live);
-        read(live.last_seq);
-        const data = resources(s, live),
-          key = JSON.stringify(data);
-        if (key === signature) return;
-        signature = key;
-        get(".dk-resources").replaceChildren(...shelf(data, visit));
-      },
-    };
-    active = current;
-    compose(desk, a, saved, () => active === current);
-    get(".dk-back").focus({ preventScroll: true });
+    if (!memory.has(a.id))
+      memory.set(a.id, {
+        visit: 0,
+        mode: "chat",
+        text: "",
+        refs: new Map(),
+        offsets: {},
+        top: 0,
+        side: 0,
+        expanded: false,
+      });
+    const previous = warm.get(a.id);
+    active = previous?.name === a.name ? previous : station({ id: a.id, name: a.name }, options, memory.get(a.id));
+    warm.delete(a.id);
+    warm.set(a.id, active);
+    if (warm.size > 6) warm.delete(warm.keys().next().value);
+    root.append(active.desk);
+    active.restore();
     void refresh();
   };
 }

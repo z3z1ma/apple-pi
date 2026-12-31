@@ -1,44 +1,98 @@
 import "./office.css";
-import { breaks } from "./break.js";
-import { editor } from "./editor.js";
 import { buttons, $, directory, pointer } from "./controls.js";
-import { room } from "./room.js";
+import { campus } from "./campus.js";
+import { traffic } from "./traffic.js";
 import { navigation } from "./camera.js";
 import { roster } from "./roster.js";
 import { sound } from "./sound.js";
+import { editor } from "./editor.js";
 import { board } from "./board.js";
 import { desktop } from "./desktop.js";
+import { records } from "./records.js";
+import { collections } from "./collections.js";
+import { paper } from "./paper.js";
+import { guide } from "./guide.js";
+import { locate, place, titles } from "./places.js";
 
-const wander = breaks();
 buttons();
 const canvas = $("scene"),
-  notice = (text) => {
-    $("notice").textContent = text;
-  };
-let inside = false,
+  roads = traffic(),
+  audio = sound();
+const data = Object.fromEntries(Object.keys(titles).map((k) => [k, []]));
+let mode = "",
   selected,
-  rain = false,
-  names = true,
-  hover;
-const nav = navigation(canvas, { arrived, lean });
-const audio = sound();
+  hover,
+  goal,
+  timer,
+  world,
+  frameData;
+let rain = 0,
+  night = 0,
+  raining = false,
+  dark = false,
+  names = false;
+function notice(text) {
+  $("notice").textContent = text;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($("notice").textContent = ""), 4900);
+}
+function fade(n) {
+  $("shade").style.opacity = String(n);
+}
+const tap = (x, y) => choose(world.pick(x, y));
+const nav = navigation(canvas, { ...roads, onFoot: (id) => audio.play(id), tap, arrived, lean, fade });
+nav.camera.far = 450;
 const model = roster(update, notice);
 const search = directory(model, visit);
-const find = () => search();
-const showDesk = desktop($("desk"), { close, visit, find });
-let world;
-try {
-  world = room(canvas, nav.camera);
-} catch (error) {
-  notice("Could not open the 3D floor · WebGL 2 required");
-  throw error;
+const find = () => {
+  nav.resetInput();
+  search();
+};
+const getPeople = () => model.people;
+const zone = () => selected?.zone ?? locate(nav.player).id;
+const getData = () => data;
+const bag = () => browse("bag", null, selected);
+const items = collections({ getData, zone, notice, changed });
+const api = { close, visit, find, bag, getPeople, getData, zone, ...items };
+const showDesk = desktop($("desk"), api);
+const showPaper = paper($("papers"), api);
+const showMap = guide($("atlas"), { jump, route, close, visit, getPeople });
+function take(card) {
+  if (!items.getBag().some((c) => card.ref === c.ref)) items.carry(card);
+  else notice(`Already carrying ${card.title}`);
 }
-const showBoard = board($("board"), { close, visit, find, paint: world.paint });
-const tags = [];
+try {
+  world = campus(canvas, nav.camera, { ...api, traffic: roads, sound: (id) => audio.play(id), carry: take });
+} catch (err) {
+  $("notice").textContent = `Could not load campus · ${err.message}`;
+  throw err;
+}
+const showBoard = board($("board"), { ...api, paint: world.paint });
 const layout = editor(model, world, nav, search, notice);
+const tags = [];
+function changed(patch) {
+  Object.assign(data, patch);
+  data.gallery = data.apps;
+  if (data.errors) data.errors.gallery = data.errors.apps;
+  data.meeting = items.getPins("forum");
+  const n = items.getBag().length;
+  $("bag").lastChild.textContent = n ? `Bag · ${n}` : "Bag";
+  world.refresh(data);
+}
+function personCard(a) {
+  return {
+    ref: `agent:${a.id}`,
+    kind: "people",
+    title: a.name,
+    subtitle: a.state,
+    agents: [a.id],
+    body: a.activity ? `Last recorded tool: ${a.activity}` : a.state,
+  };
+}
 function update(agents, poses, styles) {
-  world.populate(agents, poses, styles);
-  mix();
+  world.populate(agents, poses, styles, model.people);
+  const people = [...model.people.values()].map(personCard);
+  changed({ people, agents: people.filter((a) => a.subtitle === "running") });
   for (const desk of [world.board, ...world.desks]) {
     const i = desk.point.index;
     if (!tags[i]) {
@@ -49,17 +103,31 @@ function update(agents, poses, styles) {
     }
     const el = tags[i];
     el.classList.toggle("active", !!desk.agent?.working);
-    el.title = desk.agent ? `${desk.agent.name} · ${desk.agent.state}` : "";
     el.textContent = i < 0 ? "Board" : (desk.agent?.name ?? `Desk ${i + 1}`);
   }
 }
-function mix() {
-  audio(+$("radio").value / 100, +$("ambient").value / 100, rain, world.desks.filter((d) => d.agent?.working).length);
+function volume(id) {
+  return +$(id).value / 100;
+}
+function mix(time = performance.now() / 1000) {
+  const p = nav.player,
+    zone = locate(p).id;
+  audio.mix({
+    ...p,
+    time,
+    zone,
+    indoors: zone !== "garden",
+    rain,
+    night,
+    music: volume("radio"),
+    ambient: volume("ambient"),
+    working: data.agents.length,
+    speed: mode ? 0 : p.speed,
+  });
 }
 function visit(id) {
-  const agent = model.people.get(id);
-  if (!agent) {
-    notice("Not in the live directory");
+  if (!model.people.has(id)) {
+    notice("Not in the active directory");
     return;
   }
   let i = model.seats.indexOf(id);
@@ -67,89 +135,185 @@ function visit(id) {
     i = 7;
     model.seat(id, i);
   }
-  start(world.desks[i]);
+  const obj = world.desks[i];
+  start("desk", obj, () => showDesk(obj.agent));
 }
+function read(item) {
+  const { kind, index } = item;
+  if (item.paper) return browse("table", item.paper, item);
+  const ref = typeof item.ref === "function" ? item.ref() : item.ref;
+  if (kind === "exhibit") return browse("gallery", data.gallery[index], item);
+  if (kind === "meeting") return browse("table", null, item);
+  browse(kind, ref ? items.find(ref) : null, item);
+}
+function localAction(item) {
+  const response = item.run();
+  if (typeof response === "string") notice(response);
+}
+function useMusic() {
+  $("radio").value = volume("radio") ? 0 : 42;
+  mix();
+  notice(volume("radio") ? "Now playing · Last Local" : "Record stopped");
+}
+function sit(item) {
+  if (nav.player.seated) return nav.stand();
+  if (world.actors.some((a) => Math.hypot(a.group.position.x - item.x, a.group.position.z - item.z) < 0.41))
+    return notice("This seat is taken");
+  nav.sit(item.seat);
+  notice("Space to stand");
+}
+const handlers = {
+  person: (o) => visit(o.actor.id),
+  desk: (o) => (o.target.agent ? visit(o.target.agent.id) : find()),
+  map: openMap,
+  board: (o) => start("board", o?.kind === "board" ? o : world.board, () => showBoard(true)),
+  people: find,
+  music: useMusic,
+  sit,
+};
 function choose(obj) {
-  if (!obj || nav.busy) return;
-  const index = obj.point.index;
+  if (!obj || nav.busy || mode) return;
+  const item = obj.target ?? obj;
   if (layout.active) {
-    if (index >= 0) layout.select(index);
+    if (item.point?.index >= 0) layout.select(item.point.index);
     return;
   }
-  if (index < 0 || obj.agent) start(obj);
-  else find();
+  interact(item, obj);
 }
-function start(obj) {
-  if (selected) hide();
-  selected = obj;
+function interact(item, obj) {
+  $("mix").hidden = true;
+  hover = null;
+  nav.resetInput();
+  if (item.run) return localAction(item);
+  audio.play(obj.kind ?? "inspect");
+  if (item === world.board) return handlers.board();
+  if (item.agent) return visit(item.agent.id);
+  if (item.point?.index >= 0) return find();
+  (handlers[obj.kind] ?? read)(obj);
+}
+function browse(kind, card, item) {
+  start("papers", item, () => showPaper(kind, card));
+}
+function openMap() {
+  start("atlas", null, () => showMap(frameData));
+}
+function start(next, obj, open) {
+  const replace = !!mode;
+  if (mode) hide();
+  nav.resetInput();
   $("mix").hidden = true;
   $("floor").hidden = true;
-  nav.go(obj.point, $("instant").checked || inside);
-  inside = false;
-  const panel = surface();
-  panel.inert = true;
-  panel.style.opacity = "0";
+  mode = next;
+  selected = obj;
+  const panel = $(mode);
   panel.hidden = false;
-  if (obj === world.board) showBoard(true);
-  else showDesk(obj.agent);
-}
-function surface() {
-  return selected === world.board ? $("board") : $("desk");
+  panel.inert = !!obj?.point;
+  panel.style.opacity = panel.inert ? "0" : "1";
+  if (obj?.point) nav.go(obj.point, nav.reduced || replace);
+  open();
+  if (!panel.inert) arrived();
 }
 function lean(point, t) {
-  if (!selected) return;
-  surface().style.opacity = String(Math.max(0, (t - 0.87) / 0.13));
+  if (!mode) return;
+  $(mode).style.opacity = String(Math.max(0, (t - 0.79) / 0.21));
   if (!nav.busy) hide();
 }
 function arrived() {
-  inside = true;
-  const panel = surface();
-  panel.inert = false;
-  panel.querySelector("button")?.focus({ preventScroll: true });
+  const root = $(mode);
+  root.inert = false;
+  if (!root.contains(document.activeElement)) root.querySelector("button")?.focus({ preventScroll: true });
 }
 function hide() {
+  if (!mode) return;
+  const views = { desk: showDesk, board: showBoard, papers: showPaper, atlas: showMap };
+  views[mode](null);
+  $(mode).hidden = true;
+  mode = "";
   selected = null;
-  showDesk(null);
-  showBoard(false);
-  $("desk").hidden = true;
-  $("board").hidden = true;
-}
-function close() {
-  surface().inert = true;
-  inside = false;
-  nav.back($("instant").checked);
+  fade(0);
+  $("floor").hidden = false;
   canvas.focus();
 }
-function labels() {
-  if (!nav.busy) {
-    if (selected) hide();
-    $("floor").hidden = false;
+function close() {
+  if (!mode) return;
+  if (nav.busy) {
+    $(mode).inert = true;
+    nav.back(nav.reduced);
+    canvas.focus();
+  } else hide();
+}
+function jump(id) {
+  const p = place(id);
+  hide();
+  goal = null;
+  const to = roads.nearest(p.x, p.z + (p.yaw ? -5.4 : 5.4));
+  nav.teleport(to.x, to.z, p.yaw);
+}
+function route(id, person) {
+  hide();
+  goal = person ? { person } : place(id);
+}
+function destination() {
+  if (!goal?.person) return goal;
+  const actor = world.actors.find((a) => a.id === goal.person);
+  const person = model.people.get(goal.person);
+  if (actor && person) return { x: actor.group.position.x, z: actor.group.position.z, name: person.name };
+  goal = null;
+  notice("No longer on the map · Press / for the directory");
+}
+function waypoint() {
+  const p = nav.player,
+    here = locate(p);
+  $("here").textContent = here.name;
+  const b = $("goal");
+  const to = destination();
+  b.hidden = !to;
+  if (!to) return;
+  const dx = to.x - p.x,
+    dz = to.z - p.z;
+  const distance = Math.hypot(dx, dz);
+  if (goal.person ? distance < 1.8 : here === goal && (goal.id !== "garden" || distance < 3)) {
+    goal = null;
+    return;
   }
-  if ($("floor").hidden) return;
-  const taken = [];
+  const angle = Math.atan2(dx, -dz) + p.yaw;
+  const i = (Math.round((angle * 4) / Math.PI) + 16) % 8;
+  b.textContent = `${"↑↗→↘↓↙←↖"[i]} ${to.name} · ${Math.round(distance)} m`;
+}
+function offscreen(p) {
+  return p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;
+}
+function labels() {
+  $("labels").hidden = !layout.active && !names;
+  if ($("labels").hidden) return;
   for (const desk of [world.board, ...world.desks]) {
     const tag = tags[desk.point.index];
     if (!tag) continue;
     const p = desk.tag.clone().project(nav.camera);
-    tag.hidden = hideTag(desk, p);
-    if (!tag.hidden) placeLabel(tag, p, taken);
+    tag.hidden = offscreen(p) || (!layout.active && locate(nav.player).id !== "atelier");
+    if (!tag.hidden)
+      tag.style.transform = `translate(${((p.x + 1) * canvas.clientWidth) / 2}px,${((1 - p.y) * canvas.clientHeight) / 2}px) translate(-50%,-100%)`;
   }
 }
-function placeLabel(tag, p, taken) {
-  const x = ((p.x + 1) * canvas.clientWidth) / 2;
-  let y = ((1 - p.y) * canvas.clientHeight) / 2;
-  const r = tag.offsetWidth / 2 + 3;
-  while (taken.some((b) => Math.abs(b.x - x) < b.r + r && Math.abs(b.y - y) < 27)) y -= 28;
-  taken.push({ x, y, r });
-  tag.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`;
+function aimed() {
+  return hover ?? world.pick(canvas.clientWidth / 2, canvas.clientHeight / 2);
 }
-function hideTag(desk, p) {
-  if (p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return true;
-  if (layout.active) return desk === world.board;
-  return (!names && hover !== desk) || (!desk.agent && desk !== world.board);
+function prompt() {
+  const hit = aimed(),
+    b = $("act");
+  b.hidden = !hit;
+  if (!hit) return;
+  const label = typeof hit.label === "function" ? hit.label() : hit.label;
+  b.textContent = hit.kind === "sit" && nav.player.seated ? "Stand up" : label || titles[hit.kind] || "Inspect";
 }
 function press(id, on) {
   $(id).setAttribute("aria-pressed", String(on));
+}
+function toggle(id, key, run) {
+  $(id).onclick = () => {
+    run();
+    press(id, key());
+  };
 }
 function bind() {
   pointer(
@@ -163,72 +327,144 @@ function bind() {
     layout,
   );
   $("find").onclick = find;
-  $("tasks").onclick = () => choose(world.board);
-  $("home").onclick = () => {
-    nav.home();
-    press("walk", false);
-    $("mix").hidden = true;
+  $("tasks").onclick = handlers.board;
+  $("bag").onclick = bag;
+  $("guide").onclick = openMap;
+  $("act").onclick = () => choose(aimed());
+  $("goal").onclick = () => {
+    goal = null;
   };
-  $("walk").onclick = () => {
-    nav.walking();
-    press("walk", nav.onFoot);
-  };
-  $("names").onclick = () => {
-    names = !names;
-    press("names", names);
-  };
-  press("names", names);
+  toggle("walk", () => !nav.onFoot, nav.walking);
+  toggle(
+    "names",
+    () => names,
+    () => (names = !names),
+  );
+  toggle(
+    "dusk",
+    () => dark,
+    () => (dark = !dark),
+  );
+  toggle(
+    "weather",
+    () => raining,
+    () => (raining = !raining),
+  );
   $("settings").onclick = () => {
     $("mix").hidden = !$("mix").hidden;
   };
-  $("weather").onclick = () => {
-    rain = !rain;
-    press("weather", rain);
-    mix();
-  };
-
-  $("ambient").oninput = mix;
-  $("radio").oninput = mix;
-  $("instant").checked = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("ambient").oninput = $("radio").oninput = () => mix();
+  $("instant").checked = nav.reduced;
+  $("instant").onchange = () => (nav.reduced = $("instant").checked);
+  $("sense").oninput = () => (nav.sensitivity = volume("sense"));
+  nav.sensitivity = volume("sense");
   window.onkeydown = keyboard;
   window.onkeyup = (e) => nav.keys.delete(e.key.toLowerCase());
-  window.onblur = () => nav.keys.clear();
+  if (matchMedia("(pointer:coarse)").matches)
+    $("learn").textContent = "Left thumb to walk · Drag right to look · Tap to interact";
+  setTimeout(() => ($("learn").hidden = true), 8500);
 }
+const shortcuts = {
+  h: () => {
+    nav.home();
+    press("walk", false);
+  },
+  v: () => $("walk").click(),
+  e: () => choose(aimed()),
+  n: () => $("names").click(),
+  m: openMap,
+  b: bag,
+  p: () => $("floor").classList.toggle("clear"),
+};
 function reserved(e) {
   return e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || document.querySelector("dialog[open]");
 }
 function escape() {
-  if (nav.busy) close();
+  if (mode) close();
   else if (layout.active) layout.cancel();
-  else $("mix").hidden = true;
+  else if (nav.player.seated) nav.stand();
+  else {
+    $("mix").hidden = true;
+    $("floor").classList.remove("clear");
+  }
 }
 function keyboard(e) {
   if (reserved(e)) return;
   if (e.key === "Escape") return escape();
-  if (layout.active) return;
-  if (e.target.matches("input,textarea,[contenteditable]")) return;
+  if (layout.active || e.target.matches("input,textarea,[contenteditable]")) return;
   if (e.key === "/") {
     e.preventDefault();
     find();
     return;
   }
-  if (nav.busy) return;
-  const key = e.key.toLowerCase();
-  if (key === "h") $("home").click();
-  else if (key === "n") $("names").click();
-  else nav.keys.add(key);
+  if (mode) return;
+  motionKey(e);
 }
-let previous = performance.now();
+function motionKey(e) {
+  const key = e.key.toLowerCase();
+  if (key === " ") {
+    e.preventDefault();
+    if (!e.repeat) nav.jump();
+    return;
+  }
+  if (shortcuts[key]) {
+    e.preventDefault();
+    if (!e.repeat) shortcuts[key]();
+    return;
+  }
+  hover = null;
+  nav.keys.add(key);
+}
+let previous = performance.now(),
+  lastSound = 0;
 function frame(now) {
-  requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - previous) / 1000);
+  const dt = Math.min(0.1, (now - previous) / 1000),
+    time = now / 1000;
   previous = now;
-  if (inside || document.hidden || !canvas.clientHeight) return;
+  if (!document.hidden && canvas.clientHeight) render(time, dt);
+  requestAnimationFrame(frame);
+}
+function render(time, dt) {
+  if (time - lastSound > 0.2) {
+    mix(time);
+    lastSound = time;
+  }
+  if (mode === "atlas") {
+    showMap(frameData);
+    return;
+  }
+  if (mode && !$(mode).inert) return;
+  const alpha = nav.reduced ? 1 : 1 - Math.exp(-3 * dt);
+  rain += (Number(raining) - rain) * alpha;
+  night += (Number(dark) - night) * alpha;
   nav.tick(dt);
-  wander(world.desks, now / 1000, dt, layout.active || $("instant").checked);
-  world.draw(now / 1000, dt, rain);
-  labels();
+  if (!nav.player.seated && $("notice").textContent === "Space to stand") notice("");
+  frameData = {
+    time,
+    dt,
+    night,
+    rain,
+    editing: layout.active,
+    reduced: nav.reduced,
+    music: volume("radio"),
+    data,
+    player: nav.player,
+  };
+  world.draw(frameData);
+  frameData.actors = world.actors;
+  if (!mode) {
+    labels();
+    $("compass").hidden = layout.active;
+    if (layout.active) {
+      $("act").hidden = true;
+      return;
+    }
+    waypoint();
+    prompt();
+  }
 }
 bind();
+items.start();
+records(changed);
 void model.start();
 requestAnimationFrame(frame);

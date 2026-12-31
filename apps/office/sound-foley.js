@@ -1,0 +1,215 @@
+import { noise, play, sample, tau } from "./sound-sample.js";
+const { sin, exp, random, min } = Math;
+
+// A few contact sounds, played at different speeds. The noisy component
+// dies away faster than the object that keeps ringing after the impact.
+function contacts(ctx) {
+  const hit = (hz, decay, partial, strike) =>
+    sample(ctx, 7 / decay, (t) => {
+      const x = tau * hz * t;
+      return exp(-decay * t) * (sin(x) + 0.33 * sin(partial * x) + strike * noise() * exp(-160 * t));
+    });
+  const rub = (length, cutoff, grain) => {
+    let air = 0,
+      pulse = 0;
+    return sample(ctx, length, (t) => {
+      air += cutoff * (noise() - air);
+      pulse = random() < grain ? random() : pulse * 0.989;
+      return (0.38 + pulse) * air * sin((Math.PI * t) / length);
+    });
+  };
+  return {
+    key: hit(760, 133, 3.95, 1),
+    wood: hit(286, 50, 2.86, 1.4),
+    sole: hit(94, 40, 1.57, 0.44),
+    china: hit(1594, 16, 2.21, 0.5),
+    brass: hit(1198, 3.9, 2.48, 0.21),
+    scuff: rub(0.15, 0.45, 0.008),
+    page: rub(0.24, 0.76, 0.013),
+    steam: rub(0.95, 0.83, 0.003),
+    cloth: rub(0.36, 0.12, 0.009),
+    crack: rub(0.045, 0.94, 0.04),
+  };
+}
+
+function voices(ctx) {
+  return {
+    ...contacts(ctx),
+    bubble: sample(ctx, 0.08, (t) => sin(tau * (590 * t + 6200 * t * t)) * exp(-79 * t)),
+    motor: sample(ctx, 0.55, (t) => {
+      const x = tau * (139 * t + 0.33 * sin(33 * t));
+      return (sin(x) + 0.31 * sin(3 * x) + 0.45 * noise()) * min(1, t * 21, (0.55 - t) * 23);
+    }),
+    purr: sample(ctx, 1.7, (t) => {
+      const breath = sin(tau * 0.6 * t);
+      const trill = sin(tau * 25 * t + breath);
+      return (sin(tau * 100 * t + 4 * breath) + 0.21 * noise()) * trill ** 4 * Math.abs(breath);
+    }),
+    bird: sample(ctx, 0.145, (t) => {
+      const pitch = 1560 * t + 3340 * t * t + 0.32 * sin(114 * t);
+      return sin(tau * pitch) * sin((Math.PI * t) / 0.145) ** 2;
+    }),
+    cricket: sample(ctx, 0.25, (t) => sin(tau * 3650 * t) * sin(tau * 10 * t) ** 6 * sin((Math.PI * t) / 0.25)),
+  };
+}
+
+function pour(note, start = 0) {
+  note("cloth", start, 0.08, -8);
+  for (let i = 0; i < 18; i++)
+    note("bubble", start + 0.035 * i + random() * 0.016, 0.017 + 0.023 * random(), -8 + i * 0.55 + noise() * 5);
+  note("china", start + 0.84, 0.041, -2);
+  note("wood", start + 0.85, 0.052, -7);
+}
+function sit(note) {
+  note("cloth", 0, 0.14, -5);
+  note("sole", 0.14, 0.089, -3);
+  note("wood", 0.19, 0.049, -11);
+}
+function page(note) {
+  note("page", 0, 0.11, 1);
+  note("page", 0.13, 0.065, 7);
+  note("wood", 0.22, 0.04, -4);
+}
+function click(note) {
+  note("key", 0, 0.06, 0);
+  note("wood", 0.045, 0.045, 5);
+}
+function needle(note) {
+  note("key", 0, 0.05, -4);
+  note("page", 0.02, 0.036, -7);
+  note("crack", 0.24, 0.063, -3);
+}
+const gestures = {
+  sit,
+  seat: sit,
+  paper: page,
+  carry: page,
+  map: page,
+  pour,
+  drink: pour,
+  "record-on": needle,
+  "record-off": needle,
+  music: needle,
+  stand(note) {
+    note("wood", 0, 0.042, -10);
+    note("cloth", 0.02, 0.14, -2);
+  },
+  light(note) {
+    note("key", 0, 0.08, 4);
+    note("key", 0.034, 0.065, -5);
+  },
+  door(note) {
+    note("key", 0, 0.067, -6);
+    note("cloth", 0.028, 0.12, -11);
+    note("sole", 0.61, 0.07, -3);
+  },
+  phone(note) {
+    note("motor", 0, 0.034, 14);
+    note("china", 0.19, 0.032, -14);
+  },
+  board(note) {
+    note("page", 0, 0.085, 1);
+    note("key", 0.15, 0.07, -4);
+  },
+  bell(note) {
+    note("key", 0, 0.041, -7);
+    note("brass", 0.012, 0.067, 1);
+    note("brass", 0.012, 0.038, 1.09);
+  },
+  chime(note) {
+    note("brass", 0, 0.04, 5);
+    note("brass", 0.15, 0.026, 10);
+    note("brass", 0.49, 0.017, 3);
+  },
+  purr(note) {
+    note("purr", 0, 0.091, -1);
+  },
+  print(note) {
+    note("wood", 0, 0.04, 2);
+    note("motor", 0.038, 0.029, 2);
+    note("page", 0.41, 0.097, -3);
+    note("page", 0.62, 0.06, 3);
+  },
+  brew(note) {
+    note("china", 0, 0.036, 3);
+    note("motor", 0.1, 0.038, -5);
+    note("steam", 0.42, 0.074, -2);
+    pour(note, 0.88);
+  },
+  bird(note) {
+    note("bird", 0, 0.029, 3);
+    note("bird", 0.179, 0.024, 1);
+    note("bird", 0.395, 0.019, 5);
+  },
+  land(note) {
+    note("sole", 0, 0.15, -4);
+    note("sole", 0.063, 0.089, -2);
+    note("scuff", 0.004, 0.123, -3);
+    note("cloth", 0.017, 0.1, 2);
+  },
+  koi(note) {
+    note("crack", 0, 0.05, -8);
+    for (let i = 0; i < 9; i++) {
+      const t = 0.12 + random() * 0.87;
+      note("bubble", t, 0.025 + random() * 0.022, noise() * 8);
+      note("scuff", t + 0.01, 0.028, noise() * 4 + 6);
+    }
+  },
+  sip(note) {
+    note("scuff", 0, 0.088, -9);
+    note("bubble", 0.13, 0.039, -12);
+    note("bubble", 0.17, 0.02, -7);
+  },
+  vend(note) {
+    click(note);
+    note("motor", 0.16, 0.04, -4);
+    note("sole", 0.85, 0.12, -3);
+    note("china", 0.89, 0.055, -10);
+    note("wood", 0.98, 0.061, -2);
+  },
+  crunch(note) {
+    for (let i = 0; i < 7; i++) note("crack", 0.003 * i * i, 0.125 - i * 0.01, noise() * 6 - 5);
+  },
+};
+
+function footsteps(note, state) {
+  const run = min(1, state.speed / 5);
+  const force = 0.6 + run * 0.42;
+  const pitch = 3 * run + noise() * 1.8;
+  note("sole", 0, 0.097 * force, pitch);
+  note("scuff", 0.016, 0.093 * force, pitch - 6);
+  if (state.indoors) note("wood", 0.009, 0.042 * force, pitch - 7);
+  else if (state.rain) note("page", 0.011, 0.068 * force * state.rain, pitch + 6);
+  note("sole", 0.104 - run * 0.038, 0.043 * force, pitch + 4);
+}
+
+function typing(note) {
+  const pitch = noise() * 4;
+  for (let t = 0; t < 0.57; t += 0.078 + random() * 0.135) {
+    note("key", t, 0.016 + random() * 0.022, pitch + noise() * 2);
+    note("key", t + 0.047, 0.012, pitch + 3);
+  }
+}
+
+export function foley(output) {
+  const kit = voices(output.context);
+  const at = (pan, level = 1) => {
+    const start = output.context.currentTime;
+    return (name, delay, volume, pitch) =>
+      play(output, kit[name], start + delay, volume * level, pitch + noise() * 0.35, pan);
+  };
+  let keys = 0;
+  return {
+    play(id, state) {
+      if (id === "left" || id === "right") return footsteps(at(id === "left" ? -0.13 : 0.13), state);
+      (Object.hasOwn(gestures, id) ? gestures[id] : click)(at(noise() * 0.09));
+    },
+    at,
+    tick(now, state) {
+      if (state.working && state.zone === "atelier" && now >= keys) {
+        typing(at(noise() * 0.68));
+        keys = now + 0.22 + (random() * 2) / min(5, state.working);
+      }
+    },
+  };
+}

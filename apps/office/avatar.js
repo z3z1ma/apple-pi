@@ -7,7 +7,7 @@ const mix = T.MathUtils.lerp;
 const ivory = "#fff0d8";
 const ink = "#28273a";
 const gold = "#e9ad62";
-function wardrobe(name) {
+export function wardrobe(name) {
   let seed = 1213;
   for (const char of name) seed = Math.imul(seed ^ char.codePointAt(0), 16777619);
   const random = () => {
@@ -277,7 +277,7 @@ function arm(parent, s, { skin, coat, accent, outfit }) {
     bone.scale.y = delta.length() / 0.287;
     bone.quaternion.setFromUnitVectors(down, delta.normalize());
   }
-  return (hip, body, t, work, w, swing) => {
+  return (hip, body, t, work, w, swing, pose) => {
     // Lift over the edge of the desk before drawing the hands back to rest.
     const reach = work * (1 - w);
     const arc = 4 * reach * (1 - reach);
@@ -294,6 +294,11 @@ function arm(parent, s, { skin, coat, accent, outfit }) {
       mix(0.808 + 0.009 * tap, hip - 0.143 + 0.019 * abs(swing), w) - 0.145 * rest + 0.122 * arc,
       mix(-0.331 - 0.016 * tap, -0.088 + s * swing * 0.176, w) + 0.219 * rest + 0.031 * arc,
     );
+    const grip = s === 1 ? pose?.right : pose?.left;
+    if (grip) {
+      elbow.lerp(grip.elbow, grip.weight);
+      palm.lerp(grip.wrist, grip.weight);
+    }
     link(upper, shoulderPos, elbow);
     link(lower, elbow, palm);
     hand.position.copy(palm);
@@ -302,6 +307,7 @@ function arm(parent, s, { skin, coat, accent, outfit }) {
       s * (mix(0.179, 1.25, w) + 0.074 * rest),
       0,
     );
+    if (grip) hand.quaternion.slerp(grip.rotation, grip.weight);
   };
 }
 
@@ -318,29 +324,36 @@ export function avatar(seedString) {
   const legs = [-1, 1].map((s) => leg(hips, s, style));
   const arms = [-1, 1].map((s) => arm(group, s, style));
   let previous, work;
-  function update(seconds, working = false, walking = 0, stride = 1) {
-    const t = seconds + style.phase;
-    const w = walking;
-    const target = Number(working);
-    const elapsed = seconds - (previous ?? seconds);
-    work = elapsed > 0 ? mix(work, target, Math.min(1, elapsed * 6)) : target;
-    previous = seconds;
-    const beat = t * 6;
-    const swing = sin(beat) * stride;
-    const hip = mix(0.546, 0.88 - 0.024 * swing * swing, w);
-    const breathing = sin(t * 1.69);
-    hips.position.y = hip;
-    body.position.set(0.011 * cos(beat) * w * stride, hip + 0.003 * breathing, 0);
-    body.rotation.set(mix(0.035 - 0.16 * work, -0.045, w) + 0.009 * breathing, 0.082 * swing * w, 0.01 * sin(t));
+  function expression(t, pose) {
     const glance = sin(t * 0.58) * max(0, sin(t * 0.31)) ** 3;
     scalp.rotation.set(
       -0.071 + 0.044 * sin(t * 1.19) + 0.105 * work,
       -0.046 * sin(t * 1.42) + (0.53 - 0.39 * work) * glance,
       0.036 * sin(t * 0.87),
     );
+    if (pose) {
+      scalp.rotation.y += pose.look ?? 0;
+      scalp.rotation.x += pose.nod ?? 0;
+    }
     blink(t % 4.37 < 0.13 || t % 11.13 < 0.1);
+  }
+  function update(seconds, working = false, walking = 0, stride = 1, pose) {
+    const t = seconds + style.phase;
+    const w = walking;
+    const target = Number(working);
+    const elapsed = seconds - (previous ?? seconds);
+    work = elapsed > 0 ? mix(work, target, Math.min(1, elapsed * 6)) : target;
+    previous = seconds;
+    const beat = pose?.beat ?? t * 6;
+    const swing = sin(beat) * stride;
+    const hip = mix(0.546, 0.88 - 0.024 * swing * swing, w);
+    const breathing = sin(t * 1.69);
+    hips.position.y = hip;
+    body.position.set(0.011 * cos(beat) * w * stride, hip + 0.003 * breathing, 0);
+    body.rotation.set(mix(0.035 - 0.16 * work, -0.045, w) + 0.009 * breathing, 0.082 * swing * w, 0.01 * sin(t));
+    expression(t, pose);
     for (const move of legs) move(hip, w, stride, beat);
-    for (const move of arms) move(hip, body, t, work, w, swing);
+    for (const move of arms) move(hip, body, t, work, w, swing, pose);
   }
   update(0);
   previous = undefined;
