@@ -31,9 +31,18 @@ function actor(a, row) {
   if (row.source !== "self") return row.source;
   return row.seq <= (a.inheritedThrough ?? a.parent_seq) ? "Inherited" : a.name;
 }
-function block(part, article) {
+function picture(part, ref) {
+  const link = reveal("", ref, "dk-picture");
+  const image = el("img");
+  image.alt = `Image · ${part.mimeType} · open entry to inspect`;
+  image.loading = "lazy";
+  image.src = `data:${part.mimeType};base64,${part.data}`;
+  link.append(image);
+  return link;
+}
+function block(part, article, ref) {
   if (part.type === "text" && part.text.trim()) article.append(el("div", part.text, "dk-words"));
-  if (part.type === "image") article.append(el("i", "Image · open entry to inspect"));
+  if (part.type === "image") article.append(picture(part, ref));
   if (part.type !== "toolCall") return false;
   const args = part.arguments;
   const command = ["bash", "pipe"].includes(part.name);
@@ -55,11 +64,18 @@ function messageContent(msg) {
 }
 function delivery(entry) {
   if (entry.type !== "custom_message") return entry.message;
-  const parts = messageContent(entry);
+  const parts = [...messageContent(entry)];
   const count = entry.details?.attachments?.length;
   if (entry.details && parts[0]?.type === "text")
     parts[0] = { ...parts[0], text: parts[0].text.replace(/^From: [^\n]*\n\n/, "") };
-  if (count) return { content: [parts[0], { type: "text", text: `${count} attached · open entry to inspect` }] };
+  if (count)
+    return {
+      content: [
+        parts[0],
+        ...parts.slice(1).map((p) => (p.type === "image" ? p : { type: "omitted" })),
+        { type: "text", text: `${count} attached · open entry to inspect` },
+      ],
+    };
   return { content: parts };
 }
 function isChat(row, msg) {
@@ -67,13 +83,15 @@ function isChat(row, msg) {
 }
 // Keep only a reading copy in the bag. The reference, not the transcription,
 // is what goes into a draft; the original stays available in the record.
-function entryCard(entry, body) {
-  const text = Array.from(body.querySelectorAll(".dk-words,pre,.dk-error:not(details),i"), (n) => n.textContent).join(
+function entryCard(entry, body, markdown) {
+  const selector = markdown ? ".dk-words, .dk-picture" : ".dk-words, pre, .dk-error:not(details), .dk-picture";
+  const text = Array.from(body.querySelectorAll(selector), (n) => n.querySelector("img")?.alt ?? n.textContent).join(
     "\n\n",
   );
 
   return {
     ...entry,
+    markdown,
     body: text.length > 8000 ? `${text.slice(0, 8000)}\n… Open entry for full text.` : text,
   };
 }
@@ -97,7 +115,7 @@ function readingPane(node, saved) {
       render();
       const tab = node.querySelector(".dk-info");
       if (tab.offsetWidth) tab.focus({ preventScroll: true });
-      else node.querySelector("textarea").focus({ preventScroll: true });
+      else node.querySelector(".dk-input textarea").focus({ preventScroll: true });
     });
     page.replaceChildren(
       back,
@@ -107,6 +125,11 @@ function readingPane(node, saved) {
       el("code", card.ref),
       reveal("Open source ↗", card.ref),
     );
+    if (card.markdown && pi.render) {
+      const mount = el("div", null, "dk-copy");
+      page.querySelector("p").before(mount);
+      pi.render(mount, { type: "Markdown", props: { text: card.body, external: true } });
+    }
     node.querySelector(".dk-info").textContent = "Paper";
     aside.scrollTop = 0;
   }
@@ -132,7 +155,7 @@ function readingPane(node, saved) {
           saved.refs.delete(ref);
           if (saved.reading === ref) open();
           render();
-          node.querySelector("textarea").focus({ preventScroll: true });
+          node.querySelector(".dk-input textarea").focus({ preventScroll: true });
         },
         `Remove ${ref}`,
       );
@@ -196,7 +219,7 @@ function papers(node, options, saved) {
     closePicker();
     node.classList.remove("dk-expanded");
     node.querySelector(".dk-info").setAttribute("aria-expanded", "false");
-    node.querySelector("textarea").focus({ preventScroll: true });
+    node.querySelector(".dk-input textarea").focus({ preventScroll: true });
   }
   choose.onclick = () => {
     if (!picker.hidden) return closePicker();
@@ -271,6 +294,21 @@ function chatTrim(article, body, margin, name, human) {
   margin.prepend(el("b", name));
   article.append(buddy);
 }
+function fillEntry(row, a, msg, name, article, body, margin) {
+  const content = messageContent(msg);
+  if (msg.role === "toolResult") {
+    resultBody(article, body, msg, content);
+  } else {
+    for (const [i, part] of content.entries())
+      if (block(part, body, `entry:${a.id}/${row.entry.id}#image=${i}`)) article.classList.add("dk-command");
+    if (msg.errorMessage) body.append(el("div", msg.errorMessage, "dk-error"));
+
+    if (body.querySelector(".dk-words, .dk-picture")) {
+      body.prepend(el("strong", name, row.source === "self" ? "dk-voice" : "dk-other"));
+      if (isChat(row, msg)) chatTrim(article, body, margin, name, msg.role !== "assistant");
+    }
+  }
+}
 function entryNode(row, a, papers) {
   const { entry, seq } = row,
     msg = delivery(entry);
@@ -282,24 +320,76 @@ function entryNode(row, a, papers) {
   stamp.title = `${new Date(entry.timestamp).toLocaleString()} · Open entry in Apple Pi`;
   const margin = el("div", null, "dk-margin");
   article.append(margin, body);
-  const content = messageContent(msg);
-  if (msg.role === "toolResult") {
-    resultBody(article, body, msg, content);
-  } else {
-    for (const part of content) if (block(part, body)) article.classList.add("dk-command");
-    if (msg.errorMessage) body.append(el("div", msg.errorMessage, "dk-error"));
-    if (!body.children.length) return;
-    if (body.querySelector(".dk-words")) {
-      body.prepend(el("strong", name, row.source === "self" ? "dk-voice" : "dk-other"));
-      if (isChat(row, msg)) chatTrim(article, body, margin, name, msg.role !== "assistant");
-    }
-  }
+  fillEntry(row, a, msg, name, article, body, margin);
+  if (!body.children.length) return;
   const info = entryInfo(msg, body, name, row, a);
-  margin.append(
-    stamp,
-    papers.controls(info.ref, () => entryCard(info, body)),
-  );
+  const authored = isChat(row, msg) && !entry.details?.sender?.includes("/");
+  const card = entryCard(info, body, authored);
+  const tools = papers.controls(info.ref, () => card);
+  margin.append(stamp, tools);
+  if (authored && pi.render) formatReply(article, body, tools);
   return article;
+}
+// Preserve the actual message beside the host surface. Copying, carrying and
+// citing must never depend on a chart's labels, button text or rendered DOM.
+function formatReply(article, body, tools) {
+  const words = body.querySelectorAll(".dk-words");
+  if (!words.length) return;
+  if (
+    Array.from(words).some((n) => n.textContent.length > 220 || n.textContent.includes("\n")) ||
+    body.querySelector("img")
+  )
+    article.classList.add("dk-letter");
+  for (const source of words) {
+    const mount = el("div", null, "dk-native");
+    source.before(mount);
+  }
+  const raw = button(
+    "Source",
+    () => {
+      const open = article.classList.toggle("dk-source");
+      raw.textContent = open ? "Read" : "Source";
+      raw.setAttribute("aria-pressed", String(open));
+    },
+    "Switch between original Markdown and formatted reply",
+  );
+  tools.append(raw);
+}
+// Don't start every diagram and live view in a long transcript on arrival.
+// Keep a view's local state as the reader scrolls, until they leave the desk.
+function typeset(scroll) {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting || !target.isConnected) continue;
+        observer.unobserve(target);
+        for (const mount of target.querySelectorAll(".dk-native"))
+          pi.render(mount, { type: "Markdown", props: { text: mount.nextElementSibling.textContent } });
+      }
+    },
+    { root: scroll, rootMargin: "400px 0px" },
+  );
+  const watch = (row) => {
+    if (row.querySelector(".dk-native")) observer.observe(row);
+  };
+  const list = scroll.querySelector(".dk-list");
+  const changes = new MutationObserver((records) => {
+    for (const record of records) {
+      record.removedNodes.forEach((row) => observer.unobserve(row));
+      record.addedNodes.forEach(watch);
+    }
+  });
+  return {
+    start() {
+      Array.from(list.children).forEach(watch);
+      changes.observe(list, { childList: true });
+    },
+    stop() {
+      changes.disconnect();
+      observer.disconnect();
+      for (const mount of list.querySelectorAll(".dk-native")) pi.render(mount, null);
+    },
+  };
 }
 function resources(s, a) {
   const tasks = s.tasks.filter((t) => t.participants.some((p) => p.id === a.id));
@@ -384,7 +474,7 @@ function status(a) {
   return a.state === "running" ? "Running" : "Idle";
 }
 function compose(node, a, saved) {
-  const text = node.querySelector("textarea"),
+  const text = node.querySelector(".dk-input textarea"),
     draft = node.querySelector(".dk-draft"),
     note = node.querySelector(".dk-note");
   let busy = false;
@@ -500,15 +590,23 @@ function history(node, a, papers, saved) {
         chat: "No conversation in these entries. Check the transcript or load earlier entries.",
       }[node.dataset.mode] ?? "No messages in these entries.";
   }
+  let pinnedTop = 0;
   function jump() {
     scroller.scrollTop = scroller.scrollHeight;
+    pinnedTop = scroller.scrollTop;
     check();
   }
   latest.onclick = () => {
     if (far()) void read(false, true);
     else jump();
   };
-  scroller.onscroll = attention;
+  // A scroll event from our jump can arrive after a chart changed the
+  // document height but before ResizeObserver. Only moving up leaves the tail.
+  scroller.onscroll = () => {
+    if (latest.hidden && scroller.scrollTop >= pinnedTop && !bottom()) return;
+    pinnedTop = scroller.scrollTop;
+    attention();
+  };
   for (const tab of modes)
     tab.onclick = () => {
       node.classList.remove("dk-expanded");
@@ -631,14 +729,15 @@ function station(a, options, saved) {
   const get = (q) => desk.querySelector(q);
   get(".dk-find").onclick = () => find();
   get(".dk-find b").textContent = a.name;
-  get("aside").prepend(reveal("Open in Apple Pi ↗", `agent:${a.id}`, "dk-open"));
+  get(".dk > aside").prepend(reveal("Open in Apple Pi ↗", `agent:${a.id}`, "dk-open"));
   get(".dk-info").onclick = (e) =>
     e.currentTarget.setAttribute("aria-expanded", String(desk.classList.toggle("dk-expanded")));
   // Keep a live conversation pinned as the window shrinks, but never pull a
   // reader away from older entries.
   const scroll = get(".dk-scroll");
+  const replies = typeset(scroll);
   const resize = new ResizeObserver(() => {
-    if (get(".dk-last").hidden) scroll.scrollTop = scroll.scrollHeight;
+    if (get(".dk-last").hidden && scroll.clientHeight) scroll.scrollTop = scroll.scrollHeight;
   });
   const rack = papers(desk, options, saved);
   for (const tab of desk.querySelectorAll("[data-filter]"))
@@ -654,16 +753,22 @@ function station(a, options, saved) {
       saved.visit++;
       saved.resume = true;
       if (scroll.clientHeight) saved.top = scroll.scrollTop;
-      saved.side = get("aside").scrollTop;
+      saved.side = get(".dk > aside").scrollTop;
       saved.expanded = desk.classList.contains("dk-expanded");
+      replies.stop();
     },
     restore() {
       rack.sync();
       desk.classList.toggle("dk-expanded", saved.expanded);
       get(".dk-info").setAttribute("aria-expanded", String(saved.expanded));
       scroll.scrollTop = saved.top;
-      get("aside").scrollTop = saved.side;
+      get(".dk > aside").scrollTop = saved.side;
+      const copy = get(".dk-copy:empty");
+      if (copy)
+        pi.render(copy, { type: "Markdown", props: { text: copy.nextElementSibling.textContent, external: true } });
+      replies.start();
       resize.observe(scroll);
+      resize.observe(get(".dk-list"));
     },
     update(s) {
       const live = s.trajectories.find((t) => t.id === a.id);

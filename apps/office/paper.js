@@ -98,11 +98,12 @@ function annotation(card, text, comparing) {
   slip.append(button("Find quote ↓", () => mark.scrollIntoView({ block: "center" }), "link"));
   return slip;
 }
-function leaf(card, ctx, comparing = false) {
+function leaf(card, ctx, comparing) {
   const page = el("article", "page");
   const head = el("header");
   head.append(el("span", "caption", source(card)));
-  if (!card.local) head.append(button("Open source ↗", () => window.applePi.open(card.ref), "link"));
+  if (!card.local && window.applePi?.open)
+    head.append(button("Open source ↗", () => window.applePi.open(card.ref), "link"));
   const text = el("div", "body", card.body);
   page.tabIndex = 0;
   const warning = ctx.getData().errors?.[card.kind];
@@ -118,6 +119,57 @@ function leaf(card, ctx, comparing = false) {
   }
   if (people.childElementCount) page.append(people);
   return page;
+}
+
+// A pin can supply its own kind. Only the immutable workspace manuscript is
+// trusted to embed views; correspondence and carried transcripts are inert.
+function formatPaper(page, card, status) {
+  const idea = /^state:workspace\/ideas\/[a-z0-9-]+@\d+$/.test(card.ref);
+  const prose = idea || card.ref.startsWith("message:") || (card.ref.startsWith("entry:") && card.markdown === true);
+  const pi = window.applePi;
+  if (!prose || !pi?.render || !card.body) return;
+  const source = page.querySelector(".pf-body");
+  let rich;
+  const toggle = button(
+    "Formatted",
+    () => {
+      status.textContent = "";
+      if (rich) plain();
+      else format();
+    },
+    "format",
+  );
+  toggle.title = "Switch between original text and formatted reading";
+  function plain() {
+    if (!rich) return;
+    const mount = rich;
+    rich = null;
+    toggle.textContent = "Formatted";
+    mount.remove();
+    try {
+      pi.render(mount, null);
+    } catch {
+      // Even a broken bridge must not strand the reader or block navigation.
+      toggle.hidden = true;
+    }
+  }
+  function format() {
+    rich = el("div", "rich");
+    source.before(rich);
+    toggle.textContent = "Source text";
+    try {
+      pi.render(rich, { type: "Markdown", props: { text: card.body, external: !idea || card.external === true } });
+    } catch {
+      plain();
+      toggle.hidden = true;
+    }
+  }
+  // A matched quotation opens on the highlighted original. If the reader
+  // subsequently switches modes, restore it before scrolling to the mark.
+  const jump = page.querySelector("aside button");
+  if (jump) jump.addEventListener("click", plain, true);
+  else format();
+  return { toggle, plain };
 }
 
 // Mark differing runs in the displayed text, never in the source. Bound the
@@ -354,9 +406,15 @@ function selection(pages) {
   const s = window.getSelection();
   if (!s?.rangeCount || s.isCollapsed) return "";
   const node = s.getRangeAt(0).commonAncestorContainer;
-  const page = pages.find((p) => p.querySelector(".pf-body").contains(node));
+  const page = pages.find(
+    (p) => p.querySelector(".pf-body").contains(node) || p.querySelector(".pf-rich")?.contains(node),
+  );
   if (!page) return "";
-  const quote = s.toString().replace(/^/gm, "> ");
+  // Never present a reformatted passage or a live view's output as source.
+  const body = page.querySelector(".pf-body");
+  const value = body.contains(node) ? s.getRangeAt(0).toString() : s.toString();
+  if (!body.textContent.includes(value)) return null;
+  const quote = value.replace(/^/gm, "> ");
   return pages.length === 1 ? quote : `From ${page.querySelector("code").textContent}:\n${quote}`;
 }
 const empty = {
@@ -368,7 +426,7 @@ export function paper(root, ctx) {
   root.classList.add("folio");
   // Keep edits when walking to a different desk. Never retain recipients.
   const drafts = new Map();
-  let kind, first, second, index, collection;
+  let kind, first, second, index, collection, reading;
   const frame = el("div", "frame"),
     bar = el("div", "bar"),
     spread = el("div", "spread"),
@@ -483,16 +541,28 @@ export function paper(root, ctx) {
     );
   }
   function tools() {
-    const pages = Array.from(spread.querySelectorAll("article"));
+    const pages = Array.from(spread.querySelectorAll(":scope > .pf-page"));
     const quote = () => selection(pages);
-    const draft = button(second ? "Draft with both" : "Draft", () =>
-      panel("Message draft", ...letter(ctx, second ? [first, second] : [first], quote(), drafts)),
+    function withQuote(open) {
+      return () => {
+        const value = quote();
+        if (value === null) {
+          status.textContent = "That selection differs from the original. Choose Source text to quote it exactly.";
+          return;
+        }
+        status.textContent = "";
+        open(value);
+      };
+    }
+    const draft = button(
+      second ? "Draft with both" : "Draft",
+      withQuote((value) => panel("Message draft", ...letter(ctx, second ? [first, second] : [first], value, drafts))),
     );
     const pinLabel = ctx.getPins().some((p) => p.ref === first.ref) ? "Edit pin" : "Pin";
-    const attach = button(pinLabel, () => pin(quote()));
+    const attach = button(pinLabel, withQuote(pin));
     for (const b of [attach, draft])
       b.onmousedown = (e) => {
-        if (quote()) e.preventDefault();
+        if (quote() !== "") e.preventDefault();
       };
     if (second) {
       actions.replaceChildren(
@@ -507,12 +577,15 @@ export function paper(root, ctx) {
         attach,
         button("Compare", compare),
         draft,
+        ...(reading ? [reading.toggle] : []),
         el("span", "hint", "Select text to quote in a pin or draft."),
       );
     }
   }
   function read(a, b) {
     const previous = a === first ? spread.querySelector("article")?.scrollTop : 0;
+    reading?.plain();
+    reading = null;
     first = a;
     second = b;
     status.textContent = "";
@@ -527,7 +600,10 @@ export function paper(root, ctx) {
     if (b) {
       const pair = [page, leaf(b, ctx, true)];
       spread.replaceChildren(...pair);
-    } else spread.replaceChildren(index, page);
+    } else {
+      spread.replaceChildren(index, page);
+      reading = formatPaper(page, a, status);
+    }
     tools();
     page.focus({ preventScroll: true });
     if (previous) page.scrollTop = previous;
@@ -541,6 +617,8 @@ export function paper(root, ctx) {
     dismiss();
     root.hidden = !key;
     if (!key) {
+      reading?.plain();
+      reading = null;
       collection = first = second = index = null;
       spread.replaceChildren();
       actions.replaceChildren();
