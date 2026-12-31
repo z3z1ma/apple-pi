@@ -161,7 +161,7 @@
 }
 .ideas-with-abstract.md > h2:first-child,
 .ideas-with-abstract.md > [data-abstract] {
-  border-inline-start: 2px solid var(--cyan);
+  border-inline-start: 2px solid var(--ink);
   padding-inline-start: clamp(var(--s3), 2cqi, var(--s5));
 }
 .ideas-with-abstract.md > [data-abstract] + [data-abstract] {
@@ -240,7 +240,7 @@
 .ideas-article footer .link,
 .ideas-margin > details .link,
 .ideas-jump.link {
-  color: var(--cyan);
+  color: var(--ink);
   text-decoration: none;
 }
 .ideas-margin .link:hover,

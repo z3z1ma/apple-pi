@@ -219,7 +219,7 @@ async function restoreSession(response: Response, launch: boolean, restored: () 
     token = result.token;
   }
   bindViewer(result);
-  connectPreferences(result.preferences, sendPreferences);
+  connectPreferences(result.preferences, sendPreferences, result.favoriteFolders);
   restored();
 }
 

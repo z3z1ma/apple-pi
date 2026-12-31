@@ -18,7 +18,7 @@
   border: 0;
   border-bottom: 1px solid var(--line);
   font-weight: 550;
-  color: var(--cyan);
+  color: var(--ink);
 }
 .idea-invite:hover {
   background: var(--bg-2);
@@ -43,7 +43,7 @@ dialog.reader-invite {
     text-wrap: pretty;
   }
   & .label {
-    color: var(--cyan);
+    color: var(--ink);
   }
   & h2 {
     margin: var(--s2) 0 var(--s1);
@@ -94,7 +94,7 @@ dialog.reader-invite {
     display: flex;
     align-items: center;
     gap: var(--s1);
-    color: var(--cyan);
+    color: var(--ink);
     padding-inline: var(--s1);
     font-weight: 500;
   }

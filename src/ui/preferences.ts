@@ -24,6 +24,7 @@ export const stringList = z.array(z.string());
 export const nullableNumberMap = z.record(z.string(), z.number().nullable());
 export const readingPlace = z.object({ seq: z.number(), offset: z.number(), follow: z.boolean() });
 
+export const favoriteFolderKey = "apple-pi-favorite-folders";
 const DESKTOP = "apple-pi-desktop";
 export const desktopStorage = () => Boolean(sessionStorage.getItem(personalKey(DESKTOP)));
 let mirror: ((patch: DesktopPreferences) => Promise<void>) | undefined;
@@ -38,8 +39,9 @@ function store(key: string, value: unknown, peer?: string) {
 
 // The desktop webview's origin and private storage last only for this launch.
 // Reloads keep the hydrated storage and resume mirroring explicit control changes.
-export function connectPreferences(initial: DesktopPreferences | undefined, send: typeof mirror) {
+export function connectPreferences(initial: DesktopPreferences | undefined, send: typeof mirror, favorites?: string[]) {
   if (initial) {
+    if (favorites) store(favoriteFolderKey, favorites);
     sessionStorage.setItem(personalKey(DESKTOP), "1");
     for (const [key, value] of Object.entries(desktopPreferences.parse(initial))) store(key, value);
   }

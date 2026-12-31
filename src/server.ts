@@ -69,7 +69,13 @@ import {
   saveCodebaseFile,
   MAX_CODEBASE_SAVE_BODY,
 } from "./codebase-files.ts";
-import { maxPreferenceBytes, readDesktopPreferences, saveDesktopPreferences } from "./desktop-preferences.ts";
+import {
+  maxPreferenceBytes,
+  readDesktopPreferences,
+  saveDesktopPreferences,
+  readDesktopFavorites,
+  saveDesktopFavorites,
+} from "./desktop-preferences.ts";
 import { maxCanvasBody } from "./canvas-store.ts";
 import { codebaseGrep } from "./codebase-grep.ts";
 
@@ -193,7 +199,13 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
   const people = host.store.people;
   const access = browserAccess(people);
   const sessionDetails = (session: BrowserSession) =>
-    access.desktop(session) ? { ...session, preferences: readDesktopPreferences(host.stateDir) } : session;
+    access.desktop(session)
+      ? {
+          ...session,
+          preferences: readDesktopPreferences(host.stateDir),
+          favoriteFolders: readDesktopFavorites(host.stateDir),
+        }
+      : session;
   let origin = "";
   const workers = workerTransport(() => origin);
   // Never trust forwarded headers to establish the public authority.
@@ -639,6 +651,12 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
       /^\/api\/desktop-preferences$/,
       ({ body }) =>
         access.desktop(currentSession()!) ? saveDesktopPreferences(host.stateDir, body) : refuse(404, "Not found."),
+    ],
+    [
+      "POST",
+      /^\/api\/desktop-favorite-folders$/,
+      ({ body }) =>
+        access.desktop(currentSession()!) ? saveDesktopFavorites(host.stateDir, body) : refuse(404, "Not found."),
     ],
     [
       "GET",
@@ -1205,6 +1223,7 @@ export async function serve(host: Host, port: number, onStopRequested: () => voi
     ["/api/reference-rules/preview", 512 * 1024],
     ["/api/returns/read", 2048],
     ["/api/desktop-preferences", maxPreferenceBytes],
+    ["/api/desktop-favorite-folders", maxPreferenceBytes],
     ["/api/desktop-previews", maxPreviewBody],
     ["/api/apps/trust", 32768],
     ["/api/apps/worker", 32768],

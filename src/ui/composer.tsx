@@ -408,7 +408,7 @@ function Recorded({ text, state }: { text: string; state?: HostState | undefined
   );
 }
 
-type AgentLocation = { cwd?: string; suggested?: string; brief?: string };
+type AgentLocation = { cwd?: string; suggested?: string; brief?: string; chooseFolder?: boolean };
 let newAgent: ((location: AgentLocation) => void) | null = null;
 let newAgentPending: AgentLocation | null = null;
 let focusFor: string | null = null;
@@ -1267,15 +1267,30 @@ export function Composer({
     };
   });
 
-  function openNewAgent({ cwd, suggested, brief }: AgentLocation) {
+  // Don't encode a one-time request to browse in the saved draft or URL.
+  const browseOnOpen = useRef(false);
+  function browseFolder() {
+    const picker = input.current?.form?.querySelector<HTMLButtonElement>('button[popovertarget="agent-directories"]');
+    if (picker) picker.click();
+    else api.showRefusal("Finish or stash your saved prompt before choosing a new agent folder.");
+  }
+  useLayoutEffect(() => {
+    if (!browseOnOpen.current || !launching) return;
+    browseOnOpen.current = false;
+    browseFolder();
+  }, [launching]);
+  function openNewAgent(location: AgentLocation) {
+    const { cwd, suggested } = location;
     if (anchor) return void api.showRefusal(`Unanchor from ${anchor.name} before starting a new agent.`);
     if (sending) return;
     if (codebase && codebaseAgent() !== "new") return openProjectLaunch(context, cwd);
-    if (!codebase && !networkNew()) {
-      if (launching) return focusDraft(input.current);
-      return openLaunch(cwd, suggested ?? viewRoot, brief);
-    }
-    configureInlineAgent(cwd, suggested);
+    if (codebase || networkNew()) return configureInlineAgent(cwd, suggested);
+    openStandaloneAgent(location);
+  }
+  function openStandaloneAgent({ cwd, suggested, brief, chooseFolder }: AgentLocation) {
+    if (launching && !cwd) return chooseFolder ? browseFolder() : focusDraft(input.current);
+    browseOnOpen.current = !!chooseFolder;
+    openLaunch(cwd, suggested ?? viewRoot, brief);
   }
   function configureInlineAgent(cwd: string | undefined, suggested: string | undefined) {
     setMessage((m) => ({
@@ -2943,7 +2958,8 @@ export function Composer({
         change={(fresh) => update({ fresh })}
         task={task}
         setTask={(task) => update({ task, broadcast: null })}
-        directory={renderDirectory()}
+        root={viewRoot}
+        disabled={!live || sending}
         stash={renderStash()}
         park={stashBlocked() || (!protectSetup && emptyForRecall(message)) ? undefined : stashAction}
         separate={launching}

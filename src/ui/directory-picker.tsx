@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { directories, type HostState } from "./api.ts";
+import { useFavoriteFolders } from "./favorite-folders.ts";
 import { Path } from "./path.tsx";
 import "./directory-picker.css";
 
@@ -46,14 +47,28 @@ export function Folder() {
 }
 
 type Browse = (path: string) => void;
-type Locations = { state: HostState; root: string; cwd: string; project?: { launch: string; recent: string[] } };
-function Places({ state, root, cwd, project, current, browse }: Locations & { current: string; browse: Browse }) {
+type Locations = {
+  favorite?: boolean;
+  state: HostState;
+  root: string;
+  cwd: string;
+  project?: { launch: string; recent: string[] };
+};
+function Places({
+  state,
+  root,
+  cwd,
+  project,
+  current,
+  browse,
+  favorite,
+}: Locations & { current: string; browse: Browse }) {
   const home = state.home ?? "~";
   const start = project ? project.launch : cwd;
   const recent = [...new Set([root, ...(project?.recent ?? [])])].filter((p) => p && p !== start && p !== home);
-  const agents = [...new Set(state.trajectories.map((a) => a.cwd).reverse())].filter(
-    (p) => p && p !== start && p !== home && !recent.includes(p),
-  );
+  const favorites = useFavoriteFolders().filter((p) => p !== start && p !== home && !recent.includes(p));
+  const shown = new Set([start, home, ...recent, ...favorites]);
+  const agents = [...new Set(state.trajectories.map((a) => a.cwd).reverse())].filter((p) => p && !shown.has(p));
   const link = (path: string, label = folderName(path)) => (
     <button
       key={label + path}
@@ -68,14 +83,20 @@ function Places({ state, root, cwd, project, current, browse }: Locations & { cu
       </small>
     </button>
   );
+  const group = (label: string, paths: string[]) =>
+    paths.length > 0 && (
+      <>
+        <span className="label">{label}</span>
+        {paths.map((p) => link(p))}
+      </>
+    );
   return (
     <aside aria-label="Places">
       {link(home, "Home")}
-      {start && link(start, project ? "Launch folder" : "Draft folder")}
-      {recent.length > 0 && <span className="label">{project ? "Recent" : "Current view"}</span>}
-      {recent.map((p) => link(p))}
-      {agents.length > 0 && <span className="label">Agent folders</span>}
-      {agents.map((p) => link(p))}
+      {start && start !== home && link(start, project ? "Launch folder" : favorite ? "Current view" : "Draft folder")}
+      {group(project ? "Recent" : "Current view", recent)}
+      {group("Favorites", favorites)}
+      {group("Agent folders", agents)}
     </aside>
   );
 }
@@ -132,7 +153,7 @@ function FolderHeader({ current, browse, ...locations }: Locations & { current: 
   return (
     <>
       <header>
-        <h2>{project ? "Open project folder" : "Working directory"}</h2>
+        <h2>{project ? "Open project folder" : locations.favorite ? "Favorite a folder" : "Working directory"}</h2>
         <span>
           {project && "Codebase and Git changes · "}
           <bdi>{state.host.hostname}</bdi>
@@ -294,7 +315,7 @@ export function FolderBrowser({ choose, cancel, ...locations }: Locations & { ch
           disabled={!listing}
           onClick={() => listing && choose(listing.path)}
         >
-          {project ? "Open folder" : "Use directory"}
+          {project ? "Open folder" : locations.favorite ? "Add to favorites" : "Use directory"}
         </button>
       </footer>
     </div>
@@ -307,7 +328,8 @@ export function DirectoryPicker({
   root,
   disabled,
   choose,
-}: Omit<Locations, "project"> & { disabled: boolean; choose: Browse }) {
+  children,
+}: Omit<Locations, "project"> & { disabled: boolean; choose: Browse; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -319,13 +341,17 @@ export function DirectoryPicker({
     <>
       <button
         type="button"
-        className="agent-directory addr"
-        aria-label={`Host ${host}, directory ${cwd}`}
+        className={children ? "spawn-directory" : "agent-directory addr"}
+        aria-label={`Change folder on ${host}, current folder: ${cwd || "none"}`}
         disabled={disabled}
         popoverTarget="agent-directories"
         aria-haspopup="dialog"
       >
-        <span title={host}>{host}</span> {cwd ? <Path value={cwd} /> : "Choose directory"} ▾
+        {children ?? (
+          <>
+            <span title={host}>{host}</span> {cwd ? <Path value={cwd} /> : "Choose directory"} ▾
+          </>
+        )}
       </button>
       <div
         id="agent-directories"

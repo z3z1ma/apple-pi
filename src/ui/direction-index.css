@@ -166,7 +166,7 @@
 }
 .dir-start .link:first-child,
 .dir-index footer .link {
-  color: var(--cyan);
+  color: var(--ink);
 }
 .dir-pages {
   justify-content: center;

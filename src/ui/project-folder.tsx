@@ -2,12 +2,24 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { HostState } from "./api.ts";
 import { Folder, FolderBrowser, folderName } from "./directory-picker.tsx";
+import { setFavoriteFolder } from "./favorite-folders.ts";
+import { session } from "./identity.ts";
 import { pane } from "./pane.ts";
 import { switchProject } from "./route.ts";
 import { launchRoot, recentProjects, rememberProject, useViewRoot } from "./view-root.ts";
 import "./project-folder.css";
 
-function Picker({ state, root, close }: { state: HostState; root: string; close: () => void }) {
+function Picker({
+  state,
+  root,
+  close,
+  favorite = false,
+}: {
+  favorite?: boolean;
+  state: HostState;
+  root: string;
+  close: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     dialog.current!.showModal();
@@ -15,16 +27,22 @@ function Picker({ state, root, close }: { state: HostState; root: string; close:
   }, []);
   function choose(dir: string) {
     dialog.current!.close();
+    if (favorite) return setFavoriteFolder(dir, true);
     rememberProject(dir, root);
     switchProject(dir);
   }
   return (
-    <dialog ref={dialog} className="project-picker" aria-label="Open project folder" onClose={close}>
+    <dialog
+      ref={dialog}
+      className="project-picker"
+      aria-label={favorite ? "Favorite a folder" : "Open project folder"}
+      onClose={close}
+    >
       <FolderBrowser
         state={state}
         cwd={root}
         root={root}
-        project={{ launch: launchRoot(state), recent: recentProjects() }}
+        {...(favorite ? { favorite } : { project: { launch: launchRoot(state), recent: recentProjects() } })}
         choose={choose}
         cancel={() => dialog.current?.close()}
       />
@@ -55,6 +73,20 @@ export function ProjectFolder({ state }: { state: HostState }) {
         </svg>
       </button>
       {open && createPortal(<Picker state={state} root={root} close={() => setOpen(false)} />, document.body)}
+    </>
+  );
+}
+
+export function FavoriteFolder({ state }: { state: HostState }) {
+  const root = useViewRoot();
+  const [open, setOpen] = useState(false);
+  if (session()?.person.role !== "owner") return null;
+  return (
+    <>
+      <button type="button" className="favorite-folder" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Folder /> Favorite a folder…
+      </button>
+      {open && createPortal(<Picker favorite state={state} root={root} close={() => setOpen(false)} />, document.body)}
     </>
   );
 }

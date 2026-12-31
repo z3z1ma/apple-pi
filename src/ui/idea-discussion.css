@@ -7,7 +7,7 @@
   width: fit-content;
   font-size: var(--sans);
   font-weight: 500;
-  color: var(--cyan);
+  color: var(--ink);
   cursor: pointer;
   padding-block: var(--s1);
 }
@@ -50,7 +50,7 @@
   background: none;
   text-align: left;
   white-space: normal;
-  color: var(--cyan);
+  color: var(--ink);
 }
 .ideas-quotation span {
   color: var(--fg-2);

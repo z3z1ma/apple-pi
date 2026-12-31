@@ -15,9 +15,11 @@
   --fg-3: light-dark(#626262, #9da0a8);
 
   --gutter: light-dark(#f7f8fa, #090a0b);
+  /* Activity and unread indicators. Use ink and action-tint for controls. */
   --cyan: light-dark(#077787, #69cbd4);
   --ink: var(--fg);
   --on-ink: var(--bg);
+  --action-tint: color-mix(in srgb, var(--ink) 8%, transparent);
   --select: light-dark(rgb(0 0 0 / 0.065), rgb(255 255 255 / 0.095));
   /* Use with border-radius: 0. A one-sided inset on a rounded row curls at both ends. */
   --chosen: inset 2px 0 var(--ink);

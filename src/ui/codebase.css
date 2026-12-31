@@ -643,7 +643,7 @@
   color: var(--fg-2);
 }
 .codebase-agent .agent-picker-note {
-  color: var(--cyan);
+  color: var(--ink);
 }
 .codebase-agent .agent-picker-foot {
   display: flex;

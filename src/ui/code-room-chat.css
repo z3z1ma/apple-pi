@@ -108,7 +108,7 @@
 }
 .room-chat article .room-chat-ref {
   margin-top: var(--s1);
-  color: var(--cyan);
+  color: var(--ink);
 }
 .room-chat article .room-chat-ref bdi {
   text-align: start;

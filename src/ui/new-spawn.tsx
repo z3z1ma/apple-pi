@@ -1,6 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bareName, isAgentId, isHumanName, isNameWord, isSideThreadName } from "../core/trajectory-name.ts";
-import { Folder } from "./directory-picker.tsx";
+import { useFavoriteFolders } from "./favorite-folders.ts";
+import { Path } from "./path.tsx";
+import { directoryLabels } from "./remote-roster.ts";
+import { DirectoryPicker, Folder } from "./directory-picker.tsx";
 import { models, type HostState } from "./api.ts";
 import type { Fresh } from "./drafts.ts";
 import { EFFORTS } from "./model-efforts.ts";
@@ -48,7 +51,8 @@ type SpawnProps = {
   change: (f: Fresh) => void;
   task: number | null;
   setTask: (id: number | null) => void;
-  directory: ReactNode;
+  root: string;
+  disabled: boolean;
   toolbar: ReactNode;
   hint: string;
   children: ReactNode;
@@ -74,7 +78,8 @@ export function NewSpawn({
   change,
   task,
   setTask,
-  directory,
+  root,
+  disabled,
   children,
   toolbar,
   hint,
@@ -119,7 +124,7 @@ export function NewSpawn({
             ))}
           </svg>
           <h1>
-            {fresh ? "New agent" : "Saved prompt"}
+            {fresh ? "New Agent" : "Saved prompt"}
             {separate && <small>Draft kept in this tab</small>}
           </h1>
           <button
@@ -169,7 +174,7 @@ export function NewSpawn({
                 )}
               </p>
             )}
-            {fresh && <Destination state={state} fresh={fresh} directory={directory} change={change} />}
+            {fresh && <Destination state={state} fresh={fresh} root={root} disabled={disabled} change={change} />}
             <CopyNotice
               fresh={fresh}
               task={task}
@@ -254,48 +259,108 @@ function SpawnTask({ state, task, setTask, issues, id }: Pick<SpawnProps, "state
 }
 
 type LaunchSetup = Pick<SpawnProps, "state" | "change"> & { fresh: Fresh };
-function Destination({ state, fresh, directory, change }: LaunchSetup & Pick<SpawnProps, "directory">) {
+function Machine({ state, disabled }: Pick<SpawnProps, "state" | "disabled">) {
   const machine = state.host.hostname;
-  const parts = fresh.cwd?.split("/") ?? [];
+  const label = (
+    <>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="13" height="9" rx="1.5" />
+        <path d="M8 12v2m-3 0h6" />
+      </svg>
+      <bdi>{machine}</bdi>
+    </>
+  );
+  if (!state.network || networkPeer) return <span className="spawn-machine">{label}</span>;
+  return (
+    <button
+      type="button"
+      className="spawn-machine"
+      disabled={disabled}
+      aria-label={`Machine: ${machine}`}
+      aria-haspopup="dialog"
+      onClick={() => chooseMachine(() => undefined)}
+    >
+      {label} ▾
+    </button>
+  );
+}
+
+function FolderLabel({ cwd, home }: { cwd: string; home: string | undefined }) {
+  const path = home && cwd.startsWith(`${home}/`) ? `~${cwd.slice(home.length)}` : cwd;
+  const cut = path.lastIndexOf("/") + 1;
   return (
     <>
-      <div className="spawn-destination">
-        <div className="spawn-directory">
-          <Folder />
-          <bdi className="spawn-path" title={fresh.cwd}>
-            {fresh.cwd ? (
-              <>
-                {parts.slice(0, -1).map((part, i) => (
-                  <span key={i}>
-                    {part}/<wbr />
-                  </span>
-                ))}
-                <strong>{parts.at(-1)}</strong>
-              </>
-            ) : (
-              "Choose directory"
-            )}
-          </bdi>
-          <span aria-hidden="true">Change</span>
-          {directory}
-        </div>
-        {(!state.network || networkPeer) && <bdi>{machine}</bdi>}
-        {state.network && !networkPeer && (
-          <button
-            type="button"
-            className="btn"
-            aria-label={`Machine: ${machine}`}
-            aria-haspopup="dialog"
-            onClick={() => chooseMachine(() => undefined)}
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-              <rect x="1.5" y="2.5" width="13" height="9" rx="1.5" />
-              <path d="M8 12v2m-3 0h6" />
-            </svg>
-            {machine} ▾
-          </button>
+      <Folder />
+      <bdi className="spawn-path" title={cwd}>
+        {cwd && cwd === home ? (
+          <>
+            <strong>Home</strong> · {cwd}
+          </>
+        ) : (
+          <>
+            {path.slice(0, cut)}
+            <strong>{path.slice(cut)}</strong>
+          </>
         )}
+      </bdi>
+      <span>{cwd ? "Change" : "Choose a folder…"}</span>
+    </>
+  );
+}
+
+function QuickFolders({
+  state,
+  fresh,
+  root,
+  disabled,
+  choose,
+}: Pick<SpawnProps, "state" | "root" | "disabled"> & { fresh: Fresh; choose: (path: string) => void }) {
+  const favorites = useFavoriteFolders();
+  const folders = favorites.length ? favorites : state.trajectories.map((t) => t.cwd).reverse();
+  const choices = [...new Set([fresh.reviewRoot, ...folders, root, state.home])]
+    .filter((p): p is string => !!p)
+    .slice(0, 3);
+  const label = directoryLabels(new Set([...choices, fresh.cwd || "/"]));
+  return (
+    <div className="spawn-quick">
+      {choices.some((p) => p !== fresh.cwd) &&
+        choices.map((p) => {
+          const name = p === state.home ? "Home" : label(p);
+          return (
+            <button
+              type="button"
+              key={p}
+              title={p}
+              aria-current={p === fresh.cwd ? "location" : undefined}
+              disabled={disabled}
+              onClick={() => choose(p)}
+            >
+              <Folder />
+              <bdi>{name.startsWith("/") ? <Path value={p} /> : name}</bdi>
+            </button>
+          );
+        })}
+      <button type="button" popoverTarget="agent-directories" aria-haspopup="dialog" disabled={disabled}>
+        <Folder />
+        Choose another folder…
+      </button>
+    </div>
+  );
+}
+
+function Destination({ state, fresh, root, disabled, change }: LaunchSetup & Pick<SpawnProps, "root" | "disabled">) {
+  const choose = (cwd: string) => change({ ...fresh, cwd, suggested: false, reviewRoot: undefined });
+  const cwd = fresh.cwd ?? "";
+  return (
+    <>
+      <h2 className="spawn-question">Where should this agent work?</h2>
+      <div className="spawn-destination">
+        <Machine state={state} disabled={disabled} />
+        <DirectoryPicker state={state} cwd={cwd} root={root} disabled={disabled} choose={choose}>
+          <FolderLabel cwd={cwd} home={state.home} />
+        </DirectoryPicker>
       </div>
+      <QuickFolders state={state} fresh={fresh} root={root} disabled={disabled} choose={choose} />
       {!fresh.cwd && (
         <p className="spawn-issue" role="alert">
           Choose a working directory to start the agent.
@@ -305,7 +370,7 @@ function Destination({ state, fresh, directory, change }: LaunchSetup & Pick<Spa
         <div className="spawn-review" role="alert">
           <strong>This draft belongs to another folder</strong>
           <span>
-            You opened New agent from <bdi>{fresh.reviewRoot}</bdi>. Keep the draft folder above, or use Change to
+            You opened New Agent from <bdi>{fresh.reviewRoot}</bdi>. Keep the draft folder above, or use Change to
             choose a different one.
           </span>
           <button

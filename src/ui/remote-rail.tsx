@@ -387,7 +387,7 @@ function MachineHeading({
         title={label}
         aria-label={`${fold.open ? "Fold" : "Expand"} ${label}`}
         aria-expanded={fold.open}
-        disabled={!(host?.agents.length ?? count)}
+        disabled={!!host && !host.agents.length}
         onClick={fold.toggle}
       >
         <svg className="machine-chevron" viewBox="0 0 16 16" aria-hidden="true">
@@ -419,6 +419,7 @@ function MachineHeading({
               <span>Workspace</span>
             </button>
             <button
+              className="machine-new"
               title={`New agent on ${host.id}`}
               aria-label={`New agent on ${host.id}`}
               disabled={!host.connected}
@@ -427,7 +428,7 @@ function MachineHeading({
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M8 2v12M2 8h12" />
               </svg>
-              <span>New</span>
+              <span>New Agent</span>
             </button>
           </div>
         </>

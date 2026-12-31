@@ -131,7 +131,7 @@
 }
 .ideas-ordinal,
 .ideas-prose > [data-chapter]::before {
-  color: var(--cyan);
+  color: var(--ink);
   font: 400 var(--mono)/1.4 var(--f-mono);
   letter-spacing: normal;
   margin-inline-end: var(--s3);
@@ -150,7 +150,7 @@
   gap: var(--s1) var(--s3);
   font: 450 calc((var(--sans) + var(--sans-l)) / 2)/1.5 var(--f-sans);
   letter-spacing: normal;
-  color: var(--cyan);
+  color: var(--ink);
 }
 .ideas-chapter-tools .link {
   text-decoration: none;
@@ -171,7 +171,7 @@
 }
 .ideas-note .ideas-note-context blockquote {
   max-height: none;
-  border-color: var(--cyan);
+  border-color: var(--ink);
   font: 500 var(--sans-l)/1.5 var(--f-sans);
   color: var(--fg);
 }
@@ -205,7 +205,7 @@
   outline: 0;
   box-shadow:
     -6px 0 var(--bg),
-    -8px 0 var(--cyan);
+    -8px 0 var(--ink);
 }
 @media (forced-colors: active) {
   .ideas-prose.md > [data-chapter]:focus-visible {

@@ -22,7 +22,7 @@
 .spawn-scroll {
   overflow: auto;
   scroll-padding-block: 20px;
-  padding: clamp(24px, 17dvh, 200px) 4cqi 40px;
+  padding: clamp(24px, 11dvh, 150px) 4cqi 40px;
 }
 .spawn-content {
   max-width: 1080px;
@@ -31,8 +31,7 @@
 }
 .spawn-heading,
 .spawn-models header,
-.spawn-destination,
-.spawn-directory {
+.spawn-destination {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -42,7 +41,7 @@
   gap: 12px;
 }
 .spawn-mark {
-  color: var(--cyan);
+  color: var(--ink);
   flex: none;
 }
 .spawn-heading h1 {
@@ -58,8 +57,7 @@
   color: var(--fg-3);
 }
 .spawn-heading button,
-.spawn-models button,
-.spawn-destination > button.btn {
+.spawn-models button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -79,8 +77,8 @@
 }
 .spawn-heading button:not(:disabled):hover,
 .spawn-models button:hover,
-.spawn-destination > button.btn:hover,
-.spawn-directory:hover {
+.spawn-destination > button:hover,
+.spawn-quick > button:hover {
   color: var(--fg);
   background: var(--bg-3);
 }
@@ -93,56 +91,92 @@
 .spawn-brief:only-child {
   grid-column: 1/-1;
 }
-.spawn-destination {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  color: var(--fg-3);
-  font-size: 12px;
-  margin-bottom: 12px;
+.spawn-question {
+  margin: 6px 0 10px;
+  font: 580 15px/1.4 var(--f-sans);
+  letter-spacing: -0.02em;
+  color: var(--fg);
 }
-.spawn-directory {
-  position: relative;
-  min-width: 0;
-  max-width: 100%;
-  padding: 6px 7px;
-  margin-left: -7px;
-  border-radius: 6px;
+.spawn-destination {
+  align-items: stretch;
+  flex-wrap: wrap;
   gap: 8px;
 }
-.spawn-directory > svg,
-.spawn-destination > button svg {
-  flex: none;
+.spawn-machine,
+.spawn-directory {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  border-radius: 8px;
+  font: 500 13px/1.4 var(--f-sans);
+  white-space: normal;
+  text-align: start;
   color: var(--fg-2);
 }
+.spawn-machine {
+  max-width: min(220px, 100%);
+}
+.spawn-directory {
+  flex: 1 1 270px;
+}
+.spawn-directory > svg,
+.spawn-machine svg,
+.spawn-quick svg {
+  flex: none;
+}
 .spawn-directory > span {
-  white-space: nowrap;
-  color: var(--cyan);
-  font-weight: 500;
+  margin-inline-start: auto;
+  color: var(--ink);
+  font-weight: 550;
 }
 .spawn-path {
-  font: 400 12px/20px var(--f-mono);
+  font: 400 12px/18px var(--f-mono);
   min-width: 0;
+  white-space: pre-wrap;
 }
 .spawn-path strong {
   color: var(--fg);
   font-weight: 600;
 }
-.spawn-destination > button.btn {
+.spawn-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 16px;
+}
+.spawn-quick button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
   max-width: 100%;
-  white-space: normal;
+  padding: 5px 9px;
+  font: 500 12px/1.4 var(--f-sans);
+  background: var(--action-tint);
+  border: none;
+  border-radius: 6px;
+  color: var(--ink);
 }
-.spawn-directory .agent-directory.addr {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  height: 100%;
-  width: 100%;
-  max-width: none;
+.spawn-quick button[aria-current] {
+  background: var(--select);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
-.spawn-directory:has(.agent-directory:focus-visible) {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
+.spawn-quick bdi,
+.spawn-quick .path .tail {
+  max-width: 22ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.spawn-quick svg {
+  width: 14px;
+  height: 14px;
 }
 .spawn-review {
   display: grid;
@@ -165,9 +199,9 @@
   transition: border-color var(--fade);
 }
 .spawn-paper:has(textarea:focus) {
-  border-color: color-mix(in srgb, var(--cyan) 65%, var(--line-2));
+  border-color: color-mix(in srgb, var(--ink) 65%, var(--line-2));
   box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--cyan) 9%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--ink) 9%, transparent),
     0 10px 32px -16px var(--shadow-near);
 }
 .main .composer[data-spawn] .spawn-paper textarea {
@@ -235,7 +269,7 @@
 }
 .spawn-models header button,
 .spawn-model > .spawn-browse {
-  color: var(--cyan);
+  color: var(--ink);
   padding-inline-end: 0;
 }
 .spawn-details,
@@ -459,9 +493,6 @@
   .composer .spawn-content .send-advance {
     display: none;
   }
-  .spawn-directory {
-    flex: 1 1 260px;
-  }
   .spawn-path {
     font-size: 11px;
     line-height: 17px;
@@ -507,15 +538,12 @@
   .spawn-setup {
     padding-top: 10px;
   }
-  .spawn-directory {
-    flex-basis: 100%;
+  .spawn-machine {
+    flex: 1 1 100%;
+    max-width: none;
   }
-  .spawn-destination {
-    gap: 0;
-    margin-bottom: 8px;
-  }
-  .spawn-destination > button.btn {
-    margin-left: -7px;
+  .spawn-quick {
+    margin-block: 8px 12px;
   }
 }
 @container composer (max-width:365px) {
@@ -539,7 +567,9 @@
     font-size: 16px;
     min-height: 44px;
   }
-  .composer[data-spawn] :is(.spawn-heading, .spawn-models, .parked-actions, .composer-check, .spawn-destination) button,
+  .composer[data-spawn]
+    :is(.spawn-heading, .spawn-models, .parked-actions, .composer-check, .spawn-destination, .spawn-quick)
+    button,
   .composer[data-spawn] .spawn-paper .send,
   .spawn-directory,
   .spawn-compact-stash summary {

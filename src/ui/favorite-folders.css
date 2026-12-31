@@ -1,0 +1,76 @@
+.rail .directory-heading.local-folder {
+  grid-template-columns: minmax(0, 1fr) repeat(2, 26px);
+}
+.rail .directory-heading.local-folder .folder-star {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-height: 26px;
+  color: var(--fg-3);
+}
+.folder-star svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.25;
+}
+.rail .directory-heading.local-folder .folder-star:is([aria-pressed="true"], :hover) {
+  color: var(--ink);
+}
+.folder-star[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.rail .roster .agents .directory-heading.local-folder[data-others] {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 30px;
+  margin-block: 4px 0;
+  padding-block: 0;
+  border-top: 0;
+}
+.rail .roster .agents .directory-heading.local-folder[data-others] .rail-label {
+  flex: 0 1 auto;
+  color: var(--fg-2);
+  font: 500 12px/1.4 var(--f-sans);
+}
+.rail .roster .agents .directory-heading.local-folder button:first-child {
+  flex-wrap: wrap;
+}
+.rail .roster .agents .directory-heading.local-folder .rail-label {
+  flex-basis: auto;
+  min-width: 0;
+  max-width: calc(100% - 42px);
+}
+.rail .roster[data-busy-workspace] .agents .directory-heading.local-folder .rail-label {
+  max-width: calc(100% - 70px);
+}
+.rail .roster .agents .directory-heading.local-folder[data-others] .other-count {
+  font: 400 11px/1 var(--f-mono);
+}
+.favorite-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 4px;
+  min-height: 30px;
+  padding: 0 6px;
+  color: var(--fg-3);
+  background: transparent;
+  border: 0;
+  font: 500 12px/1.4 var(--f-sans);
+}
+.favorite-folder:hover {
+  color: var(--ink);
+  background: var(--bg-3);
+}
+@media (pointer: coarse) {
+  .rail .directory-heading.local-folder {
+    grid-template-columns: minmax(0, 1fr) repeat(2, 40px);
+  }
+  .rail .directory-heading.local-folder button,
+  .rail .directory-heading.local-folder .folder-star,
+  .favorite-folder {
+    min-height: 40px;
+  }
+}

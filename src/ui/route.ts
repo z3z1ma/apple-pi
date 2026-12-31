@@ -35,6 +35,7 @@ export type Place =
   | { view: "ideas"; slug?: string; revision?: number; section?: string }
   | { view: "canvas"; id?: string }
   | { view: "changes" }
+  | { view: "agents" }
   | { view: "apps" }
   | { view: "codebase" }
   | { view: "decisions"; decision?: { type: "elicitation" | "consultation"; id: number; revision?: number } }
@@ -91,6 +92,7 @@ export const paths = {
   directionDraft: (kind: "proposal" | "inquiry", input: string) =>
     `${directionPath()}?${new URLSearchParams({ draft: kind, input })}`,
   changes: "/changes",
+  agents: "/agents",
   apps: "/apps",
   codebase: "/files",
   decisions: "/decisions",
@@ -114,7 +116,7 @@ export const paths = {
 };
 
 export function place(path = location.pathname): Place {
-  for (const view of ["apps", "terminals", "browsers", "commands"] as const) {
+  for (const view of ["agents", "apps", "terminals", "browsers", "commands"] as const) {
     if (path === paths[view]) return { view };
   }
   const detail = matchDetail(path);
@@ -466,12 +468,23 @@ function setSideTabs(slots: SideSlot[], active: SideSlot | undefined, reveal = f
   changed();
 }
 
+// Only mark an actual push from the list to a conversation. A deep link
+// must not send the header's back button out of this workspace.
+function agentOrigin(url: URL, replace: boolean) {
+  if (pane || networkFrame) return;
+  // A quick switch replaces the conversation but not its return destination.
+  if (replace) return history.state?.fromAgents ? { fromAgents: true } : undefined;
+  if (location.pathname !== paths.agents || new URLSearchParams(location.search).has("compose")) return;
+  const target = place(url.pathname);
+  return target.view === "trajectory" || target.view === "network" ? { fromAgents: true } : undefined;
+}
+
 // A side action is not a new visit to the main reader. Preserve its opaque
 // reading tokens while recording the new order and selection in the shell.
 export function writeRoute(url: URL, replace = false, slots?: SideSlot[]) {
   const path = workspaceHref(url.pathname + url.search);
   if (pane && !pane.navigate(path, replace)) return;
-  const state = { ...(slots && history.state), ...slotHistory(url, slots) };
+  const state = { ...(slots && history.state), ...slotHistory(url, slots), ...agentOrigin(url, replace) };
   if (pane || networkFrame || replace) history.replaceState(state, "", path);
   else history.pushState(state, "", path);
   refreshSide();

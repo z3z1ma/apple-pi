@@ -55,7 +55,7 @@
   flex: none;
 }
 /* Keep the optical palette off workspace surfaces, including the reader inside .nu-field. */
-:is(.nu-top, .nu-stage, .nu-caption, .nu-replay, .nu-empty) {
+:is(.nu-top, .nu-stage, .nu-caption, .nu-replay) {
   color-scheme: var(--nu-scheme, dark);
   --nu-accent: light-dark(#00669f, #a9e6ff);
   --nu-focus: light-dark(#0067a8, #a1e1ff);
@@ -386,9 +386,6 @@
   font-size: 15px;
   flex: 1;
 }
-.nu-empty button {
-  background: var(--bg-3);
-}
 .nu-picker {
   padding: 0;
   max-width: 480px;
@@ -562,7 +559,15 @@
   font-size: 22px;
   color: var(--fg);
 }
+.nu-empty .nu-tool {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+}
 .nu-empty button {
+  justify-content: center;
+  min-height: 32px;
   flex: none;
 }
 .main[data-place="nucleus"]:has(.nucleus[data-immersive="true"]) {

@@ -1,3 +1,4 @@
+import { openAgentBrowser } from "./agent-browser-navigation.ts";
 import { DesktopUpdate } from "./desktop-update.tsx";
 import { useCardFacts } from "./task-board.tsx";
 import { taskLane } from "./task-lane.ts";
@@ -122,7 +123,11 @@ import { When } from "./shell.tsx";
 import { openSettings } from "./settings.tsx";
 import { go, chooseSplit, mainCovered, openSplit, paths, type Place } from "./route.ts";
 import { useGrowing } from "./windowing.ts";
+import { FavoriteFolder } from "./project-folder.tsx";
+import { setFavoriteFolder, useFavoriteFolders } from "./favorite-folders.ts";
+import { favoriteFolderKey } from "./preferences.ts";
 import "./rail.css";
+import "./favorite-folders.css";
 import "./rail-compact.css";
 import "./live-commands.css";
 
@@ -842,7 +847,6 @@ function RosterHeading({
   total?: number;
   next?: ReturnType<typeof nextUnread> | undefined;
 }) {
-  const suggested = useViewRoot();
   return (
     <h2 className="label sec-h">
       <SectionToggle section="agents">
@@ -865,20 +869,32 @@ function RosterHeading({
           <span className="next-unread-text">Next unread</span> <Kbd of={KEYS.anywhere.unread} />
         </button>
       )}
-      <button
-        className="add"
-        onClick={() =>
-          model?.state.network ? chooseMachine(() => startAgentIn({ suggested })) : startAgentIn({ suggested })
-        }
-        aria-label="Start an agent"
-        title="Start an agent"
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M8 2v12M2 8h12" />
-        </svg>
-        <span className="rail-label">New</span>
-      </button>
     </h2>
+  );
+}
+
+function NewAgentButton() {
+  const suggested = useViewRoot();
+  return (
+    <button type="button" className="btn primary roster-new" onClick={() => startAgentIn({ suggested })}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 2v12M2 8h12" />
+      </svg>
+      New Agent
+    </button>
+  );
+}
+
+function FirstAgent() {
+  const suggested = useViewRoot();
+  return (
+    <div className="first-agent">
+      <strong>Start your first agent</strong>
+      <p>Choose a folder and tell your agent what to do.</p>
+      <button className="link" onClick={() => startAgentIn({ suggested, chooseFolder: true })}>
+        Choose a folder…
+      </button>
+    </div>
   );
 }
 
@@ -892,7 +908,10 @@ type DirectoryRow = {
   here: boolean;
 };
 
-type GroupRow = RosterItem | DirectoryRow | Earlier;
+// Fold keys for real directories are absolute paths.
+const otherFolders = "other-folders";
+type OtherFolders = { kind: "others"; count: number; agents: TrajectoryInfo[]; open: boolean; here: boolean };
+type GroupRow = RosterItem | DirectoryRow | OtherFolders | Earlier;
 function appendHistory(out: GroupRow[], tree: AgentTree, cwd: string, earlier: Set<string>) {
   // Automatic leave is a history view, not a manual dismissal. Keep it
   // behind the same disclosure; reading an older row does not restore it.
@@ -915,27 +934,87 @@ function groupRows(
   folds: ReturnType<typeof useRailFolds>,
   { localOpen }: ReturnType<typeof useRemoteRail>,
   order: string[],
+  favorites: ReadonlySet<string>,
   earlier: Set<string>,
 ): GroupRow[] {
   if (!localOpen) return [];
   const shown = tree.filtering ? tree.found.map(({ t }) => t) : tree.shown;
   const groups = Map.groupBy(shown, (t) => t.cwd);
-  const bases = new Set(order);
-
   const rows = Map.groupBy(tree.rows, ({ t }) => t.cwd);
-  const labelFor = directoryLabels(bases);
+  const labelFor = directoryLabels(new Set([...order, ...favorites]));
   const out: GroupRow[] = [];
-  for (const cwd of tree.filtering ? groups.keys() : order.filter((key) => groups.has(key))) {
-    const agents = groups.get(cwd)!;
+  function append(cwd: string) {
+    const agents = groups.get(cwd) ?? [];
     const here = tree.current?.cwd === cwd;
     const open = folds.open(cwd, tree.filtering || here);
     const label = labelFor(cwd);
     out.push({ kind: "directory", cwd, label, agents, open, here });
-    if (!open) continue;
+    if (!open) return;
     out.push(...(rows.get(cwd) ?? []));
     if (!tree.filtering) appendHistory(out, tree, cwd, earlier);
   }
+  // Search keeps its relevance order and ignores both favorite membership and the group fold.
+  if (tree.filtering) {
+    for (const cwd of groups.keys()) append(cwd);
+    return out;
+  }
+  for (const cwd of favorites) append(cwd);
+  const others = order.filter((cwd) => groups.has(cwd) && !favorites.has(cwd));
+  if (favorites.size && others.length) {
+    const group = otherFolderGroup(others, groups, tree.current, folds);
+    out.push(group);
+    if (!group.open) return out;
+  }
+  for (const cwd of others) append(cwd);
   return out;
+}
+
+function otherFolderGroup(
+  others: string[],
+  groups: Map<string, TrajectoryInfo[]>,
+  current: TrajectoryInfo | undefined,
+  folds: ReturnType<typeof useRailFolds>,
+): OtherFolders {
+  const here = !!current && others.includes(current.cwd);
+  const open = folds.open(otherFolders, here, false);
+  const agents = open ? [] : others.flatMap((cwd) => groups.get(cwd)!);
+  return { kind: "others", count: others.length, agents, open, here };
+}
+
+function FolderStar({ cwd, favorite }: { cwd: string; favorite: boolean }) {
+  const label = favorite ? `Remove ${cwd} from favorites` : `Add ${cwd} to favorites`;
+  return (
+    <button
+      className="folder-star"
+      aria-label={label}
+      title={label}
+      aria-pressed={favorite}
+      onClick={() => setFavoriteFolder(cwd, !favorite)}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.5 10 6l4.8.5-3.6 3.2 1 4.8L8 12l-4.2 2.5 1-4.8L1.2 6.5 6 6Z" />
+      </svg>
+    </button>
+  );
+}
+
+function folderSummary(item: DirectoryRow | OtherFolders, tiers: Tiers, requests: AgentTree["requests"]) {
+  const { agents, open } = item;
+  const counts = emptyCounts();
+  for (const t of agents) addMember(counts, t, tiers, requests.get(t.name)?.length ?? 0);
+  const { working, asks, unread, summary } = rollupCounts(counts);
+  const blocked = agents.filter((t) => t.directoryError).length;
+  const label = item.kind === "others" ? `Other folders · ${item.count}` : `directory ${item.cwd}`;
+  const title = agents.length ? `${label} · ${summary}` : label;
+  const facts = open ? null : (
+    <>
+      {asks > 0 && <span className="attn-fact">{asks} asks</span>}
+      {blocked > 0 && <span className="fail-fact">{blocked} blocked</span>}
+      <Unread count={unread} />
+      {working > 0 && <span>{working} working</span>}
+    </>
+  );
+  return { title, facts };
 }
 
 function DirectoryHeading({
@@ -944,40 +1023,57 @@ function DirectoryHeading({
   requests,
   toggle,
   drag,
+  favorite,
 }: {
-  item: DirectoryRow;
-  drag: DragProps;
+  item: DirectoryRow | OtherFolders;
+  drag?: DragProps;
+  favorite?: boolean;
   tiers: Tiers;
   requests: AgentTree["requests"];
   toggle: () => void;
 }) {
-  const { cwd, label, agents, open, here } = item;
-  const counts = emptyCounts();
-  for (const t of agents) addMember(counts, t, tiers, requests.get(t.name)?.length ?? 0);
-  const { working, asks, unread, summary } = rollupCounts(counts);
-  const blocked = agents.filter((t) => t.directoryError).length;
+  const { agents, open, here } = item;
+  const { title, facts } = folderSummary(item, tiers, requests);
   return (
-    <div className="directory-heading" data-here={here && !open} data-current-folder={here}>
+    <div
+      className="directory-heading local-folder"
+      data-others={item.kind === "others" ? "" : undefined}
+      data-here={here && !open}
+      data-current-folder={here}
+    >
       <button
         {...drag}
-        aria-label={`${open ? "Fold" : "Open"} directory ${cwd}: ${summary}`}
+        aria-label={`${open ? "Fold" : "Open"} ${title}`}
         aria-expanded={open}
-        title={`${cwd} · ${summary}`}
+        title={favorite ? `${title} · Drag to reorder favorites` : title}
         onClick={toggle}
       >
-        <DirectoryLabel cwd={cwd} label={label} count={agents.length} />
-        {!open && (
+        {item.kind === "directory" ? (
+          <DirectoryLabel cwd={item.cwd} label={item.label} count={agents.length} />
+        ) : (
           <>
-            {asks > 0 && <span className="attn-fact">{asks} asks</span>}
-            {blocked > 0 && <span className="fail-fact">{blocked} blocked</span>}
-            <Unread count={unread} />
-            {working > 0 && <span>{working} working</span>}
+            <svg className="folder-chevron" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="m4 3 3 3-3 3" />
+            </svg>
+            <span className="rail-label">Other folders</span>
+            <span className="other-count">{item.count}</span>
           </>
         )}
+        {facts}
       </button>
-      <button title={`New agent in ${cwd}`} aria-label={`New agent in ${cwd}`} onClick={() => startAgentIn({ cwd })}>
-        +
-      </button>
+      {item.kind === "directory" && (
+        <>
+          <FolderStar cwd={item.cwd} favorite={!!favorite} />
+          <button
+            className="directory-new"
+            title={`New agent in ${item.cwd}`}
+            aria-label={`New agent in ${item.cwd}`}
+            onClick={() => startAgentIn({ cwd: item.cwd })}
+          >
+            +
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -1092,6 +1188,13 @@ function useRosterSearch(
     if (searching) field.current?.focus();
   }, [searching]);
   function askFilter() {
+    if (location.pathname === paths.agents || matchMedia("(max-width: 760px)").matches) {
+      openAgentBrowser();
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLInputElement>(".agent-browser input[type=search]")?.focus(),
+      );
+      return;
+    }
     const reveal = document.querySelector<HTMLButtonElement>(".rail:is([data-solo],[data-context]) .browse-agents");
     if (reveal || !expanded) {
       reveal?.click();
@@ -1102,7 +1205,6 @@ function useRosterSearch(
     focusFilter();
   }
   function focusFilter() {
-    if (matchMedia("(max-width: 760px)").matches) document.getElementById("drawer")?.showPopover();
     if (compact && !search.current?.matches(":popover-open")) filterButton.current?.click();
     if (searching) field.current?.focus();
     else setSearching(true);
@@ -1415,6 +1517,7 @@ function RosterTools({
         </button>
       )}
       {!compact && <RosterOptions tree={tree} controls={controls} expandTeams={expandTeams} />}
+      <NewAgentButton />
       <RosterFilter controls={controls} remote={remote} compact={compact} />
     </div>
   );
@@ -1475,6 +1578,12 @@ function LocalAgents({
   );
 }
 
+function rosterExpanded(place: Place, section: ReturnType<typeof useSection>) {
+  return place.view === "agents" || section.expanded;
+}
+function emptyRoster(state: HostState, filtering: boolean, rows: GroupRow[]) {
+  return !state.trajectories.length && !filtering && !rows.length;
+}
 function Agents({
   state,
   place,
@@ -1497,22 +1606,38 @@ function Agents({
   compact: boolean;
 }) {
   const section = useSection("agents");
-  const { expanded } = section;
+  const browsing = place.view === "agents";
+  const expanded = rosterExpanded(place, section);
   const { current, hasKids, isOpen, filtering } = tree;
   const [local, setLocal] = useState(true);
   useEffect(() => setLocal(true), [current?.id, tree.filter]);
   const remote = useRemoteRail(state, tree.filter, place, tree.count);
 
   const directories = useRailFolds("apple-pi-directory-folds", tree.filter);
+  const favoritePaths = useFavoriteFolders();
+  const favorites = useMemo(() => new Set(favoritePaths), [favoritePaths]);
+  const dragFavorite = useRailHandles(favoriteFolderKey, favoritePaths, (cwd) => cwd);
   const bases = useRailList(
     "directories",
     [...new Set([state.cwd, ...tree.shown.map((t) => t.cwd), ...tree.found.map(({ t }) => t.cwd)])],
     (cwd) => cwd,
   );
   const [earlier, setEarlier] = useState(new Set<string>());
-  const rows = groupRows(tree, directories, remote, bases.rows, earlier);
-  function toggleDirectory(item: DirectoryRow) {
-    directories.setOpen(item.cwd, !item.open);
+  const rows = groupRows(tree, directories, remote, bases.rows, favorites, earlier);
+  function folderHeading(item: DirectoryRow | OtherFolders) {
+    const key = item.kind === "directory" ? item.cwd : otherFolders;
+    const favorite = favorites.has(key);
+    return (
+      <DirectoryHeading
+        key={`directory:${key}`}
+        item={item}
+        favorite={favorite}
+        {...(item.kind === "directory" ? { drag: favorite ? dragFavorite(key) : bases.drag(key) } : {})}
+        requests={tree.requests}
+        tiers={tiers}
+        toggle={() => directories.setOpen(key, !item.open)}
+      />
+    );
   }
   const owners = useOwners();
   const drag = useRailDrag(state, filtering, tree.order, owners);
@@ -1541,17 +1666,7 @@ function Agents({
           <span className="directory-size">{item.count}</span>
         </button>
       );
-    if (item.kind === "directory")
-      return (
-        <DirectoryHeading
-          key={`directory:${item.cwd}`}
-          item={item}
-          drag={bases.drag(item.cwd)}
-          requests={tree.requests}
-          tiers={tiers}
-          toggle={() => toggleDirectory(item)}
-        />
-      );
+    if (item.kind !== "row") return folderHeading(item);
     const { t, depth } = item;
     const branch = item.branch && (
       <RollUp
@@ -1596,7 +1711,7 @@ function Agents({
     finishSearch();
     if (open) {
       setLocal(true);
-      directories.setMany(bases.rows, true);
+      directories.setMany([...bases.rows, ...favorites, otherFolders], true);
     }
     tree.setTeamsExpanded(open);
   }
@@ -1604,7 +1719,10 @@ function Agents({
     resetSearch();
     setLocal(true);
     if (current) {
-      directories.setOpen(current.cwd, true);
+      directories.setMany(
+        favorites.size && !favorites.has(current.cwd) ? [otherFolders, current.cwd] : [current.cwd],
+        true,
+      );
       const local = position.list.current?.querySelector<HTMLButtonElement>(
         '.rail-machine[data-local] .machine-fold[aria-expanded="false"]',
       );
@@ -1617,21 +1735,26 @@ function Agents({
     <>
       {rows.slice(0, drawn).map(renderItem)}
       {drawn < rows.length && <p ref={marker} />}
+      {!filtering && <FavoriteFolder state={state} />}
     </>
   );
   return (
     <>
-      <RosterTools
-        model={{ state, tiers, tree }}
-        position={position}
-        controls={controls}
-        remote={remote}
-        compact={compact}
-        expanded={expanded}
-        next={next}
-        expandTeams={expandTeams}
-        locate={locate}
-      />
+      {browsing ? (
+        remote.selector
+      ) : (
+        <RosterTools
+          model={{ state, tiers, tree }}
+          position={position}
+          controls={controls}
+          remote={remote}
+          compact={compact}
+          expanded={expanded}
+          next={next}
+          expandTeams={expandTeams}
+          locate={locate}
+        />
+      )}
       <div
         ref={position.list}
         className="agents"
@@ -1652,7 +1775,12 @@ function Agents({
           foldFocusedRow(event, row);
         }}
         onClickCapture={(event) => {
-          if (filtering && !event.shiftKey && (event.target as HTMLElement).closest("[data-walk],[data-address]"))
+          if (
+            !browsing &&
+            filtering &&
+            !event.shiftKey &&
+            (event.target as HTMLElement).closest("[data-walk],[data-address]")
+          )
             finishSearch();
         }}
       >
@@ -1664,6 +1792,7 @@ function Agents({
           local={local}
           toggle={() => setLocal(!local)}
         >
+          {emptyRoster(state, filtering, rows) && <FirstAgent />}
           {localRows}
         </LocalAgents>
         {remote.rows}
@@ -1674,6 +1803,43 @@ function Agents({
         )}
       </div>
     </>
+  );
+}
+
+// One folder tree for the desktop rail and the full-screen browser. The page
+// owns its title and search, not the desktop section's expansion preference.
+export function AgentFolders({
+  state,
+  tiers,
+  needs,
+  filter,
+  setFilter,
+}: {
+  state: HostState;
+  tiers: Tiers;
+  needs: Need[];
+  filter: string;
+  setFilter: (filter: string) => void;
+}) {
+  const folds = useRailFolds("apple-pi-folds", filter);
+  const place = { view: "agents" } as const;
+  const tree = agentTree(state, needs, place, tiers, folds, filter, useRailOrder(), useState<StatusFilter>(""));
+  return (
+    <div className="rail browser-folders">
+      <section className="roster" data-busy-workspace="true">
+        <Agents
+          state={state}
+          place={place}
+          tiers={tiers}
+          needs={needs}
+          filter={filter}
+          setFilter={setFilter}
+          tree={tree}
+          setOpen={folds.setOpen}
+          compact={false}
+        />
+      </section>
+    </div>
   );
 }
 
@@ -2245,10 +2411,12 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number,
     if (state?.network) chooseMachine(start);
     else start();
   }
+  const desktop = useDesktopRail();
   function visitAgents() {
+    if (!desktop) return openAgentBrowser();
     if (!model) return;
     const target = agentDestination(lastAgent.current, model, directory);
-    if (!target) return createAgent();
+    if (!target) return startAgentIn({ suggested });
     openRail();
     if (!agents.expanded) agents.setExpanded(true);
     if (target !== location.pathname) go(target);
@@ -2283,7 +2451,7 @@ function useRailShortcuts(place: Place, model: RailModel | null, unread: number,
     places: {
       agents: {
         title: "Agents",
-        current: current === "agents",
+        current: current === "agents" || place.view === "agents",
         open: visitAgents,
         description: unread ? `${unread} unread messages` : undefined,
         icon: (
@@ -2324,7 +2492,7 @@ function railContent({ compact, state, place, needs, model, filter, setFilter, s
   return {
     apps: <PlacesNav dismiss={toggleRail} />,
     needs: state && <NeedsYou state={state} needs={needs} />,
-    agents: (
+    agents: place.view !== "agents" && (
       <section className="roster" data-busy-workspace={(model?.tree.shown.length ?? 0) > 9 || undefined}>
         {!model && <RosterHeading compact={compact} model={null} />}
         {model && (
@@ -2407,12 +2575,20 @@ function PlacesSpine({ children }: { children: ReactNode }) {
 function useNavigator(place: Place, state: HostState | undefined) {
   const offered = useAppSidebar();
   const sidebar = (place.view === "place" || place.view === "task") && offered;
-  const panel = sidebar ? "app" : directDestination(place, state) ? undefined : defaultNavigator(place.view);
+  // A fresh profile with a configured model already has one idle agent.
+  const firstVisit = place.view === "nucleus" && state && state.trajectories.length <= 1;
+  const panel = firstVisit
+    ? "agents"
+    : sidebar
+      ? "app"
+      : directDestination(place, state)
+        ? undefined
+        : defaultNavigator(place.view);
   return { sidebar, panel };
 }
 function RailDrawer({ compact, state, place, needs, model, filter, setFilter, setOpen }: RailProps) {
-  const sections = useSections(place.view);
   const { sidebar, panel } = useNavigator(place, state);
+  const sections = useSections(panel === "agents" ? "trajectory" : place.view);
   const active = compact ? undefined : panel;
   const unread = useUnreadMessages(model);
   const navigation = <Navigation model={model} state={state} place={place} unread={unread} />;

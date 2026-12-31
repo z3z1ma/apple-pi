@@ -201,14 +201,6 @@
     letter-spacing: -0.03em;
     color: var(--fg);
   }
-  .rail:not(.rail-strip) .roster .sec-h .add {
-    color: var(--fg-2);
-    background: transparent;
-  }
-  .rail:not(.rail-strip) .roster .sec-h .add:hover {
-    color: var(--fg);
-    background: var(--bg-3);
-  }
   .rail-scroll .filter input {
     border-color: var(--line);
     font: 400 var(--sans-s)/1.3 var(--f-sans);
@@ -228,19 +220,6 @@
 .rail-scroll > section:first-child .sec-h {
   margin-top: var(--s1);
 }
-.sec-h .add {
-  flex: none;
-  margin: -3px 0 -3px auto;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border: 1px solid transparent;
-  background: none;
-  color: var(--fg-2);
-  font: 400 var(--sans-l)/1 var(--f-sans);
-  padding: 0 0 1px;
-}
 .sec-h .cwd {
   display: flex;
   min-width: 0;
@@ -250,12 +229,32 @@
 .machine .sec-h {
   overflow-wrap: normal;
 }
-.sec-h .add:hover {
-  border-color: var(--line-2);
-  background: var(--bg);
-  color: var(--fg);
-}
 
+.roster .roster-new {
+  justify-content: center;
+  height: 36px;
+  margin-bottom: var(--s2);
+  font-weight: 600;
+}
+.roster-new svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.first-agent {
+  padding: var(--s6) var(--s3);
+  text-align: center;
+  font: 400 var(--sans)/1.5 var(--f-sans);
+}
+.first-agent p {
+  color: var(--fg-2);
+  margin: var(--s1) auto var(--s2);
+  max-width: 24ch;
+}
+.first-agent .link {
+  color: var(--ink);
+}
 /* Keep creation and search within reach while walking the tree. Both release before Machine. */
 .roster-tools {
   position: relative;
@@ -277,37 +276,11 @@
     background: var(--bg-2);
   }
   .rail:not(.rail-strip) .agents :is(button, .rollup) {
-    scroll-margin-top: calc(3 * var(--s6));
+    scroll-margin-top: calc(3 * var(--s6) + 44px);
   }
 }
 .roster .sec-h .count {
   margin-right: auto;
-}
-.roster .sec-h .add {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s1);
-  width: auto;
-  height: var(--s5);
-  margin: 0;
-  padding: 0 var(--s2);
-  background: var(--ink);
-  color: var(--on-ink);
-  font: 600 var(--sans-s)/1 var(--f-sans);
-}
-.roster .add svg {
-  width: var(--s3);
-  height: var(--s3);
-  stroke: currentColor;
-  stroke-width: 2;
-}
-.roster .sec-h .add:hover {
-  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
-  color: var(--on-ink);
-}
-.roster .add:focus-visible {
-  outline-color: var(--on-ink);
 }
 .next-unread {
   display: flex;
@@ -325,13 +298,8 @@
   color: var(--fg);
 }
 @container rail-list (width < 268px) {
-  .roster .sec-h .add .rail-label,
   .next-unread .kbd {
     display: none;
-  }
-  .roster .sec-h .add {
-    width: var(--s5);
-    padding: 0;
   }
 }
 
@@ -1234,7 +1202,7 @@ button.proc:active {
   .rail-utilities :is(.rail-toggle, .key-sheet-open) {
     display: none;
   }
-  .rail {
+  .drawer > .rail {
     position: absolute;
     width: 0;
     height: 0;
@@ -1433,7 +1401,7 @@ button.proc:active {
   cursor: grabbing;
 }
 .rail .agents[data-folded="true"],
-.rail .roster-tools[data-folded="true"] > :not(.sec-h) {
+.rail .roster-tools[data-folded="true"] > :not(.sec-h, .roster-new) {
   display: none;
 }
 .rail-strip .sec-h .section-toggle {
@@ -1536,6 +1504,12 @@ button.proc:active {
     top: -9px;
     border-top: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
   }
+  .rail:not([data-solo], [data-context]) .rail-spine .spine-add {
+    display: none;
+  }
+  .rail:not([data-solo], [data-context]) .rail-spine .row.go[title="Split right"] {
+    margin-top: auto;
+  }
   .rail-spine .rail-jump > button.spine-add {
     order: 2;
     margin-top: auto;
@@ -1557,7 +1531,6 @@ button.proc:active {
   .rail:not(.rail-strip) .roster .sec-h {
     height: 58px;
     border: 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 86%, var(--fg-3));
     margin: 0 -10px;
     padding: 0 14px 0 17px;
     gap: 4px;
@@ -1673,7 +1646,7 @@ button.proc:active {
     padding-left: 31px;
     text-align: left;
   }
-  .rail:not(.rail-strip) .directory-heading button:nth-child(2) {
+  .rail:not(.rail-strip) .directory-heading .directory-new {
     font: 400 19px var(--f-sans);
     color: var(--fg-3);
   }
@@ -1790,9 +1763,6 @@ button.proc:active {
   display: none;
 }
 @media (width > 760px) {
-  .rail:not(.rail-strip) .roster .sec-h .add {
-    display: none;
-  }
   .rail:not(.rail-strip) .roster .sec-h .next-unread {
     margin-right: 63px;
   }
@@ -1883,7 +1853,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .directory-heading button:first-child {
     column-gap: 5px;
   }
-  .rail:not(.rail-strip) .agents .directory-heading button:nth-child(2) {
+  .rail:not(.rail-strip) .agents .directory-heading .directory-new {
     height: 24px;
     min-height: 24px;
     padding: 0;
@@ -1895,7 +1865,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .directory-heading button:first-child {
     margin-left: -5px;
   }
-  .rail:not(.rail-strip) .agents .directory-heading button:nth-child(2) {
+  .rail:not(.rail-strip) .agents .directory-heading .directory-new {
     margin-right: -9px;
   }
 }
@@ -1947,7 +1917,7 @@ button.proc:active {
     margin: 0 -10px;
     padding: 0 10px;
     align-items: center;
-    height: 37px;
+    min-height: 37px;
     grid-template-columns: 24px minmax(0, 1fr) auto auto 28px;
     border-bottom: 1px solid var(--line);
   }
@@ -1997,9 +1967,29 @@ button.proc:active {
     grid-area: 1 / 4;
     margin: 0;
   }
+  .rail:not(.rail-strip) .agents .rail-machine .machine-new span {
+    display: inline;
+  }
   .rail:not(.rail-strip) .agents .rail-machine .machine-actions button {
     min-width: 24px;
     min-height: 24px;
+  }
+  /* On a standard-width sidebar, a labeled action and status would leave
+     less than four characters for the machine's name. */
+  @container rail-list (width < 320px) {
+    .rail:not(.rail-strip) .agents .rail-machine:has(.machine-actions) {
+      grid-template-rows: 32px auto;
+      padding-bottom: 6px;
+    }
+    .rail:not(.rail-strip) .agents .rail-machine .machine-actions {
+      grid-area: 2 / 1 / 3 / -1;
+      gap: var(--s2);
+    }
+  }
+  @container rail-list (210px <= width < 320px) {
+    .rail:not(.rail-strip) .agents .rail-machine .machine-actions button span {
+      display: inline;
+    }
   }
   @container rail-list (width < 200px) {
     .rail:not(.rail-strip) .remote-host .machine-status[data-status="Healthy"] .rail-label {
@@ -2018,7 +2008,7 @@ button.proc:active {
   .rail:not(.rail-strip) .agents .directory-heading button:first-child {
     margin-left: -2px;
   }
-  .rail:not(.rail-strip) .agents .directory-heading button:nth-child(2) {
+  .rail:not(.rail-strip) .agents .directory-heading .directory-new {
     margin-right: -6px;
   }
   .rail:not(.rail-strip) .agents .directory-heading .directory-parent {
@@ -2259,7 +2249,10 @@ button.proc:active {
     & .agents {
       padding-bottom: 8px;
     }
-    & .agents :is(.rail-machine, .local-host) {
+    & .agents .rail-machine {
+      min-height: 32px;
+    }
+    & .agents .local-host {
       height: 32px;
     }
     & .agents .directory-heading {
@@ -2280,7 +2273,7 @@ button.proc:active {
       padding: 3px 1px;
       flex-wrap: nowrap;
     }
-    & .agents .directory-heading button:nth-child(2) {
+    & .agents .directory-heading .directory-new {
       margin: 0;
       min-height: 26px;
     }
@@ -2461,7 +2454,7 @@ button.proc:active {
       border-color: var(--attn);
     }
     & .agents .agent-row .rollup[data-here="true"] .fold .chev::before {
-      border-color: var(--cyan);
+      border-color: var(--ink);
     }
     & .agents .agent-row .row-more {
       top: calc((var(--roster-row) - 24px) / 2);
@@ -2591,8 +2584,8 @@ button.proc:active {
   display: flex;
   gap: 8px;
   align-items: center;
-  background: color-mix(in srgb, var(--cyan) 11%, transparent);
-  color: var(--cyan);
+  background: var(--action-tint);
+  color: var(--ink);
   padding: 0 7px;
   border: 0;
   border-radius: 5px;
@@ -2606,7 +2599,7 @@ button.proc:active {
   color: var(--fg);
 }
 .rail .roster-options[data-active="true"] {
-  color: var(--cyan);
+  color: var(--ink);
 }
 .filter .filter-clear {
   background: transparent;
@@ -2650,7 +2643,7 @@ button.proc:active {
 }
 .rail .match-detail mark {
   background: transparent;
-  color: var(--cyan);
+  color: var(--ink);
   font-weight: 570;
 }
 @media (width <= 760px) {
@@ -2743,7 +2736,7 @@ button.proc:active {
     }
     & .row.go[aria-current="true"] {
       border-radius: 8px;
-      background: color-mix(in srgb, var(--ink) 9%, transparent);
+      background: var(--action-tint);
       box-shadow: none;
     }
     & .row.go[aria-current="true"]::before {
@@ -2892,4 +2885,24 @@ button.proc:active {
 .rail-spine .row.go.spine-update:disabled {
   cursor: progress;
   opacity: 0.65;
+}
+
+/* On phones the agent list has its own page. Keep the drawer for navigation,
+   including the user's own destinations and contextual app links. */
+@media (width <= 760px) {
+  .drawer .roster {
+    display: none;
+  }
+  .drawer .rail-spine {
+    max-height: 75%;
+  }
+  .drawer .navigation-scroll .row.go {
+    min-height: 46px;
+    font-size: 14px;
+    padding-inline: 7px;
+  }
+  .drawer .browse-agents {
+    color: var(--ink);
+    font-weight: 600;
+  }
 }

@@ -105,26 +105,6 @@
   gap: 1px;
   flex-wrap: wrap;
 }
-/* On the strip, creation is a centered icon, not a shrunken primary button next to a bare number. */
-.rail-strip .sec-h .add {
-  width: 100%;
-  height: var(--s6);
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--fg-2);
-}
-.rail-strip .roster .add svg {
-  width: var(--s4);
-  height: var(--s4);
-  stroke-width: 1.5;
-}
-.rail-strip .sec-h .add:is(:hover, :focus-visible) {
-  border-color: transparent;
-  background: var(--bg-3);
-  color: var(--fg);
-  outline-color: var(--ink);
-}
 .rail-strip .needs .count {
   color: var(--attn);
 }

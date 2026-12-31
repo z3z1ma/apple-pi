@@ -821,15 +821,15 @@
 }
 .task-card .task-views > .view-link {
   font-weight: 500;
-  color: var(--cyan);
+  color: var(--ink);
 }
 .task-card .task-views::before {
   content: "";
   width: 11px;
   height: 10px;
-  border: 1px solid var(--cyan);
+  border: 1px solid var(--ink);
   border-radius: 2px;
-  box-shadow: inset 0 2px var(--cyan);
+  box-shadow: inset 0 2px var(--ink);
   flex: none;
   margin-right: 2px;
 }

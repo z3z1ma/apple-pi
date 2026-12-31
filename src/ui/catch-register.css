@@ -46,8 +46,8 @@
   color: var(--fg-2);
 }
 .feed-head .catch-next {
-  color: var(--cyan);
-  background: color-mix(in srgb, var(--cyan) 8%, transparent);
+  color: var(--ink);
+  background: var(--action-tint);
   border-color: transparent;
 }
 .feed-head .catch-select:hover,

@@ -18,30 +18,38 @@ import { RemoteDecision } from "./remote-decision.tsx";
 import { useDecisions, useSharedRecord } from "./remote-transcript.ts";
 import { Afterglow } from "./nucleus/afterglow.tsx";
 import { Live, When } from "./time.tsx";
+import { MobileRecordTitle, useMobileHeader } from "./mobile-switcher-header.tsx";
 import "./remote-thread.css";
 
 type Target = { address: string; agent: NetworkAgent; host: NetworkPeer };
 function Heading({ address, agent, host, refresh, orbit }: Target & { refresh: () => void; orbit?: boolean }) {
+  const mobile = useMobileHeader();
   const mark = <Mark id={address} name={agent.name} size="lg" ring={agent.state === "running" ? "waiting" : null} />;
   return (
     <header className="viewhead record-head">
-      {orbit === undefined ? (
-        mark
+      {mobile ? (
+        <MobileRecordTitle name={agent.name} subtitle={agent.state} mark={mark} />
       ) : (
-        <button
-          type="button"
-          className="record-nucleus"
-          title={orbit ? "Return to chat" : "View in Nucleus"}
-          aria-label={orbit ? "Return to chat" : "View in Nucleus"}
-          onClick={() => setParam("lens", orbit ? null : "orbit")}
-        >
-          {mark}
-        </button>
+        <>
+          {orbit === undefined ? (
+            mark
+          ) : (
+            <button
+              type="button"
+              className="record-nucleus"
+              title={orbit ? "Return to chat" : "View in Nucleus"}
+              aria-label={orbit ? "Return to chat" : "View in Nucleus"}
+              onClick={() => setParam("lens", orbit ? null : "orbit")}
+            >
+              {mark}
+            </button>
+          )}
+          <div className="titles">
+            <h1 title={address}>{agent.name}</h1>
+            <span className="head-state">{agent.state}</span>
+          </div>
+        </>
       )}
-      <div className="titles">
-        <h1 title={address}>{agent.name}</h1>
-        <span className="head-state">{agent.state}</span>
-      </div>
       <div className="actions">
         {orbit !== undefined && (
           <div className="remote-views" role="group" aria-label="Shared agent view">

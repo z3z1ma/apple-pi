@@ -134,6 +134,7 @@ export const desktopPreferences = z
     "apple-pi-deferred": deferredNeeds,
     "apple-pi-snooze": z.record(z.uuid(), z.int().nonnegative()),
     "apple-pi-rail-layout": railLayout,
+    "apple-pi-agent-folders": z.boolean(),
     "apple-pi-navigation": navigationPreference,
     "apple-pi-rail-order": z.array(z.uuid()),
     "apple-pi-folds": z.record(z.uuid(), z.boolean()),

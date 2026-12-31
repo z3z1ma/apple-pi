@@ -157,6 +157,7 @@ import { RefChip, RefName, Words } from "./words.tsx";
 import { viewBlocks } from "../apps/validate.ts";
 import { NetworkEvidence, LocalCopies } from "./network-evidence.tsx";
 import { Picture, Pictures } from "./record-attachments.tsx";
+import { MobileRecordTitle, useMobileHeader } from "./mobile-switcher-header.tsx";
 import "./record.css";
 
 const lineRef = (name: string, s: LineSelection) =>
@@ -3187,6 +3188,10 @@ function RecordHeader({
   const facts = info ? agentSettingsId(info) : fallbackId;
   const at = readingEntry(turns[reading], readingKey);
   const partialHistory = first > 0 || hasNewer;
+  const mobile = useMobileHeader();
+  const mark = state && (
+    <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />
+  );
   function drawTitle() {
     return (
       <div className="titles">
@@ -3260,13 +3265,19 @@ function RecordHeader({
       </div>
     );
   }
-  return (
-    <>
+  function drawHead() {
+    return (
       <header className="viewhead record-head">
-        {state && <Mark state={state} name={name} id={retired?.id} size="lg" ring={status.ring} needs={status.needs} />}
-        {drawTitle()}
+        {mobile ? (
+          <MobileRecordTitle name={name} subtitle={info?.cwd.split("/").at(-1) || status.word} mark={mark} />
+        ) : (
+          <>
+            {mark}
+            {drawTitle()}
+          </>
+        )}
         <div className="actions">
-          {drawJumps()}
+          {!mobile && drawJumps()}
           {hasFacts && (
             <button
               className="btn head-more"
@@ -3286,14 +3297,27 @@ function RecordHeader({
             entryCount={entries.length}
             retired={retired}
             id={facts}
-          />
+          >
+            {mobile && (
+              <>
+                {drawTitle()}
+                {drawJumps()}
+              </>
+            )}
+          </RecordHeaderFacts>
         )}
       </header>
+    );
+  }
+  return (
+    <>
+      {drawHead()}
       {drawToolbar()}
     </>
   );
 }
 function RecordHeaderFacts({
+  children,
   state,
   info,
   name,
@@ -3301,6 +3325,7 @@ function RecordHeaderFacts({
   entryCount,
   id,
 }: {
+  children: ReactNode;
   state: HostState | undefined;
   info: TrajectoryInfo | undefined;
   name: string;
@@ -3326,6 +3351,7 @@ function RecordHeaderFacts({
         });
       }}
     >
+      {children}
       {info && session()?.person.role === "owner" && (
         <button
           className="btn stop"

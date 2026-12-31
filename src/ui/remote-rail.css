@@ -125,12 +125,24 @@
   min-height: var(--s5);
   font: 500 var(--sans-s)/1 var(--f-sans);
 }
+.machine-actions .machine-new {
+  border-radius: var(--control-radius);
+  color: var(--ink);
+  background: var(--action-tint);
+  white-space: nowrap;
+  padding-inline: 6px;
+  font-weight: 600;
+}
+.machine-actions .machine-new:enabled:hover {
+  background: var(--select);
+  color: var(--fg);
+}
 .machine-actions svg {
   width: var(--s3);
   height: var(--s3);
 }
 @container rail-list (width < 254px) {
-  .machine-actions span {
+  .machine-actions button:not(.machine-new) span {
     display: none;
   }
 }

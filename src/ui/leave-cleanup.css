@@ -73,7 +73,7 @@
   font-variant-numeric: tabular-nums;
 }
 .cleanup-totals button[aria-pressed="true"] {
-  border-bottom-color: var(--cyan);
+  border-bottom-color: var(--ink);
   color: var(--fg);
 }
 .cleanup-totals button:hover {

@@ -12,7 +12,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { HostState } from "../api.ts";
 import { Live } from "../facts.ts";
 import { useFollowSend } from "../reading-composer.ts";
-import { startAgent } from "../composer.tsx";
+import { startAgentIn } from "../composer.tsx";
 import { summary } from "../reply-summary.ts";
 import { go, paths, openSplit } from "../route.ts";
 import { When } from "../time.tsx";
@@ -48,18 +48,18 @@ function Empty({ state, name, browse }: Pick<Props, "state" | "name"> & { browse
       {name ? (
         <>
           <p>This agent isn’t in the current roster.</p>
-          <button type="button" onClick={() => go(paths.nucleus())}>
+          <button type="button" className="btn" onClick={() => go(paths.nucleus())}>
             Show available agents
           </button>
         </>
       ) : (
         <>
-          <p>Start an agent to bring the system to life.</p>
-          <button type="button" onClick={() => startAgent(state)}>
-            Start an agent
+          <p>Choose a folder and give your first agent a task.</p>
+          <button type="button" className="btn primary" onClick={() => startAgentIn({})}>
+            New Agent
           </button>
           {!error && networkNodes(data).length > 0 && (
-            <button type="button" onClick={browse}>
+            <button type="button" className="btn" onClick={browse}>
               Explore Constellation
             </button>
           )}

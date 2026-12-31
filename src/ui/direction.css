@@ -90,7 +90,7 @@
   font-weight: 550;
 }
 .dir-spread .link {
-  color: var(--cyan);
+  color: var(--ink);
   text-decoration: none;
 }
 .dir-spread .link:hover {

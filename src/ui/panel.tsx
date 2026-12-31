@@ -812,6 +812,7 @@ function recordTab(
       return networkLabel(target.address, directory);
     default:
       return {
+        agents: "Agents",
         catchUp: "Catch up",
         terminals: "Terminals",
         browsers: "Browsers",

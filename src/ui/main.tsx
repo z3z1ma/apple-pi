@@ -87,6 +87,8 @@ import {
   type HostSnapshot,
 } from "./pane.ts";
 import { Panel } from "./panel.tsx";
+import { AgentBrowser } from "./agent-browser.tsx";
+import { MobileAgentSwitcher } from "./mobile-switcher.tsx";
 import { Rail, LiveCommands } from "./rail.tsx";
 import { NeedsSheet } from "./sheet.tsx";
 import {
@@ -449,6 +451,7 @@ function renderWorkspaceRecords(place: Place, state: HostState, needs: PlaceView
   if (place.view === "decisions") return <DecisionsPage state={state} decision={place.decision} />;
   if (isOwnerRecord(place)) return ownerRecord(place, state);
   if (place.view === "timeline") return <TimelineView state={state} />;
+  if (place.view === "agents") return <AgentBrowser state={state} needs={needs} />;
   if (place.view === "tasks") return <TasksPage state={state} needs={needs} />;
   if (place.view === "apps") return <AppGallery />;
   if (place.view === "place") return <AgentPlace state={state} agent={place.agent} name={place.name} />;
@@ -524,7 +527,7 @@ function defaultAddressee(
       ? null
       : owner
         ? { kind: "trajectory", name: owner }
-        : !["place", "apps", "codebase"].includes(place.view) && agents.length === 1
+        : !["place", "apps", "agents", "codebase"].includes(place.view) && agents.length === 1
           ? { kind: "trajectory", name: agents[0]!.name }
           : null;
 
@@ -866,6 +869,9 @@ function workspaceSettings(state: HostState | undefined) {
   if (pane || !state) return null;
   return <Settings references={state.referenceRules} model={state.model} modelRevision={state.modelRevision} />;
 }
+function mobileSwitcher({ state, needs, place }: AppRenderProps) {
+  return !pane && !networkFrame && state && <MobileAgentSwitcher state={state} needs={needs} place={place} />;
+}
 function renderApp(props: AppRenderProps) {
   const target = composerTarget(props);
   const {
@@ -911,6 +917,7 @@ function renderApp(props: AppRenderProps) {
                   Skip to the main view
                 </a>
                 {renderHeader(props)}
+                {mobileSwitcher(props)}
                 {workspaceSettings(state)}
                 {connectionBanner(state, lastEvent, lost)}
                 {refusal}
