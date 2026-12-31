@@ -1,0 +1,378 @@
+.dbm-mini,
+.dbm-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  color: #22354d;
+  font:
+    12px/1.2 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  user-select: none;
+  & *,
+  & {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  & button {
+    cursor: pointer;
+    min-height: 0;
+    font: inherit;
+    line-height: 1;
+    color: inherit;
+    padding: 0;
+    margin: 0;
+    background: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    text-shadow: none;
+  }
+  & button:focus-visible {
+    outline: 2px solid #176ac8;
+    outline-offset: -2px;
+  }
+  & .dbm-date.dbm-spill {
+    color: #808b96;
+  }
+  & .dbm-number {
+    display: grid;
+    place-items: center;
+    min-width: 21px;
+    height: 19px;
+    border-radius: 10px;
+  }
+  & .dbm-chosen .dbm-number,
+  & .dbm-date[aria-current] .dbm-number {
+    background: linear-gradient(#4a9fef, #176ac8 60%, #105ab6);
+    color: white;
+    text-shadow: 0 -1px #0003;
+    box-shadow:
+      inset 0 0 0 1px #0a366c33,
+      0 1px 1px #fff;
+    font-weight: 700;
+  }
+  & .dbm-date[aria-current] .dbm-number {
+    background: linear-gradient(#fd7160, #de3427 55%, #c22517);
+  }
+  & .dbm-weekday {
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+    text-shadow: 0 1px white;
+  }
+}
+.dbm-mini {
+  height: 198px;
+  padding: 3px 4px 5px;
+  grid-template-rows: 27px 18px repeat(6, 1fr);
+  border: 1px solid #a0acb9;
+  border-radius: 6px;
+  background: linear-gradient(#f7fbfe, #e5ebf2 45px, #fffefa 45px, #fafbfc);
+  box-shadow:
+    0 1px 1px #fff9,
+    inset 0 1px white;
+  & .dbm-bar {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-shadow: 0 1px white;
+  }
+  & .dbm-turn {
+    width: 23px;
+    height: 22px;
+    font-size: 21px;
+    line-height: 17px;
+    border-radius: 4px;
+    display: grid;
+    align-content: center;
+    padding-bottom: 3px;
+  }
+  & .dbm-weekday {
+    font-size: 10px;
+    color: #55647b;
+  }
+  & .dbm-date {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    font-size: 11px;
+    padding-top: 1px;
+  }
+  & .dbm-date.dbm-band {
+    background: #e0edfb;
+  }
+  & .dbm-date.dbm-chosen {
+    background: #d1e7ff;
+    box-shadow: inset 0 0 0 1px #9dc6f5;
+    border-radius: 4px;
+  }
+  & button:hover {
+    background: #c1ddf7;
+  }
+  & .dbm-dots {
+    display: flex;
+    gap: 2px;
+    position: absolute;
+    bottom: 1px;
+  }
+  & i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+  }
+  & .dbm-plan {
+    background: #176ac8;
+  }
+  & .dbm-fact {
+    background: #344457;
+  }
+  & .dbm-due {
+    background: #cb3929;
+  }
+}
+.dbm-roll {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 26px;
+  background: #fafbf9;
+}
+.dbm-grid {
+  height: 100%;
+  min-width: 476px;
+  min-height: 427px;
+  grid-template-rows: 25px repeat(6, minmax(67px, 1fr));
+  & .dbm-weekday {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: linear-gradient(#fff, #f4f6f7 48%, #eaedf0 52%, #dce2e7);
+    border-right: 1px solid #b9c3ce;
+    border-bottom: 1px solid #96a2b0;
+    color: #394c63;
+  }
+  & .dbm-cell {
+    container: dbm / size;
+    position: relative;
+    border-right: 1px solid #c6cdd5;
+    border-bottom: 1px solid #c6cdd5;
+    background: linear-gradient(#fff, #fffefa);
+    overflow: hidden;
+  }
+  & .dbm-cell:nth-child(7n),
+  & .dbm-cell:nth-child(7n - 1) {
+    background: linear-gradient(#f6f8fa, #eef2f7);
+  }
+  & .dbm-date {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    text-align: right;
+  }
+  & .dbm-number {
+    position: absolute;
+    right: 4px;
+    top: 3px;
+    min-width: 24px;
+    height: 20px;
+    font-size: 13px;
+    font-weight: 550;
+  }
+  & .dbm-date.dbm-spill {
+    background: #d9e0e74d;
+  }
+  & .dbm-date:hover {
+    background: #c7e2ff55;
+  }
+  & .dbm-date[aria-current] {
+    background: linear-gradient(#fff0e7, #fffcf8);
+    box-shadow: inset 0 2px #e44933;
+  }
+  & .dbm-date.dbm-chosen {
+    background: linear-gradient(#d3e9ff, #eff7ff);
+    box-shadow: inset 0 0 0 2px #3787dc;
+  }
+  & .dbm-add,
+  & .dbm-more {
+    position: absolute;
+    top: 3px;
+    min-width: 19px;
+    height: 20px;
+    line-height: 19px;
+    border-radius: 5px;
+    font-weight: 600;
+    font-size: 11px;
+    color: #285e95;
+  }
+  & .dbm-add {
+    left: 3px;
+    opacity: 0;
+    font-size: 17px;
+  }
+  & .dbm-cell:hover .dbm-add,
+  & .dbm-add:focus-visible {
+    opacity: 1;
+  }
+  & .dbm-more {
+    text-align: center;
+    right: 31px;
+    padding: 0 2px;
+    max-width: calc(100% - 33px);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  & .dbm-more span {
+    display: none;
+  }
+  & .dbm-add:hover,
+  & .dbm-more span:hover {
+    background: #176ac8;
+    color: white;
+  }
+  & .dbm-list {
+    position: absolute;
+    top: 26px;
+    left: 3px;
+    right: 3px;
+    display: grid;
+    gap: 2px;
+    pointer-events: none;
+  }
+  & .dbm-chip {
+    --tone: var(--db-blue, #2175bc);
+    pointer-events: auto;
+    display: none;
+    height: 18px;
+    gap: 4px;
+    align-items: center;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 18px;
+    background: linear-gradient(color-mix(in srgb, var(--tone) 13%, white), color-mix(in srgb, var(--tone) 23%, white));
+    color: color-mix(in srgb, var(--tone) 55%, #0c1725);
+    border-left: 3px solid var(--tone);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 28%, transparent);
+    border-radius: 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    & b {
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & .dbm-time {
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+    &[data-color="teal"] {
+      --tone: var(--db-teal, #14826f);
+    }
+    &[data-color="rose"] {
+      --tone: var(--db-rose, #c04b69);
+    }
+    &[data-color="violet"] {
+      --tone: var(--db-violet, #8460b4);
+    }
+    &[data-color="amber"] {
+      --tone: var(--db-amber, #b8750f);
+    }
+    &.dbm-limit {
+      --tone: #52657b;
+      border-left: 3px solid #d5482c;
+    }
+    &:hover,
+    &.dbm-picked {
+      color: white;
+      background: color-mix(in srgb, var(--tone) 80%, #162535);
+    }
+  }
+  & .dbm-sky {
+    position: absolute;
+    bottom: 2px;
+    left: 3px;
+    right: 3px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 4px;
+    color: #4b5c70;
+    font-size: 10px;
+    font-weight: 600;
+    border-radius: 3px;
+    &:hover {
+      background: #dbe5ee;
+      color: #182d46;
+    }
+  }
+  & .dbm-bars {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    align-items: end;
+    gap: 1px;
+    & i {
+      height: 1px;
+      background: #aab7c5;
+    }
+    & i[style] {
+      background: linear-gradient(#8196ae, #3b526d);
+      border-radius: 1px 1px 0 0;
+    }
+  }
+  & .dbm-chip:first-child {
+    display: flex;
+  }
+  @container dbm (width < 90px) {
+    & .dbm-bars {
+      gap: 0;
+    }
+    & .dbm-chip:not(.dbm-limit) .dbm-time,
+    & .dbm-date:has(.dbm-more) + .dbm-add {
+      display: none;
+    }
+    & .dbm-limit .dbm-time {
+      width: 10px;
+      overflow: hidden;
+    }
+  }
+  @container dbm (height < 86px) {
+    & .dbm-more span:first-child {
+      display: block;
+    }
+  }
+  @container dbm (height >= 86px) {
+    & .dbm-chip:nth-child(2) {
+      display: flex;
+    }
+  }
+  @container dbm (86px <= height < 106px) {
+    & .dbm-more span:nth-child(2) {
+      display: block;
+    }
+  }
+  @container dbm (height >= 106px) {
+    & .dbm-chip:nth-child(3) {
+      display: flex;
+    }
+  }
+  @container dbm (106px <= height < 126px) {
+    & .dbm-more span:nth-child(3) {
+      display: block;
+    }
+  }
+  @container dbm (height >= 126px) {
+    & .dbm-chip:nth-child(4) {
+      display: flex;
+    }
+    & .dbm-more span:nth-child(4) {
+      display: block;
+    }
+  }
+}

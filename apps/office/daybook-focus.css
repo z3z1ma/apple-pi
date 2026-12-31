@@ -1,0 +1,207 @@
+.dbf-trigger {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+dialog.dbf-panel {
+  width: 366px;
+  justify-items: center;
+  & :is(header, footer) {
+    justify-self: stretch;
+  }
+  & .dbf-dial {
+    --size: min(198px, 55vw, 40dvh);
+    width: var(--size);
+    height: var(--size);
+    min-width: 145px;
+    min-height: 145px;
+    display: flex;
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    margin: 5px 0;
+    border: 5px solid #dae1e8;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, #305068 0%, #173040 64%, transparent 65%),
+      conic-gradient(#73dec9 0 var(--left), #365361 var(--left));
+    box-shadow:
+      0 0 0 1px #8997a6,
+      0 2px 5px #22354d55,
+      inset 0 2px 6px #0d1a27a6;
+    text-shadow: 0 1px 3px #0d1a27;
+    color: #fffef9;
+    &::before,
+    &::after {
+      content: "";
+      border-radius: 50%;
+      position: absolute;
+      pointer-events: none;
+    }
+    &::before {
+      inset: 6%;
+      background: repeating-conic-gradient(#d2e9f1a6 0 1deg, transparent 1deg 6deg);
+      mask: radial-gradient(circle, transparent 66%, #000 67%);
+    }
+    &::after {
+      inset: 0;
+      background: linear-gradient(#e3f6ff30, #ffffff05 47%, transparent 47.5%);
+    }
+    & span {
+      color: #95efdc;
+      font-size: 11px;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.11em;
+    }
+    & b {
+      font:
+        600 clamp(32px, calc(var(--size) * 0.21), 42px)/1.1 system-ui,
+        sans-serif;
+      letter-spacing: -0.035em;
+      font-variant-numeric: tabular-nums;
+    }
+    & b.dbf-wide {
+      font-size: clamp(22px, calc(var(--size) * 0.15), 30px);
+    }
+  }
+  & .dbf-info {
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    max-height: 4.4em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  & .dbf-duration,
+  & label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  & .dbf-duration {
+    justify-content: center;
+    flex-wrap: wrap;
+    & button {
+      font-size: 12px;
+      padding: 3px 6px;
+    }
+    & label {
+      font-size: 12px;
+      gap: 3px;
+    }
+    & label:last-of-type {
+      margin-right: 5px;
+    }
+    & input {
+      width: 60px;
+      padding-inline: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+    & label + label input {
+      width: 44px;
+    }
+  }
+  & .dbf-check {
+    cursor: pointer;
+    font-size: 12px;
+  }
+  & .dbf-check input {
+    min-height: 0;
+    box-shadow: none;
+    width: 15px;
+    height: 15px;
+  }
+  & .dbf-stop {
+    margin-right: auto;
+    color: #972c1a;
+  }
+  & button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+#floor #compass .dbf-hud {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  display: flex;
+  align-items: center;
+  background: linear-gradient(#273d44f5, #102527f5);
+  border: 1px solid #fff4df55;
+  border-radius: 20px;
+  box-shadow: 0 2px 7px #101c2736;
+  & button {
+    min-width: 25px;
+    min-height: 29px;
+    font:
+      600 12px/1 system-ui,
+      sans-serif;
+    font-variant-numeric: tabular-nums;
+    padding: 0 6px;
+    margin: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    border-radius: 18px;
+    color: #fff4df;
+    &:hover {
+      background: #ffffff20;
+    }
+  }
+  & button + button {
+    font-size: 16px;
+    color: #ebdecacc;
+  }
+  & .dbf-trigger {
+    padding-left: 9px;
+    gap: 6px;
+  }
+  & .dbf-trigger::before {
+    content: "";
+    height: 14px;
+    width: 14px;
+    border-radius: 50%;
+    background: conic-gradient(#83f4da var(--left), #668083 var(--left));
+    mask: radial-gradient(circle, transparent 38%, #000 43%);
+  }
+  & [data-phase="Paused"]::before {
+    background: linear-gradient(to right, #ffce96 35%, transparent 35% 65%, #ffce96 65%);
+    mask: none;
+    border-radius: 0;
+    width: 9px;
+    height: 11px;
+  }
+  & [data-phase="Time’s up"]::before {
+    background: #ffce96;
+    mask: none;
+    width: 9px;
+    height: 9px;
+  }
+}
+body:has(#notice:not(:empty)) #floor #compass .dbf-hud,
+#floor:has(#mix:not([hidden])) #compass .dbf-hud {
+  display: none;
+}
+@media (width < 410px) or (height < 390px) {
+  #floor:has(.cw-ticket:not([hidden])) #compass .dbf-hud {
+    display: none;
+  }
+}
+@media (height < 300px) {
+  #floor #compass .dbf-hud {
+    display: none;
+  }
+}
+@media (width < 360px) {
+  dialog.dbf-panel .dbf-duration {
+    gap: 3px;
+    & button {
+      padding-inline: 4px;
+    }
+    & label:last-of-type {
+      margin-right: 0;
+    }
+  }
+}

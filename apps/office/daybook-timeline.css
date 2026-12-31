@@ -1,0 +1,449 @@
+.dbt {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+  overflow: hidden;
+  color: #22354d;
+  background: #fffefa;
+  font:
+    12px/1.25 "Lucida Grande",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  & * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  & button {
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+    border: none;
+    background: none;
+    box-shadow: none;
+    text-shadow: none;
+    &:focus-visible {
+      outline: 2px solid #176ac8;
+      outline-offset: -2px;
+    }
+  }
+  & .dbt-roll {
+    overflow: auto;
+    width: 100%;
+    height: 100%;
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+    scroll-padding: 40px 0 0 46px;
+  }
+  & .dbt-sheet {
+    --rail: clamp(100px, 40%, 420px);
+    display: grid;
+    grid-template-rows: 38px var(--height);
+    grid-template-columns: 46px minmax(200px, 1fr);
+    min-width: 246px;
+    &.dbt-plans-only {
+      & .dbt-day {
+        grid-template-columns: 1fr;
+      }
+      & .dbt-rail,
+      & .dbt-lane:last-child {
+        display: none;
+      }
+    }
+    &.dbt-week {
+      --rail: 27px;
+      grid-template-columns: 46px repeat(7, minmax(90px, 1fr));
+      min-width: 676px;
+      & .dbt-date {
+        justify-content: center;
+        padding: 0 4px;
+      }
+      & .dbt-lane,
+      & .dbt-caption {
+        display: none;
+      }
+      & .dbt-pin {
+        justify-content: center;
+        padding: 0 1px;
+        gap: 1px;
+        border-color: transparent;
+      }
+      & .dbt-pin:has(.dbt-count) {
+        & .dbt-mark {
+          display: none;
+        }
+        &:has([data-kind="deadline"]) {
+          border-bottom: 3px solid #d6472f;
+        }
+      }
+    }
+  }
+  & .dbt-corner,
+  & .dbt-date {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    background: linear-gradient(#fff, #f4f6f7 48%, #eaedf0 52%, #dce2e7);
+    border-right: 1px solid #a9b2bd;
+    border-bottom: 1px solid #96a2b0;
+    box-shadow:
+      inset 0 1px #fff,
+      0 1px 3px #2338521c;
+    font-weight: 600;
+    text-shadow: 0 1px #fff;
+  }
+  & .dbt-corner {
+    left: 0;
+    justify-content: center;
+    z-index: 6;
+    font-size: 10px;
+    color: #596a7e;
+  }
+  & .dbt-date {
+    gap: 5px;
+    padding: 0 12px;
+    & b {
+      font-size: 15px;
+      line-height: 24px;
+      min-width: 24px;
+      border-radius: 50%;
+    }
+    & i {
+      font-size: 10px;
+    }
+    &:hover {
+      background: linear-gradient(#fff, #d3e7fa);
+    }
+    &[aria-pressed="true"] {
+      background: linear-gradient(#5c9cde, #387fcb 48%, #216cb9 52%, #185da9);
+      color: white;
+      border-color: #155294;
+      box-shadow:
+        inset 0 1px #94bff0,
+        0 1px 3px #15365f4d;
+      text-shadow: 0 -1px #0b4381;
+      &:focus-visible {
+        outline-color: white;
+      }
+    }
+    &.dbt-today b {
+      color: white;
+      background: linear-gradient(#f45f46, #c52d23);
+      text-shadow: 0 -1px #91271a;
+      box-shadow:
+        0 0 0 1px #fff,
+        0 2px 3px #49211940;
+    }
+  }
+  & .dbt-lane {
+    font-size: 11px;
+    margin-left: auto;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    &:last-child {
+      margin-left: 6px;
+      width: calc(var(--rail) - 3px);
+      text-align: left;
+      padding-left: 10px;
+      border-left: 1px solid #ffffff6b;
+    }
+  }
+  & .dbt-ruler {
+    position: sticky;
+    left: 0;
+    grid-row: 2;
+    grid-column: 1;
+    z-index: 4;
+    background: linear-gradient(90deg, #f6f7f8, #ebeff3 96%, #d7dce1);
+    color: #536277;
+    border-right: 1px solid #b6c0cb;
+    font-size: 10px;
+    text-shadow: 0 1px white;
+    & span {
+      position: absolute;
+      right: 6px;
+      transform: translateY(-50%);
+    }
+    & .dbt-clock {
+      background: linear-gradient(#ec5943, #c53324);
+      color: white;
+      right: 0;
+      font-weight: 700;
+      padding: 2px 4px;
+      border-radius: 4px 0 0 4px;
+      box-shadow:
+        0 0 0 1px white,
+        0 1px 3px #8e231a50;
+      text-shadow: 0 -1px #9e3627;
+    }
+  }
+  & .dbt-day {
+    position: relative;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: 1fr var(--rail);
+    border-right: 1px solid #c1cbd4;
+    background:
+      linear-gradient(#cbd3d9 1px, transparent 1px) 0 0/100% var(--hour),
+      linear-gradient(#e5e8ea 1px, transparent 1px) 0 calc(var(--hour) / 2)/100% var(--hour),
+      #fffefa;
+    &.dbt-weekend {
+      background-color: #f5f6f7;
+    }
+    &.dbt-current {
+      background-color: #fff;
+    }
+  }
+  & .dbt-plans,
+  & .dbt-rail {
+    position: relative;
+  }
+  & .dbt-plans {
+    cursor: crosshair;
+    margin-left: 2px;
+    &:hover:not(:has(.dbt-block:hover)) .dbt-slot,
+    & .dbt-slot:focus {
+      opacity: 1;
+    }
+  }
+  & .dbt-slot,
+  & .dbt-ghost {
+    position: absolute;
+    left: 0;
+    right: 2px;
+    height: 18px;
+    pointer-events: none;
+    border-radius: 4px;
+    text-align: left;
+    padding-left: 4px;
+    font-size: 11px;
+    line-height: 16px;
+    background: #e3f0ff;
+    color: #145395;
+    border: 1px dashed #74a1d3;
+    opacity: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    &:focus-visible {
+      z-index: 2;
+    }
+  }
+  & .dbt-ghost {
+    opacity: 1;
+    background: #b8dcffd1;
+    border: 2px solid #176ac8;
+    z-index: 3;
+  }
+  & .dbt-block {
+    --edge: color-mix(in srgb, var(--paint) 75%, #fff);
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow: hidden;
+    text-align: left;
+    padding: 1px 4px;
+    border-radius: 5px;
+    background: linear-gradient(#ffffff73, transparent 20px), color-mix(in srgb, var(--paint) 23%, white);
+    color: color-mix(in srgb, var(--paint) 54%, #0d1625);
+    border: 1px solid var(--edge);
+    border-left: 3px solid var(--paint);
+    box-shadow:
+      inset 0 1px #ffffff8c,
+      0 1px 2px #23334f17;
+    text-shadow: 0 1px #ffffff59;
+    cursor: grab;
+    touch-action: none;
+    & b,
+    & .dbt-time {
+      flex: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 14px;
+    }
+    &.dbt-tall b {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    & .dbt-time {
+      font-size: 11px;
+    }
+    &:hover {
+      border-color: var(--paint);
+      filter: saturate(1.16);
+    }
+    &[aria-pressed="true"] {
+      background: linear-gradient(#ffffff27, transparent 22px), color-mix(in srgb, var(--paint) 84%, #11273c);
+      border-color: color-mix(in srgb, var(--paint) 74%, black);
+      color: white;
+      text-shadow: 0 -1px #0003;
+      box-shadow:
+        inset 0 1px #ffffff4d,
+        0 2px 3px #11274030;
+    }
+    &:focus-visible {
+      outline-offset: 1px;
+      z-index: 2;
+    }
+    &:is(:hover, :focus-visible, [aria-pressed="true"]) .dbt-grip::after {
+      opacity: 0.55;
+    }
+    &.dbt-source {
+      opacity: 0.5;
+    }
+  }
+  & .dbt-grip {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 6px;
+    cursor: ns-resize;
+    &::after {
+      content: "";
+      display: block;
+      background: currentcolor;
+      opacity: 0;
+      width: min(22px, 44%);
+      height: 2px;
+      border-radius: 2px;
+      margin: 3px auto 0;
+    }
+    &[data-edge="start"] {
+      top: 0;
+      bottom: auto;
+    }
+    &[data-edge="start"]::after {
+      margin-top: 0;
+    }
+  }
+  & .dbt-line {
+    position: absolute;
+    pointer-events: none;
+    height: 1px;
+    background: #e43724;
+    inset-inline: 0;
+    box-shadow: 0 1px #fff8;
+    z-index: 2;
+    &::before {
+      content: "";
+      position: absolute;
+      left: -1px;
+      top: -3px;
+      border-radius: 50%;
+      width: 7px;
+      height: 7px;
+      background: #e43724;
+      box-shadow: 0 0 0 1px white;
+    }
+  }
+  & .dbt-rail {
+    border-left: 1px dotted #aebcca;
+    background: #697f9610;
+  }
+  & .dbt-pin,
+  & .dbt-record {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    gap: 5px;
+    color: #30455b;
+    font-size: 11px;
+    line-height: 16px;
+    padding: 0 5px;
+    & span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    &:hover {
+      background: #dce8f5;
+      border-color: #8fa6c2;
+    }
+    &[aria-pressed="true"] {
+      background: #284966;
+      color: white;
+      border-color: #183954;
+    }
+  }
+  & .dbt-pin {
+    position: absolute;
+    left: 1px;
+    right: 1px;
+    height: 20px;
+    border-radius: 5px;
+    border: 1px solid #c2cdd6;
+    background: linear-gradient(#fff, #e5ebf1);
+    box-shadow: 0 1px 1px #17305621;
+  }
+  & .dbt-count {
+    white-space: nowrap;
+    flex: none;
+  }
+  & .dbt-mark {
+    display: block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentcolor;
+    box-shadow:
+      inset 0 1px 2px #0003,
+      0 1px #fff9;
+    &[data-kind="deadline"] {
+      border-radius: 1px;
+      background: #d6472f;
+      transform: rotate(45deg);
+    }
+  }
+  & .dbt-stack,
+  & .dbt-tip {
+    position: absolute;
+    z-index: 7;
+    border: 1px solid #75869a;
+    border-radius: 7px;
+    box-shadow:
+      0 4px 14px #16293c42,
+      0 1px 2px #1d324529;
+  }
+  & .dbt-stack {
+    background: #fff;
+    padding: 4px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    max-height: min(240px, 70%);
+    width: min(340px, 100% - 8px);
+    & .dbt-record {
+      width: 100%;
+      height: 27px;
+      border-radius: 4px;
+    }
+  }
+  & .dbt-tip {
+    padding: 5px 9px;
+    background: #233850;
+    color: white;
+    pointer-events: none;
+    max-width: calc(100% - 8px);
+  }
+  & .dbt-grabbing {
+    cursor: grabbing;
+    & .dbt-plans .dbt-slot:focus,
+    & .dbt-plans:hover .dbt-slot {
+      opacity: 0;
+    }
+    & * {
+      cursor: inherit;
+    }
+  }
+}

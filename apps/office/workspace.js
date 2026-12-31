@@ -6,6 +6,7 @@ export const names = {
   projects: "Projects",
   threads: "Threads",
   tables: "Tables",
+  daybook: "Daybook",
   files: "Files",
   sources: "Sources",
   terminal: "Terminal",
@@ -18,6 +19,7 @@ const sessions = new Map(),
   pictures = new Map();
 export const album = [];
 const defaults = {
+  daybook: [0.03, 0.043, 0.94, 0.835],
   tables: [0.03, 0.043, 0.94, 0.835],
   threads: [0.032, 0.048, 0.936, 0.824],
   projects: [0.048, 0.06, 0.88, 0.815],
@@ -210,7 +212,7 @@ function restorePair(result, { first, second, ratio }) {
 }
 function iconPositions(data) {
   const icons = {};
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 9; i++) {
     const xy = data.icons?.[i];
     if (Array.isArray(xy) && xy.length === 2 && xy.every(fraction)) icons[i] = [...xy];
   }

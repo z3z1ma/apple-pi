@@ -1,7 +1,8 @@
 import { el, button } from "./panes.js";
+import { refreshDaybookIcons } from "./dock.js";
 import { names } from "./workspace.js";
 
-function month() {
+function month(open) {
   const now = new Date(),
     first = new Date(now.getFullYear(), now.getMonth(), 1),
     last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
@@ -19,6 +20,7 @@ function month() {
     grid.append(cell);
   }
   page.append(el("strong", "", title), grid);
+  page.append(button("Open Daybook…", open));
   return page;
 }
 function commands(api, a, s) {
@@ -60,6 +62,7 @@ function commands(api, a, s) {
       run("projects"),
       run("threads"),
       run("tables"),
+      run("daybook"),
       run("mail"),
       run("files"),
       run("sources"),
@@ -228,10 +231,19 @@ export function menuBar(root, api, a, s) {
     "os-search",
   );
   bar.append(el("span", "os-flex"), person, all, search);
-  const time = add("", month, "os-time");
+  const time = add(
+    "",
+    () =>
+      month(() => {
+        dismiss();
+        api.open("daybook");
+      }),
+    "os-time",
+  );
   const date = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
   function tick() {
     time.textContent = date.format(new Date());
+    refreshDaybookIcons(root);
   }
   tick();
   const timer = setInterval(tick, 10000);

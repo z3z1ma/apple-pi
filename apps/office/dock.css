@@ -48,7 +48,7 @@
   place-items: end center;
   width: calc(var(--slot) * 1em);
   height: 1.2em;
-  min-height: min(44px, calc(100cqh - 0.12em));
+  min-height: min(44px, calc(min(13cqw, 100cqh) - 0.12em));
   padding: 0 0 0.2em;
   margin: 0 0 0.12em;
   border: none;
@@ -138,7 +138,7 @@
 }
 
 /* Keep long drag and minimized labels inside the desk at either end. */
-@container (width < 1120px) {
+@container (width < 1210px) {
   .os-glass-tray button:nth-last-child(-n + 4) > span {
     right: 0;
   }

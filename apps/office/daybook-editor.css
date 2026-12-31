@@ -1,0 +1,137 @@
+dialog.dbe-editor {
+  & .dbe-title {
+    font-size: 16px;
+    font-weight: 600;
+    padding: 7px 9px;
+  }
+  & .dbe-title::placeholder {
+    font-size: 14px;
+    font-weight: 400;
+  }
+  & textarea {
+    height: 76px;
+    resize: vertical;
+  }
+  & .dbe-ref {
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 5em;
+    overflow: auto;
+    user-select: text;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  & .dbe-schedule {
+    display: grid;
+    gap: 9px;
+  }
+  & .dbe-end {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 42px 1.25fr 1fr;
+    gap: 6px;
+    & :is(input, select) {
+      width: 100%;
+      font-variant-numeric: tabular-nums;
+    }
+    & select {
+      grid-column: 2/-1;
+    }
+  }
+  & .dbe-strip {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    flex-wrap: wrap;
+    & button {
+      font-size: 12px;
+      padding: 2px 8px;
+      min-height: 26px;
+    }
+    & b {
+      margin-left: auto;
+      white-space: nowrap;
+    }
+  }
+  & .dbe-error {
+    color: #a2311c;
+  }
+  & .dbe-error:empty {
+    display: none;
+  }
+  & .dbe-colors {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-top: 1px solid #c8cfd5;
+    padding-top: 12px;
+    & div {
+      display: flex;
+      gap: 9px;
+    }
+    & button {
+      background: linear-gradient(#fff5, #fff0 60%), var(--swatch);
+      width: 24px;
+      min-height: 24px;
+      border-radius: 50%;
+      padding: 0;
+      border: 1px solid #11325542;
+      box-shadow:
+        0 1px 1px #22354d2e,
+        inset 0 1px #fff5;
+    }
+    & [data-color="blue"] {
+      --swatch: var(--db-blue, #2175bc);
+    }
+    & [data-color="rose"] {
+      --swatch: var(--db-rose, #c04b69);
+    }
+    & [data-color="violet"] {
+      --swatch: var(--db-violet, #8460b4);
+    }
+    & [data-color="teal"] {
+      --swatch: var(--db-teal, #14826f);
+    }
+    & [data-color="amber"] {
+      --swatch: var(--db-amber, #b8750f);
+    }
+    & [aria-pressed="true"]::before {
+      content: "";
+      display: block;
+      margin: 0 auto 3px;
+      width: 11px;
+      height: 6px;
+      border: solid white;
+      border-width: 0 0 3px 3px;
+      transform: rotate(-45deg);
+    }
+  }
+}
+@media (width < 380px) {
+  dialog.dbe-editor .dbe-end {
+    grid-template-columns: 1.25fr 1fr;
+    & :is(b, select) {
+      grid-column: 1/-1;
+    }
+  }
+}
+@media (height < 550px) {
+  dialog.dbe-editor[open] {
+    gap: 8px;
+    & :is(header, footer) {
+      padding-block: 8px;
+    }
+    & textarea {
+      height: 52px;
+    }
+    & .dbe-end {
+      row-gap: 3px;
+    }
+    & .dbe-schedule {
+      gap: 6px;
+    }
+    & .dbe-colors {
+      padding-top: 8px;
+    }
+  }
+}

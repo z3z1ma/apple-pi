@@ -2,6 +2,20 @@ import { threadsIcon } from "./threads-art.js";
 import { names } from "./workspace.js";
 import "./dock.css";
 
+// Use the computer’s local date, like the menu clock, not a UTC slice.
+const monthNames = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
+function calendarPage() {
+  const today = new Date();
+  return { month: monthNames[today.getMonth()], day: String(today.getDate()) };
+}
+export function refreshDaybookIcons(root) {
+  const page = calendarPage();
+  for (const label of root.querySelectorAll(".os-icon text[data-daybook-date]")) {
+    const value = page[label.dataset.daybookDate];
+    if (label.textContent !== value) label.textContent = value;
+  }
+}
+
 // Each drawing owns its paint servers, including when the same item appears
 // on the desktop, in a window title and on the shelf at once.
 let serial = 0;
@@ -374,7 +388,32 @@ export function icon(id) {
       column(74, 28, "108552 a8ff64 4fe42a 0caa44", "#086337", "#d5ff93")
     );
   }
+  function daybook() {
+    // Polished steel rings, red enamel and a stack of tear-off pages.
+    const page = calendarPage();
+    const metal = chrome();
+    const ring =
+      oval(0, 19, 5.4, 4.4, "#571016", "#ffa07d", 1.3) +
+      oval(0, 18, 4, 3.5, "#301319") +
+      box(-2.9, 3, 5.8, 17, 2.8, metal, "#343339", 1) +
+      path("M-1 6V16", "none", "#fff", 1.1);
+    return (
+      '<g font-family="Helvetica Neue, Arial, sans-serif" text-anchor="middle" font-weight="bold">' +
+      box(8, 11, 84, 85, 6, shade("616872 e8e9ef 7e858e"), "#2a2c33", 1.5) +
+      box(9, 14, 82, 79, 4, "#eeedea", "#5b6167") +
+      path("M9 28H91V74Q89 91 69 90H14Q9 90 9 85Z", shade("c0c3c5 fffefa ffffff fffefa e3e6ea"), "#707579", 1) +
+      path("M70 90Q78 88 77 77Q88 79 91 73Q90 86 70 90Z", shade("787979 fffefe b2b5bd", "slant"), "#92979f") +
+      path("M8 36V15Q8 9 14 9H86Q92 9 92 15V36Z", shade("ff8571 f94530 e62016 ba0914 8f0712"), "#73111c", 1.5) +
+      path("M10 22V15Q10 11 15 11H85Q90 11 90 15V21Q47 26 10 22", shade("ffffff85 ffffff0a")) +
+      path("M9 37H91", "none", "#52070888", 2) +
+      group("translate(19 0)", ring) +
+      group("translate(81 0)", ring) +
+      `<text data-daybook-date="month" x="50" y="30" font-size="17" fill="#fff">${page.month}</text>` +
+      `<text data-daybook-date="day" x="50" y="81" font-size="55" fill="${shade("48515d 141920 040608")}">${page.day}</text></g>`
+    );
+  }
   const draw = {
+    daybook,
     tables,
     projects,
     finder,
