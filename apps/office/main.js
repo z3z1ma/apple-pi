@@ -17,6 +17,11 @@ import { replay } from "./orrery.js";
 import { deliberation } from "./deliberation.js";
 import { vinyl } from "./vinyl.js";
 import { lightbox } from "./lightbox.js";
+import { post } from "./post.js";
+import { fieldCamera } from "./field-camera.js";
+import { darkroom } from "./darkroom.js";
+import { gazette } from "./gazette.js";
+import { encounter } from "./encounter.js";
 import { chalk } from "./chalk.js";
 import { experiences, locate, place, titles } from "./places.js";
 
@@ -60,7 +65,7 @@ const nav = navigation(canvas, {
 });
 nav.camera.far = 450;
 const model = roster(update, notice);
-const search = directory(model, visit);
+const search = directory(model, visit, meet);
 const find = () => {
   nav.release();
   nav.resetInput();
@@ -76,7 +81,30 @@ function tune(id, volume) {
   $("radio").value = volume;
   mix();
 }
+let fieldOfView, exposure;
+function meet(id) {
+  if (!model.people.has(id)) return notice("Not in the active directory");
+  start("encounter", { id }, () => panels.encounter(true, id));
+}
+const locationName = () => (nav.player.x <= -44 ? "West Market" : locate(nav.player).name);
 const api = {
+  locationName,
+  meet,
+  canvas,
+  getStyle: (id) => model.styles[id] ?? 0,
+  getDesk: (id) => model.seats.indexOf(id),
+  getReduced: () => nav.reduced,
+  lens: (fov) => {
+    fieldOfView = fov;
+  },
+  look: nav.drag,
+  shutter: (fn) => {
+    exposure = fn;
+  },
+  sound: (id) => audio.play(id),
+  fieldCamera: () => explore("camera"),
+  darkroom: (shot) => explore("darkroom", null, shot),
+  lightbox: (a, b) => explore("lightbox", null, a, b),
   close,
   visit,
   bag,
@@ -119,18 +147,18 @@ function photo() {
   shot.width = Math.max(1, Math.min(960, Math.round((1200 * canvas.width) / canvas.height)));
   shot.height = Math.max(1, Math.round((shot.width * canvas.height) / canvas.width));
   shot.getContext("2d").drawImage(canvas, 0, 0, shot.width, shot.height);
-  album.unshift({ canvas: shot, title: locate(nav.player).name, date: new Date(), deleted: false });
+  album.unshift({ canvas: shot, title: locationName(), date: new Date(), deleted: false });
   document.dispatchEvent(new CustomEvent("shoeboxchange"));
   notice("Photo taken · Open Photos on a computer");
 }
 const showPaper = paper($("papers"), api);
-const showMap = guide($("atlas"), { jump, route, close, visit, getPeople, stroll, explore });
+const showMap = guide($("atlas"), { jump, route, jumpTo, routeTo, close, visit, getPeople, stroll, explore });
 function take(card) {
   if (!items.getBag().some((c) => card.ref === c.ref)) items.carry(card);
   else notice(`Already carrying ${card.title}`);
 }
 try {
-  world = campus(canvas, nav.camera, { ...api, traffic: roads, sound: (id) => audio.play(id), carry: take });
+  world = campus(canvas, nav.camera, { ...api, traffic: roads, carry: take });
 } catch (err) {
   $("notice").textContent = `Could not load campus · ${err.message}`;
   throw err;
@@ -138,7 +166,7 @@ try {
 const book = world.actions.find((a) => a.kind === "study");
 const showStudy = studyRoom($("study"), api, book);
 const showBoard = board($("board"), { ...api, find, paint: world.paint });
-const rooms = { chalk, replay, deliberation, vinyl, lightbox };
+const rooms = { post, camera: fieldCamera, darkroom, encounter, gazette, chalk, replay, deliberation, vinyl, lightbox };
 const panels = Object.fromEntries(Object.entries(rooms).map(([id, create]) => [id, create($(id), api)]));
 function explore(kind, item, ...args) {
   if (kind === "study") return study();
@@ -221,6 +249,7 @@ function read(item) {
   const { kind, index } = item;
   if (item.paper) return browse("table", item.paper, item);
   const ref = typeof item.ref === "function" ? item.ref() : item.ref;
+  if (kind === "inbox" && item.zone === "forum") return explore("post", item, ref);
   if (kind === "exhibit") return browse("gallery", data.gallery[index], item);
   if (kind === "meeting") return browse("table", null, item);
   browse(kind, ref ? items.find(ref) : null, item);
@@ -237,7 +266,6 @@ function sit(item) {
   notice("Space to stand");
 }
 const handlers = {
-  person: (o) => visit(o.actor.id),
   music: (item) => explore("vinyl", item),
   desk: (o) => (o.target.agent ? visit(o.target.agent.id) : find()),
   map: openMap,
@@ -270,6 +298,7 @@ function interact(item, obj) {
   nav.resetInput();
   if (item.run) return localAction(item);
   audio.play(obj.kind ?? "inspect");
+  if (obj.kind === "person") return meet(obj.actor.id);
   if (item === world.board) return handlers.board();
   if (item.agent) return visit(item.agent.id);
   if (item.point?.index >= 0) return find();
@@ -311,6 +340,10 @@ function start(next, obj, open) {
   hover = null;
   notice("");
   if (mode) hide();
+  if (nav.busy && !obj?.point) {
+    nav.back(true);
+    nav.tick(0);
+  }
   nav.resetInput();
   $("mix").hidden = true;
   $("floor").hidden = true;
@@ -320,7 +353,7 @@ function start(next, obj, open) {
   panel.hidden = false;
   panel.inert = !!obj?.point;
   panel.style.opacity = panel.inert ? "0" : "1";
-  if (obj?.point) nav.go(obj.point, nav.reduced || replace);
+  if (panel.inert) nav.go(obj.point, nav.reduced || replace);
   open();
   if (!panel.inert) arrived();
 }
@@ -343,6 +376,7 @@ function hide() {
   $("perch").hidden = true;
   if (panels[mode]) panels[mode](false);
   else views[mode](null);
+  exposure = null;
   $(mode).hidden = true;
   mode = "";
   selected = null;
@@ -403,9 +437,25 @@ function jump(id) {
   }
   nav.teleport(to.x, to.z, p.yaw);
 }
-function route(id, person) {
+function jumpTo(p) {
   hide();
-  goal = person ? { person } : place(id);
+  for (const step of [0, 0.82, -0.82, 1.52, -1.52]) {
+    const x = p.x + Math.cos(p.yaw) * step,
+      z = p.z - Math.sin(p.yaw) * step;
+    if (!roads.free(x, z)) continue;
+    if (world.actors.some(({ group: { position: a } }) => Math.hypot(a.x - x, a.z - z) < 0.8)) continue;
+    goal = null;
+    return nav.teleport(x, z, p.yaw, p.pitch);
+  }
+  routeTo(p);
+  notice("Crowded · Follow the waypoint");
+}
+function routeTo(p) {
+  hide();
+  goal = p;
+}
+function route(id, person) {
+  routeTo(person ? { person } : place(id));
 }
 function destination() {
   if (!goal?.person) return goal;
@@ -418,7 +468,7 @@ function destination() {
 function waypoint() {
   const p = nav.player,
     here = locate(p);
-  $("here").textContent = here.name;
+  $("here").textContent = locationName();
   const b = $("goal");
   const to = destination();
   b.hidden = !to;
@@ -426,7 +476,7 @@ function waypoint() {
   const dx = to.x - p.x,
     dz = to.z - p.z;
   const distance = Math.hypot(dx, dz);
-  if (goal.person ? distance < 1.8 : here === goal && (goal.id !== "garden" || distance < 3)) {
+  if (!goal.id ? distance < 1.8 : here === goal && (goal.id !== "garden" || distance < 3)) {
     goal = null;
     return;
   }
@@ -623,6 +673,22 @@ function atmosphere(dt) {
   rain += (Number(raining) - rain) * (nav.reduced ? 1 : 1 - Math.exp(-3 * dt));
   night += (sunset - night) * (nav.reduced ? 1 : 1 - Math.exp(-0.45 * dt));
 }
+function view(dt) {
+  nav.tick(dt);
+  if (fieldOfView != null) {
+    nav.camera.fov = fieldOfView;
+    nav.camera.updateProjectionMatrix();
+  }
+}
+function expose() {
+  const fn = exposure;
+  exposure = null;
+  fn?.(canvas);
+  photo();
+}
+function paused() {
+  return mode && !$(mode).inert && mode !== "encounter" && mode !== "camera";
+}
 function render(time, dt) {
   if (time - lastSound > 0.2) {
     mix(time);
@@ -632,15 +698,16 @@ function render(time, dt) {
     showMap(frameData);
     return;
   }
-  if (mode && !$(mode).inert) return;
+  if (paused()) return;
   atmosphere(dt);
-  nav.tick(dt);
+  view(dt);
   if (!nav.player.seated && $("notice").textContent === "Space to stand") notice("");
   frameData = {
     time,
     dt,
     night,
     rain,
+    encounter: mode === "encounter" ? selected.id : null,
     editing: layout.active,
     reduced: nav.reduced,
     music: volume("radio"),
@@ -649,8 +716,8 @@ function render(time, dt) {
     player: nav.player,
   };
   world.draw(frameData);
+  expose();
   perchHint();
-  photo();
   frameData.actors = world.actors;
   if (!mode) {
     labels();

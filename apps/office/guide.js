@@ -1,12 +1,62 @@
 import "./guide.css";
 import { experiences, places, place, locate } from "./places.js";
 import { illustration, atmosphere } from "./atlas-print.js";
-const rooms = new Map(Object.entries(experiences).map(([kind, room]) => [room.place, { ...room, kind }]));
-function caption(p) {
-  return rooms.get(p.id)?.label ?? p.hint.split(" · ")[0];
+
+// One original for the atlas and its thumbnails. Consumers can sample
+// this canvas with drawImage; only the map mounts it or adds live marks.
+let original;
+function printAtlas() {
+  if (!original) {
+    const canvas = document.createElement("canvas");
+    canvas.className = "print";
+    canvas.setAttribute("aria-label", "Campus map · North is up");
+    illustration(canvas);
+    original = canvas;
+  }
+  return original;
+}
+
+// These stops belong to the garden, not the architectural coordinate system.
+// Their points are on the public side of each counter, facing the action.
+const market = [
+  ["News", "Newsstand", -47.85, -5.65, "Read the Campus Gazette under the awning on the west promenade."],
+  ["Tea", "Tea stall", -47.85, 5.25, "Take the middle ramp, then turn south for riverside matcha."],
+  ["Dango", "Dango stall", -47.85, 10.7, "Try the three-colour dumplings on the way to the south lookout."],
+  ["Sunset", "Sunset frame", -48.4, 0.43, "Aim west through the round frame at golden hour for a sunset portrait."],
+  ["Seats", "North bench", -50.1, -17.1, "Sit on the north lookout above the river and watch the sun go down."],
+  ["Seats", "South bench", -50.1, 17, "Sit on the south lookout above the river and watch the sun go down."],
+].map(([tag, name, x, z, hint]) => ({
+  id: "market",
+  tag,
+  name,
+  x,
+  z,
+  hint,
+  yaw: tag === "Sunset" ? 1.426 : tag === "Seats" ? -Math.atan2(1, 0.45) : -Math.PI / 2,
+  pitch: tag === "Sunset" ? 0.15 : tag === "Seats" ? -0.72 : 0,
+}));
+const [news] = market;
+const destinations = [...places, news];
+const rooms = new Map();
+for (const [kind, room] of Object.entries(experiences)) {
+  const p = kind === "gazette" ? news : place(room.place);
+  if (!rooms.has(p)) rooms.set(p, []);
+  rooms.get(p).push(kind);
+}
+for (const stop of market.slice(1)) rooms.set(stop, ["camera", "darkroom"]);
+function stopAt(z) {
+  return market.reduce((a, b) => (Math.abs(z - a.z) <= Math.abs(z - b.z) ? a : b));
+}
+function hereAt(point) {
+  return point.x <= -44 ? stopAt(point.z) : locate(point);
+}
+function caption(p, query = "") {
+  const kinds = rooms.get(p);
+  const match = kinds.find((k) => fold(experiences[k].label).includes(query));
+  return experiences[match ?? kinds[0]].label;
 }
 function position(node, x, z) {
-  node.style.left = `${50 + (x * 100) / 96}%`;
+  node.style.left = `${((x + 60) * 100) / 108}%`;
   node.style.top = `${50 + (z * 100) / 84}%`;
 }
 function button(parent, cls, label, run) {
@@ -23,20 +73,24 @@ function setText(node, value) {
 function overlay(chart, select) {
   const air = chart.querySelector(".air").getContext("2d");
   air.scale(1.5, 1.5);
-  air.translate(480, 420);
+  air.translate(600, 420);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const labels = new Map(),
     marks = new Map(),
     me = chart.querySelector(".bearing");
-  for (const p of places) {
-    const label = button(chart, "landmark", p.name, () => select(p));
+  const pin = chart.querySelector(".market-pin");
+  for (const p of destinations) {
+    const label = button(chart, "landmark", p.tag ? "Market" : p.name, () => select(p));
+    if (p.tag) label.classList.add("west");
     label.title = caption(p);
     labels.set(p, label);
   }
-  chart.querySelector(".print").onclick = (e) => {
+  chart.onclick = (e) => {
+    if (e.target !== original) return;
     const box = chart.getBoundingClientRect();
-    const x = ((e.clientX - box.left) * 96) / box.width - 48,
+    const x = ((e.clientX - box.left) * 108) / box.width - 60,
       z = ((e.clientY - box.top) * 84) / box.height - 42;
+    if (x < -39 && Math.abs(z) < 32) return select(stopAt(z));
     // The overhanging eaves are part of the illustrated hit area, not
     // part of the building for purposes of locating a person.
     select(places.find((p) => p.z && Math.abs(p.x - x) < 10.25 && Math.abs(p.z - z) < 8.3) ?? place("garden"));
@@ -63,14 +117,20 @@ function overlay(chart, select) {
     if (z < 20.5 || z > 37.5) return 29;
     return z < 28 ? 36.5 : z - 8.5;
   }
-  function captions(player, zone, target) {
+  function orient(player, zone, target) {
     chart.classList.toggle("compass-left", player.x > 27 && player.z < -23);
     chart.classList.toggle("scale-right", player.x < -27 && player.z > 23);
+    pin.hidden = Boolean(target || !zone?.tag);
+    if (!pin.hidden) position(pin, zone.x, zone.z);
+  }
+  function captions(player, zone, target) {
+    orient(player, zone, target);
     for (const [p, label] of labels) {
-      label.setAttribute("aria-pressed", String(p === zone && !target));
+      label.setAttribute("aria-pressed", String(p.id === zone?.id && !target));
       // A courtyard label belongs on open ground; move it to the opposite
       // side of the crossing when the reader passes underneath.
-      if (!p.z) position(label, player.x > 0 ? -24 : 24, 0);
+      if (p.tag) position(label, -54, player.x < -42 && Math.abs(player.z) < 16 ? (player.z < 0 ? 17 : -17) : 0);
+      else if (!p.z) position(label, player.x > 0 ? -24 : 24, 0);
       else {
         const side = Math.sign(p.z);
         position(label, p.x, side * captionDepth(side * player.z));
@@ -90,6 +150,12 @@ function overlay(chart, select) {
         marks.delete(id);
       }
   };
+}
+function matches(p, query) {
+  const terms = p.tag ? `West market ${p.tag} ${p === news ? "newspaper gazette" : ""}` : features[p.id];
+  const actions = p.tag && p !== news ? [] : rooms.get(p);
+  const haystack = fold(`${p.name} ${p.hint} ${actions.map((k) => `${k} ${experiences[k].label}`).join(" ")} ${terms}`);
+  return query.split(/\s+/).every((q) => haystack.includes(q));
 }
 function directory(container, input, select) {
   let previousQuery, placesOnly;
@@ -112,16 +178,20 @@ function directory(container, input, select) {
   function results(query) {
     for (const node of container.querySelectorAll(".place-result")) node.remove();
     if (!query && !placesOnly) return;
-    for (const p of places) {
-      const haystack = fold(`${p.name} ${p.hint} ${caption(p)} ${rooms.get(p.id)?.kind ?? ""} ${features[p.id]}`);
-      if (!query.split(/\s+/).every((q) => haystack.includes(q))) continue;
-      const node = button(container, "person place-result", p.name, () => select(p));
-      node.title = p.hint;
-      node.dataset.place = p.id;
-      const detail = document.createElement("small");
-      detail.textContent = caption(p);
-      node.append(detail);
+    const options = query ? [...places, ...market] : destinations;
+    if (query) options.sort((a, b) => Number(fold(b.name).startsWith(query)) - Number(fold(a.name).startsWith(query)));
+    for (const p of options) {
+      if (!matches(p, query)) continue;
+      result(p, query);
     }
+  }
+  function result(p, query) {
+    const node = button(container, "person place-result", !query && p.tag ? "West Market" : p.name, () => select(p));
+    node.title = p.hint;
+    node.dataset.place = query ? p.name : p.id;
+    const detail = document.createElement("small");
+    detail.textContent = query && p.tag ? "West Market" : caption(p, query);
+    node.append(detail);
   }
   function refreshPlaces(query, noPeople, zone) {
     if (previousQuery !== query || placesOnly !== noPeople) {
@@ -133,7 +203,7 @@ function directory(container, input, select) {
       previousQuery = query;
     }
     for (const node of container.querySelectorAll(".place-result"))
-      node.setAttribute("aria-pressed", String(node.dataset.place === zone));
+      node.setAttribute("aria-pressed", String(node.dataset.place === (query ? zone?.name : zone?.id)));
   }
   return (people, points, target, zone) => {
     const query = fold(input.value.trim());
@@ -142,7 +212,7 @@ function directory(container, input, select) {
     for (const [id, person] of people) {
       if (!fold(person.name).includes(query)) continue;
       const { node, name, location } = rows.get(id) ?? row(id);
-      const where = points.has(id) ? locate(points.get(id)).name : "Off map";
+      const where = points.has(id) ? hereAt(points.get(id)).name : "Off map";
       setText(name, person.name);
       setText(location, where);
       node.title = `${person.name} · ${person.state} · ${where}`;
@@ -161,14 +231,14 @@ const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(
 const features = {
   library: "Follow the water path to a reading desk beneath the copper vaults.",
   garden: "Cross the cedar bridge or ring the chimes between the halls.",
-  atelier: "Sketch ideas beside the team desks under the sawtooth roof.",
+  atelier: "Sketch ideas beside the desks under the sawtooth roof.",
   ops: "Replay the history of the workspace beneath the telescope.",
   forum: "Trace the debate behind a decision under the lantern roof.",
   cafe: "Drop the needle on a record at Koharu, under the striped awnings.",
   gallery: "Look for the winged roof. Compare two images under the skylight.",
 };
 function placeDistance(player, zone, here) {
-  if (zone === here && zone.id !== "garden") return "Here";
+  if (zone === here && zone.id !== "garden" && !zone.tag) return "Here";
   return distance(player, zone);
 }
 function distance(from, to) {
@@ -180,23 +250,44 @@ function distance(from, to) {
   const bearing = Math.round((Math.atan2(x, -z) * 4) / Math.PI);
   return `${d} m ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][(bearing + 8) % 8]}`;
 }
-export function guide(root, { jump, route, close, visit, getPeople, stroll, explore }) {
+function entrances(container, explore) {
+  const stroll = container.querySelector(".stroll");
+  const buttons = Object.entries(experiences).map(([kind, room]) => {
+    const node = button(container, "enter-room", kind === "study" ? "Read now" : room.label, () => explore(kind));
+    const key = document.createElement("kbd");
+    key.textContent = room.key.toUpperCase();
+    node.title = `From campus · ${key.textContent}`;
+    key.setAttribute("aria-hidden", "true");
+    node.append(key);
+    return { node, kind };
+  });
+  let current;
+  return (p) => {
+    if (p === current) return;
+    current = p;
+    const kinds = rooms.get(p) ?? [];
+    stroll.hidden = !kinds.includes("study");
+    container.hidden = !kinds.length;
+    for (const { node, kind } of buttons) node.hidden = !kinds.includes(kind);
+  };
+}
+export function guide(root, { jump, route, close, visit, getPeople, stroll, explore, jumpTo, routeTo }) {
   root.classList.add("field-guide");
   root.innerHTML = `<div class="map-binding">
   <header><h2>Campus atlas</h2><button class="fold" aria-label="Close map">×</button></header>
   <div class="plate">
     <div class="chart">
-      <canvas class="print" aria-label="Campus map · North is up"></canvas>
-      <canvas class="air" width="1440" height="1260" aria-hidden="true"></canvas>
-      <i class="bearing" title="You"></i><b class="north">N</b><span class="scale">10 m</span>
+      <canvas class="air" width="1620" height="1260" aria-hidden="true"></canvas>
+      <i class="market-pin" hidden></i><i class="bearing" title="You"></i><b class="north">N</b><span class="scale">10 m</span>
     </div>
     <div class="key"><button class="here"></button><button class="people-key">People</button><button class="water-key" title="Preview the walk from Atelier to Library">Water path ↗</button></div>
   </div>
   <section class="destination">
     <div class="headings"><h3 aria-live="polite"></h3><small class="distance" title="Straight-line distance and compass bearing"></small></div>
-    <div class="notes"></div><p class="feature"></p>
+    <div class="notes"></div><div class="stops" role="group" aria-label="West Market" hidden></div><p class="feature"></p>
     <div class="ways"><button class="route">Set waypoint</button><button class="jump">Go now ↗</button></div>
-    <div class="ways experiences"><button class="stroll" title="From Atelier to the Library reading desk">Walk the water path</button><button class="enter-room"></button></div>
+    <div class="ways experiences"><button class="stroll" title="From Atelier to the Library reading desk">Walk the water path</button></div>
+
   </section>
   <div class="finder"><input type="search" aria-label="Find people, places or rooms" placeholder="Person, place or room…" autocomplete="off"></div><div class="names"></div></div>`;
   const $ = (s) => root.querySelector(s);
@@ -216,26 +307,37 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
   }
   const map = overlay($(".chart"), select),
     list = directory($(".names"), input, select);
+  const stops = market.map((p) => {
+    const tag = p.tag === "Seats" ? `${p.name[0]} seat` : p.tag;
+    const node = button($(".stops"), "", tag, () => select(p));
+    node.title = p.name;
+    return { node, p };
+  });
   $(".fold").onclick = close;
-  $(".here").onclick = () => select(locate(frame.player));
+  $(".here").onclick = () => select(hereAt(frame.player));
   $(".people-key").onclick = () => {
     input.focus();
     input.select();
   };
   $(".water-key").onclick = () => select(place("library"));
   $(".stroll").onclick = () => stroll();
-  $(".enter-room").onclick = () => explore(rooms.get(zone.id).kind);
+  const roomActions = entrances($(".experiences"), explore);
   input.oninput = () => {
     last = -Infinity;
     update();
   };
-  way.onclick = () => route(zone.id, target);
-  go.onclick = () => (target ? visit(target) : jump(zone.id));
+  way.onclick = () =>
+    zone.tag && !target ? routeTo({ x: zone.x, z: zone.z, name: zone.name }) : route(zone.id, target);
+  go.onclick = () => {
+    if (target) visit(target);
+    else if (zone.tag) jumpTo({ x: zone.x, z: zone.z, name: zone.name, yaw: zone.yaw, pitch: zone.pitch });
+    else jump(zone.id);
+  };
   function unavailable(person) {
     const missing = Boolean(target && !person);
     if (go.disabled !== missing) way.disabled = go.disabled = missing;
     if (missing) {
-      $(".experiences").hidden = true;
+      roomActions(null);
       setText($(".feature"), "");
       setText($(".notes"), "No longer listed · Choose another destination");
     }
@@ -244,38 +346,36 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
   function showDestination(people, points) {
     const person = people.get(target),
       point = points.get(target),
-      here = locate(frame.player);
+      here = hereAt(frame.player);
+    marketActions();
     if (unavailable(person)) {
       setText($(".distance"), "");
       return;
     }
-    zone = point ? locate(point) : (zone ?? here);
-    setText($(".here"), `You · ${here.name}`);
+    zone = point ? hereAt(point) : (zone ?? here);
+    setText($(".here"), `You · ${here.tag ? "Market" : here.name}`);
     setText($("h3"), person?.name ?? zone.name);
-    $("h3").title = person ? person.name : "";
+
     setText($(".notes"), person ? `${point ? zone.name : "Off map"} · ${person.state}` : zone.hint);
     setText($(".distance"), person ? distance(frame.player, point) : placeDistance(frame.player, zone, here));
     actions(person, point);
   }
-  function roomActions() {
-    const room = target ? null : rooms.get(zone.id);
-    const reading = room?.kind === "study";
-    $(".experiences").hidden = !room;
-    $(".stroll").hidden = !reading;
-    if (room) {
-      const enter = $(".enter-room");
-      setText(enter, reading ? "Read now" : `Open ${room.label} ↗`);
-      enter.title = `From campus · ${room.key.toUpperCase()}`;
-    }
-    $(".water-key").setAttribute("aria-pressed", String(reading));
+  function marketActions() {
+    const active = !target && zone?.tag;
+    $(".notes").hidden = Boolean(active);
+    $(".stops").hidden = !active;
+
+    if (active) for (const { node, p } of stops) node.setAttribute("aria-pressed", String(zone === p));
   }
   function actions(person, point) {
-    roomActions();
-    setText($(".feature"), person ? "" : features[zone.id]);
+    $("h3").title = person ? person.name : "";
+    roomActions(target ? null : zone);
+    $(".water-key").setAttribute("aria-pressed", String(zone.id === "library" && !target));
+    setText($(".feature"), person ? "" : zone.tag ? zone.hint : features[zone.id]);
 
     way.hidden = Boolean(person && !point);
     setText(way, person ? "Follow on foot" : "Set waypoint");
-    way.title = `Set waypoint · ${person?.name ?? zone.name}`;
+    way.title = `Set waypoint · ${$("h3").textContent}`;
     setText(go, person ? "Visit desk ↗" : "Go now ↗");
   }
   function update() {
@@ -286,12 +386,11 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
     showDestination(people, points);
     map(frame, people, points, zone, target);
     if (last < 0 || performance.now() - last > 450) {
-      list(people, points, target, target ? null : zone?.id);
+      list(people, points, target, target ? null : zone);
       last = performance.now();
     }
   }
-  let tick = -Infinity,
-    drawn = false;
+  let tick = -Infinity;
   return (next) => {
     frame = next;
     if (!next) {
@@ -303,11 +402,8 @@ export function guide(root, { jump, route, close, visit, getPeople, stroll, expl
       return;
     }
     if (tick < 0) {
-      if (!drawn) {
-        illustration($(".print"));
-        drawn = true;
-      }
-      zone = locate(next.player);
+      if (!$(".print")) $(".chart").prepend(printAtlas());
+      zone = hereAt(next.player);
       $(".fold").focus({ preventScroll: true });
     }
     const now = performance.now();

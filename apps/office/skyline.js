@@ -1,3 +1,4 @@
+import { boats } from "./sky-boats.js";
 import { almanac, sunPath, evening } from "./atmosphere.js";
 import { streetLife } from "./sky-street.js";
 import { air } from "./sky-air.js";
@@ -23,13 +24,16 @@ export function skyline({ group }) {
   const express = blocks(group, material, train);
   express.rotation.y = -Math.PI / 2;
   express.position.y = deckRise;
-  return ({ time, rain, night }) => {
+  const fleet = boats(group, weather);
+  return (frame) => {
+    const { time, rain, night } = frame;
     traffic(time);
     sunPath(weather.solar.value, night);
     weather.dusk.value = evening(night);
     weather.time.value = time;
     weather.rain.value = rain;
     weather.night.value = night;
+    fleet(frame);
     const position = trainPosition(time);
     express.position.x = position.x - 17;
     express.position.z = position.z - 24;

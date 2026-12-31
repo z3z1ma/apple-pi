@@ -1,7 +1,7 @@
 import { arrange, trackFor } from "./sound-score.js";
 import { instruments } from "./sound-instruments.js";
 import { play, noise, sample } from "./sound-sample.js";
-import { source } from "./sound-scene.js";
+import { source } from "./sound-spatial.js";
 import { absolute, place } from "./places.js";
 
 // The meters tap the actual stereo signal before volume and room position.

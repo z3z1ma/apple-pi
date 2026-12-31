@@ -13,7 +13,9 @@ const overlooks = [
   [1.26, -4.7, -1.57],
   [-1.26, -4.6, 1.57],
   [1.26, 4.3, -1.57],
-  [-41, 0.7, 1.57],
+  [-49.5, 0.45, 1.57],
+  [-47.45, -5.65, -1.57],
+  [-47.22, 5.25, -1.57],
   [41, -0.7, -1.57],
 ];
 const starts = [
@@ -27,14 +29,14 @@ const starts = [
   [0, -13],
   [24, 13],
   [-24, 13],
-  [12, -16],
+  [-47.63, -11],
   [-12, 17],
   [24, -13],
   [-24, -13],
   [0.8, 13],
   [-20, 0.5],
   [19, -0.8],
-  [12, 1],
+  [-47.06, 13.67],
 ];
 const { abs, sin, cos, atan2, hypot } = Math;
 export const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
@@ -108,7 +110,10 @@ function indoors(ctx, a, index) {
 }
 function outdoors(ctx, a) {
   if (a.random() < 0.4) {
-    const bench = seatDestination(ctx, a, pick(a, [-24, 24]), 0);
+    const bench =
+      a.random() < 0.26
+        ? seatDestination(ctx, a, -49, pick(a, [-17, 17]))
+        : seatDestination(ctx, a, pick(a, [-24, 24]), 0);
     if (bench) return bench;
   }
   const [x, z, yaw] = pick(a, overlooks);
@@ -171,6 +176,7 @@ function crowds(p, next, other) {
   return gap < 0.61 && gap < dist(p, other);
 }
 function occupied(ctx, a, p, next) {
+  if (ctx.eye.y < 2.2 && crowds(p, next, ctx.eye)) return true;
   if (crowds(p, next, ctx.player) || ctx.extra.some((q) => crowds(p, next, q))) return true;
   return ctx.actors.some((b) => b !== a && (crowds(p, next, b.group.position) || (b.sit && crowds(p, next, b.anchor))));
 }
@@ -179,7 +185,8 @@ function step(ctx, a, target, dt) {
   const d = dist(p, target);
   const v = { x: (target.x - p.x) / d, z: (target.z - p.z) / d, speed: 1, turn: 0 };
   for (const b of ctx.actors) if (a !== b) steer(p, b.group.position, v, a.open + b.open > 0.9 ? 1.28 : 0.79);
-  steer(p, ctx.player, v, 0.87);
+  steer(p, ctx.player, v, 1.02);
+  if (ctx.player.third && ctx.eye.y < 2.2) steer(p, ctx.eye, v, 0.76);
   for (const q of ctx.extra) steer(p, q, v, 0.85);
   const length = Math.min(d, (a.speed * dt * v.speed) / hypot(1, v.turn));
   const dx = length * (v.x - v.z * v.turn),
@@ -223,4 +230,44 @@ export function walk(ctx, a, dt) {
   const pace = a.pace + (a.person.working ? 0.19 : 0) + 0.23 * a.open;
   a.speed = Math.min(pace, a.speed + dt * 2.3, last ? Math.sqrt(d * 3.7) : pace);
   return step(ctx, a, target, dt);
+}
+
+// A person who has stopped to greet you can still step out of your way.
+// Anticipate a runner, but don't make people back away from a conversation.
+export function yieldSpace(ctx, a, dt) {
+  const p = a.group.position,
+    q = ctx.player;
+  const d = dist(p, q);
+  if (d > 2.12) return 0;
+  const x = p.x - q.x,
+    z = p.z - q.z;
+  const yaw = ctx.heading ?? 0;
+  const sx = cos(yaw),
+    sz = -sin(yaw);
+  const side = x * sx + z * sz,
+    along = x * sz - z * sx;
+  const crossing = along > 0 && along < q.speed * 0.38 && abs(side) < 0.69;
+  if (!crossing && d > 0.77) return 0;
+  return sidestep(ctx, a, dt, { x, z, d, sx, sz, side });
+}
+function sidestep(ctx, a, dt, { x, z, d, sx, sz, side }) {
+  const p = a.group.position,
+    q = ctx.player;
+  const stride = Math.min(2.45 * dt, 0.82 - abs(side));
+  const sign = side < 0 ? -1 : 1;
+  const radial = Math.max(0.01, d);
+  for (const [dx, dz] of [
+    [sx * sign, sz * sign],
+    [x / radial, z / radial],
+    [-sx * sign, -sz * sign],
+  ]) {
+    const next = ctx.move(p.x, p.z, dx * stride, dz * stride);
+    const moved = dist(p, next);
+    if (moved < stride * 0.45 || occupied(ctx, a, p, next)) continue;
+    if (dist(next, q) < d) continue;
+    p.set(next.x, 0, next.z);
+    a.aim = face(p, q);
+    return moved;
+  }
+  return 0;
 }

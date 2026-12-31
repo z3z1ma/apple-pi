@@ -1,3 +1,4 @@
+import { river, reflections, halos } from "./sky-quay.js";
 import * as T from "./graphics.js";
 import { blocks } from "./sky-town.js";
 
@@ -7,8 +8,8 @@ const steel = 0x374053,
 function street(box) {
   box(0, -0.61, 0, 520, 0.42, 520, 0x4e6667);
   for (const sign of [-1, 1]) {
-    box(0, -0.33, 46 * sign, 107, 0.18, 8, 0x575869);
-    for (let x = -48; x <= 48; x += 6) box(x, -0.21, 46 * sign, 3, 0.038, 0.13, ivory);
+    box(4.5, -0.33, 46 * sign, 98, 0.18, 8, 0x575869);
+    for (let x = -42; x <= 48; x += 6) box(x, -0.21, 46 * sign, 3, 0.038, 0.13, ivory);
     for (let x = -42; x <= 42; x += 14) {
       const z = sign * 50.8;
       box(x, 3.4, z, 0.162, 7.6, 0.162, steel);
@@ -47,28 +48,6 @@ function wires(box, x, z) {
       const a = dip(i / 6),
         b = dip((i + 1) / 6);
       box(x + ((i + 0.5) * 14) / 6, (a + b) / 2, z + offset, 2.38, 0.042, 0.042, steel, Math.atan(((b - a) * 6) / 14));
-    }
-  }
-}
-function river(box) {
-  for (const x of [-59, -44.75]) {
-    box(x, -0.17, 0, 0.9, 0.5, 109, 0x73737f);
-    box(x, 0.114, 0, 1.08, 0.108, 109, ivory);
-  }
-  for (let z = -40; z <= 40; z += 8) {
-    box(-59, 1.21, z, 0.086, 2.2, 0.086, steel);
-    box(-59, 2.39, z, 0.31, 0.48, 0.31, light);
-    box(-59, 2.69, z, 0.52, 0.118, 0.52, steel);
-    box(-59, 2.11, z, 0.38, 0.102, 0.38, steel);
-    if (z < 40) box(-59, 0.77, z + 4, 0.079, 0.082, 8, steel);
-  }
-  for (const z of [-45, 45]) {
-    box(-51.6, 0.3, z, 16, 0.53, 4.7, 0x653746);
-
-    for (const edge of [-2.32, 2.32]) {
-      for (let x = -59; x < -44; x++) box(x, 0.94, z + edge, 0.14, 1.21, 0.14, 0x982d20);
-      box(-51.6, 1.53, z + edge, 16, 0.145, 0.164, 0xda3920);
-      box(-51.6, 1.1, z + edge, 16, 0.095, 0.098, 0xda3920);
     }
   }
 }
@@ -176,7 +155,7 @@ function trees(group, weather, rand) {
         bush(x + 0.68, s * 0.19 - 0.16, z, 1.6 + s * 0.45, s * 0.74, 2, 0xe5f5d4);
       }
       for (let z = -51; z < 54; z += 1.8) {
-        grove(-60.05 - rand() * 0.24, z, 0.78 + rand() ** 2 * 2.1);
+        grove(-67.45 - rand() * 0.24, z, 0.68 + rand() ** 2 * 1.55);
         grove(61 + rand(), z, 1.32 + rand() * 3.8);
         if (Math.abs(z) > 12) grove(46.6, z, 0.8 + rand() ** 2 * 3.6);
       }
@@ -184,6 +163,11 @@ function trees(group, weather, rand) {
         for (const sign of [-1, 1]) grove(x, sign * (51.3 + rand() * 0.45), 1.1 + rand() ** 3 * 4.2);
       }
       for (let z = -50; z <= 50; z += 2) grove(-78 - rand() * 16, z, 2 + rand() * 5);
+      for (const sign of [-1, 1]) {
+        for (let z = 0; z < 30; z += 1.2) grove(-71, sign * z, 1.63 + rand() * 0.74);
+        for (let x = -72; x <= -34; x += 1.4) grove(x, sign * (81 + rand() * 2), 2 + rand() * 5);
+        for (const z of [7.7, 6.6, 27, 28, 52, 54, 62, 63, 69, 71, 73]) grove(-69, sign * z, 2.9 + rand() * 3.5);
+      }
     },
     new T.PlaneGeometry(),
   );
@@ -236,21 +220,22 @@ function traffic(group, material, sign) {
 function current(group, weather, rand) {
   // Reflection as broken bands of painted light: no extra scene pass.
   const surface = new T.Mesh(
-    new T.PlaneGeometry(14.8, 110),
+    new T.PlaneGeometry(21.25, 160),
     new T.ShaderMaterial({
-      uniforms: weather,
+      uniforms: { ...weather, inns: { value: reflections() } },
       vertexShader: `varying vec2 river;
    void main(){vec4 p=modelMatrix*vec4(position,1.);river=p.xz;gl_Position=projectionMatrix*viewMatrix*p;}`,
       fragmentShader: `varying vec2 river;
-      uniform sampler2D land;
+      uniform sampler2D land,inns;
       uniform vec3 solar,lunar;
       uniform float time,rain,night,dusk;
    void main(){
     vec3 ray=vec3(river.x,-.186,river.y)-cameraPosition;
     ray.y=-ray.y;
     float x=river.x,z=river.y;
-    float r=z+.39*sin(time+x*9.)+.08*cos(time+x*57.);
-    float chop=sin(x*17.+r*.81-time)+.41*cos(x*55.-r*3.+time*1.76);
+    float crossSea=sin(z*4.+x*2.38-time*.82)+.62*sin(z*12.-x*.97+time*1.62);
+    float r=z+.16*sin(time+x*9.)+.052*cos(time+x*27.);
+    float chop=.73*sin(x*17.+r*1.42-time+crossSea)+.28*cos(x*47.-r*3.+time*1.76)+.38*crossSea;
     vec3 d=normalize(ray);
     d.y+=chop*(.018+.019*rain);
     d.z+=.014*sin(r*2.-time);
@@ -267,32 +252,52 @@ function current(group, weather, rand) {
     float glint=exp(-sun*7.)+.66*(1.-smoothstep(.02,.083,sun));
     paint+=vec3(1.,.692,.24)*glint*(1.-dark)*(1.-rain);
     paint+=vec3(.72,.823,.97)*exp(-length(d-lunar)*9.)*dark*(1.-rain);
-    float slope=x+54.+.95*sin(r*2.)+.44*cos(4.6*r)+.26*sin(r*.67)+chop*.36;
+    float slope=x+62.5+.6*sin(r*2.)+.33*cos(4.6*r)+.26*sin(r*.67)+chop*.47;
     float shade=smoothstep(-1.4,2.1,slope);
     vec3 pines=mix(vec3(.15,.364,.383),vec3(.114,.201,.316),warm);
     pines=mix(pines,vec3(.054,.097,.217),dark);
     vec3 water=mix(pines,paint,shade*.84+.16);
-    float edge=max(0.,x+59.);
+    float edge=max(0.,x+66.);
     // Reflect regularly spaced lanterns from the opposite promenade.
     float bank=z+(z-cameraPosition.z)*edge/max(.1,cameraPosition.x-x);
-    float stripe=abs(mod(bank+.31*chop+4.,8.)-4.);
-    float lamps=(1.-smoothstep(.03,.24+.032*edge,stripe))*smoothstep(-58.9,-58.,x)*(1.-smoothstep(-54.,-48.,x));
+    float stripe=abs(mod(bank+.31*chop,8.)-4.);
+    vec2 reflected=vec2(z,-.186)+d.zy*(x+69.)/max(.05,-d.x);
+    reflected+=vec2(.31*crossSea,.48*chop);
+    vec2 mask=texture2D(inns,vec2(reflected.x/128.+.5,reflected.y*.125)).rg;
+    float cover=mask.r*smoothstep(.06,.25,-d.x);
+    vec3 timber=mix(vec3(.25,.29,.373),vec3(.095,.116,.238),dark);
+    water=mix(water,timber,.61*cover);
+    water+=mask.g*cover*vec3(.677,.36,.14)*(.28+.63*night)*(.64+.24*chop);
+    // Quieter, cooler under the two bridges.
+    water*=.69+.31*smoothstep(.2,3.6,abs(abs(z)-58.)+.44*chop);
+    float lamps=(1.-smoothstep(.03,.24+.032*edge,stripe))*smoothstep(-65.9,-64.8,x)*(1.-smoothstep(-60.,-53.,x));
     water+=lamps*vec3(.93,.522,.213)*night*(.68+.32*chop);
     water+=chop*.017;
+    if(rain>.001){
+      // A new impact point each cycle. Keep the expanding ring inside its cell.
+      vec2 tile=mat2(.94,.47,-.47,.94)*river;
+      float seed=dot(floor(tile),vec2(37.16,17.37));
+      float clock=time*1.42+fract(sin(seed)*851.73);
+      float age=fract(clock);
+      vec2 jitter=fract(sin(seed+floor(clock)*1.37+vec2(3.,9.))*1178.19)-.5;
+      float radius=length(fract(tile)-.5-.581*jitter);
+      float ring=1.-smoothstep(.003,.027,abs(radius-.19*age));
+      water+=vec3(.18,.215,.235)*ring*rain*(1.-age)*(1.-smoothstep(6.,16.,length(ray)));
+    }
     gl_FragColor=vec4(water,1.);
    }`,
     }),
   );
   surface.rotation.x = -Math.PI / 2;
-  surface.position.set(-51.6, -0.186, 0);
+  surface.position.set(-55.375, -0.186, 0);
   surface.raycast = () => {};
   group.add(surface);
   const points = [];
-  for (let i = 0; i < 790; i++) {
-    const x = -58 + rand() * 12.6,
-      z = rand() * 85 - 42.5,
+  for (let i = 0; i < 1320; i++) {
+    const x = -65.4 + rand() * 19.95,
+      z = rand() * 140 - 70,
       s = rand() ** 3;
-    points.push(x, 0, z, x + s * 0.16 + 0.044, 0, z + 0.06, x, 0, z + s * 2 + 0.16);
+    points.push(x, 0, z, x + s * 0.074 + 0.032, 0, z + 0.04, x, 0, z + s * 0.82 + 0.12);
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", new T.Float32BufferAttribute(points, 3));
@@ -300,6 +305,8 @@ function current(group, weather, rand) {
     geo,
     new T.ShaderMaterial({
       side: T.DoubleSide,
+      transparent: true,
+      depthWrite: false,
       uniforms: weather,
       vertexShader: `uniform float time;
  varying float shine;
@@ -312,7 +319,7 @@ function current(group, weather, rand) {
       fragmentShader: `uniform float rain,night,dusk;varying float shine;
  void main(){vec3 day=mix(vec3(.34,.61,.67),vec3(1.,.925,.73),shine*(1.-rain*.76));
  day=mix(day,mix(vec3(.528,.346,.535),vec3(1.,.823,.433),shine),dusk*(1.-rain));
- gl_FragColor=vec4(mix(day,vec3(.074,.14,.269)+pow(shine,9.)*vec3(.39,.51,.68),smoothstep(.52,1.,night)),1.);}`,
+ gl_FragColor=vec4(mix(day,vec3(.074,.14,.269)+pow(shine,9.)*vec3(.39,.51,.68),smoothstep(.52,1.,night)),.87-.77*rain);}`,
     }),
   );
   glints.raycast = () => {};
@@ -324,6 +331,7 @@ export function streetLife(group, material, weather, rand) {
     river(box);
   });
   current(group, weather, rand);
+  halos(group, weather);
   trees(group, weather, rand);
   const inbound = traffic(group, material, 1),
     outbound = traffic(group, material, -1);

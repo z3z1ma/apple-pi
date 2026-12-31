@@ -18,7 +18,9 @@ void main(){
  bool roof=bay<10.64&&abs(p.y-17.)<8.64;
  bool canopy=bay<3.46&&abs(p.y-9.)<1.49;
  bool arcade=abs(p.x-12.)<3.13&&abs(p.y-17.)<2.39;
- float stop=roof?11.4:(canopy||arcade?4.:0.);
+ bool paper=abs(xz.x+45.37)<1.47&&abs(xz.y+5.65)<2.4;
+ bool stall=abs(xz.x+45.25)<1.2&&(abs(xz.y-5.25)<2.||abs(xz.y-10.7)<2.);
+ float stop=stall||paper?4.7:roof?11.4:(canopy||arcade?4.:0.);
  vec3 point=vec3(xz.x+.025*head,height-.25*head,xz.y);
  float dist=distance(cameraPosition,point);
  opacity=(.29-.08*night)*rain*(.54+.46*head)*smoothstep(.55,2.5,dist)*(1.-smoothstep(14.,26.,dist));

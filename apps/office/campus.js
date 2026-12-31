@@ -14,6 +14,7 @@ import { screen, pinboard } from "./displays.js";
 import { places, relative, absolute, locate } from "./places.js";
 import { avatar } from "./avatar.js";
 import { life, satchel } from "./life.js";
+import { ground } from "./garden-plan.js";
 import { weather } from "./weather.js";
 
 const build = { garden, atelier, library, ops, gallery, cafe, forum };
@@ -114,6 +115,7 @@ function traveller(scene, getBag) {
     me.update(time, false, player.seated ? 0 : 1, Math.min(1.35, player.speed * 0.65), {
       left: carry.pose(getBag().length, player, time),
       beat: player.beat,
+      elevation: player.y - ground(player.x, player.z),
       look: 0,
       nod: 0,
     });
@@ -163,7 +165,7 @@ export function campus(canvas, camera, api) {
     const params = { ...frame, eye: camera.position, indoors: indoor };
     sky(params);
     me(params);
-    work.tick(params, crowd.actors);
+    params.approach = work.tick(params, crowd.actors);
     crowd.tick(params, work.desks);
     actors = visitors(crowd, work.desks);
     for (const room of rooms.values()) room.tick(params, actors);
@@ -217,20 +219,21 @@ function movingHits(desks, crowd, api) {
       target: desk,
       point,
     });
-    if (agent)
+    if (agent && desk.personVisible !== false)
       moving.push({
         center: tag.clone().addScaledVector(up, -0.67),
         w: 0.52,
         h: 1.28,
         d: 0.54,
         yaw: 0,
-        kind: "desk",
+        kind: "person",
+        actor: agent,
         target: desk,
-        point,
-        label,
+        label: `Meet ${agent.name}`,
       });
   }
   for (const actor of crowd.actors) {
+    if (!actor.group.visible) continue;
     const center = actor.group.position.clone();
     center.y += 0.93;
     moving.push({
@@ -241,7 +244,7 @@ function movingHits(desks, crowd, api) {
       yaw: 0,
       kind: "person",
       actor,
-      label: () => api.getPeople().get(actor.id)?.name ?? "Visit",
+      label: () => `Meet ${api.getPeople().get(actor.id)?.name ?? "someone"}`,
     });
   }
   return moving;

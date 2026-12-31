@@ -24,8 +24,18 @@
     box-sizing: border-box;
     min-width: 0;
   }
-  :is(button, input, textarea, select) {
+  :is(button, input, textarea, select, small) {
+    height: auto;
     font: inherit;
+    color: inherit;
+  }
+  input[type="range"] {
+    border: 0;
+    background: none;
+    padding: 0;
+  }
+  pre {
+    background: transparent;
     color: inherit;
   }
   button {

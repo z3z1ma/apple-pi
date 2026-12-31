@@ -283,6 +283,7 @@ function house(box, rand, x, z) {
 export function district(box, rand) {
   for (let x = -209; x <= 209; x += 19) {
     for (let z = -209; z <= 209; z += 19) {
+      if (Math.abs(z) < 88 && x < -30 && x > -90) continue;
       if (Math.abs(z) < 72 && Math.abs(x) < 89) continue;
       if (Math.abs(x - 66) < 12) continue;
       skylineBlock(box, rand, x + rand() * 2, z + rand() * 2);
@@ -291,12 +292,12 @@ export function district(box, rand) {
   outskirts(box, rand);
 }
 function outskirts(box, rand) {
-  for (let x = -63; x <= 80; x += 13) {
+  for (let x = -24; x <= 80; x += 13) {
     if (x > 46 && x < 79) continue;
     for (const z of [-58, 56]) house(box, rand, x, z);
   }
   for (let z = -40; z <= 40; z += 13) {
-    if (Math.abs(z) > 12) house(box, rand, -65, z);
+    if (Math.abs(z) > 12) house(box, rand, -83, z);
     house(box, rand, 81, z);
   }
 }

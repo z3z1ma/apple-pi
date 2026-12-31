@@ -24,7 +24,7 @@ export function buttons() {
     if (el.title) el.setAttribute("aria-label", el.title);
   });
 }
-export function directory(roster, visit) {
+export function directory(roster, visit, meet) {
   const dialog = $("directory"),
     q = $("query"),
     list = $("choices");
@@ -32,6 +32,7 @@ export function directory(roster, visit) {
   function render() {
     const term = q.value.toLowerCase().trim();
     list.replaceChildren();
+    list.classList.toggle("visits", choose === visit);
     const rows = Array.from(roster.people.values()).filter((a) => a.name.toLowerCase().includes(term));
     rows.sort((a, b) => Number(b.name.toLowerCase().startsWith(term)) - Number(a.name.toLowerCase().startsWith(term)));
     for (const agent of rows) {
@@ -47,6 +48,16 @@ export function directory(roster, visit) {
         choose(agent.id);
       };
       list.append(b);
+      if (choose === visit) {
+        const talk = document.createElement("button");
+        talk.textContent = "Meet";
+        talk.setAttribute("aria-label", `Meet ${agent.name}`);
+        talk.onclick = () => {
+          dialog.close();
+          meet(agent.id);
+        };
+        list.append(talk);
+      }
     }
     if (!rows.length) {
       const p = document.createElement("p");

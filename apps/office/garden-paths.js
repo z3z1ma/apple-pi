@@ -1,6 +1,6 @@
 import * as T from "./graphics.js";
 import { paint } from "./garden-art.js";
-import { trails, basins, ground, curve, bridge, centres, landing } from "./garden-plan.js";
+import { trails, basins, ground, curve, bridge, centres, landing, rampCentres, rampFoot } from "./garden-plan.js";
 
 // The same closed banks cut the lawn, contain the fish, and bound movement.
 export const banks = basins.map(({ outline }) => curve(outline, true).getSpacedPoints(88).slice(0, -1));
@@ -8,6 +8,15 @@ export function polygon(points) {
   return new T.Shape(points.map((p) => new T.Vector2(p.x, -p.z)));
 }
 
+function gatePaths(paths) {
+  // Flare the ends of the perimeter loop and main walk at the market gates.
+  for (const z of rampCentres) {
+    const path = new Path2D();
+    path.lineTo(z ? -37 : -35, z);
+    path.lineTo(rampFoot - 0.2, z);
+    paths.push({ path, width: 3.3, border: [] });
+  }
+}
 // Draw all paths on one mask so junctions can flare without mitres or
 // competing layers. Tile fine shell grit independently at walking scale.
 function paths(c, r) {
@@ -32,6 +41,7 @@ function paths(c, r) {
     }
     paths.push({ path, width, border });
   }
+  gatePaths(paths);
   for (const [extra, shade] of [
     [0.36, "#494949"],
     [0.18, "#888"],

@@ -128,7 +128,17 @@ export function lightbox(root, api) {
       e.stopPropagation();
     }
   };
-  return (on) => {
+  function comparePhotos(a, b) {
+    const first = state.roll.find((p) => p.photo === a);
+    if (!first) return;
+    const other = b && state.roll.find((p) => p.photo === b);
+    const second = other && other !== first ? other : state.roll.find((p) => p.photo && p !== first);
+    state.pair = [first, second ?? state.pair.find((p) => p !== first)];
+    state.slot = 0;
+    stage.mode("Pair");
+    stage.reset();
+  }
+  return (on, a, b) => {
     root.hidden = !on;
     if (!on) {
       dialog.close();
@@ -141,6 +151,7 @@ export function lightbox(root, api) {
       stage.mode(root.clientWidth < 640 ? "Wipe" : "Pair");
     }
     refreshLocal(state, api);
+    if (a) comparePhotos(a, b);
     update();
   };
 }

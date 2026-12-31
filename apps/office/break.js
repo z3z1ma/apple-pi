@@ -131,6 +131,7 @@ function step(pose, target, dt, blocked) {
   return move === gap;
 }
 function stroll(desk, desks, people) {
+  if (desk.reaction.held || Math.abs(desk.turn) > 0.025) return;
   const spaces = desks.map((d) => frame(d.group));
   const space = spaces[desks.indexOf(desk)];
   const path = route(spaces, space);
@@ -170,7 +171,12 @@ function stroll(desk, desks, people) {
     pose.stride = 0;
     if (turn(pose, 0, dt) < 0.03) rise(-dt);
   }
-  function tick(t, dt) {
+  function tick(t, dt, player) {
+    if (desk.reaction.held && pose.away === 1) {
+      pose.stride = 0;
+      turn(pose, Math.atan2(desk.tag.x - player.x, desk.tag.z - player.z) - desk.point.yaw, dt);
+      return true;
+    }
     if (!idle(desk) || wait <= 0) returning = true;
     if (pose.away < 1) rise(returning ? -dt : dt);
     else if (returning) home(dt);
@@ -195,15 +201,17 @@ export function breaks() {
     delay = 3,
     next = 0;
   const people = [];
-  function nearby(player, actors) {
+  function nearby(player, actors, eye) {
     people.length = 0;
-    if (player) people.push(player);
+    people.push(player);
+    if (player.third && eye.y < 2.2) people.push(eye);
     for (const a of actors) people.push(a.group.position);
   }
-  return (desks, t, dt, paused, player, actors) => {
-    nearby(player, actors);
+  return (desks, { time, dt, player, eye, editing, reduced }, actors) => {
+    const paused = editing || reduced;
+    nearby(player, actors, eye);
     if (active) {
-      if (!paused && active.valid(desks) && active.tick(t, dt)) return;
+      if (!paused && active.valid(desks) && active.tick(time, dt, player)) return;
       active.desk.pose = null;
       active = null;
       delay = 4 + Math.random() * 7;

@@ -1,7 +1,8 @@
 import { CatmullRomCurve3, Vector3 } from "./graphics.js";
 import { waterStops } from "./water-walk.js";
 import { places } from "./places.js";
-import { basins, trails, grove } from "./garden-plan.js";
+import { sections } from "./promenade-plan.js";
+import { basins, trails, grove, rampCentres, rampFoot, rampRun, rampHalf } from "./garden-plan.js";
 
 // Ten drawing units per metre. Keep the roof prints and the moving layer in
 // exactly the same projection, including at the edges of the garden.
@@ -108,8 +109,88 @@ function deck(c, points, width) {
   stroke(c, "#b66538", width - 3);
   c.restore();
 }
+function river(c, r) {
+  const water = c.createLinearGradient(-590, 0, -437, 0);
+  water.addColorStop(0, "#317786");
+  water.addColorStop(0.72, "#43aba6");
+  water.addColorStop(1, "#255464");
+  rect(c, water, -590, -390, 150, 780);
+  for (let i = 0; i < 390; i++) {
+    const x = -590 + 130 * r(),
+      y = 770 * r() - 385;
+    rect(c, i % 3 ? "#b2f2d075" : "#103c5e66", x, y, 4 + r() * 15, 1 + r() * 2);
+  }
+  // The setting sun broken into little patches on the water.
+  for (let i = 0; i < 75; i++) rect(c, i % 2 ? "#ffbf6cce" : paper, -589 + 80 * r(), (r() - r()) * 54, 2 + r() * 18, 2);
+  for (const side of both) {
+    const z = side * 252;
+    oval(c, "#2145539c", -533, z, 12, 28);
+    shape(c, brick, -537, z - 30, -527, z - 9, -530, z + 23, -539, z + 30, -546, z + 9, -546, z - 17);
+    stroke(c, shadow, 2);
+    oval(c, honey, -537, z, 7, 23);
+    rect(c, ink, -545, z - 12, 16, 20);
+    for (let j = -2; j <= 2; j++) rect(c, "#d4d9ba", -544, z - 3 + j * 3, 14, 1);
+    oval(c, vermilion, -537, z + 14, 4);
+  }
+}
+function quay(c) {
+  c.save();
+  const edge = sections.map(([z, x]) => [x, z]);
+  trace(c, [...edge, ...sections.map(([z, , x]) => [x, z]).reverse()]);
+  c.closePath();
+  stroke(c, shadow, 6);
+  c.fillStyle = "#b86a42";
+  c.fill();
+  c.clip();
+  for (let y = -300; y < 300; y += 5) {
+    rect(c, "#804029", -520, y, 90, 1);
+    rect(c, "#ffc486", -520, y + 1, 90, 1.6);
+  }
+  trace(
+    c,
+    sections.map(([z, x, w]) => [(x + w) / 2, z]),
+  );
+  stroke(c, brick, 16);
+  stroke(c, "#f4d9a6", 12);
+  c.restore();
+  trace(c, edge);
+  stroke(c, vermilion, 4);
+  for (const [z, x] of sections) oval(c, gold, x * 10, 10 * z, 2.8);
+  for (const z of rampCentres)
+    deck(
+      c,
+      [
+        [rampFoot - rampRun, z],
+        [rampFoot + 2, z],
+      ],
+      20 * rampHalf,
+    );
+  for (const z of [-171, 170]) {
+    rect(c, ink, -498, z - 17, 15, 34);
+    for (const x of [-495, -490]) rect(c, honey, x, z - 15, 3, 30);
+  }
+  oval(c, vermilion, -507, 0, 10, 15);
+  stroke(c, shadow, 2);
+  oval(c, gold, -507, 0, 6, 11);
+}
+function stalls(c) {
+  for (const [z, color, h] of [
+    [-56.5, "#27415a", 23],
+    [52.5, "#226450", 19],
+    [107, vermilion, 19],
+  ]) {
+    rect(c, shadow, -470, z - h - 2, 32, 2 * h + 4);
+    rect(c, color, -468, z - h, 28, 2 * h);
+    for (let k = -3; k <= 3; k++) {
+      rect(c, gold, -466, z + k * 5, 25, 1.5);
+      rect(c, k % 2 ? paper : vermilion, -473, z + k * 5 - 2, 8, 4.5);
+    }
+    rect(c, gold, -454, z - h - 2, 3, 2 * h + 4);
+    for (const side of both) oval(c, "#ffdd75", -469, z + side * h, 3.5);
+  }
+}
 function ground(c, r) {
-  rect(c, "#f5e6bc", -480, -420, 960, 840);
+  rect(c, "#f5e6bc", -600, -420, 1080, 840);
   rect(c, "#b8c77e", -440, -390, 880, 780);
   for (let i = 0; i < 1700; i++)
     oval(c, i % 2 ? "#ebdf8438" : "#36805b29", r() * 864 - 432, r() * 764 - 382, 22 * r(), 17 * r());
@@ -396,11 +477,11 @@ function print(c, p) {
   c.restore();
 }
 export function illustration(canvas) {
-  canvas.width = 1920;
+  canvas.width = 2160;
   canvas.height = 1680;
   const c = canvas.getContext("2d");
   c.scale(2, 2);
-  c.translate(480, 420);
+  c.translate(600, 420);
   c.lineJoin = c.lineCap = "round";
   let seed = 41;
   const r = () => {
@@ -415,11 +496,21 @@ export function illustration(canvas) {
     for (let n = -9; n <= 9; n++)
       tree(c, r, i * (402 + r() * 13), n * 37 + r() * 8, 24 + r() * 22, n % 6 === 1 ? "red" : "green");
   }
+  river(c, r);
+  quay(c);
+  stalls(c);
   for (const p of places.slice(1)) print(c, p);
   for (let i = 0; i < 24000; i++)
-    rect(c, i % 2 ? "#461a1313" : "#fffce52d", 960 * r() - 480, 840 * r() - 420, 4 * r(), 1.4);
+    rect(c, i % 2 ? "#461a1313" : "#fffce52d", 1080 * r() - 600, 840 * r() - 420, 4 * r(), 1.4);
 }
 function lights(c) {
+  for (const z of [-80, -33, 33, 72, 89, 126]) {
+    const lamp = c.createRadialGradient(-469, z, 1, -469, z, 20);
+    lamp.addColorStop(0, paper);
+    lamp.addColorStop(0.35, "#ffc457aa");
+    lamp.addColorStop(1, "#ffa42200");
+    oval(c, lamp, -469, z, 20);
+  }
   for (const i of both)
     for (const j of both) {
       for (const x of [23, 86, 162, 318]) {
@@ -447,10 +538,10 @@ function windowsAtNight(c) {
   }
 }
 function weather(c, { night, rain }, time) {
-  c.clearRect(-480, -420, 960, 840);
+  c.clearRect(-600, -420, 1080, 840);
   if (night > 0.01) {
     c.globalAlpha = night;
-    rect(c, "#0b224c85", -480, -420, 960, 840);
+    rect(c, "#0b224c85", -600, -420, 1080, 840);
     windowsAtNight(c);
     lights(c);
     c.globalAlpha = 1;
@@ -466,10 +557,10 @@ function weather(c, { night, rain }, time) {
   c.globalAlpha = 1;
   if (rain > 0.01) {
     c.globalAlpha = rain;
-    rect(c, "#33537038", -480, -420, 960, 840);
+    rect(c, "#33537038", -600, -420, 1080, 840);
     c.beginPath();
     for (let k = 0; k < 210; k++) {
-      const x = ((k * 313.3 + time * 52) % 980) - 490,
+      const x = ((k * 313.3 + time * 52) % 1100) - 610,
         y = ((k * 177.7 + time * 334) % 864) - 432;
       c.moveTo(x, y);
       c.lineTo(x + 2, y + 14);

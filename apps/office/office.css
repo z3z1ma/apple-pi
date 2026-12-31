@@ -11,6 +11,11 @@ body {
     14px system-ui,
     sans-serif;
 }
+/* A button can be a whole newspaper story or a photograph, not just
+   one row of text as in the host kit. Individual controls size below. */
+button {
+  height: auto;
+}
 [hidden] {
   display: none !important;
 }
@@ -205,6 +210,13 @@ body {
 #choices {
   overflow: auto;
   max-height: 58vh;
+}
+#choices.visits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#choices.visits button:nth-child(even) {
+  color: #ffd8a6;
 }
 #choices button {
   width: 100%;

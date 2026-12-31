@@ -104,13 +104,13 @@ export function navigation(canvas, hooks) {
     else if (third) radius = clamp(radius * delta, 1.25, 4.45);
     else lens = clamp(lens * delta, 0.47, 1.19);
   }
-  function teleport(x, z, yaw = 0) {
+  function teleport(x, z, yaw = 0, tilt = 0) {
     release();
     motion.place(x, z, yaw);
     boom.reset();
     planning = false;
     transition = null;
-    pitch = 0;
+    pitch = tilt;
     lens = 1;
     player.third = false;
   }

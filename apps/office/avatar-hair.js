@@ -230,6 +230,26 @@ function details(m, { accessory, accent, skin, cut }) {
   }
 }
 
+// Stretch only the painted smile. Cache the handful of affected UVs the
+// first time a character emotes; no canvas uploads on expression changes.
+function expression(uv, grin) {
+  const lips = [];
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i),
+      v = uv.getY(i);
+    const x = u - 0.5;
+    const distance = Math.abs(x);
+    const falloff = smooth((0.137 - distance) / 0.07) * smooth((0.104 - Math.abs(v - 0.26)) / 0.069);
+    if (!falloff) continue;
+    const lift = (grin ? 0.011 : 0.022) * Math.min(1, (distance / 0.073) ** 2);
+    lips.push({ i, u, v, dx: x * 0.22 * falloff, dy: (lift - 0.002) * falloff });
+  }
+  return (weight) => {
+    for (const { i, u, v, dx, dy } of lips) uv.setXY(i, u - weight * dx, v - weight * dy);
+    uv.needsUpdate = true;
+  };
+}
+
 export function head(parent, style) {
   const hair = new Model();
   crown(hair, style);
@@ -286,9 +306,18 @@ export function head(parent, style) {
     if (skin.material.map !== open) open.dispose();
     if (skin.material.map !== closed) closed.dispose();
   });
+  let smile,
+    previous = 0;
   return {
     scalp,
-    blink: (value) => {
+    blink: (value, weight = 0) => {
+      // Attention eases asymptotically. Ignore sub-pixel movement once settled.
+      weight = Math.round(weight * 64) / 64;
+      if (previous !== weight) {
+        smile ??= expression(skin.geometry.attributes.uv, style.smile > 391);
+        smile(weight);
+        previous = weight;
+      }
       skin.material.map = skin.material.emissiveMap = value ? closed : open;
     },
   };

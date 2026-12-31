@@ -3,7 +3,8 @@ import { breaks } from "./break.js";
 
 import { furniture } from "./furniture.js";
 import { monitor, loadDesktop } from "./workspace.js";
-import { avatar, appearance } from "./avatar.js";
+import { approach, bearing, greeting, inLens, notice, regard, response } from "./life-attention.js";
+import { avatar, appearance, wardrobe } from "./avatar.js";
 
 const axis = new T.Vector3(0, 1, 0);
 function display(width = 768) {
@@ -25,6 +26,20 @@ function dispose(group) {
       mat.dispose();
     }
   });
+}
+// The head leads; leave the hands time to clear the keyboard before the
+// chair follows. On return, align the seat before reaching forward again.
+function swivel(obj, frame, feet) {
+  if (!obj.reaction) return;
+  const r = obj.reaction;
+  const side = bearing(feet, obj.point.yaw, frame.player, obj.turn);
+  const ready = !obj.pose && !frame.reduced && r.pose.attention > 0.77;
+  const target = ready ? T.MathUtils.clamp(side * 0.69, -1.47, 1.47) : 0;
+  obj.turn = T.MathUtils.damp(obj.turn, target, 5.7, frame.dt);
+  obj.desk.seat.rotation.y += obj.turn;
+  // The outside cuff sweeps wider than the cushion. Roll back a palm's
+  // width when turning so even the lowered elbow clears the desk edge.
+  obj.desk.seat.position.z += 0.105 * T.MathUtils.smoothstep(Math.abs(obj.turn), 0, 0.79);
 }
 function station(scene, index, agent, style) {
   const group = new T.Group();
@@ -51,24 +66,41 @@ function station(scene, index, agent, style) {
     group.position.set(x, 0, z);
     group.rotation.y = yaw;
     point.yaw = yaw;
+    feet
+      .set(obj.pose?.x ?? 0, 0, obj.pose?.z ?? desk.seat.position.z)
+      .applyAxisAngle(axis, yaw)
+      .add(group.position)
+      .add(scene.position);
+    tag.copy(feet).setY(1.55);
     point.center.set(0, 1.19, -0.23).applyAxisAngle(axis, yaw).add(group.position).add(scene.position);
   }
-  const obj = { zone: "atelier", point, group, agent, tag, chair, texture, style, place, desk };
-  obj.tick = (t, focus) => {
+  const reaction = agent ? response(wardrobe(seed)) : null;
+  const feet = new T.Vector3();
+  const obj = { zone: "atelier", point, group, agent, tag, chair, texture, style, place, desk, reaction, turn: 0 };
+  obj.tick = (frame) => {
+    const t = frame.time;
     const working = !!obj.agent?.working;
     const { x, z, yaw, away, stride } = obj.pose ?? { x: 0, z: 0.7, yaw: 0, away: 0, stride: 0 };
     desk.update(t, working, away);
+    swivel(obj, frame, feet);
+    const depth = obj.pose ? z : desk.seat.position.z;
     chair.copy(desk.seat.position).applyAxisAngle(axis, point.yaw).add(group.position).add(scene.position);
     tag
-      .set(x, 1.55 + away * 0.34, z)
+      .set(x, 1.55 + away * 0.34, depth)
       .applyAxisAngle(axis, point.yaw)
       .add(group.position)
       .add(scene.position);
     if (!person) return;
-    person.group.visible = focus !== index;
-    person.group.position.set(x, 0, z);
-    person.group.rotation.y = yaw;
-    person.update(t, working && !away, away, stride, obj.pose);
+    feet.copy(tag).setY(0);
+    person.group.visible = frame.station !== index && !inLens(frame.eye, feet, person.group.visible);
+    obj.personVisible = person.group.visible;
+    person.group.position.set(x, 0, depth);
+    person.group.rotation.y = yaw + obj.turn;
+    reaction.pose.beat = obj.pose?.beat;
+    regard(reaction, frame, feet, point.yaw + yaw + obj.turn, 1 - away, 0, 0);
+    greeting(reaction, 1 - away, 1 - 4 * away * (1 - away));
+    const typing = working && !away && !reaction.held && Math.abs(obj.turn) < 0.025;
+    person.update(t, typing, away, stride, reaction.pose);
   };
   return obj;
 }
@@ -155,9 +187,12 @@ export function office(kit, traffic) {
     board.texture.image = canvas;
     board.texture.needsUpdate = true;
   }
-  function tick({ time, dt, editing, reduced, station, player }, actors) {
-    wander(desks, time, dt, editing || reduced, player, actors);
-    for (const d of desks) d.tick(time, station);
+  function tick(frame, actors) {
+    const who = approach(frame, actors, desks, traffic.clip);
+    for (const d of desks) if (d.agent) notice(d.reaction, d.agent.id, d.tag, frame, who);
+    wander(desks, frame, actors);
+    for (const d of desks) d.tick(frame);
+    return who;
   }
   function desktop(id, image) {
     const d = desks.find((d) => d.agent?.id === id);

@@ -273,14 +273,14 @@ function arm(parent, s, { skin, coat, accent, outfit, tempo }) {
     shoulderPos.copy(shoulder).multiply(body.scale).applyQuaternion(body.quaternion).add(body.position);
     elbow.set(
       s * (0.223 + mouse * 0.034 + 0.017 * w),
-      mix(0.79, hip + 0.124, w) - 0.052 * rest + w * (1 - w) * 0.104,
+      mix(0.816, hip + 0.124, w) - 0.078 * rest + w * (1 - w) * 0.104,
       mix(-0.071 + 0.09 * rest, 0.005 + s * swing * 0.091, w),
     );
     palm.set(
       s * (mix(0.104 + (reach - mouse) * 0.019 * sin(t * 3 + s), 0.239, w) - 0.031 * rest + 0.036 * arc) +
         0.193 * mouse,
-      mix(0.807 + 0.006 * tap, hip - 0.143 + 0.026 * abs(swing), w) -
-        0.142 * rest +
+      mix(0.813 + 0.006 * tap, hip - 0.143 + 0.026 * abs(swing), w) -
+        0.148 * rest +
         0.182 * w * (1 - w) +
         0.122 * arc +
         0.011 * mouse +
@@ -291,6 +291,8 @@ function arm(parent, s, { skin, coat, accent, outfit, tempo }) {
     if (grip) {
       elbow.lerp(grip.elbow, grip.weight);
       palm.lerp(grip.wrist, grip.weight);
+      // Arc the fingers clear of the near edge on the way back to the lap.
+      palm.y += 0.21 * (1 - w) * grip.weight * (1 - grip.weight);
     }
     link(upper, shoulderPos, elbow);
     link(lower, elbow, palm);
@@ -318,27 +320,28 @@ export function avatar(seedString) {
   const legs = [-1, 1].map((s) => leg(hips, s, style));
   const arms = [-1, 1].map((s) => arm(group, s, style));
   let previous, work;
-  function expression(t, pose, pitch, w) {
+  function expression(t, { attention = 0, twist = 0, look = 0, nod = 0, tilt = 0, smile = 0 }, pitch, w) {
+    const idle = 1 - attention;
     const glance = sin(t * 0.58) * max(0, sin(t * 0.31)) ** 3;
     scalp.rotation.set(
-      -pitch - 0.045 + 0.034 * sin(t * 1.19) - 0.146 * work * smoothstep(cos(t * 1.27), 0.64, 1),
-      -0.046 * sin(t * 1.42) + (0.53 - 0.39 * work) * glance,
+      -pitch + idle * (-0.045 + 0.034 * sin(t * 1.19) - 0.146 * work * smoothstep(cos(t * 1.27), 0.64, 1)),
+      idle * (-0.046 * sin(t * 1.42) + (0.53 - 0.39 * work) * glance),
       0.037 * sin(t * 0.87) + (1 - w) * style.stance * 0.041 * (1 - work),
     );
-    if (pose) {
-      scalp.rotation.y += pose.look ?? 0;
-      scalp.rotation.x += pose.nod ?? 0;
-    }
-    blink(t % 4.37 < 0.13 || t % 11.13 < 0.1);
+    body.rotation.y += twist;
+    scalp.rotation.y += look;
+    scalp.rotation.x += nod;
+    scalp.rotation.z += tilt;
+    blink(t % 4.37 < 0.13 || t % 11.13 < 0.1, smile);
   }
-  function update(seconds, working = false, walking = 0, stride = 0, pose) {
+  function update(seconds, working, walking = 0, stride = 0, pose = {}) {
     const t = seconds + style.phase;
     const w = walking;
-    const target = Number(working);
+    const target = Number(!!working);
     const elapsed = seconds - (previous ?? seconds);
     work = elapsed > 0 ? mix(work, target, Math.min(1, elapsed * 6)) : target;
     previous = seconds;
-    const beat = pose?.beat ?? t * 6;
+    const { beat = t * 6, elevation = 0 } = pose;
     const swing = sin(beat) * stride;
     const hip = mix(0.556, 0.879 - 0.028 * swing * swing, w);
     const breathing = sin(t * 1.69 * style.tempo);
@@ -349,8 +352,7 @@ export function avatar(seedString) {
     body.position.set(0.011 * cos(beat) * w * stride, hip + 0.002 * breathing, 0);
     body.rotation.set(pitch, mix(shift * 0.063, -0.102 * swing, w), 0.011 * sin(t) + 0.027 * shift * (1 - work));
     expression(t, pose, pitch, w);
-    const elevation = (1 - w) * group.position.y;
-    for (const move of legs) move(hip, w, stride, beat, elevation);
+    for (const move of legs) move(hip, w, stride, beat, (1 - w) * elevation);
     for (const move of arms) move(hip, body, t, work, w, swing, pose);
   }
   update(0);

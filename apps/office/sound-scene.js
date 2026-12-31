@@ -3,37 +3,9 @@ import { noise, sample, tau } from "./sound-sample.js";
 import { basins, grove, waterfall } from "./garden-plan.js";
 import { acoustics } from "./sound-place.js";
 import { foley } from "./sound-foley.js";
-const { sin, cos, random } = Math;
-
-// Camera right projected onto the horizontal plane. Keep sounds in both
-// ears, even when standing right beside an emitter.
-export function source({ x = 0, z = 0, yaw = 0 }, sx, sz, radius) {
-  const dx = sx - x,
-    dz = sz - z;
-  const distance = Math.hypot(dx, dz);
-  return { pan: (dx * cos(yaw) - dz * sin(yaw)) / (1 + distance), gain: 1 / (1 + (distance / radius) ** 2) };
-}
-
-function wash(output, buffer, rate, hz) {
-  const ctx = output.context;
-  const loop = ctx.createBufferSource();
-  loop.buffer = buffer;
-  loop.loop = true;
-  loop.playbackRate.value = rate;
-  const color = ctx.createBiquadFilter();
-  color.frequency.value = hz;
-  const level = ctx.createGain();
-  level.gain.value = 0;
-  const position = ctx.createStereoPanner();
-  loop.connect(color).connect(level).connect(position).connect(output);
-  loop.start(0, random() * buffer.duration);
-  return (volume, cutoff = hz, pan = 0) => {
-    const now = ctx.currentTime;
-    color.frequency.setTargetAtTime(cutoff, now, 0.21);
-    level.gain.setTargetAtTime(volume, now, 0.19);
-    position.pan.setTargetAtTime(pan, now, 0.085);
-  };
-}
+import { source, wash } from "./sound-spatial.js";
+import { canal } from "./sound-canal.js";
+const { sin, random } = Math;
 
 // Blend the whole water garden; choosing the nearest pool flips ears
 // halfway across a path.
@@ -206,7 +178,11 @@ function wildlife(at, state) {
 
 function patter(at, state, { canopy, outside }) {
   const drop = at(noise() * 0.77, state.rain);
-  if (canopy) {
+  if (canopy && state.x < -43) {
+    // Tiled stall roofs: a low rattle, not the glass walk's ping.
+    drop("wood", 0, 0.025, noise() * 6 + 7);
+    drop("splash", 0.05, 0.037, noise() * 4 - 5);
+  } else if (canopy) {
     drop("glass", 0, 0.036, noise() * 6);
     drop("glass", 0.03 + random() * 0.13, 0.017, noise() * 8 - 3);
   } else if (state.indoors) drop("glass", 0, 0.007 + 0.014 * outside, noise() * 6 - 11);
@@ -219,6 +195,7 @@ export function campus(output) {
   const train = rail(output);
   const room = reflections(output);
   const fx = foley(room.dry);
+  const river = canal(output, fx.at);
   let space,
     call = 0,
     eaves = 0,
@@ -232,6 +209,7 @@ export function campus(output) {
       if (space.canopy && !previous?.canopy) eaves = now;
       room.set(state.zone, space);
       train(state);
+      river(now, state);
       ambience(now, state, space);
     },
     tick(now, state) {

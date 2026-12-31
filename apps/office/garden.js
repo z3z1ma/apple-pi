@@ -2,6 +2,8 @@ import * as T from "./graphics.js";
 import { nursery, paint, pondPrint } from "./garden-art.js";
 import { ponds } from "./garden-water.js";
 
+import { approaches } from "./garden-quay.js";
+import { promenade } from "./promenade.js";
 import { grove } from "./garden-plan.js";
 import { earth, causeway } from "./garden-paths.js";
 import { details, verges } from "./garden-craft.js";
@@ -167,9 +169,6 @@ function edge(g) {
     g.box(0, 0.46, 38.75 * j, 88, 0.92, 0.45, stone);
     g.box(0, 0.94, 38.75 * j, 88, 0.075, 0.53, ink);
     g.block(0, 38.75 * j, 88, 0.5);
-    g.box(j * 43.75, 0.46, 0, 0.45, 0.92, 77, stone);
-    g.box(j * 43.75, 0.94, 0, 0.53, 0.075, 77, ink);
-    g.block(j * 43.75, 0, 0.5, 77);
     for (let k = -5; k <= 5; k++) {
       const x = k * 7.3 + g.r() * 2,
         z = (34 + g.r() * 2) * j;
@@ -177,11 +176,14 @@ function edge(g) {
       bank(g, x, z, 2.6);
     }
     for (const i of both) {
-      for (let k = 0; k < 5; k++) {
-        const x = (39.7 + g.r() * 2) * i,
-          z = (6 + k * 6) * j;
-        tree(g, x, z, 1 + g.r(), k === 2 ? g.red : g.green, false);
-        bank(g, x, z, 2.9);
+      // Keep the west canopy off the vendor roofs and three crossings.
+      const row = i < 0 ? [7.8, 12.2, 17.4, 28.8, 32.7] : [6, 12, 18, 24, 30];
+      const [offset, scale, spread] = i < 0 ? [39.25, 0.72, 2.4] : [39.7, 1, 2.9];
+      for (const [k, station] of row.entries()) {
+        const x = (offset + g.r() * 2) * i,
+          z = station * j;
+        tree(g, x, z, (1 + g.r()) * scale, k === 2 ? g.red : g.green, false);
+        bank(g, x, z, spread);
       }
       bench(g, 17 * i, 30.6 * j);
       light(g, 15.36 * i, 30.6 * j);
@@ -317,12 +319,15 @@ export function garden(kit) {
     water = ponds(g),
     fall = petals(g);
   verges(g);
+  approaches(g);
+  const market = promenade(g);
   g.plant();
   return (frame) => {
     g.lamp.opacity = frame.night * 0.72;
     bulb.emissiveIntensity = 0.54 + frame.night * 1.9;
     water(frame);
     wind(frame);
+    market(frame);
     fall(frame.time);
   };
 }

@@ -171,6 +171,9 @@ export function roster(update, notice) {
     get people() {
       return people;
     },
+    get styles() {
+      return styles;
+    },
     get seats() {
       return seats;
     },

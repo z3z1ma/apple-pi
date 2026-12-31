@@ -2,20 +2,13 @@ import { ground } from "./garden-plan.js";
 import * as T from "./graphics.js";
 import { avatar, wardrobe, appearance } from "./avatar.js";
 import { props, distant, notebook } from "./life-art.js";
-import { delta, depart, dist, exposed, face, spawn, walk } from "./life-routes.js";
+import { greeting, grip, inLens, notice, regard, response } from "./life-attention.js";
+import { delta, depart, dist, exposed, face, spawn, walk, yieldSpace } from "./life-routes.js";
 
 const { sin, abs, min, max } = Math;
 const { lerp, damp, smoothstep } = T.MathUtils;
 const limit = 18;
 
-function grip() {
-  return {
-    elbow: new T.Vector3(),
-    wrist: new T.Vector3(),
-    rotation: new T.Quaternion(),
-    weight: 0,
-  };
-}
 function character(ctx, person, seedString) {
   const style = wardrobe(seedString);
   let seed = Math.floor(style.phase * 1e7);
@@ -32,13 +25,9 @@ function character(ctx, person, seedString) {
   group.rotation.y = aim;
   const body = new T.Group();
   group.add(body);
-  const pose = {
-    beat: style.phase,
-    look: 0,
-    nod: 0,
-    right: grip(),
-    left: grip(),
-  };
+  const reaction = response(style);
+  reaction.pose.left = grip();
+  reaction.pose.beat = style.phase;
   const far = distant(body, style);
   ctx.scene.add(group);
   return {
@@ -47,15 +36,13 @@ function character(ctx, person, seedString) {
     id: person.id,
     group,
     body,
-    pose,
+    reaction,
+    pose: reaction.pose,
     far,
     random,
     aim,
     phase: style.phase,
     tempo: style.tempo,
-    greeting: index % 4,
-    hello: 0,
-    palm: new T.Euler(),
     pace: 1.06 + random() * 0.34,
     favorite: Math.floor(random() * 6),
     wait: random() ** 3 * 5,
@@ -82,8 +69,15 @@ function readRoster(ctx, people, seatIds, styles) {
   const seed = (id) => appearance(id, styles[id]);
   const excluded = new Set(seatIds);
   const present = new Set(ctx.actors.map((a) => a.id));
+  // A refresh may bring many new active people while the panel is open.
+  // Keep a visitor in view, but only while they're still on the roster.
+  const visiting = new Set(ctx.actors.filter((a) => a.reaction.held).map((a) => a.id));
   const rank = (p) =>
-    Number(p.working) * 8 + Number(p.state === "waiting") * 4 + Number(!p.held) * 2 + Number(present.has(p.id));
+    Number(visiting.has(p.id)) * 16 +
+    Number(p.working) * 8 +
+    Number(p.state === "waiting") * 4 +
+    Number(!p.held) * 2 +
+    Number(present.has(p.id));
   const selected = [...people.values()]
     .filter((p) => !excluded.has(p.id))
     .sort((a, b) => rank(b) - rank(a))
@@ -108,15 +102,10 @@ function readRoster(ctx, people, seatIds, styles) {
   }
 }
 
-function canSee(ctx, p) {
-  const q = ctx.player;
-  return dist(ctx.move(p.x, p.z, q.x - p.x, q.z - p.z), q) < 0.09;
-}
 function greet(ctx, a, p) {
   if (!a.seat && a.wait > 0) {
     const partner = ctx.actors.find((b) => (b.id === a.friend || b.friend === a.id) && dist(p, b.group.position) < 2.3);
     if (partner) a.aim = face(p, partner.group.position);
-    if (dist(p, ctx.player) < 2.15 && canSee(ctx, p)) a.aim = face(p, ctx.player);
   }
 }
 function rest(ctx, a, dt) {
@@ -146,11 +135,12 @@ function settle(a, dt) {
   const x = a.seat.x - 0.061 * sin(a.seat.yaw),
     z = a.seat.z - 0.061 * Math.cos(a.seat.yaw);
   p.set(lerp(a.anchor.x, x, sit), 0, lerp(a.anchor.z, z, sit));
-  a.elevation = (a.seat.y - 0.46) * sit;
+  a.elevation = (a.seat.y - ground(a.seat.x, a.seat.z) - 0.46) * sit;
 }
 function shelter(ctx, a) {
   const p = a.group.position;
   if (ctx.rain <= 0.23 || !exposed(p) || a.sit) return 0;
+  if (dist(ctx.player, p) < 1.48 || dist(ctx.eye, p) < 1.23) return 0;
   if (ctx.actors.some((b) => b !== a && dist(p, b.group.position) < 1.53)) return 0;
   // Fold before arriving at a door, wall or tree. Probe around the canopy
   // only during rain, using the same metre-scale clearance as route finding.
@@ -160,56 +150,41 @@ function shelter(ctx, a) {
   }
   return 1;
 }
-function walkCycle(ctx, a, dt) {
+function travel(ctx, a, dt) {
+  const p = a.group.position;
+  if (a.route || !a.seat) {
+    const moved = yieldSpace(ctx, a, dt);
+    if (moved > 0) return moved;
+  }
+  if (a.reaction.held) {
+    a.speed = 0;
+    if (a.seat && !a.route) settle(a, dt);
+    else a.aim = face(p, ctx.player);
+    return 0;
+  }
   const moved = a.route ? walk(ctx, a, dt) : 0;
   if (!a.route) rest(ctx, a, dt);
+  return moved;
+}
+function walkCycle(ctx, a, dt) {
+  notice(a.reaction, a.id, a.group.position, ctx.frame);
+  const moved = travel(ctx, a, dt);
   const yaw = a.group.rotation.y;
   a.group.rotation.y += delta(yaw, a.aim) * (1 - Math.exp(-dt * 7));
   a.stride = damp(a.stride, min(1.33, moved / max(0.001, dt)), 12, dt);
   a.pose.beat += moved * (6.8 + 0.54 * (a.tempo - 1));
   a.open = damp(a.open, shelter(ctx, a), 9, dt);
 }
-function hello(ctx, a, dt, toPlayer) {
-  const p = a.group.position,
-    d = dist(p, ctx.player);
-  const notice = d < 3.4 && abs(toPlayer) < 1.25 && !a.sit && canSee(ctx, p);
-  if (d > 4.6) a.hello = 0;
-  if (notice && a.hello === 0 && !ctx.reduced) a.hello = 1.46;
-  if (a.hello > 0) a.hello = a.hello <= dt ? -1 : a.hello - dt;
-  return notice;
-}
-function attend(ctx, a, t, dt) {
+function attend(ctx, a, t) {
   const p = a.group.position;
   const yaw = a.group.rotation.y;
-  const toPlayer = delta(yaw, face(p, ctx.player));
-  const notice = hello(ctx, a, dt, toPlayer);
-  const listening = Boolean(a.friend) && !a.route;
-  const glance = notice ? toPlayer : delta(yaw, a.aim) * 0.43;
-  a.pose.look = damp(a.pose.look, T.MathUtils.clamp(glance, -0.66, 0.66), 5, dt);
-  const nod = listening || notice ? 0.089 * sin(4.4 * t) * max(0, sin(1.1 * t)) ** 4 : 0;
-  const bow = a.greeting === 0 ? smoothstep(a.hello, 0, 0.68) * smoothstep(1.46 - a.hello, 0, 0.67) : 0;
-  a.pose.nod = nod - 0.27 * bow - (a.books ? 0.23 : 0.085) * a.sit;
-}
-// A brief greeting on approach; don't keep waving at someone standing there.
-function gesture(a, t, bob) {
-  const { right } = a.pose;
-  const wave = smoothstep(a.hello, 0, 0.43) * smoothstep(1.46 - a.hello, 0, 0.49) * (1 - a.sit);
-  const lift = a.greeting === 0 ? 0 : wave * (1 - smoothstep(a.open, 0, 0.33));
-  const carry = smoothstep(a.open, 0, 0.59);
-  const wag = sin(t * 10 * a.tempo);
-  right.weight = Math.max(lift, carry);
-  if (lift > carry) {
-    const high = a.greeting === 1 ? 0.081 : 0;
-    const tilt = a.greeting === 2 ? 0.12 : 0.34;
-    right.elbow.set(0.299, 1.083 + high, -0.127);
-    right.wrist.set(0.32 + wag * 0.032, 1.351 + high, -0.178);
-    a.palm.set(3.07, 0.07, tilt * wag, "YXZ");
-  } else {
-    right.elbow.set(0.279, 1, -0.056);
-    right.wrist.set(0.225, 1.111 + bob, -0.287);
-    a.palm.set(2.19, 0.31, 0, "YXZ");
-  }
-  right.rotation.setFromEuler(a.palm);
+  const glance = delta(yaw, a.aim) * 0.43;
+  const nod = a.friend && !a.route ? 0.089 * sin(4.4 * t) * max(0, sin(1.1 * t)) ** 4 : 0;
+  regard(a.reaction, ctx.frame, p, yaw, a.sit, glance, nod - (a.books ? 0.23 : 0.085) * a.sit);
+  // Keep the greeting inside the aisle and clear of armrests.
+  const right = ctx.free(p.x + 0.22 * Math.cos(yaw), p.z - 0.22 * sin(yaw));
+  const spread = right ? 1 - a.sit : 0;
+  a.room = damp(a.room ?? 0, spread, 12, ctx.frame.dt);
 }
 // Anchor the hand in the book's frame. The forearm follows as the same
 // grip swings from under the arm to supporting the book above the lap.
@@ -249,14 +224,15 @@ function accessories(a, t) {
   const bob = 0.013 * sin(2 * pose.beat) * a.stride + 0.005 * sin(t * 1.44);
   holdBook(book, pose.left, Number(a.books), sit, bob, t);
   if (a.books) book.position.y += a.elevation;
-  gesture(a, t, bob);
+  greeting(a.reaction, sit, a.room ?? 0, smoothstep(open, 0, 0.59), bob);
   umbrella.visible = open > 0.18;
   umbrella.position.set(0.201, 1.142 + bob, -0.337);
   const spread = smoothstep(open, 0.18, 0.82);
   umbrella.scale.set(spread, 1, spread);
   umbrella.rotation.set(0.227 + 0.03 * sin(1.8 * t), 0, 0.134 + 0.038 * sin(1.2 * t));
 }
-function render(ctx, a, time, dt) {
+function render(ctx, a, time) {
+  a.group.visible = !inLens(ctx.eye, a.group.position, a.group.visible);
   const range = dist(ctx.eye, a.group.position);
   if (range < 13 && !a.near && !ctx.built) {
     ctx.built = true;
@@ -266,10 +242,10 @@ function render(ctx, a, time, dt) {
   const detailed = Boolean(a.near) && range < 14;
   if (a.near) a.near.group.visible = detailed;
   a.far.group.visible = !detailed;
-  if (detailed) attend(ctx, a, time + a.phase, dt);
+  if (detailed) attend(ctx, a, time + a.phase);
   accessories(a, time + a.phase);
   if (detailed) {
-    a.near.group.position.y = a.elevation;
+    a.pose.elevation = a.near.group.position.y = a.elevation;
     a.near.update(time, false, 1 - smoothstep(a.sit, 0, 1), a.stride, a.pose);
   } else {
     a.far.group.position.y = a.elevation;
@@ -282,16 +258,23 @@ export function life(scene, { path, seats, move, free }) {
   function update(people, seatIds, styles = {}) {
     readRoster(ctx, people, seatIds, styles);
   }
-  function tick({ time, dt, rain, eye, data, player, reduced }, desks = []) {
+  const last = new T.Vector3();
+  function tick(frame, desks = []) {
+    const { time, dt, rain, eye, data, player } = frame;
     ctx.extra.length = 0;
-    for (const d of desks) if (d.pose) ctx.extra.push(d.chair, d.tag);
-    Object.assign(ctx, { rain, eye, data, reduced, player: player ?? eye, routed: false, built: false });
+    for (const d of desks) if (d.pose || abs(d.turn) > 0.12) ctx.extra.push(d.chair, d.tag);
+    Object.assign(ctx, { rain, eye, data, frame, player: player ?? eye, routed: false, built: false });
+    // First-person strafing decouples the camera and body from travel.
+    // Predict crossings from actual displacement; ignore teleports.
+    const moved = dist(last, ctx.player);
+    ctx.heading = moved > 0.001 && moved <= dt * 6.1 ? face(last, ctx.player) : ctx.player.yaw;
+    last.set(ctx.player.x, 0, ctx.player.z);
     const elapsed = min(dt, 0.07);
     for (const a of actors) {
       walkCycle(ctx, a, elapsed);
       const p = a.group.position;
       p.y = ground(p.x, p.z);
-      render(ctx, a, time, elapsed);
+      render(ctx, a, time);
     }
   }
   return { update, tick, actors };

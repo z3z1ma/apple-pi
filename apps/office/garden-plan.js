@@ -1,3 +1,4 @@
+import { deckY, onDeck } from "./promenade-plan.js";
 import * as T from "./graphics.js";
 // In metres, shared with the printed map. The collar of each front walk
 // tucks under the threshold. The two long alleys pass through the chimes.
@@ -177,6 +178,7 @@ export const landing = { half: 2, start: 2, end: 8.54 };
 // Leave the entire footprint clear, not just the roots: at water level
 // even a few leaves or the shoulder of a stone can poke through a plank.
 export function nearDeck(x, z, margin) {
+  if (onRamp(x, z, margin)) return true;
   const { half, start, end } = landing;
   return (
     (Math.abs(x) < half + margin && Math.abs(z) > start - margin && Math.abs(z) < end + margin) ||
@@ -187,9 +189,25 @@ export function nearWalk(x, z, margin = 0) {
   if (z > 0) return false;
   return centres.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 <= (trails[0].width / 2 + margin + 1e-7) ** 2);
 }
+export const rampCentres = [-24, 0, 24];
+export const rampRun = 5,
+  rampFoot = -39,
+  rampHalf = 2;
+export function onRamp(x, z, margin = 0) {
+  return (
+    x >= rampFoot - rampRun - margin &&
+    x <= rampFoot + margin &&
+    rampCentres.some((c) => Math.abs(z - c) <= rampHalf + margin)
+  );
+}
+export function rampHeight(x) {
+  return deckY * Math.max(0, Math.min(1, (rampFoot - x) / rampRun));
+}
 // The arch is a cosine in world X, not distance along the centre line:
 // the shoes and every swept timber share the same surface on the bends.
 export function ground(x, z) {
+  if (x <= rampFoot - rampRun) return onDeck(x, z) ? deckY : 0;
+  if (onRamp(x, z)) return rampHeight(x);
   if (x <= -10 || x >= -2 || z <= -9.65 || z >= -2.45 || !nearWalk(x, z)) return 0;
   return 0.31 * (1 + Math.cos(((x + 6) * Math.PI) / 4));
 }

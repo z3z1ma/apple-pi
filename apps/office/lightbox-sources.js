@@ -68,16 +68,27 @@ function woodcut(info, draw) {
 export function studies() {
   return colourStudies().map(({ id, title, detail, draw }) => woodcut({ key: id, title, detail }, draw));
 }
-export function refreshLocal(state, api) {
-  const current = new Set(album.filter((p) => !p.deleted));
-  state.roll = state.roll.filter((p) => !p.photo || current.has(p.photo));
-  for (const photo of current) {
-    if (state.roll.some((p) => p.photo === photo)) continue;
-    const detail = `Campus photograph · ${photo.date.toLocaleString()}`;
-    state.roll.unshift(
-      plate({ photo, key: `photo:${photo.date.getTime()}`, title: photo.title, detail }, photo.canvas),
-    );
+// Trash is reversible in Photos. Keep marks with that exact exposure,
+// without retaining any image that was permanently discarded.
+const photoPlates = new WeakMap();
+function exposure(photo) {
+  const { film, date, title, caption } = photo;
+  const shooting = film
+    ? `${film.stock} · ${film.focal} mm · ${film.format} · ${+film.ev.toFixed(2)} EV`
+    : "Quick photo";
+  const detail = `${date.toLocaleString()} · ${shooting}`;
+  let p = photoPlates.get(photo);
+  if (!p) {
+    p = plate({ photo, key: `photo:${date.getTime()}`, title, detail }, photo.canvas);
+    photoPlates.set(photo, p);
   }
+  p.title = caption || title;
+  p.detail = caption ? `${title} · ${detail}` : detail;
+  return p;
+}
+export function refreshLocal(state, api) {
+  const current = album.filter((p) => !p.deleted).map(exposure);
+  state.roll = [...current, ...state.roll.filter((p) => !p.photo)];
   for (const card of api.getBag()) {
     if (!card.ref.startsWith("gallery:waterline:") || state.roll.some((p) => p.key === card.ref)) continue;
     const p = woodcut({ key: card.ref, title: card.title, detail: `${card.subtitle} · ${card.ref}` }, (c) =>

@@ -43,10 +43,14 @@ export const titles = {
   table: "Shared collection",
 };
 export const experiences = {
+  gazette: { key: "y", label: "Campus Gazette", place: "garden" },
   chalk: { key: "k", label: "Whiteboard", place: "atelier" },
   study: { key: "r", label: "Reading room", place: "library" },
   replay: { key: "t", label: "Flight recorder", place: "ops" },
   deliberation: { key: "j", label: "Decision table", place: "forum" },
   vinyl: { key: "f", label: "Record player", place: "cafe" },
   lightbox: { key: "g", label: "Lightbox", place: "gallery" },
+  post: { key: "i", label: "Post office", place: "forum" },
+  camera: { key: "x", label: "Camera", place: "garden" },
+  darkroom: { key: "z", label: "Darkroom", place: "gallery" },
 };

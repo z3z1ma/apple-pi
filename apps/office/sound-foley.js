@@ -97,6 +97,7 @@ const gestures = {
   sit,
   seat: sit,
   paper: page,
+  gazette: page,
   study: page,
   carry: page,
   map: page,
@@ -105,6 +106,35 @@ const gestures = {
   "record-on": needle,
   "record-off": needle,
   music: needle,
+  tea(note) {
+    // The whisk runs across the bowl, then the foot meets the tray.
+    for (let i = 0; i < 6; i++) {
+      note("scuff", i * 0.079, 0.087, i % 2 ? 8 : 3);
+      note("splash", i * 0.079 + 0.016, 0.05, noise() * 4 - 4);
+    }
+    note("wood", 0.55, 0.049, -5);
+    note("china", 0.554, 0.042, -5);
+    note("china", 0.61, 0.018, 2);
+  },
+  dango(note) {
+    note("wood", 0, 0.061, 11);
+    note("wood", 0.064, 0.043, 7);
+    note("page", 0.09, 0.128, 5);
+    note("page", 0.19, 0.083, -4);
+    note("crack", 0.277, 0.08, 5);
+    note("wood", 0.319, 0.039, 10);
+  },
+  camera(note) {
+    // Release, two travelling curtains, then the damped return.
+    note("key", 0, 0.052, -5);
+    note("crack", 0.012, 0.18, 3);
+    note("wood", 0.018, 0.078, 5);
+    note("crack", 0.071, 0.15, -2);
+    note("key", 0.079, 0.054, 2);
+    note("sole", 0.083, 0.081, 5);
+    note("scuff", 0.097, 0.065, 6);
+    note("key", 0.158, 0.023, -9);
+  },
   drawer(note) {
     note("key", 0, 0.033, -7);
     note("cloth", 0.012, 0.14, -3);
